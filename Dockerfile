@@ -5,8 +5,8 @@ FROM python:3.12-slim-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils \
  && install -d /etc/apt/keyrings \
- && curl -fsSL https://mkvtoolnix.download/gpg-pub-georgmartius.asc -o /etc/apt/keyrings/mkvtoolnix.asc \
- && echo "deb [signed-by=/etc/apt/keyrings/mkvtoolnix.asc] https://mkvtoolnix.download/debian/ bookworm main" \
+ && curl -fsSL https://mkvtoolnix.download/gpg-pub-moritzbunkus.gpg -o /etc/apt/keyrings/gpg-pub-moritzbunkus.gpg \
+ && echo "deb [signed-by=/etc/apt/keyrings/gpg-pub-moritzbunkus.gpg] https://mkvtoolnix.download/debian/ bookworm main" \
       > /etc/apt/sources.list.d/mkvtoolnix.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends mkvtoolnix mediainfo ffmpeg \
