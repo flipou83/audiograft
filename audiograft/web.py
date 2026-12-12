@@ -1,6 +1,8 @@
 """Web page + JSON API (Flask)."""
 import base64
+import gzip
 import hmac
+import threading
 import json
 import os
 import time
@@ -43,11 +45,27 @@ def qbit_used(q):
     return bool(q.get("username") or q.get("password") or (q.get("url") and q["url"].rstrip("/") != "http://qbittorrent:8080"))
 
 
+def _scan_view_of(ctx):
+    si = dict(ctx.scan_info or {})
+    si.pop("meta", None)
+    apps = {}
+    for k, a in (si.get("apps") or {}).items():
+        a = dict(a)
+        m = a.pop("meta", None) or {}
+        a["note"] = m.get("note", "") or a.get("note", "")
+        a["total"] = a.get("total") or m.get("total")
+        apps[k] = a
+    si["apps"] = apps
+    return si
+
+
 def create_app(settings=None, db=None, start_worker=True):
     from .config import config_dir
     settings = settings or Settings()
     db = db or DB(os.path.join(config_dir(), "audiograft.db"))
     ctx = pipeline.Ctx(settings, db)
+    if start_worker:
+        db.reset_stale()
     worker = Worker(ctx) if start_worker else None
     app = Flask(__name__, static_folder=None)
     app.ctx, app.worker = ctx, worker
@@ -72,8 +90,23 @@ def create_app(settings=None, db=None, start_worker=True):
     def index():
         return send_from_directory(STATIC, "index.html")
 
+    state_cache = {"t": 0.0, "body": b"", "gz": b""}
+    state_lock = threading.Lock()
+
     @app.get("/api/state")
     def state():
+        """The whole picture, built at most once per 1.5 s (several tabs / a slow phone must not multiply the work),
+        and sent compressed: with thousands of files the raw JSON is several MB."""
+        with state_lock:
+            if time.time() - state_cache["t"] > 1.5:
+                body = _build_state().encode()
+                state_cache.update(t=time.time(), body=body, gz=gzip.compress(body, 3))
+            body, gz = state_cache["body"], state_cache["gz"]
+        if "gzip" in request.headers.get("Accept-Encoding", ""):
+            return Response(gz, mimetype="application/json", headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+        return Response(body, mimetype="application/json")
+
+    def _build_state():
         items = db.list_items()
         for i in items:
             i["current"] = json.loads(i["current"]) if i.get("current") else None
@@ -83,11 +116,11 @@ def create_app(settings=None, db=None, start_worker=True):
                 i["stages"] = ctx.stages[i["key"]]
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
-        return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
+        return json.dumps({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
+                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx),
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
-                        "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}})
+                        "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}}, separators=(",", ":"))
 
     @app.get("/api/settings")
     def get_settings():
@@ -261,7 +294,11 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/settings")
     def set_settings():
-        settings.update(request.get_json(force=True))
+        settings.update(request.get_json(force=True))     # writing the file: instant
+        threading.Thread(target=_after_save, daemon=True, name="after-save").start()   # slow network imports: in the background
+        return jsonify(settings.masked())
+
+    def _after_save():
         cfg = settings.get()
         if cfg["prowlarr"]["enabled"] and cfg["prowlarr"]["api_key"] and not cfg["qbittorrent"]["url"] \
                 and not cfg["sabnzbd"]["url"]:
@@ -277,7 +314,6 @@ def create_app(settings=None, db=None, start_worker=True):
                             break
                     except Exception:  # noqa: BLE001
                         continue
-        return jsonify(settings.masked())
 
     @app.get("/api/logs")
     def logs():

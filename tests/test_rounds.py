@@ -7,7 +7,7 @@ import unittest
 
 from helpers import ff  # noqa: F401  (puts the project on sys.path)
 
-from audiograft import config, db as dbmod, media, pipeline, worker  # noqa: E402
+from audiograft import context, process, search, config, db as dbmod, media, pipeline, worker  # noqa: E402
 
 TMP = tempfile.mkdtemp()
 
@@ -45,12 +45,12 @@ class Base(unittest.TestCase):
         self.ctx.db.upsert_item("radarr-1", app="radarr", arr_id=1, title="Movie (2020)", path=self.file, orig_lang="eng",
                                 status="wanted")
         self.calls, self.dl = [], []
-        self._old = (media.probe, pipeline.candidates_for, pipeline.download_source)
+        self._old = (media.probe, search.candidates_for, process.download_source, context.local_path)
         media.probe = lambda p, **k: FakeMI({"codec": "hevc", "res": "2160p", "hdr": "hdr10"}, [trk("ac3")])
-        pipeline.local_path = lambda cfg, p, kind="arr": p
+        context.local_path = lambda cfg, p, kind="arr": p
 
     def tearDown(self):
-        media.probe, pipeline.candidates_for, pipeline.download_source = self._old
+        media.probe, search.candidates_for, process.download_source, context.local_path = self._old
 
     def run_item(self, cands):
         def fake(ctx, key, item, cur, orig, failed, real, names_only=False):
@@ -60,7 +60,7 @@ class Base(unittest.TestCase):
         def dl(ctx, key, item, c, cur):
             self.dl.append(c["id"])
             raise pipeline.Skip("connection refused")
-        pipeline.candidates_for, pipeline.download_source = fake, dl
+        search.candidates_for, process.download_source = fake, dl
         pipeline.run_guarded(self.ctx, "radarr-1", pipeline.process_item)
         return self.ctx.db.get_item("radarr-1")
 

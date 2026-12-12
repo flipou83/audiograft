@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS backups(path TEXT PRIMARY KEY, ts REAL);
 CREATE TABLE IF NOT EXISTS history(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT, ts REAL, event TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS history_item ON history(item_key, ts);
+CREATE INDEX IF NOT EXISTS logs_item ON logs(item_key, id);
+CREATE INDEX IF NOT EXISTS attempts_item ON attempts(item_key);
+CREATE INDEX IF NOT EXISTS items_status ON items(status);
+CREATE INDEX IF NOT EXISTS releases_item ON releases(item_key);
 """
 NEW_ITEM_COLUMNS = {"last_names": "REAL DEFAULT 0", "last_detail": "REAL DEFAULT 0", "last_modified": "REAL DEFAULT 0",
                     "available": "TEXT", "fail_count": "INTEGER DEFAULT 0", "arr_score": "INTEGER"}
@@ -38,10 +42,13 @@ NEW_ITEM_COLUMNS = {"last_names": "REAL DEFAULT 0", "last_detail": "REAL DEFAULT
 class DB:
     def __init__(self, path):
         self.lock = threading.RLock()
+        self.path = path
+        self._local = threading.local()           # one read-only connection per thread: reads never wait for writes
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
             self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA synchronous=NORMAL")      # safe with WAL, much faster writes
             self.conn.executescript(SCHEMA)
             have = {r["name"] for r in self.conn.execute("PRAGMA table_info(items)").fetchall()}
             for col, typ in NEW_ITEM_COLUMNS.items():        # databases made by an older version
@@ -55,9 +62,17 @@ class DB:
             self.conn.commit()
             return cur
 
+    def _reader(self):
+        if self.path == ":memory:":
+            return self.conn
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = self._local.conn = sqlite3.connect(self.path)
+            c.row_factory = sqlite3.Row
+        return c
+
     def q(self, sql, args=()):
-        with self.lock:
-            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+        return [dict(r) for r in self._reader().execute(sql, args).fetchall()]
 
     # ---- items
     def upsert_item(self, key, **f):
@@ -82,8 +97,25 @@ class DB:
         r = self.q("SELECT * FROM items WHERE key=?", (key,))
         return r[0] if r else None
 
+    def reset_stale(self):
+        """After a restart nothing is running: files left 'running' or 'queued' by the previous run go back to 'wanted'."""
+        self.x("UPDATE items SET status='wanted', step='', progress=0 WHERE status IN ('queued','running')")
+
     def list_items(self):
         return self.q("SELECT * FROM items ORDER BY title COLLATE NOCASE")
+
+    def due_items(self, recheck_before):
+        """Files to look at: not busy/skipped/failed, and never checked or checked before `recheck_before`."""
+        return self.q("SELECT * FROM items WHERE status NOT IN ('queued','running','awaiting_approval','skipped','failed') "
+                      "AND COALESCE(checked,0) < ?", (recheck_before,))
+
+    def prune(self, log_days=14, keep_logs=20000):
+        """Logs and old attempts grow forever otherwise (every call is logged)."""
+        self.x("DELETE FROM logs WHERE ts < ? OR id < (SELECT COALESCE(MAX(id),0) - ? FROM logs)",
+               (time.time() - log_days * 86400, keep_logs))
+        self.x("DELETE FROM attempts WHERE item_key NOT IN (SELECT key FROM items)")
+        self.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items)")
+        self.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
 
     def counts(self):
         return {r["status"]: r["n"] for r in self.q("SELECT status, COUNT(*) n FROM items GROUP BY status")}

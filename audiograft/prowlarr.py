@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from . import inflight
+from . import inflight, net
 
 
 class ProwlarrError(Exception):
@@ -22,8 +22,8 @@ class Prowlarr:
     def _req(self, method, path, timeout=None, **kw):
         try:
             with inflight.track("Prowlarr", f"{method} {path}"):
-                r = requests.request(method, f"{self.base}/api/v1/{path}", headers={"X-Api-Key": self.key},
-                                     timeout=(8, timeout or self.timeout), **kw)
+                r = net.session(self.base).request(method, f"{self.base}/api/v1/{path}", headers={"X-Api-Key": self.key},
+                                                    timeout=(net.CONNECT_TIMEOUT, timeout or self.timeout), **kw)
             r.raise_for_status()
             return r.json() if r.content else None
         except (requests.RequestException, ValueError) as e:

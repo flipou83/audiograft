@@ -198,3 +198,31 @@ class Preflight(unittest.TestCase):
         c = Ctx(True)
         preflight.run(c)
         self.assertTrue(all(x["ok"] for x in c.preflight["checks"] if x["what"].startswith("Radarr")))
+
+
+class ParallelScan(unittest.TestCase):
+    def test_both_apps_are_read_at_the_same_time(self):
+        import threading, time as _t
+        from audiograft import pipeline
+        started, both = {}, threading.Event()
+
+        class FakeArr:
+            def __init__(self, kind): self.kind = kind
+            def items(self, meta):
+                started[self.kind] = _t.time(); meta["total"] = 0
+                if len(started) == 2: both.set()
+                both.wait(5)               # only passes if the other app started too
+                return iter([])
+
+        class Ctx:
+            scan_info = {}
+            def cfg(self): return {"radarr": {"enabled": True}, "sonarr": {"enabled": True}}
+            def log(self, *a, **k): pass
+            def arr(self, kind): return FakeArr(kind)
+            class db:
+                @staticmethod
+                def list_items(): return []
+        c = Ctx()
+        pipeline._scan(c)
+        self.assertTrue(both.is_set())
+        self.assertEqual(set(c.scan_info["apps"]), {"radarr", "sonarr"})

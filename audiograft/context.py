@@ -1,0 +1,127 @@
+"""Shared state of one Audiograft run (settings, database, clients) and small helpers used by every step."""
+import copy
+import json
+import os
+import re
+import shutil
+import statistics
+import time
+import traceback
+
+import requests
+
+from . import arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
+from .config import map_path
+
+GB = 1024 ** 3
+
+
+class UpToDate(Exception):
+    """Name-level check: nothing better is available online (no download was needed)."""
+
+
+class Skip(Exception):
+    """Not an error: nothing to do / nothing suitable."""
+
+
+class Ctx:
+    def __init__(self, settings, db):
+        self.settings, self.db = settings, db
+        self.progress_hook = None
+        self._profiles = {}
+        self._parsed = {}
+        self.rel_cache = {}    # item key -> indexer results, so a name check and the detailed check search only once
+        self.backups = {}      # item key -> backup file made by the last replacement
+        self.preflight = {"state": "pending", "checks": []}      # start-up checks (see preflight.py)
+        self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)
+        self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
+
+    def cfg(self):
+        return self.settings.get()
+
+    def arr(self, kind):
+        c = self.cfg()[kind]
+        return arrmod.Arr(kind, c["url"], c["api_key"])
+
+    def prowlarr(self):
+        c = self.cfg()["prowlarr"]
+        return prowlarrmod.Prowlarr(c["url"], c["api_key"])
+
+    def parse(self, app, title):
+        """How Radarr/Sonarr read a release name (cached): score, formats, languages, what it matches."""
+        k = (app, title)
+        if k not in self._parsed:
+            try:
+                self._parsed[k] = self.arr(app).parse(title)
+            except arrmod.ArrError:
+                self._parsed[k] = None
+        return self._parsed[k]
+
+    def qbit(self):
+        c = self.cfg()["qbittorrent"]
+        return qbmod.QBit(c["url"], c["username"], c["password"])
+
+    def profile_summary(self, app, pid):
+        hit = self._profiles.get((app, pid))
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        summ = self.arr(app).profile_summary(pid)
+        self._profiles[(app, pid)] = (time.time(), summ)
+        return summ
+
+    def log(self, key, msg, level="info"):
+        self.db.log(key, level, msg)
+
+    def stage(self, key, sid, name=None, state="run", detail="", pct=None):
+        """Show a step of the work on the item's card: state run | done | fail | skip. Timers are kept per step."""
+        lst = self.stages.setdefault(key, [])
+        st = next((x for x in lst if x["id"] == sid), None)
+        if st is None:
+            st = {"id": sid, "name": name or sid, "state": "run", "detail": "", "start": time.time(), "end": None, "pct": None}
+            lst.append(st)
+        if name:
+            st["name"] = name
+        st["state"], st["detail"] = state, detail or st["detail"]
+        try:
+            self.db.update_item(key, step=f"{st['name']}: {st['detail']}" if st["detail"] else st["name"],
+                                progress=st["pct"] if st["pct"] is not None else 0)
+        except Exception:  # noqa: BLE001
+            pass
+        if pct is not None:
+            st["pct"] = pct
+        if state != "run" and not st["end"]:
+            st["end"] = time.time()
+
+    def step(self, key, step, pct=0):
+        self.db.update_item(key, step=step, progress=pct)
+
+
+def local_path(cfg, p, kind="arr"):
+    return map_path(p, cfg["path_maps"].get(kind, []))
+
+
+def effective_prefs(ctx, item):
+    """Your menu, adjusted for THIS movie/series: its own Radarr/Sonarr quality profile decides the allowed
+    resolutions and (when you left the bitrate window at 0 = automatic) the size limit."""
+    P = copy.deepcopy(ctx.cfg()["preferences"])
+    if not P.get("follow_arr_profile", True) or not item.get("profile_id"):
+        return P
+    try:
+        s = ctx.profile_summary(item["app"], item["profile_id"])
+    except Exception:  # noqa: BLE001
+        return P
+    V = P["video"]
+    if s["resolutions"] and not V.get("resolution_order"):       # your own list always wins
+        V["resolution_order"] = s["resolutions"]
+    if not V.get("max_mbps") and s["max_kbps"]:                  # 0 = automatic: use the profile's limit
+        V["max_kbps"] = s["max_kbps"]
+    if not V.get("min_mbps") and s["min_kbps"]:
+        V["min_kbps"] = s["min_kbps"]
+    return P
+
+
+# ================================================================== scan
+
+
+def cleanup(ctx, handles):
+    downloads.delete(ctx.cfg(), handles)

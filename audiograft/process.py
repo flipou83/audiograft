@@ -1,0 +1,247 @@
+"""Working on one file: choose candidates, download, align audio, plan."""
+import copy
+import json
+import os
+import re
+import shutil
+import statistics
+import time
+import traceback
+
+import requests
+
+from . import arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
+from .config import map_path
+from . import context, search
+from . import finalize as fin
+from .context import GB, Ctx, Skip, UpToDate, cleanup, effective_prefs
+from .search import *  # noqa: F401,F403
+
+def process_item(ctx, key):
+    db, cfg = ctx.db, ctx.cfg()
+    item = db.get_item(key)
+    if not item:
+        return
+    ctx.rel_cache.pop(key, None)
+    ctx.stages[key] = []
+    P = effective_prefs(ctx, item)
+    db.update_item(key, status="running", note="", progress=0)
+    path = context.local_path(cfg, item["path"])
+    if not os.path.exists(path):
+        raise Skip("file not found - check path mapping")
+    cur = media.probe(path)
+    orig = item["orig_lang"] or "und"
+    cur_src = source_from_media("existing", "existing", os.path.splitext(os.path.basename(path))[0], cur)
+    scorer = minscore = None
+    weight = P.get("arr_score_weight") or 0
+    if weight and frankenstein_scoring(cfg):
+        scorer = make_scorer(ctx, item)
+        if cfg["search"]["respect_profile_min_score"] and item.get("profile_id"):
+            try:
+                minscore = ctx.arr(item["app"]).min_format_score(item["profile_id"])
+            except Exception:  # noqa: BLE001
+                minscore = None
+    failed = db.tried_guids(key)
+    real = {}      # guid -> {'path','hash','mi'}
+    dl_failures = 0
+    try:
+        for loop in range(cfg["search"]["max_candidates"] * 2 + 3):
+            if loop == 0 and cfg["search"].get("precheck_names", True):
+                # step 1: only the release NAMES, like Radarr/Sonarr do. Nothing is downloaded or opened.
+                cands = search.candidates_for(ctx, key, item, cur, orig, failed, real, names_only=True)
+                p0, why0 = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
+                                      size_caps=remux_caps(ctx, key, cur_src, P), min_score=minscore,
+                                      no_lower=cfg["after"].get("require_score_not_lower", True))
+                n_rel = len(ctx.rel_cache.get(key) or [])
+                db.update_item(key, last_names=time.time())
+                if not p0:
+                    db.add_history(key, "checked_names", f"{n_rel} versions seen, nothing better: {why0}")
+                    raise UpToDate(why0)
+                av = available_summary(cur_src, p0, cands, n_rel)
+                db.update_item(key, available=json.dumps(av))
+                db.add_history(key, "upgrade_possible", f"{av['text']} (from names; {n_rel} versions seen)")
+                ctx.log(key, "By the names, an upgrade looks possible (" + av["text"] + "): looking at the versions in detail")
+                if cfg["search"].get("probe_mode", "none") != "none":
+                    cands = search.candidates_for(ctx, key, item, cur, orig, failed, real)
+            elif loop == 0:
+                cands = search.candidates_for(ctx, key, item, cur, orig, failed, real)
+            failed = db.tried_guids(key)
+            cands = [c for c in cands if c["id"] not in failed]
+            for g, rl in real.items():                         # downloaded versions are known for real now
+                cands = [c for c in cands if c["id"] != g] + [rl["src"]]
+            caps = remux_caps(ctx, key, cur_src, P)
+            if caps and loop == 0:
+                ctx.log(key, "Size cap: " + "; ".join(
+                    f"{res} {c['cap']:.1f} GB ({P['video']['remux_cap']['percent']}% of {c['ref']:.1f} GB, "
+                    f"{P['video']['remux_cap'].get('reference', 'largest')} of {c['n']} remux)" for res, c in caps.items()))
+            plan, why = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
+                                   size_caps=caps,
+                                   min_score=minscore, no_lower=cfg["after"].get("require_score_not_lower", True))
+            if not plan:
+                raise Skip(why)
+            ctx.log(key, f"Best combination: video from {_name(plan['video_source'], cands)}, "
+                         f"score {plan['score_new']} (now {plan['score_cur']}), about {plan.get('est_size_gb')} GB"
+                         + (f" (cap {plan['size_cap_gb']} GB)" if plan.get("size_cap_gb") else ""))
+            if plan.get("arr_score") is not None:
+                ctx.log(key, f"  predicted {item['app'].capitalize()} score of the combined file: {plan['arr_score']}"
+                             f" (current file: {plan.get('arr_score_cur')})")
+            need = [s for s in {plan["video_source"], *[d["source"] for d in plan["donors"]]}
+                    if s != "existing" and s not in real]
+            if need:
+                g = need[0]
+                c = next(c for c in cands if c["id"] == g)
+                try:
+                    real[g] = download_source(ctx, key, item, c, cur)
+                except Skip as e:
+                    ctx.log(key, f"Skipping '{c['title'][:60]}': {e}", "warning")
+                    db.add_attempt(key, g, c["title"], "failed", str(e))
+                    db.add_history(key, "download_failed", f"{c['title'][:80]}: {e} (this version is ignored from now on)")
+                    db.mark_release(key, g, "failed")
+                    failed.add(g)
+                    dl_failures += 1
+                continue
+            result = align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, path)
+            if result == "retry":
+                continue
+            db.update_item(key, plan=json.dumps(result), progress=100, last_detail=time.time(),
+                           available=json.dumps(available_summary(cur_src, plan, cands, len(ctx.rel_cache.get(key) or []))))
+            db.add_history(key, "checked_detail", "a plan was prepared")
+            if not cfg["after"].get("keep_unused_versions"):
+                purge_cache(ctx, key, keep_guids={d["guid"] for d in result["downloads"]})
+            if cfg["mode"] == "auto":
+                ctx.log(key, "Automatic mode: applying now")
+                fin.finalize(ctx, key)
+            else:
+                db.update_item(key, status="awaiting_approval", step="Waiting for your approval")
+                ctx.log(key, "Ready - waiting for your approval in the web page")
+            return
+        raise Skip("no suitable version found after several attempts")
+    except Exception as e:
+        cleanup(ctx, [r["handle"] for r in real.values()])
+        purge_cache(ctx, key)
+        raise
+    finally:
+        ctx.rel_cache.pop(key, None)
+
+
+def _name(sid, cands):
+    if sid == "existing":
+        return "your current file"
+    return next((c["title"][:60] for c in cands if c["id"] == sid), sid)
+
+
+def download_source(ctx, key, item, cand, cur):
+    cfg = ctx.cfg()
+    c = cand.get("cache")
+    if c and os.path.exists(c["path"]):
+        ctx.log(key, f"Using the copy already downloaded: '{cand['title'][:70]}'")
+        mi = media.probe(c["path"], exact=True)
+        src = source_from_media(cand["id"], "release", cand["title"], mi)
+        src["penalty"], src["cached"] = cand.get("penalty", 0), True
+        return {"path": c["path"], "handle": c["handle"], "mi": mi, "src": src}
+    proto = cand["raw"].get("protocol")
+    ctx.log(key, f"Downloading '{cand['title'][:70]}' ({cand['size_gb']:.1f} GB, {proto})")
+    tag = f"audiograft-{key}-{int(time.time())}"
+    try:
+        handle = downloads.start(cfg, cand["raw"], item, cand["title"], tag)
+    except Exception as e:  # noqa: BLE001
+        raise Skip(f"could not start the download: {e}")
+    try:
+        p = downloads.wait_done(cfg, handle, item, lambda pct, txt: ctx.step(key, f"{txt} ({cand['title'][:40]})", pct),
+                                cfg["download"]["stall_minutes"] * 60, cfg["download"]["max_hours"] * 3600)
+    except Exception as e:  # noqa: BLE001
+        downloads.delete(cfg, [handle])
+        raise Skip(str(e))
+    ctx.step(key, "Analysing the download")
+    mi = media.probe(p, exact=True)
+    # the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
+    src = source_from_media(cand["id"], "release", cand["title"], mi)
+    src["penalty"] = cand.get("penalty", 0)
+    ctx.log(key, "  really contains: " + ", ".join(t.label() for t in mi.audio))
+    return {"path": p, "handle": handle, "mi": mi, "src": src}
+
+
+def pick_ref(base_tracks, donor_tracks, orig):
+    langs_order = [orig] + [t.lang for t in base_tracks]
+    for lg in langs_order:
+        b = [t for t in base_tracks if t.lang == lg or (t.lang == "und" and lg == orig)]
+        d = [t for t in donor_tracks if t.lang == lg or (t.lang == "und" and lg == orig)]
+        if b and d:
+            return b[0], d[0]
+    return (base_tracks[0], donor_tracks[0]) if base_tracks and donor_tracks else (None, None)
+
+
+def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_path):
+    cfg = ctx.cfg()
+    C = cfg["checks"]
+
+    def src_path(sid):
+        return cur_path if sid == "existing" else real[sid]["path"]
+
+    def src_mi(sid):
+        return cur if sid == "existing" else real[sid]["mi"]
+
+    base_id = plan["video_source"]
+    base_mi = src_mi(base_id)
+    donors_out = []
+    for d in plan["donors"]:
+        dmi = src_mi(d["source"])
+        bt, dt = pick_ref(base_mi.audio, dmi.audio, orig)
+        if not bt or not dt:
+            _fail(ctx, key, d["source"], cands, "no audio track to compare with")
+            return "retry"
+        ctx.step(key, "Checking that the sound lines up", 0)
+        res = sync.measure(src_path(base_id), bt.ordinal, src_path(d["source"]), dt.ordinal, base_mi.duration,
+                           dmi.duration, max_shift=C["max_shift_s"], tol_ms=C["sync_tolerance_ms"],
+                           progress=lambda p: ctx.step(key, "Checking that the sound lines up", p))
+        title = _name(d["source"], cands)
+        if not res["ok"]:
+            ctx.log(key, f"'{title}' does not match: {res['reason']} -> trying another version", "warning")
+            victim = d["source"] if d["source"] != "existing" else base_id
+            _fail(ctx, key, victim, cands, res["reason"])
+            if victim in real:
+                cleanup(ctx, [real[victim]["handle"]])
+                real.pop(victim)
+            return "retry"
+        ctx.log(key, f"'{title}' lines up (delay {res['delay_ms']} ms, {res['confidence']:.2f} match, "
+                     f"{len(res['points'])} checkpoints)")
+        tracks = [{"ordinal": o, "delay_ms": res["delay_ms"], "scale": res.get("scale"), "lang": dmi.audio[o].lang,
+                   "cls": dmi.audio[o].cls, "name": dmi.audio[o].label()} for o in d["tracks"]]
+        donors_out.append({"id": d["source"], "path": src_path(d["source"]), "tracks": tracks,
+                           "ref": [bt.ordinal, dt.ordinal], "sync": res})
+    # when we also change the video source, the base must carry the same film as the old file
+    if base_id != "existing":
+        ctx.log(key, "Video comes from another version; embedded subtitles/chapters of the old file are not kept")
+    keep = plan["keep_base_tracks"]
+    st = os.stat(cur_path)
+    exp = explain(plan, base_id, base_mi, donors_out, cands, keep, cur_src)
+    for l in exp:
+        ctx.log(key, "  " + l)
+    return {"base": {"id": base_id, "path": src_path(base_id)}, "keep": keep, "donors": donors_out,
+            "downloads": [{"guid": g, "handle": r["handle"]} for g, r in real.items()],
+            "target_size": st.st_size, "target_mtime": st.st_mtime, "explain": exp,
+            "score_new": plan["score_new"], "score_cur": plan["score_cur"],
+            "order": plan.get("order"), "arr_score": plan.get("arr_score"), "arr_score_cur": plan.get("arr_score_cur"),
+            "new_title": titles.compose_title(plan["base_title"], plan["final_audio"])}
+
+
+def explain(plan, base_id, base_mi, donors, cands, keep, cur_src):
+    v = base_mi.video or {}
+    out = [f"Video: {v.get('codec')} {v.get('res')} {v.get('hdr')} ~{v.get('kbps')} kb/s from {_name(base_id, cands)}"]
+    out.append("Audio kept: " + (", ".join(base_mi.audio[o].label() for o in keep) or "none"))
+    for d in donors:
+        out.append(f"Audio added from {_name(d['id'], cands)}: " + ", ".join(t["name"] for t in d["tracks"])
+                   + f" (delay {d['sync']['delay_ms']} ms)")
+    if plan["drop"]:
+        out.append("Audio removed: " + ", ".join(base_mi.audio[o].label() for o in plan["drop"]))
+    return out
+
+
+def _fail(ctx, key, sid, cands, reason):
+    if sid == "existing":
+        return
+    ctx.db.add_attempt(key, sid, _name(sid, cands), "failed", reason)
+
+
+
+

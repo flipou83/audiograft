@@ -114,13 +114,7 @@ class Worker:
         cfg = self.ctx.cfg()
         now = time.time()
         recheck = now - cfg.get("recheck_days", 30) * 86400
-        todo = []
-        for i in self.ctx.db.list_items():
-            st, chk = i["status"], i["checked"] or 0
-            if st in ("queued", "running", "awaiting_approval", "skipped", "failed"):
-                continue
-            if chk < recheck:
-                todo.append(i)
+        todo = self.ctx.db.due_items(recheck)
         todo.sort(key=lambda i: (self._order_key(cfg.get("search_order", "oldest"), i), i["checked"] or 0))
         return todo
 
@@ -200,5 +194,5 @@ class Worker:
                 if now - self.last_house > 3600:
                     self.last_house = now
                     self.submit("house")
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001
+                self.ctx.log(None, f"scheduler: {e}", "error")

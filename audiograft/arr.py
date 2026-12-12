@@ -2,7 +2,7 @@
 simply ask them for the list of releases and re-use their scoring."""
 import requests
 
-from . import inflight, langs
+from . import inflight, langs, net
 
 
 class ArrError(Exception):
@@ -16,8 +16,8 @@ class Arr:
     def _req(self, method, path, timeout=None, **kw):
         try:
             with inflight.track(self.kind.capitalize(), f"{method} {path}"):
-                r = requests.request(method, f"{self.base}/api/v3/{path}", headers={"X-Api-Key": self.key},
-                                     timeout=(8, timeout or self.timeout), **kw)
+                r = net.session(self.base).request(method, f"{self.base}/api/v3/{path}", headers={"X-Api-Key": self.key},
+                                                    timeout=(net.CONNECT_TIMEOUT, timeout or self.timeout), **kw)
             r.raise_for_status()
             return r.json() if r.content else None
         except requests.RequestException as e:
@@ -39,6 +39,7 @@ class Arr:
             need = [m["movieFile"]["id"] for m in movies if m.get("hasFile") and m.get("movieFile")
                     and m["movieFile"].get("customFormatScore") is None and m["movieFile"].get("id")]
             for i in range(0, len(need), 100):
+                meta["note"] = f"Radarr: reading scores ({min(i + 100, len(need))}/{len(need)})"
                 chunk = need[i:i + 100]
                 try:
                     for x in self._req("GET", "moviefile", params={"movieFileIds": chunk}, timeout=120) or []:
@@ -65,25 +66,35 @@ class Arr:
         else:
             all_series = self._req("GET", "series", timeout=180)
             meta["total"] = sum((x.get("statistics") or {}).get("episodeFileCount") or 0 for x in all_series)
-            for s in all_series:
-                if not (s.get("statistics") or {}).get("episodeFileCount"):
-                    continue
+            todo = [s for s in all_series if (s.get("statistics") or {}).get("episodeFileCount")]
+
+            def load(s):                                   # 2 calls per series: done 4 series at a time, results kept in order
                 files = {f["id"]: f for f in self._req("GET", "episodefile", params={"seriesId": s["id"]})}
-                eps = self._req("GET", "episode", params={"seriesId": s["id"]})
-                first = {}
-                for e in eps:
-                    if e.get("episodeFileId") and e["episodeFileId"] not in first:
-                        first[e["episodeFileId"]] = e
-                for fid, f in files.items():
-                    e = first.get(fid)
-                    if not e:
-                        continue
-                    yield {"key": f"sonarr-{fid}", "app": "sonarr", "arr_id": fid, "search_id": e["id"],
-                           "title": f"{s['title']} S{e['seasonNumber']:02d}E{e['episodeNumber']:02d}",
-                           "path": f["path"], "size": f.get("size"), "season": e["seasonNumber"],
-                           "episode": e["episodeNumber"], "series_id": s["id"],
-                           "orig_lang": langs.norm((s.get("originalLanguage") or {}).get("name")),
-                           "profile_id": s.get("qualityProfileId"), "arr_score": f.get("customFormatScore")}
+                return s, files, self._req("GET", "episode", params={"seriesId": s["id"]})
+            from concurrent.futures import ThreadPoolExecutor
+            pool = ThreadPoolExecutor(4)
+            try:
+                loaded = pool.map(load, todo)
+                for s, files, eps in loaded:
+                    yield from self._series_items(s, files, eps)
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+    def _series_items(self, s, files, eps):
+        first = {}
+        for e in eps:
+            if e.get("episodeFileId") and e["episodeFileId"] not in first:
+                first[e["episodeFileId"]] = e
+        for fid, f in files.items():
+            e = first.get(fid)
+            if not e:
+                continue
+            yield {"key": f"sonarr-{fid}", "app": "sonarr", "arr_id": fid, "search_id": e["id"],
+                   "title": f"{s['title']} S{e['seasonNumber']:02d}E{e['episodeNumber']:02d}",
+                   "path": f["path"], "size": f.get("size"), "season": e["seasonNumber"],
+                   "episode": e["episodeNumber"], "series_id": s["id"],
+                   "orig_lang": langs.norm((s.get("originalLanguage") or {}).get("name")),
+                   "profile_id": s.get("qualityProfileId"), "arr_score": f.get("customFormatScore")}
 
     def parse(self, title):
         """Ask Radarr/Sonarr how they read a release name. -> {'score', 'formats', 'languages', 'match'}
