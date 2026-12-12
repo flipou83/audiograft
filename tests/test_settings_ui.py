@@ -175,3 +175,26 @@ class SearchOrder(unittest.TestCase):
         self.assertLess(k("lossy_only", a), k("lossy_only", b))
         self.assertLess(k("one_language", a), k("one_language", b))
         self.assertLess(k("biggest", b), k("biggest", a))
+
+
+class Preflight(unittest.TestCase):
+    def test_fails_when_nothing_enabled_and_passes_with_working_arr(self):
+        from audiograft import preflight
+
+        class A:
+            def status(self): return "Radarr 5"
+            def _req(self, *a, **k): return [1, 2]
+            def parse(self, t): return {"score": 12}
+
+        class Ctx:
+            def __init__(s, on): s.on, s.logs = on, []
+            def cfg(s):
+                return {"radarr": {"enabled": s.on}, "sonarr": {"enabled": False}, "prowlarr": {"enabled": False}}
+            def arr(s, k): return A()
+            def log(s, k, m, level="info"): s.logs.append(m)
+        c = Ctx(False)
+        self.assertFalse(preflight.run(c))
+        self.assertEqual(c.preflight["state"], "failed")
+        c = Ctx(True)
+        preflight.run(c)
+        self.assertTrue(all(x["ok"] for x in c.preflight["checks"] if x["what"].startswith("Radarr")))

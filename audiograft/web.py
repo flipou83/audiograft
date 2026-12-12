@@ -84,7 +84,7 @@ def create_app(settings=None, db=None, start_worker=True):
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "now": time.time(), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
+                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
                         "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}})
@@ -426,6 +426,32 @@ def create_app(settings=None, db=None, start_worker=True):
             r.raise_for_status()
             return "Tdarr reachable"
         raise KeyError(svc)
+
+    def _phase():
+        pf = ctx.preflight.get("state")
+        if pf in ("pending", "queued", "running", "failed"):
+            return "checking"
+        if ctx.scan_info.get("running") or (worker and worker._scan_pending()):
+            return "scanning"
+        if not settings.get().get("search_confirmed"):
+            return "choose"
+        return "searching"
+
+    @app.post("/api/start-search")
+    def start_search():
+        """Pick the order and let the automatic search begin."""
+        order = (request.get_json(silent=True) or {}).get("order", "worst_video")
+        if order not in ("worst_video", "lowest_score", "oldest", "lossy_only", "one_language", "biggest"):
+            return jsonify({"error": "unknown order"}), 400
+        settings.update({"search_order": order, "search_confirmed": True, "auto_search": True})
+        return jsonify({"ok": True})
+
+    @app.post("/api/preflight")
+    def rerun_preflight():
+        if worker:
+            ctx.preflight["state"] = "queued"
+            worker.submit("preflight")
+        return jsonify({"ok": True})
 
     @app.get("/api/diagnostics")
     def diagnostics():

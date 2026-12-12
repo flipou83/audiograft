@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 
-from . import media, pipeline, tools
+from . import media, pipeline, preflight, tools
 
 
 class Worker:
@@ -79,7 +79,14 @@ class Worker:
                 self.queued.discard(tag)
                 self.running.add(tag)
             try:
-                if kind == "scan":
+                if kind == "preflight":
+                    if preflight.run(self.ctx):
+                        self.submit("scan")                         # the inventory starts only when everything answers
+                        self.last_scan = time.time()
+                elif kind == "scan":
+                    if self.ctx.preflight.get("state") != "ok" and not preflight.run(self.ctx):
+                        self.ctx.log(None, "The scan did not start: fix the failed start-up checks first", "error")
+                        continue
                     pipeline.scan(self.ctx)
                     self.last_scan = time.time()
                     self._after_scan()
@@ -171,10 +178,14 @@ class Worker:
                 if iv and now - self.last_scan > iv * 60 and not self.busy_with_round():
                     self.last_scan = now
                     self.submit("scan")
-                if self.last_scan == 0 and not self._scan_pending():       # first thing after a start: the inventory
-                    self.last_scan = now
-                    self.submit("scan")
-                if cfg["auto_search"] and not self.paused and self.last_scan > 0 and not self._scan_pending():
+                pf = self.ctx.preflight
+                if pf.get("state") == "pending" and self.last_scan == 0:        # first thing after a start: the checks
+                    pf["state"] = "queued"
+                    self.submit("preflight")
+                elif pf.get("state") == "failed" and now - (pf.get("finished") or now) > 60:
+                    self.submit("preflight")                                   # try again every minute until all is well
+                if (cfg["auto_search"] and cfg.get("search_confirmed") and not self.paused and self.last_scan > 0
+                        and self.ctx.preflight.get("state") == "ok" and not self._scan_pending()):
                     with self.lock:
                         pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
                     free = self.concurrency() - pending

@@ -35,6 +35,7 @@ class Ctx:
         self._parsed = {}
         self.rel_cache = {}    # item key -> indexer results, so a name check and the detailed check search only once
         self.backups = {}      # item key -> backup file made by the last replacement
+        self.preflight = {"state": "pending", "checks": []}      # start-up checks (see preflight.py)
         self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)
         self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
 
