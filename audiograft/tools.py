@@ -22,10 +22,25 @@ def bin_dir():
     return d
 
 
+_WORKS = {}
+
+
+def _runs(path):
+    """True when the program starts and prints something (a broken download must not hide the system copy)."""
+    try:
+        key = (path, os.path.getmtime(path))
+        if key not in _WORKS:
+            p = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=20)
+            _WORKS[key] = p.returncode == 0 and bool((p.stdout or p.stderr).strip())
+        return _WORKS[key]
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def exe(name):
-    """Full path of a tool: our own updated copy first, then the system one."""
+    """Full path of a tool: our own updated copy first (if it works), then the system one."""
     own = os.path.join(bin_dir(), name)
-    if os.path.isfile(own) and os.access(own, os.X_OK):
+    if os.path.isfile(own) and os.access(own, os.X_OK) and (name not in ("ffmpeg", "ffprobe") or _runs(own)):
         return own
     found = shutil.which(name)
     if found:
@@ -35,9 +50,14 @@ def exe(name):
 
 def version(name):
     try:
-        flag = "--version" if name != "mediainfo" else "--Version"
-        out = subprocess.run([exe(name), flag], capture_output=True, text=True, timeout=20).stdout
-        return (out.strip().splitlines() or ["?"])[0][:80]
+        path = exe(name)
+        flag = {"mediainfo": "--Version", "ffmpeg": "-version", "ffprobe": "-version"}.get(name, "--version")
+        p = subprocess.run([path, flag], capture_output=True, text=True, timeout=20)
+        text = (p.stdout or "").strip() or (p.stderr or "").strip()
+        line = (text.splitlines() or [""])[0][:80]
+        if p.returncode != 0 and not line:
+            return f"error: {path} exited with code {p.returncode}"
+        return (line or f"error: {path} printed nothing") + (" (updated copy)" if path.startswith(bin_dir()) else "")
     except Exception as e:  # noqa: BLE001
         return f"missing ({e})"
 

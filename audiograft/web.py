@@ -16,6 +16,28 @@ from .worker import Worker
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 
+def friendly_error(e, url=None):
+    """A short sentence a person can act on, instead of a Python traceback line."""
+    where = f" ({url})" if url else ""
+    if isinstance(e, requests.exceptions.ConnectionError):
+        return f"Cannot reach the service{where}: wrong address or port, or the service is stopped"
+    if isinstance(e, requests.exceptions.Timeout):
+        return f"No answer from the service{where}: it did not respond in time"
+    if isinstance(e, requests.exceptions.MissingSchema):
+        return "The address must start with http:// or https://"
+    text = str(e)
+    if any(x in text for x in ("Max retries exceeded", "NameResolutionError", "Connection refused", "Failed to resolve")):
+        return f"Cannot reach the service{where}: wrong address or port, or the service is stopped"
+    if "timed out" in text.lower():
+        return f"No answer from the service{where}: it did not respond in time"
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    if code in (401, 403) or "401" in text[:60] or "Unauthorized" in text:
+        return f"The service{where} refused the login: check the API key / user name / password"
+    if code == 404:
+        return f"Address found but nothing answers there{where}: check the address and port"
+    return str(e)[:250]
+
+
 def create_app(settings=None, db=None, start_worker=True):
     from .config import config_dir
     settings = settings or Settings()
@@ -87,11 +109,13 @@ def create_app(settings=None, db=None, start_worker=True):
         except Exception as e:  # noqa: BLE001
             return jsonify({"ok": False, "message": str(e)})
 
-    def import_clients():
+    def import_clients(override=None):
         """Read the download clients configured in Prowlarr and fill in ours (address; keys/passwords only when
         Prowlarr shows them - otherwise you type them once)."""
         cfg = settings.get()
-        c = cfg["prowlarr"]
+        c = {**cfg["prowlarr"], **{k: v for k, v in (override or {}).items() if v not in (None, "", "********")}}
+        if not c.get("url") or not c.get("api_key"):
+            return {"ok": False, "message": "Fill in the Prowlarr address and API key first"}
         found = prowlarrmod.Prowlarr(c["url"], c["api_key"]).download_clients()
         patch, notes = {}, []
         q = next((x for x in found if x["kind"] == "qbittorrent" and x["enabled"]), None)
@@ -112,7 +136,8 @@ def create_app(settings=None, db=None, start_worker=True):
             if not s["api_key"] and not cfg["sabnzbd"]["api_key"]:
                 notes.append("SABnzbd API key is hidden by Prowlarr: type it in Settings")
         if not patch:
-            return {"ok": False, "message": "no qBittorrent or SABnzbd found in Prowlarr's download clients"}
+            names = ", ".join(sorted({f"{x['kind']}{'' if x['enabled'] else ' (disabled)'}" for x in found})) or "none"
+            return {"ok": False, "message": "No qBittorrent or SABnzbd found in Prowlarr's download clients (Prowlarr has: " + names + ")"}
         notes.append("Addresses are as Prowlarr sees them; if Audiograft reaches them under another name, adjust them.")
         settings.update(patch)
         return {"ok": True, "notes": notes}
@@ -175,9 +200,24 @@ def create_app(settings=None, db=None, start_worker=True):
     @app.post("/api/import-clients")
     def import_clients_route():
         try:
-            return jsonify(import_clients())
+            return jsonify(import_clients(request.get_json(silent=True) or {}))
         except Exception as e:  # noqa: BLE001
-            return jsonify({"ok": False, "message": str(e)})
+            return jsonify({"ok": False, "message": friendly_error(e, (request.get_json(silent=True) or {}).get("url") or settings.get()["prowlarr"]["url"])})
+
+    @app.post("/api/tdarr/libraries")
+    def tdarr_libraries():
+        body = request.get_json(silent=True) or {}
+        url = (body.get("url") or settings.get()["tdarr"]["url"] or "").rstrip("/")
+        if not url:
+            return jsonify({"ok": False, "message": "Fill in the Tdarr address first"})
+        try:
+            r = requests.post(url + "/api/v2/cruddb", timeout=20,
+                              json={"data": {"collection": "LibrarySettingsJSONDB", "mode": "getAll", "docID": ""}})
+            r.raise_for_status()
+            libs = [{"id": x.get("_id"), "name": x.get("name") or x.get("_id")} for x in (r.json() or []) if x.get("_id")]
+            return jsonify({"ok": True, "libraries": libs})
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"ok": False, "message": friendly_error(e, url)})
 
     @app.post("/api/settings")
     def set_settings():
@@ -292,7 +332,17 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/tools/update")
     def tools_update():
-        return jsonify({"queued": worker.submit("tools")})
+        try:
+            msgs = tools.update_all()
+        except Exception as e:  # noqa: BLE001
+            msgs = [f"failed: {e}"]
+        cache["tools"] = (time.time(), tools.versions())
+        return jsonify({"messages": msgs, "tools": cache["tools"][1]})
+
+    @app.get("/api/tools")
+    def tools_now():
+        cache["tools"] = (time.time(), tools.versions())
+        return jsonify(cache["tools"][1])
 
     @app.post("/api/test/<svc>")
     def test(svc):
@@ -317,7 +367,7 @@ def create_app(settings=None, db=None, start_worker=True):
                 return jsonify({"ok": False, "message": "unknown service"}), 404
             return jsonify({"ok": True, "message": msg})
         except Exception as e:  # noqa: BLE001
-            return jsonify({"ok": False, "message": str(e)})
+            return jsonify({"ok": False, "message": friendly_error(e, sec.get("url"))})
 
     @app.get("/api/health")
     def health():

@@ -955,10 +955,11 @@ def notify(ctx, key, item, cfg, target, before=None, new_arr_path=None, protect=
     except Exception as e:  # noqa: BLE001
         ctx.log(key, f"Could not notify {item['app']}: {e}", "warning")
     t = cfg["tdarr"]
-    if t["enabled"] and t["url"] and t["library_id"]:
+    lib = (t.get("library_movies") if item["app"] == "radarr" else t.get("library_tv")) or t.get("library_id")
+    if t["enabled"] and t["url"] and lib:
         try:
             requests.post(t["url"].rstrip("/") + "/api/v2/scan-files", timeout=30, json={"data": {"scanConfig": {
-                "dbID": t["library_id"], "arrayOrPath": [os.path.dirname(item["path"])], "mode": "scanFindNew"}}})
+                "dbID": lib, "arrayOrPath": [os.path.dirname(item["path"])], "mode": "scanFindNew"}}})
             ctx.log(key, "Asked Tdarr to scan the folder")
         except Exception as e:  # noqa: BLE001
             ctx.log(key, f"Could not notify Tdarr: {e}", "warning")

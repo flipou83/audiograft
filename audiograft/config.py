@@ -21,7 +21,7 @@ DEFAULTS = {
     "qbittorrent": {"url": "http://qbittorrent:8080", "username": "", "password": "",
                     "category": "audiograft", "save_path": ""},
     "sabnzbd": {"enabled": False, "url": "http://sabnzbd:8080", "api_key": "", "category": "audiograft"},
-    "tdarr": {"enabled": False, "url": "http://tdarr:8265", "library_id": ""},
+    "tdarr": {"enabled": False, "url": "http://tdarr:8265", "library_id": "", "library_movies": "", "library_tv": ""},
     # Path translation. "from" = path as seen by the other program, "to" = path as seen by Audiograft.
     "path_maps": {"arr": [], "download": []},
     "preferences": {
