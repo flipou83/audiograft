@@ -1,2 +1,2 @@
 
-VERSION = "alpha 2026-12-12 f"
+VERSION = "alpha 2026-12-12 g"

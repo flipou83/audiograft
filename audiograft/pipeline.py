@@ -397,7 +397,7 @@ def prowlarr_releases(ctx, key, item, a):
     t1, total, done = time.time(), len(found), 0
     infos = {}
     ctx.stage(key, "read", f"2. {name}: reading each result (score, language)", "run", f"0/{total}", 0)
-    pool = ThreadPoolExecutor(max_workers=6)
+    pool = ThreadPoolExecutor(max_workers=3)
     futs = {pool.submit(ctx.parse, item["app"], r.get("title") or ""): i for i, r in enumerate(found)}
     try:
         for f in as_completed(futs, timeout=max(90, total)):

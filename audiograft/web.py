@@ -8,7 +8,7 @@ import time
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
+from . import inflight, advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
 from .config import Settings
 from .db import DB
 from .worker import Worker
@@ -84,7 +84,7 @@ def create_app(settings=None, db=None, start_worker=True):
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "now": time.time(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
+                        "now": time.time(), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
                         "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}})
@@ -426,6 +426,11 @@ def create_app(settings=None, db=None, start_worker=True):
             r.raise_for_status()
             return "Tdarr reachable"
         raise KeyError(svc)
+
+    @app.get("/api/diagnostics")
+    def diagnostics():
+        """Where each thread is right now and which calls are waiting: open /api/diagnostics when something looks stuck."""
+        return jsonify({"waiting": inflight.waiting(0), "threads": inflight.stacks(), "worker": worker.status() if worker else {}})
 
     @app.get("/api/update-check")
     def update_check():

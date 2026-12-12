@@ -2,7 +2,7 @@
 simply ask them for the list of releases and re-use their scoring."""
 import requests
 
-from . import langs
+from . import inflight, langs
 
 
 class ArrError(Exception):
@@ -15,8 +15,9 @@ class Arr:
 
     def _req(self, method, path, timeout=None, **kw):
         try:
-            r = requests.request(method, f"{self.base}/api/v3/{path}", headers={"X-Api-Key": self.key},
-                                 timeout=timeout or self.timeout, **kw)
+            with inflight.track(self.kind.capitalize(), f"{method} {path}"):
+                r = requests.request(method, f"{self.base}/api/v3/{path}", headers={"X-Api-Key": self.key},
+                                     timeout=(8, timeout or self.timeout), **kw)
             r.raise_for_status()
             return r.json() if r.content else None
         except requests.RequestException as e:
