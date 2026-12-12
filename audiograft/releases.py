@@ -106,6 +106,23 @@ def apply_probe(view, mi, full=False):
     return v
 
 
+def mismatch(by_name, measured):
+    """What the release NAME claimed and the downloaded FILE really contains, when they differ (short sentences)."""
+    out = []
+    for f, label in (("codec", "video codec"), ("res", "resolution"), ("hdr", "HDR")):
+        a, b = (by_name.get("video") or {}).get(f), (measured.get("video") or {}).get(f)
+        if a and b and a != b:
+            out.append(f"{label}: name says {a}, file has {b}")
+    na = {a.get("cls") for a in by_name.get("audio", []) if a.get("cls")}
+    ma = {a.get("cls") for a in measured.get("audio", []) if a.get("cls")}
+    if na and ma:
+        if na - ma:
+            out.append("audio in the name but not in the file: " + ", ".join(sorted(na - ma)))
+        if ma - na:
+            out.append("audio in the file but not in the name: " + ", ".join(sorted(ma - na)))
+    return out
+
+
 def view_to_tracks(view):
     out = []
     for i, d in enumerate(view.get("audio", [])):

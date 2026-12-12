@@ -26,12 +26,28 @@ class QBit:
         self.s = requests.Session()
         self.logged = False
 
+    def _login(self):
+        try:
+            r = self.s.post(f"{self.base}/api/v2/auth/login", data={"username": self.user, "password": self.pw},
+                            headers={"Referer": self.base, "Origin": self.base}, timeout=30)
+        except requests.RequestException as e:
+            raise QbitError(f"qBittorrent: {e}") from e
+        body = (r.text or "").strip()
+        if body == "Ok.":
+            self.logged = True
+            return
+        if r.status_code == 403 or "banned" in body.lower():
+            raise QbitError("qBittorrent has BANNED Audiograft's address after too many failed logins "
+                            "(restart qBittorrent to lift the ban, or wait about an hour, then test again)")
+        if body == "Fails.":
+            raise QbitError("qBittorrent refused the user name or password")
+        if r.status_code in (401, 404):
+            raise QbitError(f"qBittorrent answered HTTP {r.status_code}: check the address (http://IP:port) and that the Web UI is enabled")
+        raise QbitError(f"qBittorrent login refused (HTTP {r.status_code}: {body[:80] or 'empty answer'})")
+
     def _call(self, method, path, retry=True, **kw):
         if not self.logged and (self.user or self.pw):
-            r = self.s.post(f"{self.base}/api/v2/auth/login", data={"username": self.user, "password": self.pw}, timeout=30)
-            if r.text.strip() != "Ok.":
-                raise QbitError("qBittorrent login refused")
-            self.logged = True
+            self._login()
         try:
             r = self.s.request(method, f"{self.base}/api/v2/{path}", timeout=60, **kw)
         except requests.RequestException as e:

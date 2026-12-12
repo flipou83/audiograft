@@ -38,6 +38,11 @@ def friendly_error(e, url=None):
     return str(e)[:250]
 
 
+def qbit_used(q):
+    """qBittorrent has no on/off switch: it counts as used once its address or login was changed from the default."""
+    return bool(q.get("username") or q.get("password") or (q.get("url") and q["url"].rstrip("/") != "http://qbittorrent:8080"))
+
+
 def create_app(settings=None, db=None, start_worker=True):
     from .config import config_dir
     settings = settings or Settings()
@@ -77,7 +82,10 @@ def create_app(settings=None, db=None, start_worker=True):
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "tools": cache["tools"][1], "mode": settings.get()["mode"]})
+                        "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
+                        "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
+                                   for r in db.recent_logs(8)],
+                        "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}})
 
     @app.get("/api/settings")
     def get_settings():
@@ -268,10 +276,8 @@ def create_app(settings=None, db=None, start_worker=True):
         return jsonify({"path": path, "parent": os.path.dirname(path.rstrip("/")) or "/", "dirs": names,
                         "free_gb": free, "writable": os.access(path, os.W_OK)})
 
-    @app.post("/api/check-paths")
-    def check_paths():
-        """Can this container see the folders that Radarr/Sonarr and the download clients talk about?"""
-        cfg, out = settings.get(), []
+    def paths_report(cfg):
+        out = []
         from .config import map_path
 
         def seen(kind, label, p):
@@ -279,27 +285,35 @@ def create_app(settings=None, db=None, start_worker=True):
             out.append({"what": label, "path": p, "seen_as": q, "ok": os.path.isdir(q)})
         for app_name in ("radarr", "sonarr"):
             c = cfg[app_name]
-            if c["enabled"]:
+            if c.get("enabled"):
                 try:
                     for rf in arrmod.Arr(app_name, c["url"], c["api_key"])._req("GET", "rootfolder"):
                         seen("arr", f"{app_name.capitalize()} root folder", rf["path"])
                 except Exception as e:  # noqa: BLE001
-                    out.append({"what": app_name.capitalize(), "path": "", "ok": False, "error": str(e)})
+                    out.append({"what": app_name.capitalize() + " folders", "path": "", "ok": False, "error": friendly_error(e, c.get("url"))})
         q = cfg["qbittorrent"]
-        if q["enabled"]:
+        if qbit_used(q):
             try:
                 seen("download", "qBittorrent save folder",
                      qbmod.QBit(q["url"], q["username"], q["password"])._call("GET", "app/defaultSavePath").text.strip())
             except Exception as e:  # noqa: BLE001
-                out.append({"what": "qBittorrent", "path": "", "ok": False, "error": str(e)})
+                out.append({"what": "qBittorrent folders", "path": "", "ok": False, "error": friendly_error(e, q.get("url"))})
         sb = cfg["sabnzbd"]
-        if sb["enabled"]:
+        if sb.get("enabled"):
             try:
                 cd = sabmod.SAB(sb["url"], sb["api_key"])._get(mode="get_config", section="misc")["config"]["misc"]["complete_dir"]
                 seen("download", "SABnzbd completed folder", cd)
             except Exception as e:  # noqa: BLE001
-                out.append({"what": "SABnzbd", "path": "", "ok": False, "error": str(e)})
-        return jsonify(out)
+                out.append({"what": "SABnzbd folders", "path": "", "ok": False, "error": friendly_error(e, sb.get("url"))})
+        return out
+
+    @app.post("/api/check-paths")
+    def check_paths():
+        """Can this container see the folders that Radarr/Sonarr and the download clients talk about?"""
+        try:
+            return jsonify(paths_report(settings.get()))
+        except Exception as e:  # noqa: BLE001  never answer with a bare HTTP 500
+            return jsonify([{"what": "Check", "path": "", "ok": False, "error": friendly_error(e)}])
 
     @app.post("/api/scan")
     def scan():
@@ -344,30 +358,58 @@ def create_app(settings=None, db=None, start_worker=True):
         cache["tools"] = (time.time(), tools.versions())
         return jsonify(cache["tools"][1])
 
+    def run_test(svc, sec):
+        if svc in ("radarr", "sonarr"):
+            return arrmod.Arr(svc, sec["url"], sec["api_key"]).status()
+        if svc == "prowlarr":
+            return prowlarrmod.Prowlarr(sec["url"], sec["api_key"]).status()
+        if svc == "qbittorrent":
+            return "qBittorrent " + qbmod.QBit(sec["url"], sec["username"], sec["password"]).version()
+        if svc == "sabnzbd":
+            return "SABnzbd " + sabmod.SAB(sec["url"], sec["api_key"]).version()
+        if svc == "tdarr":
+            r = requests.get(sec["url"].rstrip("/") + "/api/v2/status", timeout=15)
+            r.raise_for_status()
+            return "Tdarr reachable"
+        raise KeyError(svc)
+
     @app.post("/api/test/<svc>")
     def test(svc):
         # test with the values currently typed in the form (merged over the saved ones)
         body = request.get_json(silent=True) or {}
         cfg = settings.get()
         sec = {**cfg.get(svc, {}), **{k: v for k, v in (body or {}).items() if v not in (None, "********")}}
+        if svc not in ("radarr", "sonarr", "prowlarr", "qbittorrent", "sabnzbd", "tdarr"):
+            return jsonify({"ok": False, "message": "unknown service"}), 404
         try:
-            if svc in ("radarr", "sonarr"):
-                msg = arrmod.Arr(svc, sec["url"], sec["api_key"]).status()
-            elif svc == "prowlarr":
-                msg = prowlarrmod.Prowlarr(sec["url"], sec["api_key"]).status()
-            elif svc == "qbittorrent":
-                msg = "qBittorrent " + qbmod.QBit(sec["url"], sec["username"], sec["password"]).version()
-            elif svc == "sabnzbd":
-                msg = "SABnzbd " + sabmod.Sab(sec["url"], sec["api_key"]).version()
-            elif svc == "tdarr":
-                r = requests.get(sec["url"].rstrip("/") + "/api/v2/status", timeout=15)
-                r.raise_for_status()
-                msg = "Tdarr reachable"
-            else:
-                return jsonify({"ok": False, "message": "unknown service"}), 404
-            return jsonify({"ok": True, "message": msg})
+            return jsonify({"ok": True, "message": run_test(svc, sec)})
         except Exception as e:  # noqa: BLE001
             return jsonify({"ok": False, "message": friendly_error(e, sec.get("url"))})
+
+    @app.post("/api/selfcheck")
+    def selfcheck():
+        """Everything that must work for Audiograft to do its job, in one go (used by the Library page)."""
+        cfg, out = settings.get(), []
+        for svc, label in (("radarr", "Radarr"), ("sonarr", "Sonarr"), ("prowlarr", "Prowlarr"), ("qbittorrent", "qBittorrent"),
+                           ("sabnzbd", "SABnzbd"), ("tdarr", "Tdarr")):
+            sec = cfg[svc]
+            on = sec.get("enabled") if "enabled" in sec else qbit_used(sec)
+            if not on:
+                continue
+            try:
+                out.append({"what": label, "ok": True, "message": run_test(svc, sec)})
+            except Exception as e:  # noqa: BLE001
+                out.append({"what": label, "ok": False, "message": friendly_error(e, sec.get("url"))})
+        for r in paths_report(cfg):
+            parts = [r.get("path") or "", r.get("error") or ""]
+            if not r["ok"] and not r.get("error"):
+                parts.append("not visible from Audiograft: mount this folder in the container (same path)")
+            out.append({"what": r["what"], "ok": r["ok"], "message": " - ".join(x for x in parts if x) or "ok"})
+        for name, v in tools.versions().items():
+            out.append({"what": name, "ok": not v.startswith(("missing", "error")), "message": v})
+        if not any(o["what"] in ("Radarr", "Sonarr") for o in out):
+            out.insert(0, {"what": "Radarr / Sonarr", "ok": False, "message": "Neither is enabled: turn one on in Settings"})
+        return jsonify(out)
 
     @app.get("/api/health")
     def health():

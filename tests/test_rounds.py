@@ -76,6 +76,7 @@ class NameCheck(Base):
         self.assertIn("checked_names", [h["event"] for h in self.ctx.db.history("radarr-1")])
 
     def test_upgrade_by_names_goes_to_detail_and_is_recorded(self):
+        self.ctx.settings.update({"search": {"probe_mode": "header"}})   # the detailed look is an opt-in
         it = self.run_item([cand("a", "av1", "truehd_atmos")])
         self.assertEqual(self.calls[:2], [True, False])   # names first, then the detailed look
         ev = [h["event"] for h in self.ctx.db.history("radarr-1")]

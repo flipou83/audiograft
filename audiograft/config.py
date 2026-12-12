@@ -11,7 +11,7 @@ DEFAULTS = {
     # "semi": ask for approval in the web page before a file is replaced; "auto": do everything alone
     "mode": "semi",
     # After a library scan, automatically search for items that miss something you asked for
-    "auto_search": False,
+    "auto_search": True,
     "max_items_per_run": 0,            # 0 = the whole library is processed before the next scan starts
     "scan_interval_minutes": 0,        # 0 = only when you click "Scan"
     "retry_days": 7,                   # (old setting, kept for compatibility)
@@ -64,10 +64,13 @@ DEFAULTS = {
                "grab_via": "auto",                        # auto (Prowlarr's clients if Prowlarr is the source) | prowlarr | direct
                "prowlarr_max_results": 150,
                "max_candidates": 5, "min_seeders": 1, "respect_profile_min_score": True,
-               # probe_mode: "none" = trust release names | "header" = read the first MB of torrents |
-               #             "full" = download every version completely (exact bitrates/tracks, torrents AND Usenet)
+               # probe_mode: "none" = trust release names, exactly like Radarr/Sonarr (default, fast) |
+               #             "header" = read the first MB of torrents |
+               #             "full" = download each version completely and check that it matches its name (thorough, slow)
+               # verify_protocol: which versions "full" downloads to check: "usenet" (fast; falls back to any when
+               #             SABnzbd is not set up) | "any"
                "precheck_names": True,            # first look at release NAMES only; download/read versions only if a gain looks possible
-               "probe_mode": "header", "probe_top_n": 6, "probe_mb": 12, "full_scan_max": 8,
+               "probe_mode": "none", "verify_protocol": "usenet", "probe_top_n": 6, "probe_mb": 12, "full_scan_max": 8,
                # arr = follow the Radarr/Sonarr delay profile; or usenet_first | torrent_first | usenet_only | torrent_only
                "protocol_priority": "arr"},
     "checks": {"duration_tolerance_s": 15, "sync_tolerance_ms": 60, "max_shift_s": 60,
@@ -122,6 +125,12 @@ class Settings:
             try:
                 with open(self.path, encoding="utf-8") as f:
                     self.data = _merge(DEFAULTS, json.load(f))
+                if (self.data["search"].get("_defaults_v") or 0) < 2:      # v2: release names are the default way to judge versions
+                    self.data["search"]["probe_mode"] = "none"
+                    self.data["search"]["_defaults_v"] = 2
+                if (self.data["search"].get("_defaults_v") or 0) < 3:       # v3: searching one file after the other is on by default
+                    self.data["auto_search"] = True
+                    self.data["search"]["_defaults_v"] = 3
             except (OSError, ValueError):
                 pass
 

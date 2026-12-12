@@ -35,6 +35,7 @@ class Ctx:
         self._parsed = {}
         self.rel_cache = {}    # item key -> indexer results, so a name check and the detailed check search only once
         self.backups = {}      # item key -> backup file made by the last replacement
+        self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
 
     def cfg(self):
         return self.settings.get()
@@ -102,27 +103,46 @@ def effective_prefs(ctx, item):
 
 # ================================================================== scan
 def scan(ctx):
+    try:
+        _scan(ctx)
+    finally:
+        if ctx.scan_info.get("running"):
+            ctx.scan_info.update(running=False, finished=time.time(), phase="done", title="")
+
+
+def _scan(ctx):
     cfg = ctx.cfg()
     n = 0
-    for kind in ("radarr", "sonarr"):
-        if not cfg[kind]["enabled"]:
-            continue
+    info = ctx.scan_info = {"running": True, "started": time.time(), "finished": None, "app": "", "phase": "",
+                            "done": 0, "total": None, "title": "", "errors": [], "counts": {}}
+    enabled = [k for k in ("radarr", "sonarr") if cfg[k]["enabled"]]
+    if not enabled:
+        info["errors"].append("Neither Radarr nor Sonarr is enabled: turn one on in Settings")
+    for kind in enabled:
         ctx.log(None, f"Scanning {kind}...")
+        info.update(app=kind, phase="asking", done=0, total=None, title="")
+        meta, seen = {}, set()
         try:
-            items = list(ctx.arr(kind).items())
-        except arrmod.ArrError as e:
+            for it in ctx.arr(kind).items(meta):
+                info["phase"], info["total"], info["title"] = "analysing", meta.get("total"), it["title"]
+                seen.add(it["key"])
+                try:
+                    n += _register(ctx, cfg, it)
+                except Exception as e:  # noqa: BLE001
+                    ctx.log(it["key"], f"analysis failed: {e}", "error")
+                info["done"] += 1
+        except Exception as e:  # noqa: BLE001
             ctx.log(None, str(e), "error")
+            info["errors"].append(str(e))
             continue
-        for it in items:
-            try:
-                n += _register(ctx, cfg, it)
-            except Exception as e:  # noqa: BLE001
-                ctx.log(it["key"], f"analysis failed: {e}", "error")
-        if items:
-            seen = {it["key"] for it in items}
+        info["counts"][kind] = len(seen)
+        if seen:
             for old in ctx.db.list_items():
                 if old["app"] == kind and old["key"] not in seen and old["status"] not in ("queued", "running", "awaiting_approval"):
                     ctx.db.delete_item(old["key"])
+        elif not info["errors"]:
+            info["errors"].append(f"{kind.capitalize()} answered but has no files on disk")
+    info.update(running=False, finished=time.time(), phase="done", title="")
     ctx.log(None, f"Scan finished ({n} files analysed)")
 
 
@@ -390,7 +410,9 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
     def quick(v):
         return prefs.score(P, orig, v[2]["video"], releases.view_to_tracks(v[2]), strict=False)[1] + (v[0].get("customFormatScore") or 0) / 1000
     keep.sort(key=quick, reverse=True)
-    mode = "none" if names_only else S.get("probe_mode", "header")
+    mode = "none" if names_only else S.get("probe_mode", "none")
+    verify_usenet = (S.get("verify_protocol", "usenet") == "usenet"
+                     and bool(cfg["sabnzbd"]["enabled"] and cfg["sabnzbd"]["url"] and cfg["sabnzbd"]["api_key"]))
     if mode != "none":
         limit = S["full_scan_max"] if mode == "full" else S["probe_top_n"]
         level = 2 if mode == "full" else 1
@@ -400,6 +422,8 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
                 break
             if (row.get("probed") or 0) >= level or (mode == "header" and r.get("protocol") != "torrent"):
                 continue
+            if mode == "full" and verify_usenet and r.get("protocol") != "usenet":
+                continue                  # torrents are judged by name; only the (fast) Usenet versions are downloaded to check
             if mode == "full" and cfg["download"]["cache_max_gb"] and cache_gb(ctx, key) >= cfg["download"]["cache_max_gb"]:
                 ctx.log(key, f"Kept-versions limit reached ({cfg['download']['cache_max_gb']} GB): not measuring more versions", "warning")
                 break
@@ -409,6 +433,12 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
                     nv = scan_release_full(ctx, key, item, row, r)
                 else:
                     nv = probe_release(ctx, key, item, row, cur.duration)
+                if mode == "full":
+                    mm = releases.mismatch(view, nv)
+                    if mm:
+                        nv["mismatch"] = mm
+                        ctx.log(key, f"  the name of '{r['title'][:50]}' does not match its content ({'; '.join(mm)}): "
+                                     "the real content is used", "warning")
                 ctx.db.set_release_info(key, r["guid"], nv, probed=level)
                 keep[i] = (r, row, nv)
                 ctx.log(key, f"  {r['title'][:70]}: {nv['video']['codec']} {nv['video'].get('res')} {nv['video'].get('hdr')} "
@@ -460,7 +490,10 @@ def available_summary(cur_src, plan, cands, n_releases):
         gains.append({"k": "score", "t": f"score {sc0} -> {sc}"})
     return {"text": "; ".join(g["t"] for g in gains) or "a better combination of tracks", "gains": gains,
             "releases": n_releases, "ts": time.time(), "to_title": V.get("title"),
-            "to_video": {k: nv.get(k) for k in ("codec", "res", "hdr", "edition")},
+            "to_video": {k: nv.get(k) for k in ("codec", "res", "hdr", "edition", "kbps")},
+            "to_audio": [{"lang": a.get("lang"), "cls": a["cls"], "channels": a.get("channels"), "bitrate": a.get("bitrate"),
+                          "new": (a.get("lang"), a["cls"]) not in have} for a in plan.get("final_audio", [])],
+            "est_size_gb": plan.get("est_size_gb"), "n_found": n_releases,
             "score_new": plan["score_new"], "score_cur": plan["score_cur"],
             "arr_score": sc, "arr_score_cur": sc0}
 
@@ -508,7 +541,7 @@ def process_item(ctx, key):
                 db.update_item(key, available=json.dumps(av))
                 db.add_history(key, "upgrade_possible", f"{av['text']} (from names; {n_rel} versions seen)")
                 ctx.log(key, "By the names, an upgrade looks possible (" + av["text"] + "): looking at the versions in detail")
-                if cfg["search"].get("probe_mode", "header") != "none":
+                if cfg["search"].get("probe_mode", "none") != "none":
                     cands = candidates_for(ctx, key, item, cur, orig, failed, real)
             elif loop == 0:
                 cands = candidates_for(ctx, key, item, cur, orig, failed, real)

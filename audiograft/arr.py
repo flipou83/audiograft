@@ -27,19 +27,31 @@ class Arr:
         return f"{s.get('appName', self.kind)} {s.get('version', '')}"
 
     # ----------------------------------------------------------- items
-    def items(self):
-        """Yield one dict per media file: key, title, path, ids, original language, quality profile."""
+    def items(self, meta=None):
+        """Yield one dict per media file: key, title, path, ids, original language, quality profile.
+        `meta` (a dict) receives {"total": N} when the number is known up front."""
+        meta = meta if meta is not None else {}
         if self.kind == "radarr":
-            for m in self._req("GET", "movie", timeout=180):
+            movies = self._req("GET", "movie", timeout=180)
+            meta["total"] = sum(1 for m in movies if m.get("hasFile") and m.get("movieFile"))
+            for m in movies:
                 f = m.get("movieFile")
                 if not m.get("hasFile") or not f:
                     continue
+                if "customFormatScore" not in f:          # not given by the list: ask for the file itself
+                    try:
+                        one = self._req("GET", "moviefile", params={"movieId": m["id"]}) or []
+                        f = {**f, **(one[0] if one else {})}
+                    except ArrError:
+                        pass
                 yield {"key": f"radarr-{m['id']}", "app": "radarr", "arr_id": m["id"], "search_id": m["id"],
                        "title": f"{m['title']} ({m.get('year', '')})", "path": f["path"], "size": f.get("size"),
                        "orig_lang": langs.norm((m.get("originalLanguage") or {}).get("name")),
                        "profile_id": m.get("qualityProfileId"), "arr_score": f.get("customFormatScore")}
         else:
-            for s in self._req("GET", "series", timeout=180):
+            all_series = self._req("GET", "series", timeout=180)
+            meta["total"] = sum((x.get("statistics") or {}).get("episodeFileCount") or 0 for x in all_series)
+            for s in all_series:
                 if not (s.get("statistics") or {}).get("episodeFileCount"):
                     continue
                 files = {f["id"]: f for f in self._req("GET", "episodefile", params={"seriesId": s["id"]})}

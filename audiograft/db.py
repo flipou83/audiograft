@@ -107,6 +107,9 @@ class DB:
             rows = self.q("SELECT * FROM logs WHERE id>? ORDER BY id DESC LIMIT ?", (after, limit))
         return list(reversed(rows))
 
+    def recent_logs(self, n=8):
+        return list(reversed(self.q("SELECT * FROM logs WHERE item_key IS NULL OR item_key='' ORDER BY id DESC LIMIT ?", (n,))))
+
     # ---- releases (the "release database")
     def save_release(self, item_key, rel):
         now = time.time()

@@ -98,6 +98,10 @@ class Worker:
         for i in todo:
             self.submit("process", i["key"])
 
+    def idle(self):
+        with self.lock:
+            return not self.current and not self.queued
+
     def busy_with_round(self):
         with self.lock:
             return (self.current and self.current[0] in ("process", "finalize")) or any(
@@ -105,7 +109,7 @@ class Worker:
 
     def _scheduler(self):
         while True:
-            time.sleep(30)
+            time.sleep(10)
             try:
                 cfg = self.ctx.cfg()
                 now = time.time()
@@ -113,6 +117,12 @@ class Worker:
                 if iv and now - self.last_scan > iv * 60 and not self.busy_with_round():
                     self.last_scan = now
                     self.submit("scan")
+                if cfg["auto_search"] and not self.paused and self.idle():
+                    due = self.due_items()                       # keep going: one file at a time, oldest check first
+                    if due:
+                        self.cycle_total = max(self.cycle_total, 1)
+                        self.ctx.log(None, f"Automatic search: next file is {due[0]['title']} ({len(due)} left to check)")
+                        self.submit("process", due[0]["key"])
                 if cfg["tools"]["auto_update"] and now - self.last_tools > 86400:
                     self.last_tools = now
                     self.submit("tools")

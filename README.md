@@ -100,7 +100,7 @@ file you already own) and applies it only if it is a real improvement.
 - **No repeated work:** a file already checked is not looked at again before *N days* (setting, 30 by default), because new versions appear online over time. A file that is changed from outside (for example upgraded by Radarr) is looked at again. A file that Audiograft just modified counts as checked.
 - **One full round:** after a scan, every file that is due is queued (setting "Files handled per round", 0 = the whole library). A new scheduled scan does not start until the round is finished.
 - **Failed downloads:** a version that cannot be downloaded is ignored from now on: it is never proposed again for that file, does not count as an available version and is hidden from the list. The file itself is *not* ignored: it is simply checked again with the other versions.
-- Automatic rounds need "Search automatically after each scan" to be ticked in the settings.
+- Audiograft keeps working by itself: when nothing is running it takes the next file that was never checked (or not checked for a while), one at a time. Untick "Search automatically" in the settings to stop that. The Library page shows what is running right now.
 
 ## Cuts of the film (theatrical, extended, director's cut...)
 
@@ -110,15 +110,17 @@ Which cut is best is decided by **Radarr's own score**, not by a list of yours: 
 
 ## Knowing what each release really contains
 
-Release names are often wrong or incomplete, so Settings > Downloads offers three levels:
+Release names are often wrong or incomplete, so Settings > Downloads (*How to judge each version*) offers three levels:
 
-1. **Names only** - fast, approximate.
+1. **Release names only (default)** - exactly like Radarr/Sonarr: the score comes from the name of each version (Radarr/Sonarr are asked to rate it). Nothing is downloaded, so it is fast.
 2. **Quick look** - downloads only the first MB of torrents and reads the header (codecs, channels, languages, Dolby Vision, estimated bitrate). Usenet cannot do this.
-3. **Exact** - downloads every candidate version completely, one after another, measures it (real bitrate, Atmos/DTS:X, HDR10+, Dolby Vision), stores the result in the release database and deletes the file. Each version is measured only once. Best precision; uses bandwidth and temporary disk space.
+3. **Thorough** - downloads the versions that look best and **checks that the file really matches its name**: real bitrate, Atmos/DTS:X, HDR10+, Dolby Vision, languages. When the name lies (for example it says Atmos but the file has none), the log says so and the **real content is used**: the plan, the new file name and the predicted Radarr/Sonarr score are all based on what the file contains. The result is stored in the release database and each version is checked only once.
+
+*Thorough: which versions are downloaded* is **Usenet only** by default: Usenet is much faster than torrents, so only Usenet versions are checked (torrents stay judged by name). Choose *Usenet and torrents* to check both. Settings > Downloads > *Download priority* also lets you prefer or force one protocol (Usenet first, Torrent first, Usenet only, Torrent only, or the same as Radarr/Sonarr).
 
 ## Keeping downloaded versions, ranking, and your Radarr/Sonarr profile
 
-* **Full scans keep the file.** When "probe mode" is *full*, every version is downloaded completely and measured
+* **Full scans keep the file.** When the judging level is *Thorough*, every version is downloaded completely and measured
   (real bytes per stream, so exact bitrates). The file stays on disk while that title is being worked on, so assembling
   needs no second download. Unused versions are deleted at the end unless you tick *keep unused versions*;
   an optional size cap stops further scans when reached.

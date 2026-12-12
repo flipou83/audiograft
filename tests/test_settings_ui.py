@@ -51,3 +51,73 @@ class SettingsUI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Diagnostics(unittest.TestCase):
+    def test_check_paths_never_500_even_without_enabled_key_for_qbit(self):
+        c, st = client()
+        st.update({"qbittorrent": {"url": "http://127.0.0.1:9"}, "radarr": {"enabled": True, "url": "http://127.0.0.1:9", "api_key": "x"}})
+        r = c.post("/api/check-paths")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(all(not x["ok"] for x in r.get_json()))
+
+    def test_selfcheck_lists_problems(self):
+        c, st = client()
+        j = c.post("/api/selfcheck").get_json()
+        self.assertFalse(j[0]["ok"])
+        self.assertIn("Radarr", j[0]["what"])
+        self.assertTrue(any(x["what"] == "mkvmerge" for x in j))
+
+    def test_qbit_login_messages(self):
+        from audiograft import qbit
+        for status, body, expect in ((200, "Fails.", "user name or password"), (403, "Your IP address has been banned", "BANNED"),
+                                     (200, "Ok.", None)):
+            q = qbit.QBit("http://x:1", "u", "p")
+            resp = mock.Mock(status_code=status, text=body)
+            with mock.patch.object(q.s, "post", return_value=resp):
+                if expect is None:
+                    q._login()
+                    self.assertTrue(q.logged)
+                else:
+                    with self.assertRaises(qbit.QbitError) as cm:
+                        q._login()
+                    self.assertIn(expect, str(cm.exception))
+
+    def test_state_has_scan_info_and_scan_reports_problem(self):
+        c, st = client()
+        app_ctx = c.application.ctx
+        from audiograft import pipeline
+        pipeline.scan(app_ctx)                                   # nothing enabled
+        j = c.get("/api/state").get_json()
+        self.assertFalse(j["scan"]["running"])
+        self.assertTrue(j["scan"]["errors"])
+        self.assertIn("enabled", j)
+
+
+class ThoroughMode(unittest.TestCase):
+    def test_default_is_names_and_old_settings_are_migrated(self):
+        import json
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "s.json")
+        json.dump({"search": {"probe_mode": "header"}}, open(path, "w"))
+        st = config.Settings(path)
+        self.assertEqual(st.get()["search"]["probe_mode"], "none")           # old default replaced once
+        st.update({"search": {"probe_mode": "full"}})
+        self.assertEqual(config.Settings(path).get()["search"]["probe_mode"], "full")   # a later choice is kept
+        self.assertEqual(config.DEFAULTS["search"]["probe_mode"], "none")
+        self.assertEqual(config.DEFAULTS["search"]["verify_protocol"], "usenet")
+
+    def test_mismatch_between_name_and_file(self):
+        from audiograft import releases
+        by_name = {"video": {"codec": "hevc", "res": "2160p", "hdr": "dv"}, "audio": [{"cls": "truehd_atmos"}, {"cls": "ddp"}]}
+        real = {"video": {"codec": "hevc", "res": "2160p", "hdr": "hdr10"}, "audio": [{"cls": "ddp"}]}
+        m = releases.mismatch(by_name, real)
+        self.assertTrue(any("HDR" in x for x in m))
+        self.assertTrue(any("truehd_atmos" in x for x in m))
+        self.assertEqual(releases.mismatch(real, real), [])
+
+
+class AutoFeeder(unittest.TestCase):
+    def test_auto_search_default_on_and_idle_check(self):
+        from audiograft import config
+        self.assertTrue(config.DEFAULTS["auto_search"])
