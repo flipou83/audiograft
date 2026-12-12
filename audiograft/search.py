@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import statistics
+import threading
 import time
 import traceback
 
@@ -177,22 +178,62 @@ def prowlarr_search_all(ctx, key, q, tv):
     return out
 
 
-def prowlarr_releases(ctx, key, item, a):
-    """Search through Prowlarr, then ask Radarr/Sonarr to read every result: keep only those that are THIS movie or
-    episode, and take their custom-format score and languages from Radarr/Sonarr. Every step is timed and shown."""
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    cfg = ctx.cfg()
-    q = search_query(item)
-    name = item["app"].capitalize()
-    ctx.log(key, f"Asking Prowlarr (all indexers) for: {q}")
+SEASON_TTL = 2 * 3600
+
+
+def season_query(item):
+    """'Show S02' for an episode 'Show S02E05': one search for the whole season instead of one per episode."""
+    t = re.sub(r"\s+S\d+E\d+\s*$", "", item["title"]).strip()
+    return f"{search_query({'title': t})} S{int(item['season']):02d}"
+
+
+def _search_found(ctx, key, item, q, tv):
     t0 = time.time()
-    found = prowlarr_search_all(ctx, key, q, item["app"] == "sonarr")
+    ctx.log(key, f"Asking Prowlarr (all indexers) for: {q}")
+    found = prowlarr_search_all(ctx, key, q, tv)
     ctx.stage(key, "prowlarr", None, "done", f"{len(found)} results in {time.time() - t0:.1f} s")
     ctx.log(key, f"Prowlarr returned {len(found)} results in {time.time() - t0:.1f} s")
-    cap = cfg["search"].get("prowlarr_max_results", 1000)
+    cap = ctx.cfg()["search"].get("prowlarr_max_results", 1000)
     if cap and len(found) > cap:
         ctx.log(key, f"Only the first {cap} of {len(found)} results are read (setting 'Results read per search')")
         found = found[:cap]
+    return found
+
+
+def prowlarr_releases(ctx, key, item, a, whole_season=None):
+    """Search through Prowlarr, then ask Radarr/Sonarr to read every result: keep only those that are THIS movie or
+    episode, and take their custom-format score and languages from Radarr/Sonarr. Every step is timed and shown.
+    TV: ONE search covers the whole season (kept for 2 hours): the other episodes of the season reuse it, and an episode
+    that finds nothing in it gets its own search."""
+    cfg = ctx.cfg()
+    if whole_season is None:
+        whole_season = item["app"] == "sonarr" and item.get("season") is not None and cfg["search"].get("season_search", True)
+    out = _match_results(ctx, key, item, a, _season_results(ctx, key, item) if whole_season else None)
+    if whole_season and not out:
+        ctx.log(key, "Nothing for this episode in the season search: searching this episode alone")
+        out = _match_results(ctx, key, item, a, None)
+    return out
+
+
+def _season_results(ctx, key, item):
+    sk = (item.get("series_id"), item.get("season"))
+    with ctx.season_locks.setdefault(sk, threading.Lock()):      # two episodes of one season never search at once
+        hit = ctx.season_cache.get(sk)
+        if hit and time.time() - hit[0] < SEASON_TTL:
+            ctx.log(key, f"Season search already done {int((time.time() - hit[0]) / 60)} min ago: reusing its {len(hit[1])} results")
+            ctx.stage(key, "prowlarr", "1. Prowlarr: season search already done", "done", f"{len(hit[1])} results reused")
+            return hit[1]
+        found = _search_found(ctx, key, item, season_query(item), True)
+        ctx.season_cache[sk] = (time.time(), found)
+        return found
+
+
+def _match_results(ctx, key, item, a, found):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    cfg = ctx.cfg()
+    name = item["app"].capitalize()
+    if found is None:
+        found = _search_found(ctx, key, item, search_query(item), item["app"] == "sonarr")
     t1, total, done = time.time(), len(found), 0
     infos = {}
     ctx.stage(key, "read", f"2. {name}: reading each result (score, language)", "run", f"0/{total}", 0)
@@ -214,6 +255,7 @@ def prowlarr_releases(ctx, key, item, a):
         info = infos.get(i)
         if not info or not a.is_same_item(info, item):
             continue
+        r = dict(r)                                  # a season's results are shared by its episodes: never modify the shared copy
         r["prowlarr"] = True
         r["customFormatScore"] = info["score"] or 0
         r["customFormats"] = [{"name": n} for n in info["formats"]]

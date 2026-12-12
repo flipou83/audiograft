@@ -41,8 +41,10 @@ class Ctx:
         self.settings, self.db = settings, db
         self.progress_hook = None
         self._profiles = {}
-        self._parsed = BoundedDict(3000)      # release name -> how Radarr/Sonarr read it (was unbounded: memory leak)
+        self._parsed = BoundedDict(20000)      # release name -> how Radarr/Sonarr read it (was unbounded: memory leak)
         self.rel_cache = BoundedDict(6)    # item key -> indexer results, so a name check and the detailed check search only once
+        self.season_cache = BoundedDict(8)      # (series, season) -> (time, results of ONE search for the whole season)
+        self.season_locks = {}
         self.backups = {}      # item key -> backup file made by the last replacement
         self.preflight = {"state": "pending", "checks": []}      # start-up checks (see preflight.py)
         self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)

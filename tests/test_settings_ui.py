@@ -226,3 +226,39 @@ class ParallelScan(unittest.TestCase):
         pipeline._scan(c)
         self.assertTrue(both.is_set())
         self.assertEqual(set(c.scan_info["apps"]), {"radarr", "sonarr"})
+
+
+class SeasonSearch(unittest.TestCase):
+    def test_one_search_for_a_whole_season_and_clustered_order(self):
+        from audiograft import search, context
+        from audiograft.worker import Worker
+        eps = [{"app": "sonarr", "series_id": 1, "season": 1, "key": f"a{i}"} for i in range(3)]
+        mov = {"app": "radarr", "key": "m"}
+        other = {"app": "sonarr", "series_id": 2, "season": 1, "key": "b"}
+        order = [e["key"] for e in Worker._cluster_seasons([eps[0], mov, other, eps[1], eps[2]])]
+        self.assertEqual(order, ["a0", "a1", "a2", "m", "b"])
+
+        calls = []
+        class Ctx:
+            season_cache, season_locks = context.BoundedDict(8), {}
+            _parsed = {}
+            def cfg(self): return {"search": {"season_search": True, "prowlarr_max_results": 1000}}
+            def log(self, *a, **k): pass
+            def stage(self, *a, **k): pass
+            def parse(self, app, title):
+                return {"score": 5, "formats": [], "languages": [], "match": {"series": 1, "episodes": [1, 2, 3]}}
+        class A:
+            def is_same_item(self, info, item): return item["search_id"] in info["match"]["episodes"]
+        c = Ctx()
+        def fake(ctx, key, item, q, tv):
+            calls.append(q); return [{"title": "Show.S01.1080p", "guid": "g"}]
+        orig = search._search_found
+        search._search_found = fake
+        try:
+            for n in (1, 2, 3):
+                it = {"app": "sonarr", "series_id": 1, "season": 1, "title": "Show S01E0%d" % n, "search_id": n}
+                out = search.prowlarr_releases(c, "k%d" % n, it, A())
+                self.assertEqual(len(out), 1)
+        finally:
+            search._search_found = orig
+        self.assertEqual(calls, ["Show S01"])

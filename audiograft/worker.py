@@ -116,7 +116,26 @@ class Worker:
         recheck = now - cfg.get("recheck_days", 30) * 86400
         todo = self.ctx.db.due_items(recheck)
         todo.sort(key=lambda i: (self._order_key(cfg.get("search_order", "oldest"), i), i["checked"] or 0))
-        return todo
+        return self._cluster_seasons(todo)
+
+    @staticmethod
+    def _cluster_seasons(todo):
+        """Keep the chosen order, but once an episode is picked its season-mates follow right after it: they share
+        ONE Prowlarr search for the season (see search.prowlarr_releases)."""
+        seasons, first = {}, []
+        for i in todo:
+            k = (i.get("series_id"), i.get("season")) if i.get("app") == "sonarr" and i.get("season") is not None else None
+            if k is None:
+                first.append((None, i))
+            elif k not in seasons:
+                seasons[k] = [i]
+                first.append((k, None))
+            else:
+                seasons[k].append(i)
+        out = []
+        for k, i in first:
+            out.extend(seasons[k] if k else [i])
+        return out
 
     @staticmethod
     def _order_key(mode, i):

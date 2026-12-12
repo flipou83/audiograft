@@ -229,6 +229,11 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
     cur_ed = current["video"]["edition"]
     reqs = wishes(prefs)
     cur_ok, cur_score, _ = score(prefs, orig, current["video"], current["tracks"], strict=False)
+    if strict and not score(prefs, orig, current["video"], current["tracks"], strict=True)[0]:
+        # The file you have already misses a REQUIRED thing (e.g. no lossless track). Demanding that every new version
+        # fixes it would block every other improvement (a better video codec, a better score). So a version only has to
+        # keep everything the current file satisfies (checked below) and improve the total; it cannot be worse.
+        strict = False
     keeps = implicit_keeps(prefs, orig, current)
     cur_sat = [r for r in reqs + keeps if any(media.satisfies(t, r, orig) for t in current["tracks"])]
     sources = [current] + candidates

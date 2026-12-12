@@ -172,7 +172,7 @@ function stagesHTML(i){const now=ST.now||Date.now()/1000;return (i.stages||[]).m
 function proposedHTML(i){const g=grpOf(i.status),a=i.available;
  if((g=='approve'||g=='improve')&&a)return foundHTML(i);
  if(g=='improve')return wantedHTML(i);
- if(i.status=='up_to_date')return `<div class="ok">✓ ${L('Nothing better found online')}</div>`;
+ if(i.status=='up_to_date')return `<div class="ok">✓ ${L('Nothing better found online')}</div>${i.note?`<div class="mut" style="font-size:12px">${esc(LM(i.note))}</div>`:''}`;
  if(i.status=='satisfied')return `<div class="ok">✓ ${L('Already matches your preferences')}</div>`;
  if(i.status=='done')return `<div class="ok">✓ ${L('Improved by Audiograft')}</div>`;
  if(g=='busy')return (i.stages&&i.stages.length?stagesHTML(i):'')+`<div><span class="sp"></span> ${esc(L(i.step||'Working...'))}</div>${i.status=='running'&&!(i.stages&&i.stages.length)?`<div class="bar"><i style="width:${i.progress||0}%"></i></div>`:''}`;

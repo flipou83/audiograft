@@ -111,7 +111,17 @@ class Planner(unittest.TestCase):
         junk = src("D", "release", {"codec": "h264", "res": "2160p", "hdr": "hdr10"}, [("eng", "ac3", 6)])
         plan, why = prefs.plan(p, "eng", self.cur, [junk])
         self.assertIsNone(plan)
-        self.assertIn("required", why)
+        self.assertIn("improvement", why)       # the file already misses the required track: nothing better to offer
+
+    def test_better_video_allowed_when_current_already_misses_a_required_track(self):
+        p = prefs_cfg()
+        p["video"]["codec_order"] = ["av1", "hevc", "h264"]
+        p["audio"]["requirements"] = [{"language": "eng", "feature": "lossless", "level": "required"}]
+        cur = src("existing", "existing", {"codec": "h264", "res": "1080p", "hdr": "sdr"}, [("eng", "aac", 2)])
+        hevc = src("H", "release", {"codec": "hevc", "res": "1080p", "hdr": "sdr"}, [("eng", "ac3", 6)])
+        plan, why = prefs.plan(p, "eng", cur, [hevc])
+        self.assertIsNotNone(plan, why)
+        self.assertEqual(plan["video_source"], "H")
 
     def test_never_lose_what_the_file_already_has(self):
         cur = src("existing", "existing", {"codec": "h264", "res": "2160p", "hdr": "hdr10"}, [("eng", "truehd_atmos", 8)])
