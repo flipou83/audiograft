@@ -63,7 +63,8 @@ DEFAULTS = {
     "prowlarr": {"enabled": False, "url": "", "api_key": ""},
     "search": {"source": "auto",                          # auto (Prowlarr if enabled, else Radarr/Sonarr) | prowlarr | arr
                "grab_via": "auto",                        # auto (Prowlarr's clients if Prowlarr is the source) | prowlarr | direct
-               "prowlarr_max_results": 150,
+               "prowlarr_max_results": 1000,            # results read per search (0 = all)
+               "indexer_timeout": 40,                   # seconds an indexer may take before it is skipped
                "max_candidates": 5, "min_seeders": 1, "respect_profile_min_score": True,
                # probe_mode: "none" = trust release names, exactly like Radarr/Sonarr (default, fast) |
                #             "header" = read the first MB of torrents |
@@ -132,6 +133,10 @@ class Settings:
                 if (self.data["search"].get("_defaults_v") or 0) < 3:       # v3: searching one file after the other is on by default
                     self.data["auto_search"] = True
                     self.data["search"]["_defaults_v"] = 3
+                if self.data["search"]["_defaults_v"] < 4:            # v4: results read per search 150 -> 1000
+                    if self.data["search"].get("prowlarr_max_results") == 150:
+                        self.data["search"]["prowlarr_max_results"] = 1000
+                    self.data["search"]["_defaults_v"] = 4
             except (OSError, ValueError):
                 pass
 

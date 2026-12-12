@@ -37,6 +37,15 @@ class Prowlarr:
                   "limit": limit}
         return self._req("GET", "search", params=params, timeout=100) or []
 
+    def indexers(self):
+        """Enabled indexers: [{'id', 'name'}]"""
+        return [{"id": i["id"], "name": i.get("name", str(i["id"]))} for i in (self._req("GET", "indexer") or []) if i.get("enable", True)]
+
+    def search_one(self, indexer_id, query, tv=False, limit=200, timeout=40):
+        params = {"query": query, "type": "search", "indexerIds": indexer_id, "categories": [TV_CATS if tv else MOVIE_CATS],
+                  "limit": limit}
+        return self._req("GET", "search", params=params, timeout=timeout) or []
+
     def grab(self, rel):
         """Ask Prowlarr to send this release to ITS download client (the one you configured in Prowlarr)."""
         if rel.get("guid") is None or rel.get("indexerId") is None:

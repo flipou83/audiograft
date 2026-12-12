@@ -137,3 +137,27 @@ class Bulk(unittest.TestCase):
         r = app.test_client().post("/api/bulk", json={"action": "nonsense"})
         self.assertEqual(r.status_code, 400)
         self.assertEqual(config.DEFAULTS["concurrency"], 1)
+
+
+class IndexerSearch(unittest.TestCase):
+    def test_each_indexer_asked_and_slow_one_skipped(self):
+        from audiograft import pipeline
+
+        class PR:
+            def indexers(self): return [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]
+            def search_one(self, i, q, tv=False, timeout=40):
+                if i == 2:
+                    raise RuntimeError("timeout")
+                return [{"title": "x"}, {"title": "y"}]
+
+        class Ctx:
+            def __init__(s): s.stages, s.logs = {}, []
+            def cfg(s): return {"search": {"indexer_timeout": 5}}
+            def prowlarr(s): return PR()
+            def log(s, k, m, level="info"): s.logs.append(m)
+            stage = pipeline.Ctx.stage
+        c = Ctx()
+        out = pipeline.prowlarr_search_all(c, "k", "q", False)
+        self.assertEqual(len(out), 2)
+        self.assertTrue(any("Skipped" in m for m in c.logs))
+        self.assertIn("2/2", c.stages["k"][0]["detail"])

@@ -79,10 +79,12 @@ def create_app(settings=None, db=None, start_worker=True):
             i["current"] = json.loads(i["current"]) if i.get("current") else None
             i["plan"] = json.loads(i["plan"]) if i.get("plan") else None
             i["available"] = json.loads(i["available"]) if i.get("available") else None
+            if i["status"] in ("running", "queued") and ctx.stages.get(i["key"]):
+                i["stages"] = ctx.stages[i["key"]]
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
+                        "now": time.time(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": ctx.scan_info,
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
                         "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}})
@@ -362,17 +364,22 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/bulk")
     def bulk():
-        """Search every file that can be improved, or approve every waiting replacement (optionally one app only)."""
+        """One click for many files: search every improvable file, approve every waiting replacement, retry every problem,
+        or check everything again (optionally one app only)."""
         b = request.get_json(silent=True) or {}
         action, only = b.get("action"), b.get("app")
-        status, kind = {"search": ("wanted", "process"), "approve": ("awaiting_approval", "finalize")}.get(action, (None, None))
-        if not status:
+        table = {"search": (("wanted",), "process"), "approve": (("awaiting_approval",), "finalize"),
+                 "retry": (("no_source", "failed", "skipped"), "process"),
+                 "recheck": (("satisfied", "up_to_date", "done"), "process")}
+        if action not in table:
             return jsonify({"error": "unknown action"}), 400
+        statuses, kind = table[action]
         n = 0
         for it in db.list_items():
-            if it["status"] != status or (only and it["app"] != only):
+            if it["status"] not in statuses or (only and it["app"] != only):
                 continue
-            if action == "search":
+            if kind == "process":
+                db.clear_attempts(it["key"])
                 db.add_history(it["key"], "manual_search", "started by you (all)")
             n += bool(worker.submit(kind, it["key"]))
         return jsonify({"queued": n})
@@ -419,6 +426,37 @@ def create_app(settings=None, db=None, start_worker=True):
             r.raise_for_status()
             return "Tdarr reachable"
         raise KeyError(svc)
+
+    @app.post("/api/test-search")
+    def test_search():
+        """A real, timed search through the whole chain: Prowlarr -> indexers -> Radarr/Sonarr reading a result."""
+        cfg = settings.get()
+        steps = []
+
+        def stage(name, fn):
+            t = time.time()
+            try:
+                out = fn()
+                steps.append({"ok": True, "what": name, "seconds": round(time.time() - t, 1), "message": out})
+                return True
+            except Exception as e:  # noqa: BLE001
+                steps.append({"ok": False, "what": name, "seconds": round(time.time() - t, 1), "message": friendly_error(e)})
+                return False
+        box = {}
+        pr = prowlarrmod.Prowlarr(cfg["prowlarr"]["url"], cfg["prowlarr"]["api_key"])
+
+        def search():
+            box["r"] = pr._req("GET", "search", params={"query": "The Matrix 1999", "type": "search", "indexerIds": -1,
+                                                       "categories": [prowlarrmod.MOVIE_CATS], "limit": 50}, timeout=45) or []
+            names = {}
+            for x in box["r"]:
+                names[x.get("indexer", "?")] = names.get(x.get("indexer", "?"), 0) + 1
+            return f"{len(box['r'])} results from " + (", ".join(f"{k} ({v})" for k, v in sorted(names.items())) or "no indexer")
+        if stage("Prowlarr searches all indexers (limit 45 s)", search) and box["r"]:
+            arr_cfg = cfg["radarr"]
+            ar = arrmod.Arr("radarr", arr_cfg["url"], arr_cfg["api_key"])
+            stage("Radarr reads one result name", lambda: f"score {ar.parse(box['r'][0].get('title') or '').get('score')}")
+        return jsonify({"ok": all(x["ok"] for x in steps), "steps": steps})
 
     @app.post("/api/test/<svc>")
     def test(svc):

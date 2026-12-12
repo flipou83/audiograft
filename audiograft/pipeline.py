@@ -35,6 +35,7 @@ class Ctx:
         self._parsed = {}
         self.rel_cache = {}    # item key -> indexer results, so a name check and the detailed check search only once
         self.backups = {}      # item key -> backup file made by the last replacement
+        self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)
         self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
 
     def cfg(self):
@@ -72,6 +73,21 @@ class Ctx:
 
     def log(self, key, msg, level="info"):
         self.db.log(key, level, msg)
+
+    def stage(self, key, sid, name=None, state="run", detail="", pct=None):
+        """Show a step of the work on the item's card: state run | done | fail | skip. Timers are kept per step."""
+        lst = self.stages.setdefault(key, [])
+        st = next((x for x in lst if x["id"] == sid), None)
+        if st is None:
+            st = {"id": sid, "name": name or sid, "state": "run", "detail": "", "start": time.time(), "end": None, "pct": None}
+            lst.append(st)
+        if name:
+            st["name"] = name
+        st["state"], st["detail"] = state, detail or st["detail"]
+        if pct is not None:
+            st["pct"] = pct
+        if state != "run" and not st["end"]:
+            st["end"] = time.time()
 
     def step(self, key, step, pct=0):
         self.db.update_item(key, step=step, progress=pct)
@@ -157,10 +173,13 @@ def _register(ctx, cfg, it):
     except OSError:
         ctx.db.upsert_item(key, **fields, status="failed", note="file not found - check path mapping")
         return 0
-    if not lp.lower().endswith(".mkv"):
-        ctx.db.upsert_item(key, **fields, status="skipped", note="only .mkv files are supported")
+    ext = os.path.splitext(lp)[1].lower()
+    if ext not in MUX_EXT:
+        ctx.db.upsert_item(key, **fields, status="skipped",
+                           note=f"this file is '{ext or 'without extension'}': mkvmerge cannot read that container, so Audiograft cannot rebuild it")
         return 0
-    if old and old["size"] == st.st_size and int(old["mtime"] or 0) == int(st.st_mtime) and old["status"] not in ("new", "failed"):
+    stale = bool(old) and old["status"] == "skipped" and "only .mkv" in (old.get("note") or "")     # skipped by an older version
+    if old and not stale and old["size"] == st.st_size and int(old["mtime"] or 0) == int(st.st_mtime) and old["status"] not in ("new", "failed"):
         ctx.db.upsert_item(key, **{k: v for k, v in fields.items() if k in ("title", "path", "profile_id", "orig_lang", "arr_score")})
         return 0
     cur = media.probe(lp)
@@ -317,15 +336,78 @@ def search_query(item):
     return re.sub(r"\s+", " ", t).strip()
 
 
+def prowlarr_search_all(ctx, key, q, tv):
+    """Ask every indexer separately (several at a time) so we can show a live count and skip a slow one."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    pr, S = ctx.prowlarr(), ctx.cfg()["search"]
+    tmo = int(S.get("indexer_timeout", 40))
+    try:
+        idx = pr.indexers()
+    except Exception as e:  # noqa: BLE001
+        ctx.log(key, f"Could not list Prowlarr's indexers ({e}): asking all of them in one request", "error")
+        idx = []
+    if not idx:
+        return pr.search(q, tv=tv)
+    out, answered, slow = [], 0, []
+    ctx.stage(key, "prowlarr", f"1. Prowlarr: asking {len(idx)} indexers", "run", f"0/{len(idx)} answered", 0)
+    pool = ThreadPoolExecutor(max_workers=8)
+    futs = {pool.submit(lambda i=i: (time.time(), pr.search_one(i["id"], q, tv=tv, timeout=tmo))): i for i in idx}
+    try:
+        for f in as_completed(futs, timeout=tmo + 15):
+            i = futs[f]
+            answered += 1
+            try:
+                t0, res = f.result()
+                out.extend(res)
+                ctx.log(key, f"  {i['name']}: {len(res)} results")
+            except Exception as e:  # noqa: BLE001
+                slow.append(i["name"])
+                ctx.log(key, f"  {i['name']}: no answer ({str(e)[:90]})", "error")
+            ctx.stage(key, "prowlarr", None, "run", f"{answered}/{len(idx)} indexers answered · {len(out)} results so far",
+                      int(100 * answered / len(idx)))
+    except Exception:  # noqa: BLE001
+        slow += [futs[f]["name"] for f in futs if not f.done()]
+    pool.shutdown(wait=False, cancel_futures=True)
+    if slow:
+        ctx.log(key, "Skipped (too slow or failing): " + ", ".join(slow), "error")
+    return out
+
+
 def prowlarr_releases(ctx, key, item, a):
     """Search through Prowlarr, then ask Radarr/Sonarr to read every result: keep only those that are THIS movie or
-    episode, and take their custom-format score and languages from Radarr/Sonarr."""
+    episode, and take their custom-format score and languages from Radarr/Sonarr. Every step is timed and shown."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     cfg = ctx.cfg()
-    found = ctx.prowlarr().search(search_query(item), tv=item["app"] == "sonarr")
-    ctx.log(key, f"Prowlarr returned {len(found)} results")
+    q = search_query(item)
+    name = item["app"].capitalize()
+    ctx.log(key, f"Asking Prowlarr (all indexers) for: {q}")
+    t0 = time.time()
+    found = prowlarr_search_all(ctx, key, q, item["app"] == "sonarr")
+    ctx.stage(key, "prowlarr", None, "done", f"{len(found)} results in {time.time() - t0:.1f} s")
+    ctx.log(key, f"Prowlarr returned {len(found)} results in {time.time() - t0:.1f} s")
+    cap = cfg["search"].get("prowlarr_max_results", 1000)
+    if cap and len(found) > cap:
+        ctx.log(key, f"Only the first {cap} of {len(found)} results are read (setting 'Results read per search')")
+        found = found[:cap]
+    t1, total, done = time.time(), len(found), 0
+    infos = {}
+    ctx.stage(key, "read", f"2. {name}: reading each result (score, language)", "run", f"0/{total}", 0)
+    pool = ThreadPoolExecutor(max_workers=6)
+    futs = {pool.submit(ctx.parse, item["app"], r.get("title") or ""): i for i, r in enumerate(found)}
+    try:
+        for f in as_completed(futs, timeout=max(90, total)):
+            infos[futs[f]] = f.result()
+            done += 1
+            if done % 5 == 0 or done == total:
+                ctx.stage(key, "read", None, "run", f"{done}/{total} results read", int(100 * done / max(1, total)))
+    except Exception:  # noqa: BLE001  (time limit)
+        ctx.log(key, f"{name} was too slow to read all results: kept the {done} it had read", "error")
+    pool.shutdown(wait=False, cancel_futures=True)
+    ctx.stage(key, "read", None, "done" if done == total else "fail", f"{done}/{total} read in {time.time() - t1:.1f} s")
+    ctx.log(key, f"{name} read {done}/{total} results in {time.time() - t1:.1f} s")
     out = []
-    for r in found[: cfg["search"].get("prowlarr_max_results", 150)]:
-        info = ctx.parse(item["app"], r.get("title") or "")
+    for i, r in enumerate(found):
+        info = infos.get(i)
         if not info or not a.is_same_item(info, item):
             continue
         r["prowlarr"] = True
@@ -335,7 +417,9 @@ def prowlarr_releases(ctx, key, item, a):
         r["rejections"] = []
         r["fullSeason"] = item["app"] == "sonarr" and len((info["match"] or {}).get("episodes") or []) > 1
         out.append(r)
-    ctx.log(key, f"{len(out)} of them are this {'movie' if item['app'] == 'radarr' else 'episode'} (according to {item['app'].capitalize()})")
+    ctx.stage(key, "match", f"3. Keeping the ones that are this {'movie' if item['app'] == 'radarr' else 'episode'}", "done",
+              f"{len(out)} of {total}")
+    ctx.log(key, f"{len(out)} of them are this {'movie' if item['app'] == 'radarr' else 'episode'} (according to {name})")
     return out
 
 
@@ -346,6 +430,9 @@ def make_scorer(ctx, item):
         info = ctx.parse(item["app"], title)
         return (info["score"] if info and info.get("score") is not None else None), title
     return scorer
+
+
+MUX_EXT = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".ts", ".m2ts")     # containers mkvmerge reads; the result is always .mkv
 
 
 def with_heartbeat(ctx, key, label, fn, expect=120):
@@ -378,8 +465,7 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
         rels = ctx.rel_cache[key]                       # already searched a moment ago (name check)
     elif uses_prowlarr(cfg):
         ctx.step(key, "Searching through Prowlarr")
-        rels = with_heartbeat(ctx, key, "Searching through Prowlarr (all indexers answer at their own pace)",
-                              lambda: prowlarr_releases(ctx, key, item, a), 120)
+        rels = prowlarr_releases(ctx, key, item, a)
     else:
         ctx.step(key, "Asking indexers through " + item["app"].capitalize())
         rels = with_heartbeat(ctx, key, "Asking indexers through " + item["app"].capitalize(), lambda: a.releases(item), 120)
@@ -526,6 +612,7 @@ def process_item(ctx, key):
     if not item:
         return
     ctx.rel_cache.pop(key, None)
+    ctx.stages[key] = []
     P = effective_prefs(ctx, item)
     db.update_item(key, status="running", note="", progress=0)
     path = local_path(cfg, item["path"])
@@ -814,6 +901,11 @@ def finalize(ctx, key):
             if (os.path.basename(cand) != os.path.basename(target) and not os.path.exists(cand)
                     and len(os.path.basename(cand).encode()) <= 240):
                 new_target = cand
+        if new_target is None and not target.lower().endswith(".mkv"):      # .mp4/.avi/... become .mkv
+            cand = os.path.splitext(target)[0] + ".mkv"
+            if not os.path.exists(cand):
+                new_target = cand
+                ctx.log(key, f"The file is {os.path.splitext(target)[1]}: the improved version is saved as .mkv")
         final_path = replace(ctx, key, target, tmp, cfg, new_target,
                              force_backup=cfg["after"].get("require_score_not_lower", True))
         if final_path != target:
