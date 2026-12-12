@@ -35,7 +35,7 @@ class Prowlarr:
         downloadUrl, magnetUrl, publishDate."""
         params = {"query": query, "type": "search", "indexerIds": -1, "categories": [TV_CATS if tv else MOVIE_CATS],
                   "limit": limit}
-        return self._req("GET", "search", params=params, timeout=240) or []
+        return self._req("GET", "search", params=params, timeout=100) or []
 
     def grab(self, rel):
         """Ask Prowlarr to send this release to ITS download client (the one you configured in Prowlarr)."""

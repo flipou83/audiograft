@@ -348,6 +348,27 @@ def make_scorer(ctx, item):
     return scorer
 
 
+def with_heartbeat(ctx, key, label, fn, expect=120):
+    """Run fn() (one long blocking call) while the item's step shows the elapsed time and a moving bar."""
+    import threading
+    stop, t0 = threading.Event(), time.time()
+
+    def beat():
+        while not stop.wait(2):
+            el = int(time.time() - t0)
+            try:
+                ctx.step(key, f"{label} ({el} s)", min(95, int(100 * el / expect)))
+            except Exception:  # noqa: BLE001
+                return
+    th = threading.Thread(target=beat, daemon=True)
+    th.start()
+    try:
+        return fn()
+    finally:
+        stop.set()
+        th.join(timeout=3)
+
+
 def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
     """Ask Radarr/Sonarr, store everything in the release database, return planner sources."""
     cfg = ctx.cfg()
@@ -357,10 +378,11 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
         rels = ctx.rel_cache[key]                       # already searched a moment ago (name check)
     elif uses_prowlarr(cfg):
         ctx.step(key, "Searching through Prowlarr")
-        rels = prowlarr_releases(ctx, key, item, a)
+        rels = with_heartbeat(ctx, key, "Searching through Prowlarr (all indexers answer at their own pace)",
+                              lambda: prowlarr_releases(ctx, key, item, a), 120)
     else:
         ctx.step(key, "Asking indexers through " + item["app"].capitalize())
-        rels = a.releases(item)
+        rels = with_heartbeat(ctx, key, "Asking indexers through " + item["app"].capitalize(), lambda: a.releases(item), 120)
     ctx.rel_cache[key] = rels
     order = downloads.usable_protocols(cfg, a, item)
     allowed, pref = set(order), (order[0] if order else None)

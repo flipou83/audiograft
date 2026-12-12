@@ -22,28 +22,45 @@ def _wait(find, timeout, every=2):
 
 class QBit:
     def __init__(self, url, user="", password=""):
-        self.base, self.user, self.pw = (url or "").rstrip("/"), user, password
+        url = (url or "").strip()
+        if url and "://" not in url:
+            url = "http://" + url                       # "192.168.1.5:8080" is accepted too
+        for tail in ("/api/v2", "/api", "/index.html"):
+            if url.rstrip("/").endswith(tail):
+                url = url.rstrip("/")[: -len(tail)]
+        self.base, self.user, self.pw = url.rstrip("/"), (user or "").strip(), password or ""
         self.s = requests.Session()
         self.logged = False
 
     def _login(self):
-        try:
-            r = self.s.post(f"{self.base}/api/v2/auth/login", data={"username": self.user, "password": self.pw},
-                            headers={"Referer": self.base, "Origin": self.base}, timeout=30)
-        except requests.RequestException as e:
-            raise QbitError(f"qBittorrent: {e}") from e
-        body = (r.text or "").strip()
-        if body == "Ok.":
-            self.logged = True
-            return
-        if r.status_code == 403 or "banned" in body.lower():
+        last = None
+        for hdrs in ({"Referer": self.base + "/", "Origin": self.base}, {}):      # then once without the CSRF headers
+            try:
+                r = self.s.post(f"{self.base}/api/v2/auth/login", data={"username": self.user, "password": self.pw},
+                                headers=hdrs, timeout=30)
+            except requests.RequestException as e:
+                raise QbitError(f"qBittorrent not reachable at {self.base}: {e}") from e
+            body = (r.text or "").strip()
+            if body == "Ok.":
+                self.logged = True
+                return
+            last = r
+            if "banned" in body.lower() or body == "Fails.":
+                break
+        r, body = last, (last.text or "").strip()
+        if "banned" in body.lower():
             raise QbitError("qBittorrent has BANNED Audiograft's address after too many failed logins "
                             "(restart qBittorrent to lift the ban, or wait about an hour, then test again)")
         if body == "Fails.":
-            raise QbitError("qBittorrent refused the user name or password")
-        if r.status_code in (401, 404):
-            raise QbitError(f"qBittorrent answered HTTP {r.status_code}: check the address (http://IP:port) and that the Web UI is enabled")
-        raise QbitError(f"qBittorrent login refused (HTTP {r.status_code}: {body[:80] or 'empty answer'})")
+            raise QbitError(f"qBittorrent refused the user name or password (user '{self.user}', password of {len(self.pw)} characters): "
+                            "retype them; the address itself is correct since qBittorrent answered")
+        if r.status_code in (401, 403):
+            raise QbitError(f"qBittorrent answered HTTP {r.status_code} at {self.base}: in qBittorrent, Options > Web UI, untick "
+                            "'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', "
+                            "or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address")
+        if r.status_code == 404:
+            raise QbitError(f"qBittorrent answered HTTP 404 at {self.base}: check the address (http://IP:port) and that the Web UI is on")
+        raise QbitError(f"qBittorrent login refused (HTTP {r.status_code}: {body[:80] or 'empty answer'}) at {self.base}")
 
     def _call(self, method, path, retry=True, **kw):
         if not self.logged and (self.user or self.pw):
@@ -55,6 +72,9 @@ class QBit:
         if r.status_code == 403 and retry:
             self.logged = False
             return self._call(method, path, retry=False, **kw)
+        if r.status_code in (401, 403) and not (self.user or self.pw):
+            raise QbitError("qBittorrent asks for a login but no user name / password is filled in: fill both in "
+                            "(or enable 'Bypass authentication for clients in whitelisted IP subnets' in qBittorrent)")
         if r.status_code >= 400:
             raise QbitError(f"qBittorrent {path}: HTTP {r.status_code}")
         return r

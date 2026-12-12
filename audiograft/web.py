@@ -188,6 +188,36 @@ def create_app(settings=None, db=None, start_worker=True):
                 out.append(rep)
         return jsonify(out)
 
+    @app.get("/api/poster/<key>")
+    def poster(key):
+        """Poster of a movie or series, taken from Radarr/Sonarr (needs its API key, so the browser asks us)."""
+        it = db.get_item(key)
+        if not it:
+            return Response(status=404)
+        d = os.path.join(config_dir(), "posters")
+        os.makedirs(d, exist_ok=True)
+        fn = os.path.join(d, "".join(ch for ch in key if ch.isalnum() or ch in "-_") + ".jpg")
+        if not os.path.exists(fn) or os.path.getsize(fn) < 500:
+            try:
+                c = settings.get()[it["app"]]
+                mid = it["arr_id"] if it["app"] == "radarr" else it.get("series_id")
+                got = None
+                for suffix in ("poster-250.jpg", "poster-500.jpg", "poster.jpg"):
+                    r = requests.get(f"{c['url'].rstrip('/')}/MediaCover/{mid}/{suffix}", headers={"X-Api-Key": c["api_key"]},
+                                     params={"apikey": c["api_key"]}, timeout=10)
+                    if r.ok and r.content and r.headers.get("content-type", "").startswith("image"):
+                        got = r.content
+                        break
+                if not got:
+                    return Response(status=404)
+                with open(fn, "wb") as f:
+                    f.write(got)
+            except Exception:  # noqa: BLE001
+                return Response(status=404)
+        resp = send_from_directory(d, os.path.basename(fn), mimetype="image/jpeg")
+        resp.headers["Cache-Control"] = "max-age=604800"
+        return resp
+
     @app.get("/api/forecast/<key>")
     def forecast(key):
         """Score of this title in Radarr/Sonarr now, and the best a file can reach under your menu."""
