@@ -161,3 +161,17 @@ class IndexerSearch(unittest.TestCase):
         self.assertEqual(len(out), 2)
         self.assertTrue(any("Skipped" in m for m in c.logs))
         self.assertIn("2/2", c.stages["k"][0]["detail"])
+
+
+class SearchOrder(unittest.TestCase):
+    def test_order_keys(self):
+        import json
+        from audiograft.worker import Worker
+        a = {"current": json.dumps({"video": {"codec": "h264", "kbps": 3000}, "audio": [{"cls": "ac3", "lang": "eng"}]}), "arr_score": 50, "size": 5}
+        b = {"current": json.dumps({"video": {"codec": "av1", "kbps": 2000}, "audio": [{"cls": "truehd", "lang": "eng"}, {"cls": "ac3", "lang": "fra"}]}), "arr_score": 10, "size": 9}
+        k = Worker._order_key
+        self.assertLess(k("worst_video", a), k("worst_video", b))
+        self.assertLess(k("lowest_score", b), k("lowest_score", a))
+        self.assertLess(k("lossy_only", a), k("lossy_only", b))
+        self.assertLess(k("one_language", a), k("one_language", b))
+        self.assertLess(k("biggest", b), k("biggest", a))

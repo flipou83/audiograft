@@ -1,9 +1,10 @@
 """Background workers (several searches may run together: setting "concurrency") plus a tiny scheduler."""
+import json
 import queue
 import threading
 import time
 
-from . import pipeline, tools
+from . import media, pipeline, tools
 
 
 class Worker:
@@ -70,6 +71,8 @@ class Worker:
             while self.paused or n >= self.concurrency():
                 time.sleep(1)
             kind, key = tag
+            while kind == "process" and self._scan_pending():       # inventory first: read both libraries completely
+                time.sleep(2)
             if kind != "process":
                 self.heavy.acquire()
             with self.lock:
@@ -111,22 +114,43 @@ class Worker:
                 continue
             if chk < recheck:
                 todo.append(i)
-        todo.sort(key=lambda i: i["checked"] or 0)          # never checked first, then the oldest checks
+        todo.sort(key=lambda i: (self._order_key(cfg.get("search_order", "oldest"), i), i["checked"] or 0))
         return todo
 
+    @staticmethod
+    def _order_key(mode, i):
+        """Sort key for the automatic search: smaller = earlier. The library inventory (database) decides the order."""
+        try:
+            cur = json.loads(i["current"]) if i.get("current") else {}
+        except (TypeError, ValueError):
+            cur = {}
+        v, aud = (cur.get("video") or {}), (cur.get("audio") or [])
+        if mode == "lowest_score":
+            sc = i.get("arr_score")
+            return (sc is None, sc if sc is not None else 0)
+        if mode == "worst_video":
+            rank = {"av1": 3, "hevc": 2, "h265": 2, "vp9": 1}
+            return (rank.get((v.get("codec") or "").lower(), 0), v.get("kbps") or 0)
+        if mode == "lossy_only":
+            return (any(t.get("cls") in media.LOSSLESS for t in aud), 0)
+        if mode == "one_language":
+            return (len({t.get("lang") for t in aud}), 0)
+        if mode == "biggest":
+            return (-(i.get("size") or 0), 0)
+        return (0, 0)
+
     def _after_scan(self):
-        cfg = self.ctx.cfg()
-        if not cfg["auto_search"]:
-            return
-        todo = self.due_items()
-        limit = cfg.get("max_items_per_run") or 0           # 0 = the whole library
-        if limit:
-            todo = todo[:limit]
-        self.cycle_total = len(todo)
-        if todo:
-            self.ctx.log(None, f"Round started: {len(todo)} files to check (the next scan waits until they are all done)")
-        for i in todo:
-            self.submit("process", i["key"])
+        """The inventory is done. The searches then start by themselves (see the scheduler), one slot at a time, in the
+        order chosen in the settings, so every file keeps its status until its turn."""
+        if self.ctx.cfg()["auto_search"]:
+            todo = self.due_items()
+            self.cycle_total = len(todo)
+            self.ctx.log(None, f"Inventory finished. Automatic search will go through {len(todo)} files, "
+                               f"order: {self.ctx.cfg().get('search_order', 'oldest')}")
+
+    def _scan_pending(self):
+        with self.lock:
+            return any(k == "scan" for k, _ in self.running) or any(k == "scan" for k, _ in self.queued)
 
     def idle(self):
         with self.lock:
@@ -147,7 +171,10 @@ class Worker:
                 if iv and now - self.last_scan > iv * 60 and not self.busy_with_round():
                     self.last_scan = now
                     self.submit("scan")
-                if cfg["auto_search"] and not self.paused:
+                if self.last_scan == 0 and not self._scan_pending():       # first thing after a start: the inventory
+                    self.last_scan = now
+                    self.submit("scan")
+                if cfg["auto_search"] and not self.paused and self.last_scan > 0 and not self._scan_pending():
                     with self.lock:
                         pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
                     free = self.concurrency() - pending

@@ -84,6 +84,11 @@ class Ctx:
         if name:
             st["name"] = name
         st["state"], st["detail"] = state, detail or st["detail"]
+        try:
+            self.db.update_item(key, step=f"{st['name']}: {st['detail']}" if st["detail"] else st["name"],
+                                progress=st["pct"] if st["pct"] is not None else 0)
+        except Exception:  # noqa: BLE001
+            pass
         if pct is not None:
             st["pct"] = pct
         if state != "run" and not st["end"]:
