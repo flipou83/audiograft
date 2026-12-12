@@ -1,4 +1,4 @@
-"""One background worker (jobs run one at a time, in order) plus a tiny scheduler."""
+"""Background workers (several searches may run together: setting "concurrency") plus a tiny scheduler."""
 import queue
 import threading
 import time
@@ -11,21 +11,23 @@ class Worker:
         self.ctx = ctx
         self.q = queue.Queue()
         self.paused = False
-        self.current = None
+        self.running = set()                 # jobs running right now (several 'process' jobs may run together)
         self.queued = set()
+        self.heavy = threading.Lock()        # scan / replace / tools / housekeeping never run at the same time as each other
         self.lock = threading.Lock()
         self.last_scan = 0.0
         self.cycle_total = 0
         self.last_tools = 0.0
         self.last_house = 0.0
-        threading.Thread(target=self._loop, daemon=True, name="worker").start()
+        for n in range(8):
+            threading.Thread(target=self._loop, args=(n,), daemon=True, name=f"worker{n}").start()
         threading.Thread(target=self._scheduler, daemon=True, name="scheduler").start()
 
     # -------------------------------------------------------------- public
     def submit(self, kind, key=None):
         with self.lock:
             tag = (kind, key)
-            if tag in self.queued or tag == self.current:
+            if tag in self.queued or tag in self.running:
                 return False
             self.queued.add(tag)
         if key and kind in ("process", "finalize"):
@@ -34,19 +36,45 @@ class Worker:
         return True
 
     def status(self):
-        return {"paused": self.paused, "current": list(self.current) if self.current else None,
-                "queued": len(self.queued), "round_total": self.cycle_total}
+        with self.lock:
+            run = sorted(self.running, key=str)
+        return {"paused": self.paused, "current": list(run[0]) if run else None, "running": [list(r) for r in run],
+                "queued": len(self.queued), "round_total": self.cycle_total,
+                "concurrency": self.concurrency()}
+
+    @property
+    def current(self):
+        with self.lock:
+            return next(iter(self.running), None)
+
+    @current.setter
+    def current(self, tag):            # kept for compatibility: one running job
+        with self.lock:
+            self.running = {tuple(tag)} if tag else set()
+
+    def concurrency(self):
+        try:
+            return max(1, min(8, int(self.ctx.cfg().get("concurrency") or 1)))
+        except (TypeError, ValueError):
+            return 1
 
     # -------------------------------------------------------------- internals
-    def _loop(self):
+    def _loop(self, n):
         while True:
-            tag = self.q.get()
-            while self.paused:
+            while n >= self.concurrency() or self.paused:      # extra threads sleep until the setting allows them
                 time.sleep(1)
+            try:
+                tag = self.q.get(timeout=2)
+            except queue.Empty:
+                continue
+            while self.paused or n >= self.concurrency():
+                time.sleep(1)
+            kind, key = tag
+            if kind != "process":
+                self.heavy.acquire()
             with self.lock:
                 self.queued.discard(tag)
-                self.current = tag
-            kind, key = tag
+                self.running.add(tag)
             try:
                 if kind == "scan":
                     pipeline.scan(self.ctx)
@@ -66,7 +94,9 @@ class Worker:
                 self.ctx.log(key, f"{kind} failed: {e}", "error")
             finally:
                 with self.lock:
-                    self.current = None
+                    self.running.discard(tag)
+                if kind != "process":
+                    self.heavy.release()
 
     def due_items(self):
         """Files to look at in this round: never checked, or last checked more than `recheck_days` ago.
@@ -100,11 +130,11 @@ class Worker:
 
     def idle(self):
         with self.lock:
-            return not self.current and not self.queued
+            return not self.running and not self.queued
 
     def busy_with_round(self):
         with self.lock:
-            return (self.current and self.current[0] in ("process", "finalize")) or any(
+            return any(k in ("process", "finalize") for k, _ in self.running) or any(
                 k in ("process", "finalize") for k, _ in self.queued)
 
     def _scheduler(self):
@@ -117,12 +147,15 @@ class Worker:
                 if iv and now - self.last_scan > iv * 60 and not self.busy_with_round():
                     self.last_scan = now
                     self.submit("scan")
-                if cfg["auto_search"] and not self.paused and self.idle():
-                    due = self.due_items()                       # keep going: one file at a time, oldest check first
-                    if due:
-                        self.cycle_total = max(self.cycle_total, 1)
-                        self.ctx.log(None, f"Automatic search: next file is {due[0]['title']} ({len(due)} left to check)")
-                        self.submit("process", due[0]["key"])
+                if cfg["auto_search"] and not self.paused:
+                    with self.lock:
+                        pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
+                    free = self.concurrency() - pending
+                    if free > 0:                                  # keep every allowed slot busy, oldest check first
+                        for i in self.due_items()[:free]:
+                            self.cycle_total = max(self.cycle_total, 1)
+                            self.ctx.log(None, f"Automatic search: next file is {i['title']}")
+                            self.submit("process", i["key"])
                 if cfg["tools"]["auto_update"] and now - self.last_tools > 86400:
                     self.last_tools = now
                     self.submit("tools")

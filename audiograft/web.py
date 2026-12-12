@@ -360,6 +360,23 @@ def create_app(settings=None, db=None, start_worker=True):
         db.add_history(key, "manual_search", "started by you")
         return jsonify({"queued": worker.submit("process", key)})
 
+    @app.post("/api/bulk")
+    def bulk():
+        """Search every file that can be improved, or approve every waiting replacement (optionally one app only)."""
+        b = request.get_json(silent=True) or {}
+        action, only = b.get("action"), b.get("app")
+        status, kind = {"search": ("wanted", "process"), "approve": ("awaiting_approval", "finalize")}.get(action, (None, None))
+        if not status:
+            return jsonify({"error": "unknown action"}), 400
+        n = 0
+        for it in db.list_items():
+            if it["status"] != status or (only and it["app"] != only):
+                continue
+            if action == "search":
+                db.add_history(it["key"], "manual_search", "started by you (all)")
+            n += bool(worker.submit(kind, it["key"]))
+        return jsonify({"queued": n})
+
     @app.post("/api/items/<key>/approve")
     def approve(key):
         return jsonify({"queued": worker.submit("finalize", key)})

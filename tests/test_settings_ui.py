@@ -121,3 +121,19 @@ class AutoFeeder(unittest.TestCase):
     def test_auto_search_default_on_and_idle_check(self):
         from audiograft import config
         self.assertTrue(config.DEFAULTS["auto_search"])
+
+
+class Bulk(unittest.TestCase):
+    def test_bulk_and_concurrency(self):
+        from audiograft import config, web
+        from audiograft.db import DB
+        d = tempfile.mkdtemp()
+        os.environ["AUDIOGRAFT_CONFIG_DIR"] = d
+        st = config.Settings(os.path.join(d, "s.json"))
+        db = DB(os.path.join(d, "a.db"))
+        for k in ("radarr-1", "radarr-2"):
+            db.upsert_item(k, app="radarr", arr_id=1, search_id=1, title=k, path="/x", size=1, mtime=1, status="wanted")
+        app = web.create_app(st, db, start_worker=False)
+        r = app.test_client().post("/api/bulk", json={"action": "nonsense"})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(config.DEFAULTS["concurrency"], 1)

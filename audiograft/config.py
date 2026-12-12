@@ -12,6 +12,7 @@ DEFAULTS = {
     "mode": "semi",
     # After a library scan, automatically search for items that miss something you asked for
     "auto_search": True,
+    "concurrency": 1,                  # how many files are searched/processed at the same time (1 to 8)
     "max_items_per_run": 0,            # 0 = the whole library is processed before the next scan starts
     "scan_interval_minutes": 0,        # 0 = only when you click "Scan"
     "retry_days": 7,                   # (old setting, kept for compatibility)
