@@ -17,6 +17,13 @@ from . import finalize as fin
 from .context import GB, Ctx, Skip, UpToDate, cleanup, effective_prefs
 from .search import *  # noqa: F401,F403
 
+def record_decision(ctx, key, trace):
+    """Keep the reasoning (shown under the result on the card) and write it to the file's log."""
+    ctx.db.update_item(key, decision=json.dumps(trace))
+    for line in trace:
+        ctx.log(key, "decision: " + line)
+
+
 def process_item(ctx, key):
     db, cfg = ctx.db, ctx.cfg()
     item = db.get_item(key)
@@ -28,6 +35,9 @@ def process_item(ctx, key):
     db.update_item(key, status="running", note="", progress=0)
     path = context.local_path(cfg, item["path"])
     if not os.path.exists(path):
+        from .scan import heal_missing
+        if heal_missing(ctx, item) == "removed":
+            return
         raise Skip("file not found - check path mapping")
     cur = media.probe(path)
     orig = item["orig_lang"] or "und"
@@ -49,9 +59,11 @@ def process_item(ctx, key):
             if loop == 0 and cfg["search"].get("precheck_names", True):
                 # step 1: only the release NAMES, like Radarr/Sonarr do. Nothing is downloaded or opened.
                 cands = search.candidates_for(ctx, key, item, cur, orig, failed, real, names_only=True)
+                trace = []
                 p0, why0 = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
                                       size_caps=remux_caps(ctx, key, cur_src, P), min_score=minscore,
-                                      no_lower=cfg["after"].get("require_score_not_lower", True))
+                                      no_lower=cfg["after"].get("require_score_not_lower", True), trace=trace)
+                record_decision(ctx, key, trace)
                 n_rel = len(ctx.rel_cache.get(key) or [])
                 db.update_item(key, last_names=time.time())
                 if not p0:
@@ -74,9 +86,11 @@ def process_item(ctx, key):
                 ctx.log(key, "Size cap: " + "; ".join(
                     f"{res} {c['cap']:.1f} GB ({P['video']['remux_cap']['percent']}% of {c['ref']:.1f} GB, "
                     f"{P['video']['remux_cap'].get('reference', 'largest')} of {c['n']} remux)" for res, c in caps.items()))
+            trace = []
             plan, why = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
                                    size_caps=caps,
-                                   min_score=minscore, no_lower=cfg["after"].get("require_score_not_lower", True))
+                                   min_score=minscore, no_lower=cfg["after"].get("require_score_not_lower", True), trace=trace)
+            record_decision(ctx, key, trace)
             if not plan:
                 raise Skip(why)
             ctx.log(key, f"Best combination: video from {_name(plan['video_source'], cands)}, "

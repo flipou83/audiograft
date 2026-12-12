@@ -275,3 +275,80 @@ class DolbyVisionPlusHdr10Plus(unittest.TestCase):
         old_menu = ["dv", "hdr10", "hdr10plus"]            # written before the new class existed
         self.assertEqual(prefs.rank(old_menu, "dv_hdr10plus"), prefs.rank(old_menu, "dv"))
         self.assertEqual(prefs.hdr_tags({"hdr": "dv_hdr10plus"}), {"dv_hdr10plus", "dv", "hdr10plus"})
+
+
+class FeederReason(unittest.TestCase):
+    def test_idle_worker_says_why(self):
+        from audiograft import worker as W
+        class C:
+            preflight = {"state": "ok"}
+            def __init__(s): s.logs = []
+            def log(s, *a, **k): s.logs.append(a)
+            def cfg(s): return {"auto_search": True, "search_confirmed": False, "recheck_days": 30, "concurrency": 1}
+        w = W.Worker.__new__(W.Worker)
+        import threading, queue
+        w.ctx, w.paused, w.last_scan, w.cycle_total = C(), False, 5, 0
+        w.lock, w.running, w.queued, w.q = threading.RLock(), set(), set(), queue.Queue()
+        self.assertEqual(w._feed(w.ctx.cfg())["why"], "unconfirmed")
+        cfg = {"auto_search": True, "search_confirmed": True, "recheck_days": 30, "concurrency": 1}
+        w.paused = True
+        self.assertEqual(w._feed(cfg)["why"], "paused")
+        w.paused = False
+        w.due_items = lambda: []
+        w.concurrency = lambda: 1
+        self.assertEqual(w._feed(cfg)["why"], "done")
+
+
+class DecisionTrace(unittest.TestCase):
+    def test_high_release_score_is_always_tried_and_explained(self):
+        import sys
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_core as T
+        from audiograft import config, prefs
+        import copy
+        P = copy.deepcopy(config.DEFAULTS["preferences"])
+        P["audio"].update(languages=["original"], pair_lossless=True)
+        P["fallback"] = "best_available"
+        cur = T.src("existing", "existing", {"codec": "h264", "res": "1080p", "hdr": "sdr"}, [("hin", "dts", 6)])
+        cands = []
+        for n in range(14):                       # many versions your menu likes more (lossless), all rated low by Radarr
+            c = T.src(f"L{n}", "release", {"codec": "h264", "res": "1080p", "hdr": "sdr"}, [("hin", "dtshd_ma", 6)])
+            c["title"] = f"Movie.2009.BluRay.1080p.DTS.x264-LolHD{n}"; c["raw"] = {"customFormatScore": 1700}
+            cands.append(c)
+        top = T.src("BHD", "release", {"codec": "h264", "res": "1080p", "hdr": "sdr"}, [("hin", "ac3", 6)])
+        top["title"] = "Movie.2009.BluRay.1080p.DD.5.1.x264-BHDStudio"; top["raw"] = {"customFormatScore": 2270}
+        cands.append(top)
+
+        def scorer(src, tracks):                  # a release's own score, as Radarr would give from its name
+            return ((src.get("raw") or {}).get("customFormatScore") or 1705 if src["id"] != "existing" else 1705), src["title"]
+        trace = []
+        plan, why = prefs.plan(P, "hin", cur, cands, scorer=scorer, arr_weight=100, no_lower=True, trace=trace)
+        text = "\n".join(trace)
+        self.assertIn("Rated 2270", text)          # the high-rated version is listed with what happened to it
+        self.assertIn("DECISION", text)
+
+
+class MissingFile(unittest.TestCase):
+    def test_missing_file_is_rescanned_and_dropped_when_radarr_agrees(self):
+        from audiograft import scan
+        calls = []
+        class A:
+            def rescan(self, item): calls.append("rescan"); return 7
+            def wait_command(self, c, t): calls.append("wait")
+            def has_file(self, item): return self.has
+        a = A()
+        deleted, logs = [], []
+        class Db:
+            def delete_item(self, k): deleted.append(k)
+            def update_item(self, k, **f): logs.append(f)
+        class Ctx:
+            db = Db()
+            def arr(self, kind): return a
+            def log(self, *x, **k): pass
+        item = {"key": "radarr-1", "app": "radarr", "title": "Movie (2000)", "arr_id": 1}
+        a.has = False
+        self.assertEqual(scan.heal_missing(Ctx(), item), "removed")
+        self.assertEqual(deleted, ["radarr-1"])
+        a.has = True
+        self.assertEqual(scan.heal_missing(Ctx(), item), "still")
+        self.assertIn("still lists", logs[-1]["note"])

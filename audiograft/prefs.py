@@ -226,13 +226,62 @@ def est_size_gb(V, final, duration):
 TOP_SCORED = 10     # how many of the best combinations get their Radarr/Sonarr score predicted
 
 
-def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_score=None, no_lower=False, size_caps=None):
-    """scorer(source, tracks) -> (arr_score|None, title): predicted Radarr/Sonarr custom-format score of a combined file.""" 
-    plan_ = _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower, size_caps)
-    return plan_
+def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_score=None, no_lower=False, size_caps=None,
+         trace=None):
+    """scorer(source, tracks) -> (arr_score|None, title): predicted Radarr/Sonarr custom-format score of a combined file.
+    trace (a list): receives, in plain words, how the decision was made (shown on the page and in the log)."""
+    info = {"vreason": {}, "ok_v": set(), "pool": [], "cur_arr": None, "n_found": 0}
+    plan_, why = _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower, size_caps, info)
+    if trace is not None:
+        trace.extend(_explain(current, candidates, info, plan_, why))
+    return plan_, why
 
 
-def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower=False, size_caps=None):
+def _explain(current, candidates, info, plan_, why):
+    cur_arr, out = info.get("cur_arr"), []
+    cv = current["video"]
+    out.append(f"Your file: {(cv.get('codec') or '?').upper()} {cv.get('res')} {cv.get('hdr')}"
+               + (f", Radarr/Sonarr score {cur_arr}" if cur_arr is not None else ""))
+    out.append(f"{len(candidates)} online versions considered; {info['n_found']} usable combinations "
+               f"(a version alone, or its video with sound borrowed from other versions of the same cut)")
+    vr = info["vreason"]
+    ok_v = info["ok_v"]
+    if cur_arr is not None:
+        better = sorted((c for c in candidates if ((c.get("raw") or {}).get("customFormatScore") or 0) > cur_arr),
+                        key=lambda c: -((c.get("raw") or {}).get("customFormatScore") or 0))
+        seen_titles = set()
+        n = 0
+        for c in better:
+            t = c.get("title", "")
+            if t in seen_titles:
+                continue
+            seen_titles.add(t)
+            n += 1
+            if n > 6:
+                break
+            sc = (c.get("raw") or {}).get("customFormatScore") or 0
+            if c["id"] in vr and c["id"] not in ok_v:
+                r = vr[c["id"]]
+            elif c["id"] in ok_v:
+                preds = [p_ for p_ in info["pool"] if p_["v"] == c["id"] and p_["arr"] is not None]
+                r = ("as the whole file it would be rated " + str(max(x["arr"] for x in preds)) + " once renamed to describe its content"
+                     if preds else "usable, but a combination ranked higher by your menu was preferred")
+            else:
+                r = "not usable"
+            out.append(f"Rated {sc} by Radarr/Sonarr (yours: {cur_arr}): {t[:70]} -> {r}")
+        if not better:
+            out.append(f"No online version is rated higher than yours ({cur_arr}) by Radarr/Sonarr")
+    top = sorted((p_ for p_ in info["pool"] if p_["arr"] is not None), key=lambda p_: -p_["arr"])[:5]
+    if top:
+        out.append("Best predicted Radarr/Sonarr scores of the combined files:")
+        for p_ in top:
+            out.append(f"   {p_['arr']}  (menu score {p_['menu']}): {p_['text']}")
+    out.append(("DECISION: " + (f"take the version {plan_['base_title'][:60]}" if plan_ else why)))
+    return out
+
+
+def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower=False, size_caps=None, info=None):
+    info = info if info is not None else {"vreason": {}, "ok_v": set(), "pool": [], "cur_arr": None, "n_found": 0}
     """current / candidates: {'id','kind','title','video':{...},'tracks':[AudioTrack]}.
     Returns the best improving combination, or None (plus a reason string)."""
     strict = prefs.get("fallback", "keep_current") == "keep_current"
@@ -254,6 +303,7 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
     order = sorted(reqs, key=lambda r: -WEIGHT.get(r.get("level"), 5)) + keeps
     for V in sources:
         if V is not current and not _no_downgrade(prefs, current["video"], V["video"]):
+            info["vreason"][V["id"]] = "would downgrade your video (codec, resolution or HDR below what you have)"
             continue
         # only versions of the SAME cut can lend sound to each other (another cut has another running time)
         others = [s for s in sources if s is not V and s["video"]["edition"] == V["video"]["edition"]]
@@ -316,17 +366,21 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
             if capd:                              # the share depends on codec / HDR when you set rules for them
                 capd = {**capd, "cap": capd["ref"] * cap_percent(prefs["video"].get("remux_cap") or {}, V["video"]) / 100}
             if capd and est > capd["cap"] and (donors or dropped or V is not current):
+                info["vreason"].setdefault(V["id"], f"too big for your size cap ({est:.1f} GB > {capd['cap']:.1f} GB)")
                 continue                      # bigger than your cap (a share of the Remux size); the untouched file is exempt
             valid, sc, why = score(prefs, orig, V["video"], tracks, strict=strict)
             if not valid:
+                info["vreason"].setdefault(V["id"], "does not meet your required criteria: " + "; ".join(why)[:120])
                 continue
             sat_new = [r for r in reqs + keeps if any(media.satisfies(t, r, orig) for t in tracks)]
             if any(r not in sat_new for r in cur_sat):
+                info["vreason"].setdefault(V["id"], "would lose something your file already has")
                 continue                      # never lose something the file already satisfies
             ids = {V["id"], *used} - {current["id"]}
             downloads = len(ids)
             sc -= sum(DOWNLOAD_PENALTY + by_id[i].get("penalty", 0.0) for i in ids)
             if True:
+                info["ok_v"].add(V["id"]); info["n_found"] += 1
                 ed_order = prefs["video"].get("edition_order") or []
                 found.append({"video_source": V["id"], "score_new": round(sc, 2), "score_cur": round(cur_score, 2),
                         "_V": V, "_tracks": tracks, "edition": V["video"]["edition"],
@@ -357,6 +411,15 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
         cur_arr, _ = scorer(current, current["tracks"])
         ranked = sorted(found, key=lambda f: -f["score_new"])
         pool = ranked[:TOP_SCORED]
+        # A version rated high by Radarr/Sonarr itself (its release group may be worth many points) must always be
+        # tried, even if your menu ranks it low: take, for the 8 best-rated versions, their best combination.
+        def cf(f):
+            return ((f["_V"].get("raw") or {}).get("customFormatScore") or 0) if f["_V"] is not current else 0
+        by_v = {}
+        for f in sorted(found, key=lambda f: -f["score_new"]):
+            by_v.setdefault(f["_V"]["id"], f)
+        pool += [f for f in sorted(by_v.values(), key=lambda f: -cf(f))[:8] if f not in pool]
+        info["cur_arr"] = cur_arr
         # every cut of the film gets a fair chance: its best few combinations are scored too, because the total
         # Radarr score of e.g. an AV1 extended cut can beat the best director's cut
         for ed in {f["edition"] for f in found}:
@@ -364,6 +427,8 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
         for f in pool:
             f["arr_score_cur"] = cur_arr
             f["arr_score"], _ = scorer(f["_V"], f["_tracks"])
+            info["pool"].append({"v": f["_V"]["id"], "arr": f["arr_score"], "menu": f["score_new"],
+                                 "text": f"{f['base_title'][:60]}" + (f" + sound from {len(f['donors'])} other version(s)" if f["donors"] else "")})
         if cur_arr is not None:
             cur_total += arr_weight * cur_arr / 100
             for f in pool:

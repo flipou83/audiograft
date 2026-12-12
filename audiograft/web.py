@@ -112,6 +112,7 @@ def create_app(settings=None, db=None, start_worker=True):
             i["current"] = json.loads(i["current"]) if i.get("current") else None
             i["plan"] = json.loads(i["plan"]) if i.get("plan") else None
             i["available"] = json.loads(i["available"]) if i.get("available") else None
+            i["decision"] = json.loads(i["decision"]) if i.get("decision") else None
             if i["status"] in ("running", "queued") and ctx.stages.get(i["key"]):
                 i["stages"] = ctx.stages[i["key"]]
         if time.time() - cache["tools"][0] > 300:

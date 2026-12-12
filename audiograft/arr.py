@@ -173,6 +173,17 @@ class Arr:
         r = self._req("POST", "command", json=body) or {}
         return r.get("id")
 
+    def has_file(self, item):
+        """Does Radarr/Sonarr still have a file recorded for this item? (False once a rescan found it gone.)"""
+        if self.kind == "radarr":
+            return bool(self._req("GET", "moviefile", params={"movieId": item["arr_id"]}))
+        try:
+            return bool(self._req("GET", f"episodefile/{item['arr_id']}"))
+        except ArrError as e:
+            if "404" in str(e):
+                return False
+            raise
+
     def wait_command(self, cmd_id, timeout=180):
         import time
         end = time.time() + timeout

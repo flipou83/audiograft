@@ -10,7 +10,7 @@ log = logging.getLogger("audiograft")
 ITEM_COLS = ["app", "arr_id", "search_id", "title", "path", "size", "mtime", "status", "step", "progress",
              "note", "plan", "checked", "updated", "orig_lang", "profile_id", "season", "episode",
              "current", "wanted", "series_id", "last_names", "last_detail", "last_modified", "available",
-             "fail_count", "arr_score"]
+             "fail_count", "arr_score", "decision"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items(
@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS items_status ON items(status);
 CREATE INDEX IF NOT EXISTS releases_item ON releases(item_key);
 """
 NEW_ITEM_COLUMNS = {"last_names": "REAL DEFAULT 0", "last_detail": "REAL DEFAULT 0", "last_modified": "REAL DEFAULT 0",
-                    "available": "TEXT", "fail_count": "INTEGER DEFAULT 0", "arr_score": "INTEGER"}
+                    "available": "TEXT", "fail_count": "INTEGER DEFAULT 0", "arr_score": "INTEGER", "decision": "TEXT"}
 
 
 class DB:

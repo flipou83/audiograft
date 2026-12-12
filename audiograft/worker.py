@@ -41,7 +41,7 @@ class Worker:
             run = sorted(self.running, key=str)
         return {"paused": self.paused, "current": list(run[0]) if run else None, "running": [list(r) for r in run],
                 "queued": len(self.queued), "round_total": self.cycle_total,
-                "concurrency": self.concurrency()}
+                "concurrency": self.concurrency(), "feeder": getattr(self, "feeder", None)}
 
     @property
     def current(self):
@@ -168,6 +168,34 @@ class Worker:
             self.ctx.log(None, f"Inventory finished. Automatic search will go through {len(todo)} files, "
                                f"order: {self.ctx.cfg().get('search_order', 'oldest')}")
 
+    def _feed(self, cfg):
+        """Keep every allowed slot busy with the next file. Returns a sentence saying why nothing starts (shown on the page)."""
+        if not cfg["auto_search"]:
+            return {"why": "off", "text": "Automatic search is off"}
+        if not cfg.get("search_confirmed"):
+            return {"why": "unconfirmed", "text": "Waiting for you to press Start searching"}
+        if self.paused:
+            return {"why": "paused", "text": "Paused"}
+        if self.last_scan <= 0:
+            return {"why": "noscan", "text": "Waiting for the first inventory of your libraries"}
+        if self.ctx.preflight.get("state") != "ok":
+            return {"why": "preflight", "text": "The start-up checks have not passed yet"}
+        if self._scan_pending():
+            return {"why": "scan", "text": "The inventory is running: searches start right after it"}
+        with self.lock:
+            pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
+        free = self.concurrency() - pending
+        due = self.due_items()
+        if free <= 0:
+            return {"why": "busy", "text": "Searching", "due": len(due)}
+        if not due:
+            return {"why": "done", "text": f"Nothing left to check: every file was checked in the last {cfg.get('recheck_days', 30)} days", "due": 0}
+        for i in due[:free]:                                  # keep every allowed slot busy, in the chosen order
+            self.cycle_total = max(self.cycle_total, 1)
+            self.ctx.log(None, f"Automatic search: next file is {i['title']}")
+            self.submit("process", i["key"])
+        return {"why": "started", "text": "Searching", "due": len(due)}
+
     def _scan_pending(self):
         with self.lock:
             return any(k == "scan" for k, _ in self.running) or any(k == "scan" for k, _ in self.queued)
@@ -183,7 +211,7 @@ class Worker:
 
     def _scheduler(self):
         while True:
-            time.sleep(10)
+            time.sleep(4)
             try:
                 cfg = self.ctx.cfg()
                 now = time.time()
@@ -197,16 +225,7 @@ class Worker:
                     self.submit("preflight")
                 elif pf.get("state") == "failed" and now - (pf.get("finished") or now) > 60:
                     self.submit("preflight")                                   # try again every minute until all is well
-                if (cfg["auto_search"] and cfg.get("search_confirmed") and not self.paused and self.last_scan > 0
-                        and self.ctx.preflight.get("state") == "ok" and not self._scan_pending()):
-                    with self.lock:
-                        pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
-                    free = self.concurrency() - pending
-                    if free > 0:                                  # keep every allowed slot busy, oldest check first
-                        for i in self.due_items()[:free]:
-                            self.cycle_total = max(self.cycle_total, 1)
-                            self.ctx.log(None, f"Automatic search: next file is {i['title']}")
-                            self.submit("process", i["key"])
+                self.feeder = self._feed(cfg)
                 if cfg["tools"]["auto_update"] and now - self.last_tools > 86400:
                     self.last_tools = now
                     self.submit("tools")

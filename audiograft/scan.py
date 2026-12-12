@@ -58,6 +58,11 @@ def _scan(ctx):
             a.update(running=False, phase="error")
             return
         a.update(running=False, phase="done", title="")
+        gone = [m for m in MISSING if m.get("app") == kind]
+        for m in gone[:40]:                                    # at most 40 per scan, one rescan each
+            MISSING.remove(m)
+            if heal_missing(ctx, m) == "removed":
+                seen.discard(m["key"])
         info["counts"][kind] = len(seen)
         if seen:
             for old in ctx.db.list_items():
@@ -82,6 +87,33 @@ def _scan(ctx):
     ctx.log(None, f"Scan finished ({total_n[0]} files analysed)")
 
 
+MISSING = []          # filled during a scan: titles whose file is not on the disk (handled at the end of that app's reading)
+
+
+def heal_missing(ctx, item):
+    """The file Radarr/Sonarr point to is not on the disk. Ask them to look again (a rescan of that title). If they no
+    longer have a file after it, the title is dropped from this list (it now shows as Missing in Radarr/Sonarr, which
+    decides what to do about it). If they still see it, the problem is a folder Audiograft cannot open.
+    Returns 'removed', 'still' or None (could not ask)."""
+    a = ctx.arr(item["app"])
+    key = item["key"]
+    try:
+        ctx.log(key, f"The file is not on the disk: asking {item['app'].capitalize()} to rescan this title")
+        a.wait_command(a.rescan(item), 120)
+        if a.has_file(item):
+            ctx.db.update_item(key, note=f"{item['app'].capitalize()} still lists this file after a rescan, but Audiograft cannot open it: "
+                                         f"check that its folder is shared with Audiograft (same path)")
+            ctx.log(key, f"{item['app'].capitalize()} still lists the file: the folder is probably not shared with Audiograft", "warning")
+            return "still"
+        ctx.db.delete_item(key)
+        ctx.log(None, f"{item['title']}: the file is gone from the disk and {item['app'].capitalize()} no longer lists it after a rescan. "
+                      f"It is out of Audiograft's list; it now shows as Missing in {item['app'].capitalize()}.")
+        return "removed"
+    except Exception as e:  # noqa: BLE001
+        ctx.log(key, f"Could not ask {item['app'].capitalize()} to rescan: {e}", "warning")
+        return None
+
+
 def _register(ctx, cfg, it):
     key = it["key"]
     lp = context.local_path(cfg, it["path"])
@@ -92,6 +124,7 @@ def _register(ctx, cfg, it):
         st = os.stat(lp)
     except OSError:
         ctx.db.upsert_item(key, **fields, status="failed", note="file not found - check path mapping")
+        MISSING.append({**it})
         return 0
     ext = os.path.splitext(lp)[1].lower()
     if ext not in search.MUX_EXT:
