@@ -74,8 +74,13 @@ class Arr:
             from concurrent.futures import ThreadPoolExecutor
             pool = ThreadPoolExecutor(4)
             try:
-                loaded = pool.map(load, todo)
-                for s, files, eps in loaded:
+                from collections import deque
+                window, nxt = deque(), 0
+                while nxt < len(todo) or window:
+                    while nxt < len(todo) and len(window) < 8:       # never more than 8 series read ahead (memory)
+                        window.append(pool.submit(load, todo[nxt]))
+                        nxt += 1
+                    s, files, eps = window.popleft().result()
                     yield from self._series_items(s, files, eps)
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
