@@ -1,0 +1,161 @@
+"""Settings storage (JSON file in the config directory) and path helpers."""
+import copy
+import json
+import os
+import threading
+
+MASK = "********"
+SECRETS = [("prowlarr", "api_key"), ("sabnzbd", "api_key"), ("radarr", "api_key"), ("sonarr", "api_key"), ("qbittorrent", "password"), ("auth", "password")]
+
+DEFAULTS = {
+    # "semi": ask for approval in the web page before a file is replaced; "auto": do everything alone
+    "mode": "semi",
+    # After a library scan, automatically search for items that miss something you asked for
+    "auto_search": False,
+    "max_items_per_run": 0,            # 0 = the whole library is processed before the next scan starts
+    "scan_interval_minutes": 0,        # 0 = only when you click "Scan"
+    "retry_days": 7,                   # (old setting, kept for compatibility)
+    "recheck_days": 30,                # a file already checked is not looked at again before N days (new online versions appear over time)
+    "radarr": {"enabled": False, "url": "http://radarr:7878", "api_key": ""},
+    "sonarr": {"enabled": False, "url": "http://sonarr:8989", "api_key": ""},
+    "qbittorrent": {"url": "http://qbittorrent:8080", "username": "", "password": "",
+                    "category": "audiograft", "save_path": ""},
+    "sabnzbd": {"enabled": False, "url": "http://sabnzbd:8080", "api_key": "", "category": "audiograft"},
+    "tdarr": {"enabled": False, "url": "http://tdarr:8265", "library_id": ""},
+    # Path translation. "from" = path as seen by the other program, "to" = path as seen by Audiograft.
+    "path_maps": {"arr": [], "download": []},
+    "preferences": {
+        # Nothing is imposed: every list starts empty = "no preference". You build your own menu in the web page
+        # (or let it be filled from Radarr/Sonarr). Order lists are best-first; "ban" lists are never accepted.
+        "video": {
+            "codec_order": [], "codec_ban": [], "codec_level": "important",             # e.g. av1, hevc, h264
+            "resolution_order": [], "resolution_ban": [], "resolution_level": "important",
+            "hdr_order": [], "hdr_ban": [], "hdr_level": "nice",                        # dv, hdr10plus, hdr10, hlg, sdr
+            # wanted video bitrate window in Mb/s. 0 = automatic (taken from the item's Radarr/Sonarr profile, else none)
+            # which cut of the film: theatrical, extended, directors_cut, final_cut, special_edition, ultimate, uncut, unrated
+            # resolution + HDR together: 2160p-hdr, 2160p-sdr, 1080p-hdr, 1080p-sdr, 720p, sd  (e.g. ["2160p-hdr", "1080p-sdr"])
+            "format_order": [], "format_ban": [], "format_level": "important",
+            "edition_order": [], "edition_ban": [], "edition_level": "important",
+            "min_mbps": 0, "max_mbps": 0, "kbps_level": "nice",
+            "max_gb": 0,                                # optional cap on the size of a downloaded version; 0 = none
+            # optional: the final file must stay under a share of the Remux versions found (same resolution)
+            "remux_cap": {"enabled": True, "percent": 50, "reference": "largest",   # largest | median | average
+                          "rules": []},   # [{codec: av1|hevc|h264|any, hdr: hdr|sdr|any, percent}] first match wins, else "percent"
+            "never_downgrade": True,
+        },
+        "audio": {
+            "languages": [],                            # up to 4, in priority order: ISO codes or "original"
+            "pair_lossless": False,                     # per listed language: a Dolby lossless AND a DTS lossless track
+            "requirements": [],                         # [{language, feature, level}] - the tracks you want
+            "remove_codecs": [],                        # dropped when a better track of the same language exists
+            "remove_languages": [],                     # ISO codes, e.g. ["rus"]; the original language is never removed...
+            "keep_original_language": True,             # ...unless you untick this
+        },
+        "fallback": "keep_current",                     # keep_current | best_available
+        # How much the Radarr/Sonarr custom-format score of the FINAL combined file counts (points per 100 score).
+        # 0 = ignore those scores. Needs the file to be renamed to describe its content (after.rename_to_match).
+        "optimize_arr_score": True,                     # build files so that Radarr/Sonarr rate them as high as possible
+        "arr_score_weight": 1.0,
+        "follow_arr_profile": True,                     # use each movie's/series' own Radarr/Sonarr quality profile (resolutions, size limits)
+    },
+    # Prowlarr: searches all your indexers and hands downloads to the download clients configured IN PROWLARR
+    "prowlarr": {"enabled": False, "url": "", "api_key": ""},
+    "search": {"source": "auto",                          # auto (Prowlarr if enabled, else Radarr/Sonarr) | prowlarr | arr
+               "grab_via": "auto",                        # auto (Prowlarr's clients if Prowlarr is the source) | prowlarr | direct
+               "prowlarr_max_results": 150,
+               "max_candidates": 5, "min_seeders": 1, "respect_profile_min_score": True,
+               # probe_mode: "none" = trust release names | "header" = read the first MB of torrents |
+               #             "full" = download every version completely (exact bitrates/tracks, torrents AND Usenet)
+               "precheck_names": True,            # first look at release NAMES only; download/read versions only if a gain looks possible
+               "probe_mode": "header", "probe_top_n": 6, "probe_mb": 12, "full_scan_max": 8,
+               # arr = follow the Radarr/Sonarr delay profile; or usenet_first | torrent_first | usenet_only | torrent_only
+               "protocol_priority": "arr"},
+    "checks": {"duration_tolerance_s": 15, "sync_tolerance_ms": 60, "max_shift_s": 60,
+               "verify_video_hash": True},
+    "after": {"require_score_not_lower": True,           # never swap in a file rated lower than the one it replaces
+              "rename_to_match": True,                    # name the new file after what it really contains (see README)
+              "protect": "auto",                          # auto | always | never (see README: keeping Radarr/Sonarr from replacing the new file)
+              "keep_unused_versions": False, "delete_donor": True,
+              # The original file is only needed during the swap (it is put back if anything goes wrong) and is
+              # deleted once the new file is verified. Turn keep_backup on to keep it for backup_days.
+              "keep_backup": False, "backup_dir": "", "backup_days": 7,
+              "work_dir": "",       # where the new file is assembled before it replaces the old one (empty = next to the old file)
+              "archive_dir": ""},   # optional: a copy of every file Audiograft assembled is kept here (empty = no copy)
+    # keep_versions: keep every fully downloaded version on disk while the item is being worked on (needed to assemble)
+    "download": {"stall_minutes": 45, "max_hours": 12, "keep_versions": True, "cache_max_gb": 0},
+    "tools": {"auto_update": True},
+    "auth": {"username": "", "password": ""},
+    "ui_language": "en",
+    "prefs_imported_from": "",                          # which app the preferences were auto-filled from
+    "import_notes": [],
+}
+
+
+def config_dir():
+    d = os.environ.get("AUDIOGRAFT_CONFIG_DIR", "/config")
+    try:
+        os.makedirs(d, exist_ok=True)
+        if not os.access(d, os.W_OK):
+            raise OSError
+    except OSError:
+        d = os.path.abspath("./config")
+        os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _merge(base, over):
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+class Settings:
+    def __init__(self, path=None):
+        self.path = path or os.path.join(config_dir(), "settings.json")
+        self.lock = threading.RLock()
+        self.data = copy.deepcopy(DEFAULTS)
+        if os.path.exists(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.data = _merge(DEFAULTS, json.load(f))
+            except (OSError, ValueError):
+                pass
+
+    def get(self):
+        with self.lock:
+            return copy.deepcopy(self.data)
+
+    def masked(self):
+        d = self.get()
+        for a, b in SECRETS:
+            if d.get(a, {}).get(b):
+                d[a][b] = MASK
+        return d
+
+    def update(self, new):
+        with self.lock:
+            merged = _merge(self.data, new)
+            for a, b in SECRETS:  # a masked value coming back from the UI means "unchanged"
+                if merged.get(a, {}).get(b) == MASK:
+                    merged[a][b] = self.data.get(a, {}).get(b, "")
+            self.data = merged
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, indent=2)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.path)
+
+
+def map_path(path, maps):
+    """Translate a path using [{'from':..,'to':..}] rules (longest prefix wins)."""
+    if not path:
+        return path
+    for m in sorted(maps or [], key=lambda m: -len(m.get("from", ""))):
+        src = (m.get("from") or "").rstrip("/\\")
+        if src and (path == src or path.startswith(src + "/") or path.startswith(src + "\\")):
+            return (m.get("to") or "").rstrip("/") + path[len(src):].replace("\\", "/")
+    return path

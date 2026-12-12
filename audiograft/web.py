@@ -1,0 +1,326 @@
+"""Web page + JSON API (Flask)."""
+import base64
+import hmac
+import json
+import os
+import time
+
+import requests
+from flask import Flask, Response, jsonify, request, send_from_directory
+
+from . import advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
+from .config import Settings
+from .db import DB
+from .worker import Worker
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+
+def create_app(settings=None, db=None, start_worker=True):
+    from .config import config_dir
+    settings = settings or Settings()
+    db = db or DB(os.path.join(config_dir(), "audiograft.db"))
+    ctx = pipeline.Ctx(settings, db)
+    worker = Worker(ctx) if start_worker else None
+    app = Flask(__name__, static_folder=None)
+    app.ctx, app.worker = ctx, worker
+    cache = {"tools": (0, {})}
+
+    @app.before_request
+    def auth():
+        a = settings.get()["auth"]
+        if not a["username"]:
+            return None
+        h = request.headers.get("Authorization", "")
+        if h.startswith("Basic "):
+            try:
+                u, _, p = base64.b64decode(h[6:]).decode().partition(":")
+                if hmac.compare_digest(u, a["username"]) and hmac.compare_digest(p, a["password"]):
+                    return None
+            except Exception:  # noqa: BLE001
+                pass
+        return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Audiograft"'})
+
+    @app.get("/")
+    def index():
+        return send_from_directory(STATIC, "index.html")
+
+    @app.get("/api/state")
+    def state():
+        items = db.list_items()
+        for i in items:
+            i["current"] = json.loads(i["current"]) if i.get("current") else None
+            i["plan"] = json.loads(i["plan"]) if i.get("plan") else None
+            i["available"] = json.loads(i["available"]) if i.get("available") else None
+        if time.time() - cache["tools"][0] > 300:
+            cache["tools"] = (time.time(), tools.versions())
+        return jsonify({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
+                        "tools": cache["tools"][1], "mode": settings.get()["mode"]})
+
+    @app.get("/api/settings")
+    def get_settings():
+        return jsonify(settings.masked())
+
+    def import_from_arr(app_name, apply):
+        """Read the quality profile / size limits / custom formats of the most used profile and turn them into
+        a suggested preference menu. With apply=True the suggestion is saved (the user can still edit it)."""
+        cfg = settings.get()
+        c = cfg[app_name]
+        a = arrmod.Arr(app_name, c["url"], c["api_key"])
+        items = [i for i in db.list_items() if i["app"] == app_name] or list(a.items())
+        pid = autoconf.most_used_profile(items)
+        if not pid:
+            return {"ok": False, "message": f"no {app_name} item with a quality profile found yet"}
+        summary = a.profile_summary(pid)
+        patch, notes = autoconf.suggest(summary, cfg["preferences"])
+        if apply:
+            settings.update({"preferences": patch, "prefs_imported_from": app_name,
+                             "import_notes": [f"From {app_name.capitalize()}:"] + notes})
+        return {"ok": True, "profile": summary["name"], "notes": notes, "patch": patch}
+
+    @app.post("/api/import/<app_name>")
+    def import_prefs(app_name):
+        if app_name not in ("radarr", "sonarr"):
+            return jsonify({"ok": False, "message": "unknown app"}), 404
+        try:
+            return jsonify(import_from_arr(app_name, True))
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"ok": False, "message": str(e)})
+
+    def import_clients():
+        """Read the download clients configured in Prowlarr and fill in ours (address; keys/passwords only when
+        Prowlarr shows them - otherwise you type them once)."""
+        cfg = settings.get()
+        c = cfg["prowlarr"]
+        found = prowlarrmod.Prowlarr(c["url"], c["api_key"]).download_clients()
+        patch, notes = {}, []
+        q = next((x for x in found if x["kind"] == "qbittorrent" and x["enabled"]), None)
+        if q:
+            patch["qbittorrent"] = {"url": prowlarrmod.client_url(q)}
+            for k in ("username", "password"):
+                if q[k]:
+                    patch["qbittorrent"][k] = q[k]
+            notes.append(f"qBittorrent found in Prowlarr: {patch['qbittorrent']['url']}")
+            if not q["password"] and not cfg["qbittorrent"]["password"]:
+                notes.append("qBittorrent password is hidden by Prowlarr: type it in Settings")
+        s = next((x for x in found if x["kind"] == "sabnzbd" and x["enabled"]), None)
+        if s:
+            patch["sabnzbd"] = {"url": prowlarrmod.client_url(s), "enabled": True}
+            if s["api_key"]:
+                patch["sabnzbd"]["api_key"] = s["api_key"]
+            notes.append(f"SABnzbd found in Prowlarr: {patch['sabnzbd']['url']}")
+            if not s["api_key"] and not cfg["sabnzbd"]["api_key"]:
+                notes.append("SABnzbd API key is hidden by Prowlarr: type it in Settings")
+        if not patch:
+            return {"ok": False, "message": "no qBittorrent or SABnzbd found in Prowlarr's download clients"}
+        notes.append("Addresses are as Prowlarr sees them; if Audiograft reaches them under another name, adjust them.")
+        settings.update(patch)
+        return {"ok": True, "notes": notes}
+
+    def report_for(app_name, pid, items, refresh=False):
+        cfg = settings.get()
+        lang = cfg.get("ui_language", "en")
+        ck = (app_name, pid, lang, json.dumps(cfg["preferences"], sort_keys=True))
+        rep = None if refresh else advisor.cached(ck)
+        if rep is None:
+            c = cfg[app_name]
+            a = arrmod.Arr(app_name, c["url"], c["api_key"])
+            summary = a.profile_summary(pid)
+            rep = {"error": "no item"}
+            for it in items[:5]:                     # the first title that Radarr/Sonarr recognise by name
+                rep = advisor.analyse(a, app_name, summary, it, cfg["preferences"], lang)
+                if "error" not in rep:
+                    break
+            advisor.store(ck, rep)
+        return rep
+
+    @app.get("/api/advice")
+    def advice():
+        """For each quality profile in use: what Radarr/Sonarr give to each choice, the best score reachable with
+        your menu, and what to change by hand in the profile."""
+        cfg, out = settings.get(), []
+        for app_name in ("radarr", "sonarr"):
+            if not cfg[app_name]["enabled"]:
+                continue
+            by = {}
+            for i in db.list_items():
+                if i["app"] == app_name and i.get("profile_id"):
+                    by.setdefault(i["profile_id"], []).append(i)
+            for pid, its in sorted(by.items(), key=lambda kv: -len(kv[1]))[:3]:
+                try:
+                    rep = dict(report_for(app_name, pid, its, request.args.get("refresh") == "1"))
+                except Exception as e:  # noqa: BLE001
+                    rep = {"error": str(e)}
+                rep.update(app=app_name, items=len(its))
+                out.append(rep)
+        return jsonify(out)
+
+    @app.get("/api/forecast/<key>")
+    def forecast(key):
+        """Score of this title in Radarr/Sonarr now, and the best a file can reach under your menu."""
+        it = db.get_item(key)
+        if not it or not it.get("profile_id"):
+            return jsonify({"error": "unknown item"})
+        try:
+            cfg = settings.get()
+            c = cfg[it["app"]]
+            cur = arrmod.Arr(it["app"], c["url"], c["api_key"]).file_score(it)
+            rep = report_for(it["app"], it["profile_id"], [it])
+            return jsonify({"current": cur.get("score"), "profile": rep.get("profile"),
+                            "best_menu": (rep.get("best_menu") or {}).get("score"),
+                            "best_any": (rep.get("best_any") or {}).get("score"), "error": rep.get("error")})
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"error": str(e)})
+
+    @app.post("/api/import-clients")
+    def import_clients_route():
+        try:
+            return jsonify(import_clients())
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"ok": False, "message": str(e)})
+
+    @app.post("/api/settings")
+    def set_settings():
+        settings.update(request.get_json(force=True))
+        cfg = settings.get()
+        if cfg["prowlarr"]["enabled"] and cfg["prowlarr"]["api_key"] and not cfg["qbittorrent"]["url"] \
+                and not cfg["sabnzbd"]["url"]:
+            try:                                   # first time: take the download clients from Prowlarr
+                import_clients()
+            except Exception:  # noqa: BLE001
+                pass
+        if not cfg["prefs_imported_from"]:             # first time Radarr/Sonarr are configured: auto-fill the menu
+            for name in ("radarr", "sonarr"):
+                if cfg[name]["enabled"] and cfg[name]["api_key"]:
+                    try:
+                        if import_from_arr(name, True).get("ok"):
+                            break
+                    except Exception:  # noqa: BLE001
+                        continue
+        return jsonify(settings.masked())
+
+    @app.get("/api/logs")
+    def logs():
+        return jsonify(db.logs(request.args.get("item") or None, int(request.args.get("after", 0)),
+                               int(request.args.get("limit", 400))))
+
+    @app.get("/api/releases/<key>")
+    def rels(key):
+        out = [r for r in db.list_releases(key) if r.get("status") != "failed"]     # versions that failed to download do not count
+        for r in out:
+            r["info"] = json.loads(r["info"]) if r.get("info") else None
+            r.pop("raw", None)
+        return jsonify(out)
+
+    @app.get("/api/browse")
+    def browse():
+        """List the sub-folders of a folder inside the container (for the folder picker of the settings page)."""
+        path = os.path.normpath(request.args.get("path") or "/") or "/"
+        try:
+            names = sorted(n for n in os.listdir(path) if os.path.isdir(os.path.join(path, n)) and not n.startswith("."))
+        except OSError as e:
+            return jsonify({"path": path, "error": str(e), "dirs": [], "parent": os.path.dirname(path)})
+        free = None
+        try:
+            free = round(__import__("shutil").disk_usage(path).free / (1 << 30), 1)
+        except OSError:
+            pass
+        return jsonify({"path": path, "parent": os.path.dirname(path.rstrip("/")) or "/", "dirs": names,
+                        "free_gb": free, "writable": os.access(path, os.W_OK)})
+
+    @app.post("/api/check-paths")
+    def check_paths():
+        """Can this container see the folders that Radarr/Sonarr and the download clients talk about?"""
+        cfg, out = settings.get(), []
+        from .config import map_path
+
+        def seen(kind, label, p):
+            q = map_path(p, cfg["path_maps"].get(kind, []))
+            out.append({"what": label, "path": p, "seen_as": q, "ok": os.path.isdir(q)})
+        for app_name in ("radarr", "sonarr"):
+            c = cfg[app_name]
+            if c["enabled"]:
+                try:
+                    for rf in arrmod.Arr(app_name, c["url"], c["api_key"])._req("GET", "rootfolder"):
+                        seen("arr", f"{app_name.capitalize()} root folder", rf["path"])
+                except Exception as e:  # noqa: BLE001
+                    out.append({"what": app_name.capitalize(), "path": "", "ok": False, "error": str(e)})
+        q = cfg["qbittorrent"]
+        if q["enabled"]:
+            try:
+                seen("download", "qBittorrent save folder",
+                     qbmod.QBit(q["url"], q["username"], q["password"])._call("GET", "app/defaultSavePath").text.strip())
+            except Exception as e:  # noqa: BLE001
+                out.append({"what": "qBittorrent", "path": "", "ok": False, "error": str(e)})
+        sb = cfg["sabnzbd"]
+        if sb["enabled"]:
+            try:
+                cd = sabmod.SAB(sb["url"], sb["api_key"])._get(mode="get_config", section="misc")["config"]["misc"]["complete_dir"]
+                seen("download", "SABnzbd completed folder", cd)
+            except Exception as e:  # noqa: BLE001
+                out.append({"what": "SABnzbd", "path": "", "ok": False, "error": str(e)})
+        return jsonify(out)
+
+    @app.post("/api/scan")
+    def scan():
+        return jsonify({"queued": worker.submit("scan")})
+
+    @app.get("/api/history/<key>")
+    def history(key):
+        return jsonify(db.history(key))
+
+    @app.post("/api/items/<key>/search")
+    def search(key):
+        if request.args.get("fresh"):
+            db.clear_attempts(key)
+        db.add_history(key, "manual_search", "started by you")
+        return jsonify({"queued": worker.submit("process", key)})
+
+    @app.post("/api/items/<key>/approve")
+    def approve(key):
+        return jsonify({"queued": worker.submit("finalize", key)})
+
+    @app.post("/api/items/<key>/reject")
+    def reject(key):
+        pipeline.reject(ctx, key)
+        return jsonify({"ok": True})
+
+    @app.post("/api/pause")
+    def pause():
+        worker.paused = bool((request.get_json(silent=True) or {}).get("paused"))
+        return jsonify(worker.status())
+
+    @app.post("/api/tools/update")
+    def tools_update():
+        return jsonify({"queued": worker.submit("tools")})
+
+    @app.post("/api/test/<svc>")
+    def test(svc):
+        # test with the values currently typed in the form (merged over the saved ones)
+        body = request.get_json(silent=True) or {}
+        cfg = settings.get()
+        sec = {**cfg.get(svc, {}), **{k: v for k, v in (body or {}).items() if v not in (None, "********")}}
+        try:
+            if svc in ("radarr", "sonarr"):
+                msg = arrmod.Arr(svc, sec["url"], sec["api_key"]).status()
+            elif svc == "prowlarr":
+                msg = prowlarrmod.Prowlarr(sec["url"], sec["api_key"]).status()
+            elif svc == "qbittorrent":
+                msg = "qBittorrent " + qbmod.QBit(sec["url"], sec["username"], sec["password"]).version()
+            elif svc == "sabnzbd":
+                msg = "SABnzbd " + sabmod.Sab(sec["url"], sec["api_key"]).version()
+            elif svc == "tdarr":
+                r = requests.get(sec["url"].rstrip("/") + "/api/v2/status", timeout=15)
+                r.raise_for_status()
+                msg = "Tdarr reachable"
+            else:
+                return jsonify({"ok": False, "message": "unknown service"}), 404
+            return jsonify({"ok": True, "message": msg})
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"ok": False, "message": str(e)})
+
+    @app.get("/api/health")
+    def health():
+        return jsonify({"ok": True})
+
+    return app

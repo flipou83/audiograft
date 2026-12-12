@@ -1,0 +1,433 @@
+"""Prowlarr search/grab, Radarr/Sonarr score parsing, release-style names, predicted score of a combined file,
+renaming the final file."""
+import json
+import os
+import tempfile
+import unittest
+
+from helpers import ff  # noqa: F401  (puts the project on sys.path)
+
+from audiograft import advisor, arr as arrmod, config, db as dbmod, downloads, media, pipeline, prefs, prowlarr, titles  # noqa: E402
+
+TMP = tempfile.mkdtemp()
+
+
+def T(cls, ch=8, b=5_000_000):
+    return {"cls": cls, "channels": ch, "bitrate": b}
+
+
+class Titles(unittest.TestCase):
+    def test_audio_words_replaced_group_kept(self):
+        n = titles.compose_title("Movie.2020.2160p.WEB-DL.DDP5.1.Atmos.H.265-GRP", [T("truehd_atmos")])
+        self.assertEqual(n, "Movie.2020.2160p.WEB-DL.H.265.TrueHD.Atmos.7.1-GRP")
+
+    def test_web_dl_dash_is_not_a_group(self):
+        n = titles.compose_title("Show.S01E02.1080p.WEB-DL", [T("aac", 2)])
+        self.assertTrue(n.endswith("WEB-DL.AAC.2.0"), n)
+
+    def test_movie_called_Ma_is_not_damaged(self):
+        n = titles.compose_title("Ma.2019.1080p.BluRay.DTS-HD.MA.5.1.x265-GRP", [T("truehd")])
+        self.assertTrue(n.startswith("Ma.2019."), n)
+        self.assertNotIn("DTS", n)
+
+    def test_only_the_best_audio_is_named(self):
+        n = titles.compose_title("Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-X", [T("opus", 6, 128000), T("truehd_atmos"), T("ac3", 6, 640000)])
+        self.assertIn("TrueHD.Atmos.7.1", n)
+        self.assertNotIn("Opus", n)
+        self.assertNotIn("DD.5.1", n)
+
+
+class ProwlarrClient(unittest.TestCase):
+    def test_download_clients_normalised_and_masked_secrets_dropped(self):
+        p = prowlarr.Prowlarr("http://p", "k")
+        p._req = lambda m, path, **kw: [
+            {"name": "qb", "implementation": "QBittorrent", "enable": True, "fields": [
+                {"name": "host", "value": "qbit"}, {"name": "port", "value": 8080}, {"name": "useSsl", "value": False},
+                {"name": "username", "value": "me"}, {"name": "password", "value": "********"},
+                {"name": "category", "value": "prowlarr"}]},
+            {"name": "sab", "implementation": "Sabnzbd", "enable": True, "fields": [
+                {"name": "host", "value": "sab"}, {"name": "port", "value": 8080}, {"name": "urlBase", "value": "/sab"},
+                {"name": "apiKey", "value": "KEY"}]}]
+        qb, sab = p.download_clients()
+        self.assertEqual((qb["kind"], qb["password"], qb["username"]), ("qbittorrent", "", "me"))
+        self.assertEqual(prowlarr.client_url(qb), "http://qbit:8080")
+        self.assertEqual((sab["kind"], sab["api_key"], prowlarr.client_url(sab)), ("sabnzbd", "KEY", "http://sab:8080/sab"))
+
+    def test_name_matching(self):
+        self.assertTrue(prowlarr.same_name("Movie 2020 2160p WEB-DL", "Movie.2020.2160p.WEB-DL"))
+        self.assertFalse(prowlarr.same_name("Other.Film.2019.1080p", "Movie.2020.2160p.WEB-DL"))
+
+    def test_search_query_and_params(self):
+        seen = {}
+        p = prowlarr.Prowlarr("http://p", "k")
+        p._req = lambda m, path, **kw: seen.update(path=path, **kw) or []
+        p.search("Movie 2020")
+        self.assertEqual(seen["path"], "search")
+        self.assertEqual(seen["params"]["categories"], [2000])
+        p.search("Show S01E02", tv=True)
+        self.assertEqual(seen["params"]["categories"], [5000])
+
+
+class ArrParse(unittest.TestCase):
+    def test_radarr_parse(self):
+        a = arrmod.Arr("radarr", "http://r", "k")
+        a._req = lambda m, path, **kw: {"movie": {"id": 7}, "customFormatScore": 1500,
+                                         "customFormats": [{"name": "DV"}], "languages": [{"name": "English"}]}
+        info = a.parse("Movie.2020.2160p")
+        self.assertEqual((info["score"], info["formats"]), (1500, ["DV"]))
+        self.assertTrue(a.is_same_item(info, {"arr_id": 7}))
+        self.assertFalse(a.is_same_item(info, {"arr_id": 8}))
+
+    def test_sonarr_parse_matches_episode(self):
+        a = arrmod.Arr("sonarr", "http://s", "k")
+        a._req = lambda m, path, **kw: {"series": {"id": 3}, "episodes": [{"id": 31}], "customFormatScore": -10}
+        info = a.parse("Show.S01E01")
+        self.assertTrue(a.is_same_item(info, {"search_id": 31}))
+        self.assertFalse(a.is_same_item(info, {"search_id": 32}))
+        self.assertEqual(info["score"], -10)
+
+
+class ProwlarrSearchFlow(unittest.TestCase):
+    def test_only_this_movie_kept_with_its_score(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        settings = config.Settings(os.path.join(d, "s.json"))
+        ctx = pipeline.Ctx(settings, dbmod.DB(os.path.join(d, "t.db")))
+
+        class P:
+            def search(self, q, tv=False, limit=200):
+                self.q = q
+                return [{"guid": "a", "title": "Movie.2020.2160p.WEB-DL", "protocol": "usenet", "indexerId": 1},
+                        {"guid": "b", "title": "Other.Film.2019.1080p", "protocol": "torrent", "indexerId": 2}]
+
+        class A:
+            def parse(self, title):
+                return {"score": 900 if "Movie" in title else 5, "formats": ["X"], "languages": [{"name": "English"}],
+                        "match": {"movie": 7 if "Movie" in title else 99}}
+
+            def is_same_item(self, info, item):
+                return info["match"]["movie"] == item["arr_id"]
+        pp = P()
+        ctx.prowlarr = lambda: pp
+        ctx.arr = lambda k: A()
+        item = {"app": "radarr", "arr_id": 7, "title": "Movie (2020)"}
+        out = pipeline.prowlarr_releases(ctx, "radarr-7", item, A())
+        self.assertEqual(pp.q, "Movie 2020")
+        self.assertEqual([r["guid"] for r in out], ["a"])
+        self.assertEqual((out[0]["customFormatScore"], out[0]["prowlarr"]), (900, True))
+
+    def test_grab_goes_through_prowlarr_then_client_is_searched_by_name(self):
+        cfg = json.loads(json.dumps(config.DEFAULTS))
+        cfg["prowlarr"].update(enabled=True, url="http://p", api_key="k")
+        calls = []
+
+        class P:
+            def grab(self, rel):
+                calls.append(("grab", rel))
+
+        class S:
+            def find_by_name(self, same, since, timeout=120):
+                calls.append(("find", same("Movie.2020.2160p.WEB-DL")))
+                return "NZO1"
+        orig = downloads.prowlarr_client, downloads.sab_client
+        downloads.prowlarr_client, downloads.sab_client = lambda c: P(), lambda c: S()
+        try:
+            h = downloads.start(cfg, {"prowlarr": True, "guid": "g", "indexerId": 3, "protocol": "usenet"},
+                                {"app": "radarr"}, "Movie 2020 2160p WEB-DL", "tag")
+        finally:
+            downloads.prowlarr_client, downloads.sab_client = orig
+        self.assertEqual(h, {"client": "sab", "id": "NZO1"})
+        self.assertEqual(calls, [("grab", {"guid": "g", "indexerId": 3}), ("find", True)])
+
+    def test_direct_mode_does_not_use_prowlarr(self):
+        cfg = json.loads(json.dumps(config.DEFAULTS))
+        cfg["prowlarr"].update(enabled=True, url="http://p", api_key="k")
+        cfg["search"]["grab_via"] = "direct"
+        self.assertFalse(downloads.grab_via_prowlarr(cfg))
+
+
+def _src(i, title, cls_list, codec="hevc", hdr="hdr10", kind="release"):
+    ts = []
+    for n, (cls, ch) in enumerate(cls_list):
+        t = media.AudioTrack(ordinal=n, codec=cls, cls=cls, channels=ch, lang="eng", bitrate=3_000_000)
+        t.features = sorted(media.features_of(cls))
+        ts.append(t)
+    return {"id": i, "kind": kind, "title": title, "size_gb": 10, "tracks": ts,
+            "video": {"codec": codec, "res": "2160p", "hdr": hdr}}
+
+
+class FrankensteinScore(unittest.TestCase):
+    def scorer(self):
+        def f(src, tracks):
+            n = titles.compose_title(src["title"], [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks])
+            s = 0
+            s += 1500 if ".DV." in n else 0
+            s += 3000 if "TrueHD.Atmos" in n else 0
+            s -= 2000 if "Opus" in n else 0
+            return s, n
+        return f
+
+    def menu(self):
+        p = json.loads(json.dumps(config.DEFAULTS["preferences"]))     # completely empty menu
+        return p
+
+    def test_negative_release_is_fixed_by_replacing_its_audio(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DDP5.1.H.265-A", [("ddp", 6)], kind="existing")
+        dv = _src("R", "Movie.2020.2160p.WEB-DL.DV.HDR10.AV1.Opus.5.1-B", [("opus", 6)], codec="av1", hdr="dv")
+        atmos = _src("D", "Movie.2020.2160p.BluRay.HEVC.TrueHD.Atmos.7.1-C", [("truehd_atmos", 8)])
+        plan, why = prefs.plan(self.menu(), "eng", cur, [dv, atmos], scorer=self.scorer(), arr_weight=1.0)
+        self.assertIsNotNone(plan, why)
+        self.assertEqual(plan["video_source"], "R")                       # DV copy, which alone would score -500
+        self.assertEqual([d["source"] for d in plan["donors"]], ["D"])    # its Opus is replaced by the Atmos track
+        self.assertEqual(plan["arr_score"], 4500)
+        self.assertEqual(titles.compose_title(plan["base_title"], plan["final_audio"]),
+                         "Movie.2020.2160p.WEB-DL.DV.HDR10.AV1.TrueHD.Atmos.7.1-B")
+
+    def test_weight_zero_ignores_scores(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DDP5.1.H.265-A", [("ddp", 6)], kind="existing")
+        atmos = _src("D", "Movie.2020.2160p.BluRay.HEVC.TrueHD.Atmos.7.1-C", [("truehd_atmos", 8)])
+        plan, why = prefs.plan(self.menu(), "eng", cur, [atmos], scorer=self.scorer(), arr_weight=0)
+        self.assertIsNone(plan)
+
+    def test_minimum_profile_score_is_checked_on_the_combined_file(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DDP5.1.H.265-A", [("ddp", 6)], kind="existing")
+        opus = _src("R", "Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-B", [("opus", 6)], codec="av1")
+        plan, why = prefs.plan(self.menu(), "eng", cur, [opus], scorer=self.scorer(), arr_weight=1.0, min_score=0)
+        self.assertIsNone(plan)         # the only candidate would score -2000, under the profile minimum
+
+
+class RenameOnReplace(unittest.TestCase):
+    def test_new_file_gets_new_name_and_old_is_backed_up(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        target, tmpf, new = f"{d}/Old.mkv", f"{d}/x.tmp", f"{d}/New.Name.mkv"
+        open(target, "w").write("old")
+        open(tmpf, "w").write("new")
+        d2 = tempfile.mkdtemp(dir=TMP)
+        ctx = pipeline.Ctx(config.Settings(os.path.join(d2, "s.json")), dbmod.DB(os.path.join(d2, "t.db")))
+        cfg = ctx.cfg()
+        cfg["after"]["keep_backup"] = True
+        final = pipeline.replace(ctx, "radarr-1", target, tmpf, cfg, new)
+        self.assertEqual(final, new)
+        self.assertEqual(open(new).read(), "new")
+        self.assertFalse(os.path.exists(target))
+        self.assertEqual(open(target + ".audiograft-bak").read(), "old")
+
+
+class Defaults(unittest.TestCase):
+    def test_prowlarr_secret_is_masked(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        s = config.Settings(os.path.join(d, "s.json"))
+        s.update({"prowlarr": {"enabled": True, "url": "http://p", "api_key": "SECRET"}})
+        self.assertEqual(s.masked()["prowlarr"]["api_key"], "********")
+        self.assertEqual(s.get()["prowlarr"]["api_key"], "SECRET")
+
+
+class NeverLower(unittest.TestCase):
+    def test_planner_refuses_combination_rated_lower(self):
+        sc = FrankensteinScore().scorer()
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DV.TrueHD.Atmos.7.1-A", [("truehd_atmos", 8)], hdr="dv", kind="existing")
+        worse = _src("R", "Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-B", [("opus", 6)], codec="av1")
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu["video"]["codec_order"] = ["av1", "hevc"]              # the menu likes AV1...
+        plan, why = prefs.plan(menu, "eng", cur, [worse], scorer=sc, arr_weight=1.0, no_lower=True)
+        self.assertIsNone(plan)                                      # ...but the file would be rated lower
+
+    def test_revert_puts_the_original_back(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        target, final, backup = f"{d}/Old.mkv", f"{d}/New.mkv", f"{d}/Old.mkv.audiograft-bak"
+        for p_, t in ((final, "new"), (backup, "old")):
+            with open(p_, "w") as f:
+                f.write(t)
+        d2 = tempfile.mkdtemp(dir=TMP)
+        ctx = pipeline.Ctx(config.Settings(os.path.join(d2, "s.json")), dbmod.DB(os.path.join(d2, "t.db")))
+        ctx.db.upsert_item("radarr-1", app="radarr", arr_id=1, search_id=1, title="M", path=target, size=1, mtime=1,
+                           orig_lang="eng", status="running")
+
+        class A:
+            def rescan(self, item): return 1
+            def wait_command(self, c): return "completed"
+        ctx.arr = lambda k: A()
+        pipeline.revert_swap(ctx, "radarr-1", ctx.db.get_item("radarr-1"), final, target, backup)
+        self.assertTrue(os.path.exists(target))
+        self.assertFalse(os.path.exists(final))
+        self.assertFalse(os.path.exists(backup))
+
+    def test_protected_when_radarr_would_still_look_for_an_upgrade(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        ctx = pipeline.Ctx(config.Settings(os.path.join(d, "s.json")), dbmod.DB(os.path.join(d, "t.db")))
+        ctx.profile_summary = lambda app, pid: {"cutoff_score": 1000, "upgrade_allowed": True}
+        calls = []
+
+        class A:
+            def min_format_score(self, pid): return 0
+            def protect(self, item): calls.append("protect")
+        pipeline.protect_after_swap(ctx, "radarr-1", {"app": "radarr", "profile_id": 1}, ctx.cfg(), A(),
+                                    {"score": 50}, after={"score": 60, "cutoff_not_met": False})
+        self.assertEqual(calls, ["protect"])            # 60 < 1000: Radarr would keep searching and could replace the file
+
+    def test_not_protected_when_cutoff_reached(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        ctx = pipeline.Ctx(config.Settings(os.path.join(d, "s.json")), dbmod.DB(os.path.join(d, "t.db")))
+        ctx.profile_summary = lambda app, pid: {"cutoff_score": 100, "upgrade_allowed": True}
+        calls = []
+
+        class A:
+            def min_format_score(self, pid): return 0
+            def protect(self, item): calls.append("protect")
+        pipeline.protect_after_swap(ctx, "radarr-1", {"app": "radarr", "profile_id": 1}, ctx.cfg(), A(),
+                                    {"score": 50}, after={"score": 600, "cutoff_not_met": False})
+        self.assertEqual(calls, [])
+
+
+class AdvisorTest(unittest.TestCase):
+    class FakeArr:
+        CF = {"DV": 1500, "HDR10": 500, "No AV1": -1000, "Atmos": 3000}
+
+        def parse(self, title):
+            f = set()
+            if ".DV" in title:
+                f.add("DV")
+            if "HDR10." in title or title.endswith("HDR10"):
+                f.add("HDR10")
+            if ".AV1" in title:
+                f.add("No AV1")
+            if "TrueHD.Atmos" in title:
+                f.add("Atmos")
+            return {"score": sum(self.CF[x] for x in f), "formats": list(f), "languages": [], "match": {"movie": 1}}
+
+        def is_same_item(self, info, item):
+            return True
+
+    def run_analysis(self, menu_edit):
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu_edit(menu)
+        summary = {"name": "UHD", "formats": list(self.FakeArr.CF.items()), "min_score": 0, "cutoff_score": 20000,
+                   "upgrade_allowed": True}
+        return advisor.analyse(self.FakeArr(), "radarr", summary, {"title": "Movie (2020)", "arr_id": 1, "search_id": 1}, menu)
+
+    def test_conflict_between_menu_and_profile_is_explained(self):
+        def edit(m):
+            m["video"]["codec_order"] = ["av1", "hevc"]            # you prefer AV1 but the profile punishes it
+            m["video"]["hdr_order"] = ["dv", "hdr10"]
+            m["audio"]["requirements"] = [{"language": "original", "feature": "truehd_atmos", "level": "important"}]
+        rep = self.run_analysis(edit)
+        texts = " | ".join(a["text"] for a in rep["advice"])
+        self.assertIn("You prefer av1 over hevc", texts)
+        self.assertIn("'No AV1' (-1000)", texts)
+        self.assertGreaterEqual(rep["best_any"]["score"], rep["best_menu"]["score"])
+        dv = next(r for r in rep["groups"]["hdr"] if r["value"] == "dv")
+        self.assertEqual((dv["delta"], dv["gained"]), (1500, ["DV"]))
+
+    def test_cutoff_warning_when_menu_cannot_reach_it(self):
+        rep = self.run_analysis(lambda m: m["video"].update(hdr_ban=["dv"], codec_ban=["av1"]))
+        self.assertTrue(any("cutoff" in a["text"].lower() and a["level"] == "warn" for a in rep["advice"]))
+
+    def test_banned_but_rewarded_is_flagged(self):
+        rep = self.run_analysis(lambda m: m["video"].update(hdr_ban=["dv"]))
+        self.assertTrue(any("banned dv" in a["text"] for a in rep["advice"]))
+
+    def test_french(self):
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu["video"]["hdr_ban"] = ["dv"]
+        summary = {"name": "UHD", "formats": list(self.FakeArr.CF.items()), "min_score": 0, "cutoff_score": 0}
+        rep = advisor.analyse(self.FakeArr(), "radarr", summary, {"title": "Movie (2020)", "arr_id": 1, "search_id": 1}, menu, "fr")
+        self.assertTrue(any("banni" in a["text"] for a in rep["advice"]))
+
+
+class RemuxCap(unittest.TestCase):
+    GB = 1 << 30
+
+    def ctx_with(self, rels, **cap):
+        d = tempfile.mkdtemp(dir=TMP)
+        st = config.Settings(os.path.join(d, "s.json"))
+        st.update({"preferences": {"video": {"remux_cap": {"enabled": True, **cap}}}})
+        ctx = pipeline.Ctx(st, dbmod.DB(os.path.join(d, "t.db")))
+        for i, (title, gb, extra) in enumerate(rels):
+            ctx.db.save_release("radarr-1", {"guid": f"g{i}", "title": title, "size": int(gb * self.GB),
+                                             "protocol": "usenet", **extra})
+        return ctx
+
+    RELS = [("Movie.2020.2160p.BluRay.REMUX.HEVC.TrueHD-A", 80, {}), ("Movie.2020.2160p.UHD.BluRay.Remux.DV-B", 60, {}),
+            ("Movie.2020.2160p.BluRay.REMUX.HDR-C", 70, {}), ("Movie.2020.1080p.BluRay.REMUX.AVC-D", 30, {}),
+            ("Movie.2020.2160p.WEB-DL.DDP5.1.H.265-E", 15, {}), ("Movie.2020.Season.Pack.2160p.REMUX-F", 900, {"fullSeason": True})]
+    CUR = {"title": "Movie (2020)", "video": {"res": "2160p"}, "size_gb": 40}
+
+    def caps(self, **cap):
+        ctx = self.ctx_with(self.RELS, **cap)
+        return pipeline.remux_caps(ctx, "radarr-1", self.CUR, ctx.cfg()["preferences"])
+
+    def test_on_at_50_percent_by_default_and_can_be_turned_off(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        st = config.Settings(os.path.join(d, "s.json"))
+        self.assertEqual((st.get()["preferences"]["video"]["remux_cap"]["enabled"],
+                          st.get()["preferences"]["video"]["remux_cap"]["percent"]), (True, 50))
+        st.update({"preferences": {"video": {"remux_cap": {"enabled": False}}}})
+        ctx = pipeline.Ctx(st, dbmod.DB(os.path.join(d, "t.db")))
+        self.assertEqual(pipeline.remux_caps(ctx, "radarr-1", self.CUR, ctx.cfg()["preferences"]), {})
+
+    def test_largest_same_resolution_only(self):
+        c = self.caps(percent=50, reference="largest")
+        self.assertAlmostEqual(c["2160p"]["cap"], 40.0)            # 50% of the 80 GB remux
+        self.assertAlmostEqual(c["1080p"]["cap"], 15.0)            # its own resolution has its own reference
+        self.assertEqual(c["2160p"]["n"], 3)                       # WEB-DL and the season pack are not counted
+
+    def test_median_and_average(self):
+        self.assertAlmostEqual(self.caps(percent=50, reference="median")["2160p"]["ref"], 70)
+        self.assertAlmostEqual(self.caps(percent=60, reference="average")["2160p"]["cap"], 70 * 0.6)
+
+    def test_planner_rejects_files_over_the_cap(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DDP5.1.H.265-A", [("ddp", 6)], kind="existing")
+        cur["size_gb"], cur["duration"] = 20, 7200
+        big = _src("B", "Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-B", [("opus", 6)], codec="av1")
+        big["size_gb"] = 45
+        ok = _src("S", "Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-S", [("opus", 6)], codec="av1")
+        ok["size_gb"] = 30
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu["video"]["codec_order"] = ["av1", "hevc"]
+        plan, why = prefs.plan(menu, "eng", cur, [big, ok], size_caps={"2160p": {"cap": 40.0, "ref": 80, "n": 1}})
+        self.assertEqual(plan["video_source"], "S")
+        self.assertLessEqual(plan["est_size_gb"], 40)
+        plan, why = prefs.plan(menu, "eng", cur, [big], size_caps={"2160p": {"cap": 40.0, "ref": 80, "n": 1}})
+        self.assertIsNone(plan)                                     # only candidate is too big: keep the current file
+
+    def test_percent_by_codec_and_hdr(self):
+        rc = {"percent": 50, "rules": [{"codec": "av1", "hdr": "any", "percent": 30},
+                                       {"codec": "hevc", "hdr": "sdr", "percent": 40},
+                                       {"codec": "any", "hdr": "sdr", "percent": 35}]}
+        P = prefs.cap_percent
+        self.assertEqual(P(rc, {"codec": "av1", "hdr": "hdr10"}), 30)
+        self.assertEqual(P(rc, {"codec": "hevc", "hdr": "sdr"}), 40)
+        self.assertEqual(P(rc, {"codec": "hevc", "hdr": "hdr10"}), 50)       # no rule: the default share
+        self.assertEqual(P(rc, {"codec": "h264", "hdr": "sdr"}), 35)
+        self.assertEqual(P(rc, {"codec": "hevc", "hdr": "dv"}), 50)
+
+    def test_planner_uses_the_share_of_the_codec(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.DDP5.1.H.264-A", [("ddp", 6)], codec="h264", kind="existing")
+        cur["size_gb"], cur["duration"] = 20, 7200
+        av1 = _src("A", "Movie.2020.2160p.WEB-DL.AV1.DDP5.1-A", [("ddp", 6)], codec="av1")
+        av1["size_gb"] = 30                                         # 30 GB is 37% of an 80 GB remux
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu["video"]["codec_order"] = ["av1", "h264"]
+        caps = {"2160p": {"cap": 40.0, "ref": 80, "n": 1}}
+        plan, _ = prefs.plan(menu, "eng", cur, [av1], size_caps=caps)
+        self.assertIsNotNone(plan)                                  # default share 50% = 40 GB: fits
+        menu["video"]["remux_cap"]["rules"] = [{"codec": "av1", "hdr": "any", "percent": 30}]
+        plan, _ = prefs.plan(menu, "eng", cur, [av1], size_caps=caps)
+        self.assertIsNone(plan)                                     # AV1 may only use 30% = 24 GB
+
+    def test_audio_added_counts_in_the_estimate(self):
+        cur = _src("existing", "Movie.2020.2160p.WEB-DL.H.265-A", [("ddp", 6)], kind="existing")
+        cur["size_gb"], cur["duration"] = 20, 7200
+        atmos = _src("D", "Movie.2020.2160p.BluRay.TrueHD.Atmos-D", [("truehd_atmos", 8)])
+        atmos["size_gb"] = 30
+        for t in atmos["tracks"]:
+            t.bitrate = 5_000_000                                   # about 4.2 GB for 2 hours
+        menu = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        menu["audio"]["requirements"] = [{"language": "original", "feature": "truehd_atmos", "level": "important"}]
+        plan, _ = prefs.plan(menu, "eng", cur, [atmos], size_caps={"2160p": {"cap": 22.0, "ref": 44, "n": 1}})
+        self.assertIsNone(plan)                                     # existing video 20 GB + 4.2 GB of Atmos > 22 GB
+        plan, _ = prefs.plan(menu, "eng", cur, [atmos], size_caps={"2160p": {"cap": 26.0, "ref": 52, "n": 1}})
+        self.assertIsNotNone(plan)
+
+
+if __name__ == "__main__":
+    unittest.main()

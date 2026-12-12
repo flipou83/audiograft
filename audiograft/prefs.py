@@ -1,0 +1,377 @@
+"""The 'restaurant menu': scores every possible combination (video from one version + audio from others)
+against the user's priorities, and refuses anything that would be a downgrade."""
+import itertools
+
+from . import media
+
+# how good a kind of audio is, for choosing between tracks that all satisfy a wish (then: higher bitrate wins)
+CLASS_RANK = {"truehd_atmos": 9, "dts_x": 8, "truehd": 7, "dtshd_ma": 7, "flac": 6, "pcm": 6, "ddp_atmos": 5,
+              "dtshd_hra": 4, "ddp": 3, "dts": 2, "ac3": 2, "aac": 1, "opus": 1, "mp3": 0}
+AUDIO_BITRATE_BONUS = 3.0      # points for a track at ~6 Mb/s; scales down linearly (more bitrate = better)
+VIDEO_BITRATE_BONUS = 2.0
+WEIGHT = {"required": 30, "important": 20, "nice": 5}
+DOWNLOAD_PENALTY = 0.5     # prefer solutions that need fewer downloads
+MIN_GAIN = 1.0             # a change must improve the score by at least this much
+
+
+MAX_LANGUAGES = 4
+
+
+def wishes(prefs):
+    """Your own audio wishes plus the ones implied by the language list (priority order) and the 'pair' option:
+    each listed language is wanted, in its best lossless form; with 'pair_lossless' also one Dolby (TrueHD /
+    Atmos) and one DTS (DTS-HD MA / DTS:X) lossless track."""
+    a = prefs["audio"]
+    out = []
+    for lg in (a.get("languages") or [])[:MAX_LANGUAGES]:
+        out.append({"language": lg, "feature": "lossless", "level": "important"})
+        if a.get("pair_lossless"):
+            out.append({"language": lg, "feature": "dolby_lossless", "level": "important"})
+            out.append({"language": lg, "feature": "dts_lossless", "level": "important"})
+    seen = {(r["language"], r["feature"]) for r in out}
+    return out + [r for r in a["requirements"] if (r["language"], r["feature"]) not in seen]
+
+
+def order_tracks(prefs, orig, final):
+    """Final order of the audio tracks [(source, track)]: by language priority, then best quality first
+    (lossless before lossy, Atmos/DTS:X first, then bitrate). Without a language list the order is unchanged."""
+    langs_ = [orig if lg == "original" else lg for lg in (prefs["audio"].get("languages") or [])[:MAX_LANGUAGES]]
+    if not langs_:
+        return list(final)
+
+    def key(pair):
+        t = pair[1]
+        lg = orig if t.lang == "und" else t.lang
+        return (langs_.index(lg) if lg in langs_ else len(langs_), -CLASS_RANK.get(t.cls, 0), -t.bitrate)
+    return sorted(final, key=key)
+
+
+def tier_of(video):
+    """Resolution and HDR in one word: 2160p-hdr, 2160p-sdr, 1080p-hdr, 1080p-sdr, 720p, sd.
+    'hdr' covers HDR10, HDR10+, HLG and Dolby Vision."""
+    res = video.get("res")
+    if res in ("2160p", "1080p"):
+        return f"{res}-{'hdr' if hdr_tags(video) - {'sdr'} else 'sdr'}"
+    return res
+
+
+def vfield(video, field_):
+    return tier_of(video) if field_ == "tier" else video.get(field_)
+
+
+def cap_percent(rc, video):
+    """Share of the Remux size allowed for this video: the first matching rule (codec and/or HDR) wins,
+    otherwise the default percentage."""
+    hdr_class = "sdr" if (video.get("hdr") or "sdr") == "sdr" and not hdr_tags(video) - {"sdr"} else "hdr"
+    for r in rc.get("rules") or []:
+        if r.get("codec", "any") in ("any", video.get("codec")) and r.get("hdr", "any") in ("any", hdr_class):
+            return float(r.get("percent", rc.get("percent", 50)))
+    return float(rc.get("percent", 50))
+
+
+def hdr_tags(video):
+    """Every HDR flavour a video carries (a Dolby Vision file may also carry HDR10+ metadata)."""
+    tags = {video.get("hdr")}
+    if video.get("dv"):
+        tags.add("dv")
+    if video.get("hdr10plus"):
+        tags.add("hdr10plus")
+    return {t for t in tags if t}
+
+
+def banned_reasons(cfg, video):
+    out = []
+    for field_, ban in (("codec", "codec_ban"), ("res", "resolution_ban"), ("hdr", "hdr_ban"), ("edition", "edition_ban"),
+                        ("tier", "format_ban")):
+        vals = hdr_tags(video) if field_ == "hdr" else {vfield(video, field_)}
+        hit = sorted(v for v in vals & set(cfg.get(ban, [])) if v)
+        if hit:
+            out.append(f"{field_} {', '.join(hit)} is on your banned list")
+    return out
+
+
+def window(cfg):
+    """Wanted video bitrate window in kb/s: your Mb/s values win, else values filled in from Radarr/Sonarr."""
+    mn = int((cfg.get("min_mbps") or 0) * 1000) or cfg.get("min_kbps") or 0
+    mx = int((cfg.get("max_mbps") or 0) * 1000) or cfg.get("max_kbps") or 0
+    return mn, mx
+
+
+def rank(order, value):
+    return order.index(value) if value in order else len(order)
+
+
+def rank_points(order, value, level, strict):
+    w = WEIGHT.get(level, 5)
+    if value in order:
+        return True, w * (len(order) - order.index(value)) / len(order)
+    return (not (level == "required" and strict)), 0.0
+
+
+def video_ok_for_release(prefs, view, size_gb):
+    """Hard filters applied to online versions before they can even be candidates."""
+    v, cfg = view["video"], prefs["video"]
+    if cfg.get("max_gb") and size_gb and size_gb > cfg["max_gb"]:
+        return False, f"{size_gb:.1f} GB > limit"
+    return True, ""
+
+
+def score(prefs, orig, video, tracks, strict=True):
+    """-> (valid, score, explanation list)."""
+    cfg, ok_all, total, why = prefs["video"], True, 0.0, []
+    for key, field_, lvl in (("codec_order", "codec", "codec_level"), ("resolution_order", "res", "resolution_level"),
+                             ("hdr_order", "hdr", "hdr_level"), ("edition_order", "edition", "edition_level"),
+                             ("format_order", "tier", "format_level")):
+        if cfg.get(key):
+            ok, pts = rank_points(cfg[key], vfield(video, field_), cfg.get(lvl, "important"), strict)
+        else:
+            ok, pts = True, 0.0                  # empty list = no preference
+        total += pts
+        if not ok:
+            ok_all = False
+            why.append(f"{field_} '{vfield(video, field_)}' not accepted")
+    bad = banned_reasons(cfg, video)
+    if bad:
+        ok_all = False
+        total -= 100                             # a banned video always loses against anything allowed
+        why.extend(bad)
+    mn, mx = window(cfg)
+    if video.get("kbps"):
+        total += VIDEO_BITRATE_BONUS * min(1.0, video["kbps"] / (mx or 40000))
+    kb = video.get("kbps")
+    if (mn or mx) and kb:
+        inside = (not mn or kb >= mn) and (not mx or kb <= mx)
+        lvl = cfg.get("kbps_level", "nice")
+        if inside:
+            total += WEIGHT.get(lvl, 5)
+        elif lvl == "required" and strict:
+            ok_all = False
+            why.append(f"video bitrate {kb} kb/s outside {mn}-{mx or 'any'}")
+    reqs = wishes(prefs)
+    for n, r in enumerate(reqs):
+        match = [t for t in tracks if media.satisfies(t, r, orig)]
+        w = WEIGHT.get(r.get("level", "important"), 20) + 0.01 * (len(reqs) - n)   # list order breaks ties
+        if match:
+            total += w + AUDIO_BITRATE_BONUS * min(1.0, max(t.bitrate for t in match) / 6_000_000)
+        elif r.get("level") == "required" and strict:
+            ok_all = False
+            why.append(f"missing {r['language']} {r['feature']}")
+    return ok_all, total, why
+
+
+def _no_downgrade(prefs, cur, new):
+    cfg = prefs["video"]
+    if not cfg.get("never_downgrade", True):
+        return True
+    for key, f in (("codec_order", "codec"), ("resolution_order", "res"), ("hdr_order", "hdr"),
+                   ("edition_order", "edition"), ("format_order", "tier")):
+        if cfg.get(key) and rank(cfg[key], vfield(new, f)) > rank(cfg[key], vfield(cur, f)):
+            return False
+    return True
+
+
+def _pick_for(req, donors, orig):
+    best = None
+    for d in donors:
+        for t in d["tracks"]:
+            if media.satisfies(t, req, orig):
+                key = (CLASS_RANK.get(t.cls, 0), t.bitrate, t.channels, t.confirmed)
+                if best is None or key > best[0]:
+                    best = ((key), d, t)
+    return best
+
+
+def implicit_keeps(prefs, orig, current):
+    """Languages the current file has and that you did not ask to remove must survive a change of video source.
+    The film's original language is kept even if it is on the removal list, unless you untick the protection."""
+    a = prefs["audio"]
+    rml, keep_orig = set(a.get("remove_languages", [])), a.get("keep_original_language", True)
+    langs = []
+    for t in current["tracks"]:
+        if t.lang in ("und", "") or t.lang in langs:
+            continue
+        if t.lang in rml and not (keep_orig and t.lang == orig):
+            continue
+        langs.append(t.lang)
+    return [{"language": l, "feature": "any", "level": "required"} for l in langs]
+
+
+GBYTES = 1 << 30
+
+
+def est_size_gb(V, final, duration):
+    """Estimated size of the combined file: the video source's size, minus its own audio, plus the chosen audio."""
+    size = V.get("size_gb") or 0
+    if not size:
+        return 0.0
+    if duration:
+        def gb(t):
+            return (t.bitrate or media._guess_bps(t)) * duration / 8 / GBYTES
+        size += sum(gb(t) for _, t in final) - sum(gb(t) for t in V["tracks"])
+    return max(size, 0.0)
+
+
+TOP_SCORED = 10     # how many of the best combinations get their Radarr/Sonarr score predicted
+
+
+def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_score=None, no_lower=False, size_caps=None):
+    """scorer(source, tracks) -> (arr_score|None, title): predicted Radarr/Sonarr custom-format score of a combined file.""" 
+    plan_ = _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower, size_caps)
+    return plan_
+
+
+def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower=False, size_caps=None):
+    """current / candidates: {'id','kind','title','video':{...},'tracks':[AudioTrack]}.
+    Returns the best improving combination, or None (plus a reason string)."""
+    strict = prefs.get("fallback", "keep_current") == "keep_current"
+    for s_ in [current] + list(candidates):              # which cut of the film is each version?
+        s_["video"] = {**s_["video"], "edition": s_["video"].get("edition") or media.edition_of(s_.get("title"))}
+    cur_ed = current["video"]["edition"]
+    reqs = wishes(prefs)
+    cur_ok, cur_score, _ = score(prefs, orig, current["video"], current["tracks"], strict=False)
+    keeps = implicit_keeps(prefs, orig, current)
+    cur_sat = [r for r in reqs + keeps if any(media.satisfies(t, r, orig) for t in current["tracks"])]
+    sources = [current] + candidates
+    by_id = {s["id"]: s for s in sources}
+    found = []
+    order = sorted(reqs, key=lambda r: -WEIGHT.get(r.get("level"), 5)) + keeps
+    for V in sources:
+        if V is not current and not _no_downgrade(prefs, current["video"], V["video"]):
+            continue
+        # only versions of the SAME cut can lend sound to each other (another cut has another running time)
+        others = [s for s in sources if s is not V and s["video"]["edition"] == V["video"]["edition"]]
+        donor_sets = [()] + [(a,) for a in others] + list(itertools.combinations(others, 2))
+        for donors in donor_sets:
+            final = [(V, t) for t in V["tracks"]]
+            used = set()
+            for r in order:
+                if any(media.satisfies(t, r, orig) for _, t in final):
+                    continue
+                pick = _pick_for(r, donors, orig)
+                if pick:
+                    _, d, t = pick
+                    final.append((d, t))
+                    used.add(d["id"])
+            if scorer and arr_weight:
+                # the Radarr/Sonarr score may reward a better kind of audio even if your menu did not ask for it:
+                # also try adding, per language, the best track a donor has when it beats what the file already has
+                for lg in sorted({t.lang for _, t in final if t.lang != "und"}):
+                    have = max(CLASS_RANK.get(t.cls, 0) for _, t in final if t.lang == lg)
+                    pick = None
+                    for d in donors:
+                        for t in d["tracks"]:
+                            k = (CLASS_RANK.get(t.cls, 0), t.bitrate)
+                            if t.lang == lg and k[0] > have and (pick is None or k > pick[0]):
+                                pick = (k, d, t)
+                    if pick:
+                        final.append((pick[1], pick[2]))
+                        used.add(pick[1]["id"])
+            if donors and not used:
+                continue                      # donor brought nothing: same as the no-donor combo
+            tracks = [t for _, t in final]
+            # drop unwanted codecs (e.g. opus) only if a better track of the same language remains
+            rm = set(prefs["audio"].get("remove_codecs", []))
+            dropped, dropped_l = [], []
+            if rm:
+                keep = []
+                for src, t in final:
+                    others_same = [x for _, x in final if x is not t and x.lang == t.lang and x.cls not in rm and x.codec not in rm]
+                    if src is V and (t.cls in rm or t.codec in rm) and others_same:
+                        dropped.append(t.ordinal)
+                    else:
+                        keep.append((src, t))
+                final = keep
+            rml = set(prefs["audio"].get("remove_languages", []))
+            if rml:
+                keep_orig = prefs["audio"].get("keep_original_language", True)
+                keep = []
+                for src, t in final:
+                    protected = keep_orig and t.lang == orig
+                    if src is V and t.lang in rml and not protected and len(final) - len(dropped_l) > 1:
+                        dropped.append(t.ordinal)
+                        dropped_l.append(t)
+                    else:
+                        keep.append((src, t))
+                final = keep
+            tracks = [t for _, t in final]
+            est = est_size_gb(V, final, current.get("duration"))
+            capd = (size_caps or {}).get(V["video"].get("res"))
+            if capd:                              # the share depends on codec / HDR when you set rules for them
+                capd = {**capd, "cap": capd["ref"] * cap_percent(prefs["video"].get("remux_cap") or {}, V["video"]) / 100}
+            if capd and est > capd["cap"] and (donors or dropped or V is not current):
+                continue                      # bigger than your cap (a share of the Remux size); the untouched file is exempt
+            valid, sc, why = score(prefs, orig, V["video"], tracks, strict=strict)
+            if not valid:
+                continue
+            sat_new = [r for r in reqs + keeps if any(media.satisfies(t, r, orig) for t in tracks)]
+            if any(r not in sat_new for r in cur_sat):
+                continue                      # never lose something the file already satisfies
+            ids = {V["id"], *used} - {current["id"]}
+            downloads = len(ids)
+            sc -= sum(DOWNLOAD_PENALTY + by_id[i].get("penalty", 0.0) for i in ids)
+            if True:
+                ed_order = prefs["video"].get("edition_order") or []
+                found.append({"video_source": V["id"], "score_new": round(sc, 2), "score_cur": round(cur_score, 2),
+                        "_V": V, "_tracks": tracks, "edition": V["video"]["edition"],
+                        "_switch": V["video"]["edition"] != cur_ed,
+                        "_pref": bool(ed_order) and rank(ed_order, V["video"]["edition"]) < rank(ed_order, cur_ed),
+                        "base_title": V.get("title", ""), "est_size_gb": round(est, 1),
+                        "size_cap_gb": round(capd["cap"], 1) if capd else None,
+                        "final_audio": [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate, "lang": t.lang} for t in tracks],
+                        "donors": [{"source": s["id"], "tracks": [t.ordinal for src, t in final
+                                    if src["id"] == s["id"] and src is not V]} for s in sources
+                                   if s["id"] in used and s is not V],
+                        "order": ([{"src": src["id"], "ordinal": t.ordinal} for src, t in order_tracks(prefs, orig, final)]
+                                  if prefs["audio"].get("languages") else None),
+                        "drop": dropped, "downloads": downloads,
+                        "keep_base_tracks": [t.ordinal for src, t in final if src is V]})
+    if not found:
+        return None, ("no combination satisfies your required criteria"
+                      + (" and stays under your Remux size cap" if size_caps else ""))
+    # another cut of the film (e.g. extended instead of theatrical) only if you rank it higher in your list of
+    # editions, or if Radarr/Sonarr would rate the resulting file higher (checked below)
+    scoring = bool(scorer and arr_weight)
+    found = [f for f in found if not f["_switch"] or f["_pref"] or scoring]
+    if not found:
+        return None, "no combination of the same cut of the film satisfies your criteria"
+    cur_total, pool = cur_score, found
+    if scorer and arr_weight:
+        # predict the Radarr/Sonarr score of the best few combined files and let it count in the ranking
+        cur_arr, _ = scorer(current, current["tracks"])
+        ranked = sorted(found, key=lambda f: -f["score_new"])
+        pool = ranked[:TOP_SCORED]
+        # every cut of the film gets a fair chance: its best few combinations are scored too, because the total
+        # Radarr score of e.g. an AV1 extended cut can beat the best director's cut
+        for ed in {f["edition"] for f in found}:
+            pool += [f for f in [f for f in ranked if f["edition"] == ed][:4] if f not in pool]
+        for f in pool:
+            f["arr_score_cur"] = cur_arr
+            f["arr_score"], _ = scorer(f["_V"], f["_tracks"])
+        if cur_arr is not None:
+            cur_total += arr_weight * cur_arr / 100
+            for f in pool:
+                if f["arr_score"] is not None:
+                    f["score_new"] = round(f["score_new"] + arr_weight * f["arr_score"] / 100, 2)
+        pool = [f for f in pool if not f["_switch"] or f["_pref"]
+                or (f["arr_score"] is not None and cur_arr is not None and f["arr_score"] > cur_arr)]
+        if not pool:
+            return None, "another cut of the film would not be rated higher than your current one"
+        if no_lower and cur_arr is not None:
+            ok = [f for f in pool if f["arr_score"] is None or f["arr_score"] >= cur_arr]
+            if not ok:
+                return None, f"every combination would be rated lower than your current file ({cur_arr}) by Radarr/Sonarr"
+            pool = ok
+        if min_score is not None:
+            ok = [f for f in pool if f["arr_score"] is None or f["arr_score"] >= min_score]
+            if not ok:
+                return None, f"no combination would reach the minimum score of your Radarr/Sonarr profile ({min_score})"
+            pool = ok
+    best = max(pool, key=lambda f: f["score_new"])
+    best["score_cur"] = round(cur_total, 2)
+    for f in found:
+        for k_ in ("_V", "_tracks", "_switch", "_pref"):
+            f.pop(k_, None)
+    if best["score_new"] < cur_total + MIN_GAIN:
+        return None, f"no improvement (best possible {best['score_new']} vs current {round(cur_total, 2)})"
+    best["donors"] = [d for d in best["donors"] if d["tracks"]]
+    return best, "ok"

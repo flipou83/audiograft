@@ -1,0 +1,19 @@
+# Example. On TrueNAS Community Edition use "Apps > Discover Apps > Custom App" (or "Install via YAML") with the same values.
+#
+# IMPORTANT: mount your media and download folders at the SAME paths that Radarr/Sonarr and your download
+# clients use. Then you do not need any "path mapping" in the web page.
+services:
+  audiograft:
+    image: ghcr.io/YOUR-GITHUB-NAME/audiograft:latest     # or build: .
+    container_name: audiograft
+    restart: unless-stopped
+    ports:
+      - "8201:8201"
+    environment:
+      - TZ=America/Toronto
+    volumes:
+      - ./config:/config                 # settings, database, updated ffmpeg
+      - /mnt/tank/media:/data/media      # movies + series, read/write (same path as in Radarr/Sonarr)
+      - /mnt/tank/downloads:/downloads   # completed downloads of qBittorrent / SABnzbd (same path as in those apps)
+      # optional, on a bigger disk: work folder, archive of the files Audiograft assembled, backups
+      # - /mnt/archive/audiograft:/archive
