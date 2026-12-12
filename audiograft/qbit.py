@@ -45,6 +45,14 @@ class QBit:
                 self.logged = True
                 return
             last = r
+            if r.ok:                                    # 2xx without "Ok." (e.g. HTTP 204): judge by what comes next
+                try:
+                    v = self.s.get(f"{self.base}/api/v2/app/version", timeout=15)
+                except requests.RequestException:
+                    v = None
+                if v is not None and v.status_code == 200 and v.text.strip():
+                    self.logged = True
+                    return
             if "banned" in body.lower() or body == "Fails.":
                 break
         r, body = last, (last.text or "").strip()

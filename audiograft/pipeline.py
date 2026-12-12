@@ -596,7 +596,16 @@ def available_summary(cur_src, plan, cands, n_releases):
     sc, sc0 = plan.get("arr_score"), plan.get("arr_score_cur")
     if sc is not None and sc0 is not None and sc != sc0:
         gains.append({"k": "score", "t": f"score {sc0} -> {sc}"})
-    return {"text": "; ".join(g["t"] for g in gains) or "a better combination of tracks", "gains": gains,
+    seen = {}
+    for c in [cur_src] + list(cands):
+        v = c.get("video") or {}
+        k = (v.get("codec") or "?", v.get("res") or "?", v.get("hdr") or "sdr")
+        e = seen.setdefault(k, {"codec": k[0], "res": k[1], "hdr": k[2], "n": 0, "kbps": 0, "now": False})
+        e["n"] += 0 if c is cur_src else 1
+        e["now"] = e["now"] or c is cur_src
+        e["kbps"] = max(e["kbps"], int(v.get("kbps") or 0))
+    seen_list = sorted(seen.values(), key=lambda e: (-e["n"], e["codec"]))[:10]
+    return {"text": "; ".join(g["t"] for g in gains) or "a better combination of tracks", "gains": gains, "seen": seen_list,
             "releases": n_releases, "ts": time.time(), "to_title": V.get("title"),
             "to_video": {k: nv.get(k) for k in ("codec", "res", "hdr", "edition", "kbps")},
             "to_audio": [{"lang": a.get("lang"), "cls": a["cls"], "channels": a.get("channels"), "bitrate": a.get("bitrate"),

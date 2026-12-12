@@ -427,6 +427,20 @@ def create_app(settings=None, db=None, start_worker=True):
             return "Tdarr reachable"
         raise KeyError(svc)
 
+    @app.get("/api/update-check")
+    def update_check():
+        """Is a newer version published on GitHub than the one running? (read-only: the install is done by Watchtower)"""
+        import re as _re
+        mine = __import__("audiograft").VERSION
+        try:
+            r = requests.get("https://raw.githubusercontent.com/flipou83/audiograft/main/audiograft/__init__.py", timeout=10)
+            m = _re.search(r'VERSION\s*=\s*"([^"]+)"', r.text) if r.ok else None
+            if not m:
+                return jsonify({"running": mine, "error": f"GitHub answered HTTP {r.status_code}, version not found"})
+            return jsonify({"running": mine, "published": m.group(1), "newer": m.group(1) != mine})
+        except requests.RequestException as e:
+            return jsonify({"running": mine, "error": friendly_error(e)})
+
     @app.post("/api/test-search")
     def test_search():
         """A real, timed search through the whole chain: Prowlarr -> indexers -> Radarr/Sonarr reading a result."""

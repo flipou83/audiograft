@@ -34,16 +34,29 @@ class Arr:
         if self.kind == "radarr":
             movies = self._req("GET", "movie", timeout=180)
             meta["total"] = sum(1 for m in movies if m.get("hasFile") and m.get("movieFile"))
+            scores = {}                     # movieFile id -> score, asked in batches when the list does not carry it
+            need = [m["movieFile"]["id"] for m in movies if m.get("hasFile") and m.get("movieFile")
+                    and m["movieFile"].get("customFormatScore") is None and m["movieFile"].get("id")]
+            for i in range(0, len(need), 100):
+                chunk = need[i:i + 100]
+                try:
+                    for x in self._req("GET", "moviefile", params={"movieFileIds": chunk}, timeout=120) or []:
+                        scores[x["id"]] = x.get("customFormatScore")
+                except ArrError:
+                    pass
             for m in movies:
                 f = m.get("movieFile")
                 if not m.get("hasFile") or not f:
                     continue
-                if "customFormatScore" not in f:          # not given by the list: ask for the file itself
-                    try:
-                        one = self._req("GET", "moviefile", params={"movieId": m["id"]}) or []
-                        f = {**f, **(one[0] if one else {})}
-                    except ArrError:
-                        pass
+                if f.get("customFormatScore") is None:
+                    if scores.get(f.get("id")) is not None:
+                        f = {**f, "customFormatScore": scores[f["id"]]}
+                    elif f.get("id") not in scores:          # the batch did not answer: ask for this one movie
+                        try:
+                            one = self._req("GET", "moviefile", params={"movieId": m["id"]}) or []
+                            f = {**f, **(one[0] if one else {})}
+                        except ArrError:
+                            pass
                 yield {"key": f"radarr-{m['id']}", "app": "radarr", "arr_id": m["id"], "search_id": m["id"],
                        "title": f"{m['title']} ({m.get('year', '')})", "path": f["path"], "size": f.get("size"),
                        "orig_lang": langs.norm((m.get("originalLanguage") or {}).get("name")),
