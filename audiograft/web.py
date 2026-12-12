@@ -10,7 +10,7 @@ import time
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import inflight, advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
+from . import selfupdate, inflight, advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
 from .config import Settings
 from .db import DB
 from .worker import Worker
@@ -119,6 +119,9 @@ def create_app(settings=None, db=None, start_worker=True):
             cache["tools"] = (time.time(), tools.versions())
         return json.dumps({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
                         "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "memory": inflight.memory(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx),
+                        "journal": [{"t": r["ts"], "event": r["event"], "detail": (r["detail"] or "")[:240], "key": r["item_key"],
+                                     "title": r["title"] or r["item_key"], "app": r["app"]} for r in db.recent_history(14)],
+                        "stats24": db.history_stats(time.time() - 86400),
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
                         "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}}, separators=(",", ":"))
@@ -433,7 +436,48 @@ def create_app(settings=None, db=None, start_worker=True):
     @app.post("/api/pause")
     def pause():
         worker.paused = bool((request.get_json(silent=True) or {}).get("paused"))
+        state_cache["t"] = 0.0
         return jsonify(worker.status())
+
+    @app.post("/api/queue/first")
+    def queue_first():
+        """Search this file before all the others (it keeps the chosen order for the rest)."""
+        key = (request.get_json(silent=True) or {}).get("key")
+        if worker and key:
+            worker.pinned = [key] + [k for k in worker.pinned if k != key]
+            worker.next_keys = [key] + [k for k in worker.next_keys if k != key]
+            state_cache["t"] = 0.0
+        return jsonify({"ok": True})
+
+    @app.post("/api/queue/skip")
+    def queue_skip():
+        """Leave this file for later: it counts as checked now and comes back after the re-check delay."""
+        key = (request.get_json(silent=True) or {}).get("key")
+        if key:
+            ctx.db.update_item(key, checked=time.time())
+            if worker:
+                worker.pinned = [k for k in worker.pinned if k != key]
+                worker.next_keys = [k for k in worker.next_keys if k != key]
+            state_cache["t"] = 0.0
+        return jsonify({"ok": True})
+
+    @app.post("/api/queue/settings")
+    def queue_settings():
+        """Order of the searches and number of searches at the same time: effective immediately."""
+        d = request.get_json(silent=True) or {}
+        upd = {}
+        if "order" in d:
+            if d["order"] not in ("worst_video", "lowest_score", "oldest", "lossy_only", "one_language", "biggest"):
+                return jsonify({"error": "unknown order"}), 400
+            upd["search_order"] = d["order"]
+        if "concurrency" in d:
+            upd["concurrency"] = max(1, min(8, int(d["concurrency"])))
+        if "auto_search" in d:
+            upd["auto_search"] = bool(d["auto_search"])
+        if upd:
+            settings.update(upd)
+            state_cache["t"] = 0.0
+        return jsonify({"ok": True, **upd})
 
     @app.post("/api/tools/update")
     def tools_update():
@@ -505,9 +549,31 @@ def create_app(settings=None, db=None, start_worker=True):
             m = _re.search(r'VERSION\s*=\s*"([^"]+)"', r.text) if r.ok else None
             if not m:
                 return jsonify({"running": mine, "error": f"GitHub answered HTTP {r.status_code}, version not found"})
-            return jsonify({"running": mine, "published": m.group(1), "newer": m.group(1) != mine})
+            return jsonify({"running": mine, "published": m.group(1), "newer": m.group(1) != mine,
+                            "overlay": selfupdate.has_overlay()})
         except requests.RequestException as e:
             return jsonify({"running": mine, "error": friendly_error(e)})
+
+    @app.post("/api/update/install")
+    def update_install():
+        """Download the newest code from GitHub, check it, then restart Audiograft by itself."""
+        if worker and any(k == "finalize" for k, _ in list(worker.running)):
+            return jsonify({"error": "A file is being replaced right now: wait for it to finish, then update."}), 409
+        try:
+            v = selfupdate.install()
+        except selfupdate.NeedsImage as e:
+            return jsonify({"error": str(e)}), 409
+        except selfupdate.UpdateError as e:
+            return jsonify({"error": str(e)}), 500
+        selfupdate.restart()
+        return jsonify({"ok": True, "version": v})
+
+    @app.post("/api/update/reset")
+    def update_reset():
+        """Go back to the code built into the image."""
+        selfupdate.reset()
+        selfupdate.restart()
+        return jsonify({"ok": True})
 
     @app.post("/api/test-search")
     def test_search():

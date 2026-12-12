@@ -124,6 +124,14 @@ class DB:
     def add_history(self, key, event, detail=""):
         self.x("INSERT INTO history(item_key,ts,event,detail) VALUES(?,?,?,?)", (key, time.time(), event, detail))
 
+    def recent_history(self, n=14):
+        return self.q("SELECT h.ts, h.event, h.detail, h.item_key, i.title, i.app FROM history h "
+                      "LEFT JOIN items i ON i.key=h.item_key ORDER BY h.id DESC LIMIT ?", (n,))
+
+    def history_stats(self, since):
+        return {r["event"]: r["n"] for r in self.q(
+            "SELECT event, COUNT(*) n FROM history WHERE ts>? GROUP BY event", (since,))}
+
     def history(self, key, limit=60):
         return self.q("SELECT ts,event,detail FROM history WHERE item_key=? ORDER BY id DESC LIMIT ?", (key, limit))
 

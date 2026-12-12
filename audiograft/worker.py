@@ -8,20 +8,28 @@ from . import media, pipeline, preflight, tools
 
 
 class Worker:
+    pinned = ()
+    next_keys, next_total = (), 0
+    last_scan = 0.0
+
     def __init__(self, ctx):
         self.ctx = ctx
-        self.q = queue.Queue()
+        self.q = queue.Queue()               # searches (kind 'process'): limited by the setting "concurrency"
+        self.q2 = queue.Queue()              # everything else (replace a file, scan, checks...): its own thread, never behind a search
         self.paused = False
         self.running = set()                 # jobs running right now (several 'process' jobs may run together)
         self.queued = set()
         self.heavy = threading.Lock()        # scan / replace / tools / housekeeping never run at the same time as each other
         self.lock = threading.Lock()
         self.last_scan = 0.0
+        self.pinned = []                     # files the user asked to search first
+        self.next_keys, self.next_total = [], 0
         self.cycle_total = 0
         self.last_tools = 0.0
         self.last_house = 0.0
         for n in range(8):
             threading.Thread(target=self._loop, args=(n,), daemon=True, name=f"worker{n}").start()
+        threading.Thread(target=self._loop, args=(-1,), daemon=True, name="worker-main").start()
         threading.Thread(target=self._scheduler, daemon=True, name="scheduler").start()
 
     # -------------------------------------------------------------- public
@@ -32,8 +40,8 @@ class Worker:
                 return False
             self.queued.add(tag)
         if key and kind in ("process", "finalize"):
-            self.ctx.db.update_item(key, status="queued", step="Waiting in line", progress=0)
-        self.q.put(tag)
+            self.ctx.db.update_item(key, status="queued", step="Waiting in line" if kind == "process" else "Starting…", progress=0)
+        (self.q if kind == "process" else self.q2).put(tag)
         return True
 
     def status(self):
@@ -41,7 +49,8 @@ class Worker:
             run = sorted(self.running, key=str)
         return {"paused": self.paused, "current": list(run[0]) if run else None, "running": [list(r) for r in run],
                 "queued": len(self.queued), "round_total": self.cycle_total,
-                "concurrency": self.concurrency(), "feeder": getattr(self, "feeder", None)}
+                "concurrency": self.concurrency(), "feeder": getattr(self, "feeder", None),
+                "next": list(self.next_keys), "next_total": self.next_total, "pinned": list(self.pinned)}
 
     @property
     def current(self):
@@ -61,14 +70,18 @@ class Worker:
 
     # -------------------------------------------------------------- internals
     def _loop(self, n):
+        """n >= 0: a search thread (only as many as the setting allows). n == -1: the main thread, which does the rest
+        (replacing a file you approved, inventory, checks): it never waits behind a search and works even when paused."""
+        main = n < 0
+        q = self.q2 if main else self.q
         while True:
-            while n >= self.concurrency() or self.paused:      # extra threads sleep until the setting allows them
+            while not main and (n >= self.concurrency() or self.paused):      # extra threads sleep until the setting allows them
                 time.sleep(1)
             try:
-                tag = self.q.get(timeout=2)
+                tag = q.get(timeout=2)
             except queue.Empty:
                 continue
-            while self.paused or n >= self.concurrency():
+            while not main and (self.paused or n >= self.concurrency()):
                 time.sleep(1)
             kind, key = tag
             while kind == "process" and self._scan_pending():       # inventory first: read both libraries completely
@@ -116,7 +129,11 @@ class Worker:
         recheck = now - cfg.get("recheck_days", 30) * 86400
         todo = self.ctx.db.due_items(recheck)
         todo.sort(key=lambda i: (self._order_key(cfg.get("search_order", "oldest"), i), i["checked"] or 0))
-        return self._cluster_seasons(todo)
+        todo = self._cluster_seasons(todo)
+        if self.pinned:                                       # "search this one first" always wins over the chosen order
+            rank = {k: n for n, k in enumerate(self.pinned)}
+            todo.sort(key=lambda i: rank.get(i["key"], len(rank)))      # stable: the rest keeps its order
+        return todo
 
     @staticmethod
     def _cluster_seasons(todo):
@@ -170,6 +187,11 @@ class Worker:
 
     def _feed(self, cfg):
         """Keep every allowed slot busy with the next file. Returns a sentence saying why nothing starts (shown on the page)."""
+        try:
+            nxt = self.due_items() if self.last_scan > 0 and not self._scan_pending() else []
+            self.next_keys, self.next_total = [i["key"] for i in nxt[:8]], len(nxt)
+        except Exception:  # noqa: BLE001
+            pass
         if not cfg["auto_search"]:
             return {"why": "off", "text": "Automatic search is off"}
         if not cfg.get("search_confirmed"):
@@ -186,6 +208,8 @@ class Worker:
             pending = sum(1 for k, _ in list(self.running) + list(self.queued) if k in ("process", "finalize", "scan"))
         free = self.concurrency() - pending
         due = self.due_items()
+        if self.pinned:
+            self.pinned = [k for k in self.pinned if any(i["key"] == k for i in due)]
         if free <= 0:
             return {"why": "busy", "text": "Searching", "due": len(due)}
         if not due:

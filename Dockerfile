@@ -16,11 +16,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY audiograft ./audiograft
+COPY bootstrap.py .
 
 ENV AUDIOGRAFT_CONFIG_DIR=/config \
+    AUDIOGRAFT_IMAGE_DIR=/app \
     AUDIOGRAFT_PORT=8201 \
     PYTHONUNBUFFERED=1
 VOLUME /config
 EXPOSE 8201
 HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request,os;urllib.request.urlopen('http://127.0.0.1:%s/api/health'%os.environ.get('AUDIOGRAFT_PORT','8201'))"
-CMD ["python", "-m", "audiograft"]
+CMD ["python", "/app/bootstrap.py"]

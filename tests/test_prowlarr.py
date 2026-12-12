@@ -118,6 +118,7 @@ class ProwlarrSearchFlow(unittest.TestCase):
     def test_grab_goes_through_prowlarr_then_client_is_searched_by_name(self):
         cfg = json.loads(json.dumps(config.DEFAULTS))
         cfg["prowlarr"].update(enabled=True, url="http://p", api_key="k")
+        cfg["search"]["grab_via"] = "auto"
         calls = []
 
         class P:
@@ -431,3 +432,92 @@ class RemuxCap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DirectByDefault(unittest.TestCase):
+    def test_default_sends_directly_so_radarr_never_sees_it(self):
+        cfg = json.loads(json.dumps(config.DEFAULTS))
+        cfg["prowlarr"].update(enabled=True, url="http://p", api_key="k")
+        self.assertFalse(downloads.grab_via_prowlarr(cfg))
+        self.assertEqual(cfg["sabnzbd"]["category"], "audiograft")
+
+
+class ApprovalLane(unittest.TestCase):
+    def test_replace_jobs_use_their_own_queue(self):
+        from audiograft.worker import Worker
+        w = Worker.__new__(Worker)
+        import queue as _q
+        w.q, w.q2 = _q.Queue(), _q.Queue()
+        w.lock = __import__("threading").Lock(); w.queued = set(); w.running = set()
+        w.paused = True
+        w.submit("scan")
+        self.assertEqual(w.q.qsize(), 0)
+        self.assertEqual(w.q2.qsize(), 1)
+
+
+class PinnedFirst(unittest.TestCase):
+    def test_pinned_file_goes_to_the_front(self):
+        from audiograft.worker import Worker
+        w = Worker.__new__(Worker)
+        w.pinned = ["b"]
+        class Db:
+            def due_items(self, t): return [{"key": "a", "checked": 0, "current": None}, {"key": "b", "checked": 0, "current": None}]
+        class Ctx:
+            db = Db()
+            def cfg(self): return {"recheck_days": 30, "search_order": "oldest"}
+        w.ctx = Ctx()
+        self.assertEqual([i["key"] for i in w.due_items()], ["b", "a"])
+
+
+class JournalFeed(unittest.TestCase):
+    def test_history_feed_and_stats(self):
+        from audiograft.db import DB
+        d = tempfile.mkdtemp()
+        db = DB(os.path.join(d, "t.db"))
+        db.upsert_item("radarr:1", app="radarr", arr_id=1, title="Film A", path="/x", size=1, mtime=1)
+        db.add_history("radarr:1", "checked_names", "5 versions seen, nothing better")
+        db.add_history("radarr:1", "upgrade_possible", "HEVC")
+        r = db.recent_history(5)
+        self.assertEqual((r[0]["event"], r[0]["title"]), ("upgrade_possible", "Film A"))
+        self.assertEqual(db.history_stats(0), {"checked_names": 1, "upgrade_possible": 1})
+
+
+class SelfUpdate(unittest.TestCase):
+    def _tar(self, version, req="flask\n", broken=False):
+        import io, tarfile
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode="w:gz") as t:
+            def add(name, text):
+                d = text.encode(); i = tarfile.TarInfo("audiograft-main/" + name); i.size = len(d); t.addfile(i, io.BytesIO(d))
+            add("requirements.txt", req)
+            add("audiograft/__init__.py", f'VERSION = "{version}"\n')
+            add("audiograft/web.py", "import nothing_here_exists\n" if broken else "x = 1\n")
+        return b.getvalue()
+
+    def _env(self):
+        from audiograft import selfupdate
+        d = tempfile.mkdtemp()
+        img = os.path.join(d, "app"); os.makedirs(os.path.join(img, "audiograft"))
+        open(os.path.join(img, "requirements.txt"), "w").write("flask\n")
+        open(os.path.join(img, "audiograft", "__init__.py"), "w").write('VERSION = "base"\n')
+        os.environ["AUDIOGRAFT_IMAGE_DIR"] = img
+        os.environ["AUDIOGRAFT_CONFIG_DIR"] = os.path.join(d, "conf")
+        os.makedirs(os.environ["AUDIOGRAFT_CONFIG_DIR"])
+        return selfupdate
+
+    def test_install_ok(self):
+        su = self._env()
+        self.assertEqual(su.install(lambda: self._tar("new")), "new")
+        self.assertTrue(su.has_overlay())
+        self.assertEqual(open(os.path.join(su.overlay_dir(), "BASE")).read(), "base")
+
+    def test_broken_code_is_refused_and_nothing_changes(self):
+        su = self._env()
+        with self.assertRaises(su.UpdateError):
+            su.install(lambda: self._tar("new", broken=True))
+        self.assertFalse(su.has_overlay())
+
+    def test_new_packages_need_an_image(self):
+        su = self._env()
+        with self.assertRaises(su.NeedsImage):
+            su.install(lambda: self._tar("new", req="flask\nnumpy\n"))

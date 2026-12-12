@@ -380,6 +380,7 @@ def run_guarded(ctx, key, fn):
         search.purge_cache(ctx, key)
     except Exception as e:  # noqa: BLE001
         ctx.db.update_item(key, status="failed", note=str(e)[:300], step="", progress=0)
+        ctx.db.add_history(key, "failed", f"{type(e).__name__}: {str(e)[:160]}")
         ctx.log(key, f"{type(e).__name__}: {e}", "error")
         ctx.log(key, traceback.format_exc()[-600:], "error")
         try:
