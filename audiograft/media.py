@@ -233,7 +233,7 @@ def _video_dict(s, path, scan_frames=True):
         hdr10plus = "2094-40" in txt or "hdr10+" in txt
         frame_dv = "dolby vision rpu" in txt or "dolby vision metadata" in txt
     transfer = s.get("color_transfer", "")
-    hdr = "dv" if (dv or frame_dv) else "hdr10plus" if hdr10plus else "hdr10" if transfer == "smpte2084" \
+    hdr = ("dv_hdr10plus" if hdr10plus else "dv") if (dv or frame_dv) else "hdr10plus" if hdr10plus else "hdr10" if transfer == "smpte2084" \
         else "hlg" if transfer == "arib-std-b67" else "sdr"
     w, h = int(s.get("width") or 0), int(s.get("height") or 0)
     return {"index": s.get("index"), "codec": VCODEC.get(s.get("codec_name", ""), s.get("codec_name", "")), "width": w, "height": h,

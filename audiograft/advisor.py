@@ -11,7 +11,7 @@ import time
 from . import titles
 
 VCODEC = {"av1": "AV1", "hevc": "x265", "h264": "x264"}
-HDRW = {"dv": ["DV"], "hdr10plus": ["HDR10Plus"], "hdr10": ["HDR10"], "hlg": ["HLG"], "sdr": []}
+HDRW = {"dv_hdr10plus": ["DV", "HDR10Plus"], "dv": ["DV"], "hdr10plus": ["HDR10Plus"], "hdr10": ["HDR10"], "hlg": ["HLG"], "sdr": []}
 RESW = {"2160p": "2160p", "1080p": "1080p", "720p": "720p", "sd": "480p"}
 AUDIO = {"truehd_atmos": 8, "dts_x": 8, "ddp_atmos": 6, "truehd": 8, "dtshd_ma": 6, "flac": 2, "ddp": 6, "ac3": 6,
          "aac": 2, "opus": 6}

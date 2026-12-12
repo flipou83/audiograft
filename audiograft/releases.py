@@ -29,7 +29,7 @@ def parse_title(title, languages=None, original="und", custom_formats=None):
     res = "2160p" if _has(r"2160p|\b4k\b|\buhd\b", t) else "1080p" if _has(r"1080[pi]", t) else \
         "720p" if _has(r"720p", t) else "sd"
     if _has(r"\bdv\b|dovi|dolby[ .]?vision", t):
-        hdr = "dv"
+        hdr = "dv_hdr10plus" if _has(r"hdr10\+|hdr10plus", t) else "dv"
     elif _has(r"hdr10\+|hdr10plus", t):
         hdr = "hdr10plus"
     elif _has(r"hdr", t):
@@ -84,7 +84,7 @@ def apply_probe(view, mi, full=False):
     v = dict(view)
     pv = mi.video or {}
     if pv:
-        hdr = pv.get("hdr") if (full or pv.get("hdr") in ("dv", "hdr10", "hlg")) else None
+        hdr = pv.get("hdr") if (full or pv.get("hdr") in ("dv", "dv_hdr10plus", "hdr10", "hlg")) else None
         v["video"] = {**v["video"], "codec": pv.get("codec") or v["video"]["codec"],
                       "res": pv.get("res") or v["video"]["res"],
                       "hdr": hdr or v["video"]["hdr"], "kbps": pv.get("kbps"), "exact": bool(pv.get("exact")), "source": "probe"}

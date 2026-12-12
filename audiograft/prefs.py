@@ -59,6 +59,14 @@ def vfield(video, field_):
     return tier_of(video) if field_ == "tier" else video.get(field_)
 
 
+def _hdr_for(order, value):
+    """'Dolby Vision + HDR10+' is the best of both. A menu written before this class existed does not list it: such a
+    file then counts as what it contains (Dolby Vision first, else HDR10+) instead of being ignored."""
+    if value == "dv_hdr10plus" and value not in order:
+        return "dv" if "dv" in order else "hdr10plus"
+    return value
+
+
 def cap_percent(rc, video):
     """Share of the Remux size allowed for this video: the first matching rule (codec and/or HDR) wins,
     otherwise the default percentage."""
@@ -72,6 +80,8 @@ def cap_percent(rc, video):
 def hdr_tags(video):
     """Every HDR flavour a video carries (a Dolby Vision file may also carry HDR10+ metadata)."""
     tags = {video.get("hdr")}
+    if video.get("hdr") == "dv_hdr10plus":
+        tags |= {"dv", "hdr10plus"}
     if video.get("dv"):
         tags.add("dv")
     if video.get("hdr10plus"):
@@ -98,10 +108,12 @@ def window(cfg):
 
 
 def rank(order, value):
+    value = _hdr_for(order, value)
     return order.index(value) if value in order else len(order)
 
 
 def rank_points(order, value, level, strict):
+    value = _hdr_for(order, value)
     w = WEIGHT.get(level, 5)
     if value in order:
         return True, w * (len(order) - order.index(value)) / len(order)

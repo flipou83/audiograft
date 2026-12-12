@@ -262,3 +262,16 @@ class SeasonSearch(unittest.TestCase):
         finally:
             search._search_found = orig
         self.assertEqual(calls, ["Show S01"])
+
+
+class DolbyVisionPlusHdr10Plus(unittest.TestCase):
+    def test_best_of_both_ranks_first_and_old_menus_still_work(self):
+        from audiograft import prefs, releases
+        v = releases.parse_title("Movie.2023.2160p.UHD.BluRay.REMUX.DV.HDR10Plus.HEVC.TrueHD-GRP", [], "eng")["video"]
+        self.assertEqual(v["hdr"], "dv_hdr10plus")
+        new_menu = ["dv_hdr10plus", "dv", "hdr10plus", "hdr10", "hlg"]
+        self.assertEqual(prefs.rank(new_menu, "dv_hdr10plus"), 0)
+        self.assertLess(prefs.rank(new_menu, "dv_hdr10plus"), prefs.rank(new_menu, "dv"))
+        old_menu = ["dv", "hdr10", "hdr10plus"]            # written before the new class existed
+        self.assertEqual(prefs.rank(old_menu, "dv_hdr10plus"), prefs.rank(old_menu, "dv"))
+        self.assertEqual(prefs.hdr_tags({"hdr": "dv_hdr10plus"}), {"dv_hdr10plus", "dv", "hdr10plus"})
