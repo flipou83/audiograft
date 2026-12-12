@@ -450,7 +450,7 @@ async function render(keep){nav();const m=document.getElementById('main');
  else m.innerHTML=await logHTML()}
 let UPD_AT=0;async function updCheck(){UPD_AT=Date.now();try{const r=await api('/api/update-check');const e=document.getElementById('upd');if(!e)return;
  e.innerHTML=r.error?'':(r.newer?`<span class="no" title="${esc(r.published)}">⬆ ${L('New version on GitHub')}</span>`:`<span class="ok">✓ ${L('Up to date')}</span>`)}catch(_){}}
-async function poll(){if(Date.now()-UPD_AT>600000)updCheck();try{ST=await api('/api/state');{const v=document.getElementById('ver');if(v)v.textContent=ST.version||'old version'}document.getElementById('wk').textContent=ST.worker.current?'⏳ '+ST.worker.current.join(' '):'';
+async function poll(){if(Date.now()-UPD_AT>600000)updCheck();try{ST=await api('/api/state');{const v=document.getElementById('ver');if(v){const m=ST.memory||{};v.textContent=(ST.version||'old version')+(m.python?` · RAM ${m.program!=null?m.program:m.python} MB`+(m.cache!=null?` + ${m.cache} MB cache`:''):'')}}document.getElementById('wk').textContent=ST.worker.current?'⏳ '+ST.worker.current.join(' '):'';
   if(TAB=='library'||TAB=='log'){if(!document.activeElement||document.activeElement.tagName!='INPUT')render(true);else nav()}}catch(e){}}
 async function loop(){try{await poll()}catch(e){}setTimeout(loop,3000)}      // next poll only after the previous one finished
 (async()=>{S=await api('/api/settings');LANG=S.ui_language;ST=await api('/api/state');render();setTimeout(loop,3000)})();

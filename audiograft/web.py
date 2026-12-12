@@ -117,7 +117,7 @@ def create_app(settings=None, db=None, start_worker=True):
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return json.dumps({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx),
+                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "memory": inflight.memory(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx),
                         "recent": [{"t": r["ts"] if "ts" in r else None, "level": r["level"], "msg": r["msg"]}
                                    for r in db.recent_logs(8)],
                         "enabled": {k: bool(settings.get()[k].get("enabled")) for k in ("radarr", "sonarr", "prowlarr")}}, separators=(",", ":"))

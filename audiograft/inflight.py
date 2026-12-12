@@ -35,3 +35,22 @@ def stacks():
     import traceback
     names = {t.ident: t.name for t in threading.enumerate()}
     return {names.get(i, str(i)): "".join(traceback.format_stack(f)[-6:]) for i, f in sys._current_frames().items()}
+
+
+def memory():
+    """Where the memory goes: the program itself (Python) vs the file cache of the system, which TrueNAS counts as
+    the app's RAM but which is given back by itself when something needs it. Values in MB."""
+    out = {}
+    try:
+        out["python"] = int(open("/proc/self/statm").read().split()[1]) * 4096 // 1048576
+    except (OSError, ValueError, IndexError):
+        pass
+    for path in ("/sys/fs/cgroup/memory.stat", "/sys/fs/cgroup/memory/memory.stat"):
+        try:
+            d = dict(line.split() for line in open(path))
+        except (OSError, ValueError):
+            continue
+        out["program"] = int(d.get("anon", d.get("rss", 0))) // 1048576
+        out["cache"] = int(d.get("file", d.get("cache", 0))) // 1048576
+        break
+    return out

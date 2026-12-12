@@ -1,6 +1,7 @@
 """Reading media files: tracks, codecs, Atmos/DTS:X, Dolby Vision, HDR10+, and bit-exact stream hashes."""
 import json
 import re
+import os
 import subprocess
 from dataclasses import dataclass, field, asdict
 
@@ -127,7 +128,27 @@ class MediaInfo:
         return d
 
 
+def drop_cache(path):
+    """Tell the system it can forget what it kept in memory of this file (reading 3000+ films to inspect them would
+    otherwise fill the server's memory with file cache, which TrueNAS counts as the app's RAM)."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+    except (OSError, AttributeError):
+        pass
+
+
 def probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
+    try:
+        return _probe(path, with_mediainfo, hdr10plus_scan, exact)
+    finally:
+        drop_cache(path)
+
+
+def _probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
     r = run([tools.exe("ffprobe"), "-v", "error", "-print_format", "json", "-show_format",
              "-show_streams", "-show_chapters", path], timeout=180)
     if r.returncode != 0 or not r.stdout.strip():
