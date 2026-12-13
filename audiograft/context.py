@@ -37,6 +37,7 @@ class BoundedDict(dict):
 
 
 class Ctx:
+    """Everything a step of the pipeline needs: settings, database, clients, caches. One instance for the whole program."""
     def __init__(self, settings, db):
         self.settings, self.db = settings, db
         self.progress_hook = None
@@ -49,15 +50,20 @@ class Ctx:
         self.preflight = {"state": "pending", "checks": []}      # start-up checks (see preflight.py)
         self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)
         self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
+        self.dlplan = {}       # item key -> the downloads this file needs ("version 2 of 3", progress): see process.dl_overview
+        self.resume = None     # what the last start-up carried on with (shown on the Library page): see Worker._resume
 
     def cfg(self):
+        """Current settings (a fresh copy of the dict)."""
         return self.settings.get()
 
     def arr(self, kind):
+        """A Radarr or Sonarr client built from the settings."""
         c = self.cfg()[kind]
         return arrmod.Arr(kind, c["url"], c["api_key"])
 
     def prowlarr(self):
+        """A Prowlarr client built from the settings."""
         c = self.cfg()["prowlarr"]
         return prowlarrmod.Prowlarr(c["url"], c["api_key"])
 
@@ -72,10 +78,12 @@ class Ctx:
         return self._parsed[k]
 
     def qbit(self):
+        """A qBittorrent client built from the settings."""
         c = self.cfg()["qbittorrent"]
         return qbmod.QBit(c["url"], c["username"], c["password"])
 
     def profile_summary(self, app, pid):
+        """Quality-profile summary from Radarr/Sonarr, cached for 10 minutes."""
         hit = self._profiles.get((app, pid))
         if hit and time.time() - hit[0] < 600:
             return hit[1]
@@ -84,6 +92,7 @@ class Ctx:
         return summ
 
     def log(self, key, msg, level="info"):
+        """Log a message for an item (key=None for general messages)."""
         self.db.log(key, level, msg)
 
     def stage(self, key, sid, name=None, state="run", detail="", pct=None):
@@ -107,10 +116,12 @@ class Ctx:
             st["end"] = time.time()
 
     def step(self, key, step, pct=0):
+        """Tell the web page what this item is doing now, and how far along (0-100)."""
         self.db.update_item(key, step=step, progress=pct)
 
 
 def local_path(cfg, p, kind="arr"):
+    """Translate a Radarr/Sonarr path into the path Audiograft sees (folder translation setting)."""
     return map_path(p, cfg["path_maps"].get(kind, []))
 
 
@@ -138,4 +149,5 @@ def effective_prefs(ctx, item):
 
 
 def cleanup(ctx, handles):
+    """Remove downloads from the clients (and their files). Failures are logged and retried by the janitor."""
     downloads.delete(ctx.cfg(), handles)

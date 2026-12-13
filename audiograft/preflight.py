@@ -8,10 +8,12 @@ SAMPLE = {"radarr": "The.Matrix.1999.1080p.BluRay.x264-GROUP", "sonarr": "Breaki
 
 
 def run(ctx):
+    """The start-up checks: every service answers, Radarr/Sonarr can read a release name, a search works. Nothing starts until they pass."""
     cfg = ctx.cfg()
     pf = ctx.preflight = {"state": "running", "started": time.time(), "finished": None, "current": "", "checks": []}
 
     def check(what, fn, critical=True):
+        """Run one check, timed; a critical failure stops the start."""
         pf["current"] = what
         t = time.time()
         try:
@@ -33,6 +35,7 @@ def run(ctx):
         check(f"{name}: custom formats (the scores)", lambda: f"{len(a._req('GET', 'customformat', timeout=30) or [])} custom formats")
 
         def parse():
+            """Ask Radarr/Sonarr to read a sample release name."""
             j = a.parse(SAMPLE[k])
             if j.get("score") is None:
                 raise RuntimeError(f"{name} did not give a score for a sample release name")
@@ -40,6 +43,7 @@ def run(ctx):
         check(f"{name}: reads a release name and gives its score", parse)
 
         def lst():
+            """Ask Radarr/Sonarr for their list (proves the library is reachable)."""
             n = len(a._req("GET", "movie" if k == "radarr" else "series", timeout=120) or [])
             return f"{n} {'movies' if k == 'radarr' else 'series'} in the list"
         check(f"{name}: gives the list of your library", lst)

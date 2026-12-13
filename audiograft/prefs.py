@@ -41,6 +41,7 @@ def order_tracks(prefs, orig, final):
         return list(final)
 
     def key(pair):
+        """Sort key of a track: language order, then best codec class, then highest bitrate."""
         t = pair[1]
         lg = orig if t.lang == "und" else t.lang
         return (langs_.index(lg) if lg in langs_ else len(langs_), -CLASS_RANK.get(t.cls, 0), -t.bitrate)
@@ -57,6 +58,7 @@ def tier_of(video):
 
 
 def vfield(video, field_):
+    """One field of a video description ('tier' = resolution + HDR together, e.g. 2160p-hdr)."""
     return tier_of(video) if field_ == "tier" else video.get(field_)
 
 
@@ -91,6 +93,7 @@ def hdr_tags(video):
 
 
 def banned_reasons(cfg, video):
+    """Why a video is refused by your 'never' lists (codec, resolution, HDR, edition, quality tier). Empty = allowed."""
     out = []
     for field_, ban in (("codec", "codec_ban"), ("res", "resolution_ban"), ("hdr", "hdr_ban"), ("edition", "edition_ban"),
                         ("tier", "format_ban")):
@@ -109,11 +112,13 @@ def window(cfg):
 
 
 def rank(order, value):
+    """Position of a value in your preference order (0 = first choice; len(order) when not listed)."""
     value = _hdr_for(order, value)
     return order.index(value) if value in order else len(order)
 
 
 def rank_points(order, value, level, strict):
+    """Points for a value according to your order and how much that criterion matters; 'strict' makes unlisted values count as worst."""
     value = _hdr_for(order, value)
     w = WEIGHT.get(level, 5)
     if value in order:
@@ -173,6 +178,7 @@ def score(prefs, orig, video, tracks, strict=True):
 
 
 def _no_downgrade(prefs, cur, new):
+    """True unless the new video is worse than the current one while 'never replace the video by something worse' is on."""
     cfg = prefs["video"]
     if not cfg.get("never_downgrade", True):
         return True
@@ -184,6 +190,7 @@ def _no_downgrade(prefs, cur, new):
 
 
 def _pick_for(req, donors, orig):
+    """The best audio track among the donors for one requirement (language + feature), by quality then bitrate."""
     best = None
     for d in donors:
         for t in d["tracks"]:
@@ -219,6 +226,7 @@ def est_size_gb(V, final, duration):
         return 0.0
     if duration:
         def gb(t):
+            """Estimated size (GB) of an audio track over the whole duration."""
             return (t.bitrate or media._guess_bps(t)) * duration / 8 / GBYTES
         size += sum(gb(t) for _, t in final) - sum(gb(t) for t in V["tracks"])
     return max(size, 0.0)
@@ -268,6 +276,7 @@ def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_scor
 
 
 def _explain(current, candidates, info, plan_, why):
+    """The decision trace: why this combination won (or why nothing was better)."""
     cur_arr, out = info.get("cur_arr"), []
     cv = current["video"]
     out.append(f"Your file: {(cv.get('codec') or '?').upper()} {cv.get('res')} {cv.get('hdr')}"
@@ -320,6 +329,10 @@ def _explain(current, candidates, info, plan_, why):
 
 
 def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower=False, size_caps=None, info=None):
+    """The planner: among every combination of one video source + audio tracks from any source, return the best one that beats the current file (or None and the reason).
+
+    Every version seen is considered. A combination is rejected if it breaks a 'never' list, goes below the resolution floor, loses something the file already has, would be rated lower by Radarr/Sonarr (when asked), or exceeds the size cap.
+    """
     info = info if info is not None else {"vreason": {}, "ok_v": set(), "pool": [], "cur_arr": None, "n_found": 0}
     """current / candidates: {'id','kind','title','video':{...},'tracks':[AudioTrack]}.
     Returns the best improving combination, or None (plus a reason string)."""
@@ -457,6 +470,7 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
         memo = {}
 
         def sig(f):
+            """Signature of a combination (video source + track types): two combinations with the same signature are the same thing."""
             return (f["_V"]["id"], tuple((t.cls, t.channels, t.bitrate) for t in f["_tracks"]))
         todo = {}
         for f in pool:

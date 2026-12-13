@@ -589,3 +589,132 @@ class TorrentLinkHandling(unittest.TestCase):
         with mock.patch.object(qbit.requests, "get", return_value=self._resp(body=b"<html>Login</html>")):
             with self.assertRaises(qbit.QbitError):
                 qbit.fetch_torrent("http://p/1")
+
+
+class JanitorCleansTheDownloadDrive(unittest.TestCase):
+    def setUp(self):
+        from audiograft import janitor  # noqa: F401
+        self.d = tempfile.mkdtemp()
+        self.db = dbmod.DB(os.path.join(self.d, "a.db"))
+        self.cfg = config.Settings().get() if hasattr(config, "Settings") else None
+
+    def _ctx(self, sab_jobs, deleted):
+        cfg = config.Settings(os.path.join(self.d, "s.json")).get() if False else None
+        from audiograft import janitor
+        c = mock.Mock()
+        c.db = self.db
+        base = config.Settings().get()
+        base["sabnzbd"].update({"enabled": True, "url": "http://sab", "category": "audiograft"})
+        base["qbittorrent"].update({"url": "", "category": "audiograft"})
+        c.cfg.return_value = base
+        fake = mock.Mock()
+        fake.jobs.return_value = sab_jobs
+        fake.delete.side_effect = lambda i: deleted.append(i)
+        return c, fake, janitor
+
+    def test_orphans_removed_but_waiting_plan_and_other_categories_kept(self):
+        self.db.upsert_item("radarr-1", app="radarr", title="A", status="awaiting_approval", path="/lib/A/A.mkv",
+                            plan=json.dumps({"downloads": [{"guid": "g", "handle": {"client": "sab", "id": "KEEP"}}]}))
+        self.db.upsert_item("radarr-2", app="radarr", title="B", status="wanted", path="/lib/B/B.mkv")
+        deleted = []
+        ctx, fake, janitor = self._ctx([
+            {"id": "KEEP", "name": "x", "where": "history", "done": 1.0, "path": None},
+            {"id": "ORPHAN", "name": "y", "where": "history", "done": 1.0, "path": None},
+            {"id": "QUEUED", "name": "z", "where": "queue", "done": None, "path": None}], deleted)
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            janitor.sweep(ctx, startup=True)
+        self.assertEqual(sorted(deleted), ["ORPHAN", "QUEUED"])
+
+    def test_running_item_downloads_are_protected_while_working(self):
+        self.db.upsert_item("radarr-1", app="radarr", title="A", status="running", path="/lib/A/A.mkv")
+        self.db.dl_add("sab", "BUSY", "radarr-1", "t")
+        deleted = []
+        ctx, fake, janitor = self._ctx([{"id": "BUSY", "name": "x", "where": "history", "done": 1.0, "path": None}], deleted)
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            janitor.sweep(ctx, aggressive=True)
+        self.assertEqual(deleted, [])
+
+    def test_leftover_folder_removed_but_never_library_files(self):
+        lib = os.path.join(self.d, "movies", "Film (2020)")
+        dl = os.path.join(self.d, "downloads", "complete", "Film.2020.REMUX")
+        os.makedirs(lib), os.makedirs(dl)
+        open(os.path.join(dl, "big.mkv"), "w").write("x")
+        open(os.path.join(lib, "Film.mkv"), "w").write("x")
+        self.db.upsert_item("radarr-9", app="radarr", title="Film", status="wanted", path=os.path.join(lib, "Film.mkv"))
+        self.db.dl_add("sab", "GONE", "radarr-9", "t")
+        self.db.dl_root("sab", "GONE", dl)
+        self.db.dl_add("sab", "BAD", "radarr-9", "t")
+        self.db.dl_root("sab", "BAD", lib)                 # a wrong root that contains a library file
+        ctx, fake, janitor = self._ctx([], [])
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            janitor.sweep(ctx, startup=True)
+        self.assertFalse(os.path.exists(dl))
+        self.assertTrue(os.path.exists(os.path.join(lib, "Film.mkv")))
+
+    def test_failed_delete_is_reported_not_hidden(self):
+        fake = mock.Mock()
+        fake.delete.side_effect = RuntimeError("boom")
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            failed = downloads.delete(config.Settings().get(), [{"client": "sab", "id": "X"}])
+        self.assertEqual(len(failed), 1)
+
+    def test_long_term_memory_keeps_names_not_files(self):
+        self.db.add_source("radarr-1", "A", "A.2009.REMUX-GRP", "NZBgeek", "usenet", 38.2, ["audio eng truehd_atmos"], "applied")
+        r = self.db.q("SELECT * FROM sources_used")[0]
+        self.assertEqual((r["indexer"], r["outcome"]), ("NZBgeek", "applied"))
+
+
+class InterruptedSwapIsRepaired(unittest.TestCase):
+    """If Audiograft stops between 'original moved to backup' and 'new file in place', the film must come back."""
+
+    def _setup(self, with_new=False):
+        from audiograft import finalize
+        d = tempfile.mkdtemp()
+        folder = os.path.join(d, "Film (2020)")
+        os.makedirs(folder)
+        target = os.path.join(folder, "Film.mkv")
+        db = dbmod.DB(os.path.join(d, "a.db"))
+        db.upsert_item("radarr-1", app="radarr", title="Film", status="wanted", path=target)
+        open(target + ".audiograft-bak", "w").write("original")
+        if with_new:
+            open(os.path.join(folder, "Film [new].mkv"), "w").write("new")
+        ctx = mock.Mock()
+        ctx.db, ctx.cfg.return_value = db, config.Settings().get()
+        return finalize, ctx, target
+
+    def test_original_put_back(self):
+        finalize, ctx, target = self._setup()
+        self.assertEqual(finalize.recover_interrupted_swaps(ctx), 1)
+        self.assertEqual(open(target).read(), "original")
+
+    def test_nothing_done_when_the_new_file_is_already_there(self):
+        finalize, ctx, target = self._setup(with_new=True)
+        self.assertEqual(finalize.recover_interrupted_swaps(ctx), 0)
+        self.assertFalse(os.path.exists(target))
+
+
+class FailedStepLeavesNoDownload(unittest.TestCase):
+    def test_plan_downloads_removed_after_a_skip(self):
+        from audiograft import finalize
+        d = tempfile.mkdtemp()
+        db = dbmod.DB(os.path.join(d, "a.db"))
+        plan = {"downloads": [{"guid": "g", "handle": {"client": "sab", "id": "Z1"}}]}
+        db.upsert_item("radarr-1", app="radarr", title="F", status="running", path="/x/F.mkv", plan=json.dumps(plan))
+        ctx = mock.Mock()
+        ctx.db, ctx.cfg.return_value = db, config.Settings().get()
+        gone = []
+        with mock.patch.object(finalize, "cleanup", side_effect=lambda c, h: gone.extend(h)):
+            def boom(c, k):
+                raise finalize.Skip("the file changed since the plan was made - search again")
+            finalize.run_guarded(ctx, "radarr-1", boom)
+        self.assertEqual(gone, [{"client": "sab", "id": "Z1"}])
+        self.assertIsNone(db.get_item("radarr-1")["plan"])
+
+
+class JanitorNeverTouchesSharedCategories(unittest.TestCase):
+    def test_radarr_category_is_refused(self):
+        from audiograft import janitor
+        self.assertEqual(janitor._own_category("movies"), "")
+        self.assertEqual(janitor._own_category("TV"), "")
+        self.assertEqual(janitor._own_category(""), "")
+        self.assertEqual(janitor._own_category("audiograft"), "audiograft")

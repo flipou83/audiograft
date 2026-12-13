@@ -10,7 +10,7 @@ import traceback
 
 import requests
 
-from . import arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
+from . import janitor, arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
 from .config import map_path
 from . import context, search
 from . import finalize as fin
@@ -25,6 +25,15 @@ def record_decision(ctx, key, trace):
 
 
 def process_item(ctx, key):
+    """The search for one file (the heart of Audiograft).
+
+    1. Read the release NAMES only (like Radarr/Sonarr). If nothing could be better, stop: nothing is downloaded.
+    2. Otherwise, repeatedly: ask the planner for the best combination of video + audio among ALL versions seen; download the
+       versions it needs and does not have yet (measuring them for real); re-plan with the real content.
+    3. When the plan only needs files already downloaded, align the sound (sync check), store the plan, and either wait for
+       your approval or build it at once (automatic mode).
+    Any exit (done, nothing better, error) removes what was downloaded.
+    """
     db, cfg = ctx.db, ctx.cfg()
     item = db.get_item(key)
     if not item:
@@ -104,23 +113,28 @@ def process_item(ctx, key):
                              f" (current file: {plan.get('arr_score_cur')})")
             need = [s for s in {plan["video_source"], *[d["source"] for d in plan["donors"]]}
                     if s != "existing" and s not in real]
+            publish_dl(ctx, key, plan, cands, real, running=need[0] if need else None)
             if need:
                 g = need[0]
                 c = next(c for c in cands if c["id"] == g)
                 try:
-                    real[g] = download_source(ctx, key, item, c, cur)
+                    real[g] = download_source(ctx, key, item, c, cur, on_pct=lambda *a, g=g: _dl_pct(ctx, key, g, *a))
                 except Skip as e:
+                    if getattr(e, "space", False):
+                        raise                       # not this version's fault: the disk is full, try again later
                     ctx.log(key, f"Skipping '{c['title'][:60]}': {e}", "warning")
                     db.add_attempt(key, g, c["title"], "failed", str(e))
                     db.add_history(key, "download_failed", f"{c['title'][:80]}: {e} (this version is ignored from now on)")
                     db.mark_release(key, g, "failed")
                     failed.add(g)
                     dl_failures += 1
+                    if dl_failures >= 15:        # a safety stop: something is wrong with the download client or the indexers
+                        raise Skip(f"{dl_failures} downloads failed in a row: check SABnzbd / qBittorrent / your indexers")
                 continue
             result = align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, path)
             if result == "retry":
                 continue
-            db.update_item(key, plan=json.dumps(result), progress=100, last_detail=time.time(),
+            db.update_item(key, plan=json.dumps(result), progress=100, last_detail=time.time(), fail_count=0,
                            available=json.dumps(available_summary(cur_src, plan, cands, len(ctx.rel_cache.get(key) or []))))
             db.add_history(key, "checked_detail", "a plan was prepared")
             if not cfg["after"].get("keep_unused_versions"):
@@ -139,15 +153,101 @@ def process_item(ctx, key):
         raise
     finally:
         ctx.rel_cache.pop(key, None)
+        ctx.dlplan.pop(key, None)             # the download overview is only shown while the search runs
+
+
+def dl_overview(plan, cands, real, running=None):
+    """What the current plan needs to download, for the page ("version 2 of 3"): one entry per release to look inside
+    (your current file is never listed), in the order they are downloaded, with what each one brings and its state:
+    done (measured), run (downloading now) or wait."""
+    ids = []
+    for g in [plan["video_source"]] + [d["source"] for d in plan["donors"]]:
+        if g != "existing" and g not in ids:
+            ids.append(g)
+    out = []
+    for g in ids:
+        c = next((x for x in cands if x["id"] == g), None)
+        if not c:
+            continue
+        gives = []
+        if g == plan["video_source"]:
+            gives.append({"video": dict(c.get("video") or {})})
+        for d in plan["donors"]:
+            if d["source"] == g:
+                tr = c.get("tracks") or []
+                for o in d["tracks"]:
+                    if 0 <= o < len(tr):
+                        t = tr[o]
+                        gives.append({"audio": {"lang": t.lang, "cls": t.cls, "ch": t.channels}})
+        out.append({"guid": g, "title": (c.get("title") or "")[:90], "gb": round(c.get("size_gb") or 0, 1),
+                    "proto": (c.get("raw") or {}).get("protocol") or "", "gives": gives,
+                    "state": "done" if g in real else "run" if g == running else "wait", "pct": 100 if g in real else 0})
+    return out
+
+
+class Pace:
+    """Download speed and time left, measured by Audiograft itself from the percentages it sees (the same way for SABnzbd and
+    qBittorrent). Only the last minute counts, so the estimate follows the real speed. Unpacking has no estimate."""
+    WINDOW = 90.0
+
+    def __init__(self):
+        self.pts = []                                   # (time, percent)
+
+    def add(self, pct, now=None):
+        """Record one reading."""
+        now = now or time.time()
+        self.pts.append((now, pct))
+        self.pts = [p for p in self.pts if now - p[0] <= self.WINDOW]
+
+    def _rate(self):
+        """Percent per second over the window, or None while it is too early / nothing moves."""
+        if len(self.pts) < 2:
+            return None
+        (t0, p0), (t1, p1) = self.pts[0], self.pts[-1]
+        if t1 - t0 < 5 or p1 <= p0:
+            return None
+        return (p1 - p0) / (t1 - t0)
+
+    def eta(self, pct):
+        """Seconds left, or None."""
+        r = self._rate()
+        return None if not r else max(0, int((100 - pct) / r))
+
+    def speed(self, size_gb):
+        """MB per second, or None."""
+        r = self._rate()
+        return None if not r else round(size_gb * 1024 * r / 100, 1)
+
+
+def _dl_pct(ctx, key, guid, pct, step=None, phase="download", eta=None, speed=None):
+    """Progress of the download of one release, for the overview: percent, name of the step, time left, speed."""
+    ov = ctx.dlplan.get(key)
+    for i in (ov or {}).get("items", []):
+        if i["guid"] == guid:
+            i["pct"] = round(pct, 1)
+            if step is not None:
+                if i.get("phase") != phase:
+                    i["since"] = time.time()                 # when this step began (shown while unpacking: no ETA there)
+                i.update(step=step, phase=phase, eta=eta, speed=speed)
+
+
+def publish_dl(ctx, key, plan, cands, real, running=None):
+    """Make the download overview visible on the page (kept in memory only: it is rebuilt at every turn of the search)."""
+    items = dl_overview(plan, cands, real, running)
+    ctx.dlplan[key] = {"items": items, "total": len(items), "done": sum(1 for i in items if i["state"] == "done"),
+                       "gb": round(sum(i["gb"] for i in items), 1)}
 
 
 def _name(sid, cands):
+    """Readable name of a source in the plan ('your current file' or the release title)."""
     if sid == "existing":
         return "your current file"
     return next((c["title"][:60] for c in cands if c["id"] == sid), sid)
 
 
-def download_source(ctx, key, item, cand, cur):
+def download_source(ctx, key, item, cand, cur, on_pct=None):
+    """Download one release completely (or reuse the copy kept while this file is worked on, or the download that was
+    already under way before a restart) and measure its real content."""
     cfg = ctx.cfg()
     c = cand.get("cache")
     if c and os.path.exists(c["path"]):
@@ -157,18 +257,52 @@ def download_source(ctx, key, item, cand, cur):
         src["penalty"], src["cached"] = cand.get("penalty", 0), True
         return {"path": c["path"], "handle": c["handle"], "mi": mi, "src": src}
     proto = cand["raw"].get("protocol")
-    ctx.log(key, f"Downloading '{cand['title'][:70]}' ({cand['size_gb']:.1f} GB, {proto})")
-    tag = f"audiograft-{key}-{int(time.time())}"
-    try:
-        handle = downloads.start(cfg, cand["raw"], item, cand["title"], tag)
-    except Exception as e:  # noqa: BLE001
-        raise Skip(f"could not start the download: {e}")
-    try:
-        p = downloads.wait_done(cfg, handle, item, lambda pct, txt: ctx.step(key, f"{txt} ({cand['title'][:40]})", pct),
-                                cfg["download"]["stall_minutes"] * 60, cfg["download"]["max_hours"] * 3600)
-    except Exception as e:  # noqa: BLE001
-        downloads.delete(cfg, [handle])
-        raise Skip(str(e))
+
+    pace = Pace()
+
+    def progress(pct, txt):
+        """Called by the download wait loop: updates the step shown and the overview (percent, step, time left, speed)."""
+        phase = downloads.phase_of(txt)
+        eta = speed = None
+        if phase == "download":
+            pace.add(pct)
+            eta, speed = pace.eta(pct), pace.speed(cand["size_gb"])
+        ctx.step(key, f"{txt} ({cand['title'][:40]})", pct)
+        if on_pct:
+            on_pct(pct, txt, phase, eta, speed)
+
+    stall, longest = cfg["download"]["stall_minutes"] * 60, cfg["download"]["max_hours"] * 3600
+    p = handle = None
+    # 1) after a restart the download may already be under way (or finished): pick it up instead of starting again
+    old = downloads.reattach(cfg, item, cand["id"])
+    if old:
+        ctx.log(key, f"Picking up the download that was already under way: '{cand['title'][:70]}'")
+        try:
+            p = downloads.wait_done(cfg, old, item, progress, stall, longest)
+            handle = old
+        except Exception as e:  # noqa: BLE001
+            ctx.log(key, f"The earlier download could not be used ({e}): starting it again", "warning")
+            downloads.delete(cfg, [old])
+    # 2) otherwise start a new one (after making sure the drive has room for it)
+    if p is None:
+        ctx.log(key, f"Downloading '{cand['title'][:70]}' ({cand['size_gb']:.1f} GB, {proto})")
+        tag = f"audiograft-{key}-{int(time.time())}"
+        try:
+            downloads.ensure_space(cfg, cand["raw"], evict=lambda: purge_cache(ctx, key),
+                                   sweep=lambda: janitor.sweep(ctx, aggressive=True), say=lambda t: ctx.step(key, t))
+        except downloads.NoSpace as e:
+            sk = Skip(str(e))
+            sk.space = True
+            raise sk
+        try:
+            handle = downloads.start(cfg, cand["raw"], item, cand["title"], tag, guid=cand["id"])
+        except Exception as e:  # noqa: BLE001
+            raise Skip(f"could not start the download: {e}")
+        try:
+            p = downloads.wait_done(cfg, handle, item, progress, stall, longest)
+        except Exception as e:  # noqa: BLE001
+            downloads.delete(cfg, [handle])
+            raise Skip(str(e))
     ctx.step(key, "Analysing the download")
     mi = media.probe(p, exact=True)
     # the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
@@ -179,6 +313,7 @@ def download_source(ctx, key, item, cand, cur):
 
 
 def pick_ref(base_tracks, donor_tracks, orig):
+    """Choose the pair of audio tracks (one of the current file, one of the donor) that carry the same sound, to compare them."""
     langs_order = [orig] + [t.lang for t in base_tracks]
     for lg in langs_order:
         b = [t for t in base_tracks if t.lang == lg or (t.lang == "und" and lg == orig)]
@@ -189,6 +324,7 @@ def pick_ref(base_tracks, donor_tracks, orig):
 
 
 def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_path):
+    """Check that every donor's sound lines up with the base file (delay, speed) and turn the chosen combination into the stored plan."""
     cfg = ctx.cfg()
     C = cfg["checks"]
 
@@ -234,7 +370,23 @@ def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_pa
     exp = explain(plan, base_id, base_mi, donors_out, cands, keep, cur_src)
     for l in exp:
         ctx.log(key, "  " + l)
-    return {"base": {"id": base_id, "path": src_path(base_id)}, "keep": keep, "donors": donors_out,
+    sources = []
+    for g, r in real.items():
+        c = next((x for x in cands if x["id"] == g), None)
+        if not c:
+            continue
+        gives = []
+        if base_id == g:
+            v = c.get("video") or {}
+            gives.append("video " + " ".join(str(x) for x in (v.get("codec"), v.get("res"), v.get("hdr")) if x))
+        for dd in donors_out:
+            if dd["id"] == g:
+                gives += [f"audio {t['lang']} {t['cls']}" for t in dd["tracks"]]
+        if gives:
+            raw = c.get("raw") or {}
+            sources.append({"guid": g, "release": c["title"], "indexer": raw.get("indexer") or raw.get("indexerName") or "",
+                            "protocol": raw.get("protocol") or "", "size_gb": round(c.get("size_gb") or 0, 1), "gives": gives})
+    return {"base": {"id": base_id, "path": src_path(base_id)}, "keep": keep, "donors": donors_out, "sources": sources,
             "downloads": [{"guid": g, "handle": r["handle"]} for g, r in real.items()],
             "target_size": st.st_size, "target_mtime": st.st_mtime, "explain": exp,
             "score_new": plan["score_new"], "score_cur": plan["score_cur"],
@@ -243,6 +395,7 @@ def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_pa
 
 
 def _new_title(ctx, item, plan):
+    """The name the new file will get (so Radarr/Sonarr can rate it correctly)."""
     try:
         return search.best_name(ctx, item, plan["base_title"], plan["final_audio"])[1]
     except Exception:  # noqa: BLE001
@@ -250,6 +403,7 @@ def _new_title(ctx, item, plan):
 
 
 def explain(plan, base_id, base_mi, donors, cands, keep, cur_src):
+    """The human-readable lines of a plan (what is kept, what is added, from which release)."""
     v = base_mi.video or {}
     out = [f"Video: {v.get('codec')} {v.get('res')} {v.get('hdr')} ~{v.get('kbps')} kb/s from {_name(base_id, cands)}"]
     out.append("Audio kept: " + (", ".join(base_mi.audio[o].label() for o in keep) or "none"))
@@ -262,6 +416,7 @@ def explain(plan, base_id, base_mi, donors, cands, keep, cur_src):
 
 
 def _fail(ctx, key, sid, cands, reason):
+    """Remember that a release was unusable for this file, with the reason."""
     if sid == "existing":
         return
     ctx.db.add_attempt(key, sid, _name(sid, cands), "failed", reason)

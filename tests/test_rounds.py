@@ -57,7 +57,7 @@ class Base(unittest.TestCase):
             self.calls.append(names_only)
             return [c for c in cands if c["id"] not in failed]
 
-        def dl(ctx, key, item, c, cur):
+        def dl(ctx, key, item, c, cur, on_pct=None):
             self.dl.append(c["id"])
             raise pipeline.Skip("connection refused")
         search.candidates_for, process.download_source = fake, dl

@@ -9,6 +9,7 @@ from . import inflight, net
 
 
 class ProwlarrError(Exception):
+    """Prowlarr could not be reached or answered with an error."""
     pass
 
 
@@ -16,10 +17,12 @@ MOVIE_CATS, TV_CATS = 2000, 5000
 
 
 class Prowlarr:
+    """Client for Prowlarr: search all indexers, list indexers and download clients, grab a release."""
     def __init__(self, url, api_key, timeout=60):
         self.base, self.key, self.timeout = (url or "").rstrip("/"), api_key, timeout
 
     def _req(self, method, path, timeout=None, **kw):
+        """One API call with the API key (tracked for the 'waiting' panel)."""
         try:
             with inflight.track("Prowlarr", f"{method} {path}"):
                 r = net.session(self.base).request(method, f"{self.base}/api/v1/{path}", headers={"X-Api-Key": self.key},
@@ -30,6 +33,7 @@ class Prowlarr:
             raise ProwlarrError(f"Prowlarr: {e}") from e
 
     def status(self):
+        """Application name and version (connection test)."""
         s = self._req("GET", "system/status")
         return f"{s.get('appName', 'Prowlarr')} {s.get('version', '')}"
 
@@ -45,6 +49,7 @@ class Prowlarr:
         return [{"id": i["id"], "name": i.get("name", str(i["id"]))} for i in (self._req("GET", "indexer") or []) if i.get("enable", True)]
 
     def search_one(self, indexer_id, query, tv=False, limit=200, timeout=40):
+        """Search one indexer (so one slow indexer never blocks the others)."""
         params = {"query": query, "type": "search", "indexerIds": indexer_id, "categories": [TV_CATS if tv else MOVIE_CATS],
                   "limit": limit}
         return self._req("GET", "search", params=params, timeout=timeout) or []
@@ -65,6 +70,7 @@ class Prowlarr:
             kind = "qbittorrent" if "qbit" in impl else "sabnzbd" if "sab" in impl else "other"
 
             def clean(v):
+                """A client field as text, ignoring Prowlarr's hidden-value placeholder."""
                 return "" if v in (None, "********") else str(v)
             cat = f.get("category") or f.get("movieCategory") or f.get("tvCategory") or ""
             out.append({"name": c.get("name"), "kind": kind, "enabled": c.get("enable", True),
@@ -75,12 +81,14 @@ class Prowlarr:
 
 
 def client_url(c):
+    """Address of a download client as Prowlarr stores it (host, port, base path)."""
     base = ("/" + c["base"].strip("/")) if c.get("base") else ""
     port = f":{c['port']}" if c.get("port") else ""
     return f"{'https' if c.get('ssl') else 'http'}://{c['host']}{port}{base}"
 
 
 def norm(s):
+    """A name reduced to lowercase letters and digits, to compare release names."""
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
@@ -92,6 +100,7 @@ def same_name(a, b):
 
 
 def wait_for(find, timeout, every=2):
+    """Call find() until it returns something or the time is up."""
     end = time.time() + timeout
     while time.time() < end:
         got = find()

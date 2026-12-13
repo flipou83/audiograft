@@ -5,10 +5,12 @@ from . import langs, media
 
 
 def _has(rx, text):
+    """Case-insensitive regex search."""
     return re.search(rx, text, re.I) is not None
 
 
 def is_remux(title):
+    """True for a release named REMUX (untouched disc video)."""
     return _has(r"\bremux\b", str(title or "").replace("_", "."))
 
 
@@ -124,6 +126,7 @@ def mismatch(by_name, measured):
 
 
 def view_to_tracks(view):
+    """Rebuild AudioTrack objects from the stored view of a release."""
     out = []
     for i, d in enumerate(view.get("audio", [])):
         t = media.AudioTrack(**{k: d[k] for k in media.AudioTrack.__dataclass_fields__ if k in d})

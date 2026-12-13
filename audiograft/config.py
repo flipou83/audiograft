@@ -99,6 +99,7 @@ DEFAULTS = {
 
 
 def config_dir():
+    """Folder holding settings, database and tools (/config in Docker)."""
     d = os.environ.get("AUDIOGRAFT_CONFIG_DIR", "/config")
     try:
         os.makedirs(d, exist_ok=True)
@@ -111,6 +112,7 @@ def config_dir():
 
 
 def _merge(base, over):
+    """Settings overlay: values you saved replace the defaults; anything you never set keeps its default."""
     out = copy.deepcopy(base)
     for k, v in (over or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
@@ -121,6 +123,7 @@ def _merge(base, over):
 
 
 class Settings:
+    """The settings file: loaded once, saved atomically, upgraded when a new version changes defaults."""
     def __init__(self, path=None):
         self.path = path or os.path.join(config_dir(), "settings.json")
         self.lock = threading.RLock()
@@ -146,10 +149,12 @@ class Settings:
                 pass
 
     def get(self):
+        """A private copy of the settings (changing it does not change the real ones)."""
         with self.lock:
             return copy.deepcopy(self.data)
 
     def masked(self):
+        """A copy with passwords and API keys replaced by a placeholder (what the browser receives)."""
         d = self.get()
         for a, b in SECRETS:
             if d.get(a, {}).get(b):
@@ -157,6 +162,7 @@ class Settings:
         return d
 
     def update(self, new):
+        """Merge new values into the settings and save the file."""
         with self.lock:
             merged = _merge(self.data, new)
             for a, b in SECRETS:  # a masked value coming back from the UI means "unchanged"

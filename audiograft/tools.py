@@ -17,6 +17,7 @@ FFMPEG_URL = "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-{arch}-st
 
 
 def bin_dir():
+    """Folder (inside the config volume) where updated ffmpeg/mkvmerge copies are kept."""
     d = os.path.join(config.config_dir(), "bin")
     os.makedirs(d, exist_ok=True)
     return d
@@ -49,6 +50,7 @@ def exe(name):
 
 
 def version(name):
+    """Version line of an external tool, or 'missing'."""
     try:
         path = exe(name)
         flag = {"mediainfo": "--Version", "ffmpeg": "-version", "ffprobe": "-version"}.get(name, "--version")
@@ -63,10 +65,12 @@ def version(name):
 
 
 def versions():
+    """Versions of all external tools."""
     return {n: version(n) for n in ("ffmpeg", "ffprobe", "mkvmerge", "mediainfo")}
 
 
 def update_ffmpeg():
+    """Download a recent static ffmpeg/ffprobe build into bin_dir()."""
     arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine())
     if not arch:
         return f"ffmpeg: no static build for {platform.machine()}, using the system one"
@@ -101,6 +105,7 @@ def update_ffmpeg():
 
 
 def update_mkvtoolnix():
+    """Update MKVToolNix through apt (only when running as root with apt available)."""
     if os.geteuid() != 0 or not shutil.which("apt-get"):
         return "MKVToolNix: automatic update needs root + apt (skipped)"
     cmds = [["apt-get", "update", "-qq"],
@@ -113,6 +118,7 @@ def update_mkvtoolnix():
 
 
 def update_all():
+    """Update every external tool; returns one message per tool."""
     msgs = []
     for fn in (update_ffmpeg, update_mkvtoolnix):
         try:

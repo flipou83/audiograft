@@ -1,3 +1,4 @@
+from unittest import mock
 import unittest
 
 from audiograft import mux, prefs
@@ -58,12 +59,13 @@ class Languages(unittest.TestCase):
         self.assertNotIn("dts_x", [t["cls"] for t in plan["final_audio"]])
 
     def test_track_order_in_command(self):
-        mux.tools.exe = lambda n: n
-        mux.audio_ids = lambda p: [1, 2]
-        mux.video_ids = lambda p: [0]
-        cmd = mux.build_command("o.tmp", "base.mkv", None,
-                                [{"path": "d.mkv", "ids": [2], "delay_ms": [0], "scale": None, "lang": ["fra"], "name": [""]}],
-                                order=[(1, 2), (0, 1)])
+        # patched only for this test (a permanent patch would leak into the other tests)
+        with mock.patch.object(mux.tools, "exe", lambda n: n), \
+                mock.patch.object(mux, "audio_ids", lambda p: [1, 2]), \
+                mock.patch.object(mux, "video_ids", lambda p: [0]):
+            cmd = mux.build_command("o.tmp", "base.mkv", None,
+                                    [{"path": "d.mkv", "ids": [2], "delay_ms": [0], "scale": None, "lang": ["fra"], "name": [""]}],
+                                    order=[(1, 2), (0, 1)])
         s = " ".join(cmd)
         self.assertIn("--track-order 0:0,1:2,0:1", s)
 

@@ -6,14 +6,17 @@ from . import inflight, langs, net
 
 
 class ArrError(Exception):
+    """Radarr or Sonarr could not be reached or answered with an error."""
     pass
 
 
 class Arr:
+    """Client for Radarr/Sonarr (API v3): list files, read scores, search releases, rescan, protect an item."""
     def __init__(self, kind, url, api_key, timeout=60):
         self.kind, self.base, self.key, self.timeout = kind, (url or "").rstrip("/"), api_key, timeout
 
     def _req(self, method, path, timeout=None, **kw):
+        """One API call with the API key; errors become ArrError. Tracked so a stuck call is visible in the page."""
         try:
             with inflight.track(self.kind.capitalize(), f"{method} {path}"):
                 r = net.session(self.base).request(method, f"{self.base}/api/v3/{path}", headers={"X-Api-Key": self.key},
@@ -24,6 +27,7 @@ class Arr:
             raise ArrError(f"{self.kind}: {e}") from e
 
     def status(self):
+        """Application name and version (connection test)."""
         s = self._req("GET", "system/status")
         return f"{s.get('appName', self.kind)} {s.get('version', '')}"
 
@@ -69,6 +73,7 @@ class Arr:
             todo = [s for s in all_series if (s.get("statistics") or {}).get("episodeFileCount")]
 
             def load(s):                                   # 2 calls per series: done 4 series at a time, results kept in order
+                """Read the files and episodes of one series."""
                 files = {f["id"]: f for f in self._req("GET", "episodefile", params={"seriesId": s["id"]})}
                 return s, files, self._req("GET", "episode", params={"seriesId": s["id"]})
             from concurrent.futures import ThreadPoolExecutor
@@ -86,6 +91,7 @@ class Arr:
                 pool.shutdown(wait=False, cancel_futures=True)
 
     def _series_items(self, s, files, eps):
+        """Turn a series' episode files into inventory items (one per episode file)."""
         first = {}
         for e in eps:
             if e.get("episodeFileId") and e["episodeFileId"] not in first:
@@ -115,6 +121,7 @@ class Arr:
                 "languages": j.get("languages") or [], "match": match}
 
     def is_same_item(self, info, item):
+        """True when Radarr/Sonarr's reading of a release name matches this movie/episode."""
         m = (info or {}).get("match")
         if not m:
             return False
@@ -123,6 +130,7 @@ class Arr:
         return item["search_id"] in (m.get("episodes") or [])
 
     def releases(self, item):
+        """Releases Radarr/Sonarr themselves found for an item (interactive search)."""
         pid = "movieId" if self.kind == "radarr" else "episodeId"
         return self._req("GET", "release", params={pid: item["search_id"]}, timeout=240) or []
 
@@ -160,12 +168,14 @@ class Arr:
         return out
 
     def min_format_score(self, profile_id):
+        """Minimum custom-format score of a quality profile (0 if unreadable)."""
         try:
             return int(self._req("GET", f"qualityprofile/{profile_id}").get("minFormatScore") or 0)
         except (ArrError, TypeError, ValueError):
             return 0
 
     def rescan(self, item):
+        """Ask Radarr/Sonarr to rescan the item's folder (after a replacement). Returns the command id."""
         if self.kind == "radarr":
             body = {"name": "RescanMovie", "movieId": item["arr_id"]}
         else:
@@ -185,6 +195,7 @@ class Arr:
             raise
 
     def wait_command(self, cmd_id, timeout=180):
+        """Wait (up to 3 minutes) for a Radarr/Sonarr command to finish."""
         import time
         end = time.time() + timeout
         while cmd_id and time.time() < end:
@@ -227,6 +238,7 @@ class Arr:
                 self._req("PUT", f"episode/{e['id']}", json=e)
 
     def _tag_id(self, label):
+        """Id of a tag, or None."""
         for t in self._req("GET", "tag") or []:
             if t.get("label") == label:
                 return t["id"]
@@ -234,11 +246,13 @@ class Arr:
 
     # ----------------------------------------------------------- quality settings (for auto-filling the menu)
     def profile_summary(self, pid):
+        """A quality profile in simple terms: allowed resolutions, size limits (kb/s), cutoff, minimum score."""
         prof = self._req("GET", f"qualityprofile/{pid}")
         defs = {d["quality"]["id"]: d for d in self._req("GET", "qualitydefinition") or []}
         allowed = []
 
         def walk(items, inherited=False):
+            """Collect the allowed qualities of a profile (groups included)."""
             for it in items:
                 ok = inherited or bool(it.get("allowed"))
                 if it.get("items"):
@@ -253,6 +267,7 @@ class Arr:
         maxs = [defs[q["id"]].get("maxSize") or 0 for q in allowed if q["id"] in defs]
 
         def kbps(mb_per_min):                       # size limits in Radarr/Sonarr are MB per minute (video + audio)
+            """Convert Radarr/Sonarr's MB-per-minute limit into kb/s."""
             return int(mb_per_min * 8 * 1048576 / 60 / 1000)
         unlimited = any(m == 0 for m in maxs) or not maxs
         return {"name": prof.get("name"), "resolutions": resolutions,

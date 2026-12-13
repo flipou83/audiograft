@@ -24,6 +24,7 @@ _CACHE = {}
 
 
 def base_name(item):
+    """A made-up file name stem from a title, to ask Radarr/Sonarr what a file like this would score."""
     t = item["title"].replace("(", " ").replace(")", " ")
     return ".".join(t.split())
 
@@ -37,6 +38,7 @@ GROUPS = [("codec", list(VCODEC)), ("hdr", list(HDRW)), ("res", list(RESW)), ("a
           ("edition", list(EDWORDS))]
 
 def build(base, res, codec, hdr, audio, edition="theatrical"):
+    """A full invented release name for given resolution/codec/HDR/audio/edition."""
     w = [base] + EDWORDS.get(edition, []) + [RESW[res], "WEB-DL"] + HDRW[hdr]
     aw = titles.audio_words([{"cls": audio, "channels": AUDIO[audio], "bitrate": 1}]) if audio else []
     return ".".join(w + ([VCODEC[codec]] if codec else []) + aw) + "-GRP"
@@ -57,15 +59,18 @@ class Scorer:
 
 
 def _accepted(order, ban, universe):
+    """The values of a preference list that are allowed (not banned)."""
     return [v for v in (order or universe) if v not in ban and v in universe]
 
 
 def prefs_wishes(prefs):
+    """The audio wishes of your preferences, as the planner reads them."""
     from . import prefs as P
     return P.wishes(prefs)
 
 
 def _wished_classes(reqs):
+    """The audio classes that would satisfy your wishes."""
     out = []
     for r in reqs:
         for c in FEATURE_CLASSES.get(r.get("feature"), []):
@@ -79,6 +84,7 @@ def analyse(arr, app, summary, item, prefs, lang="en"):
     fr = lang == "fr"
 
     def say(en, fr_):
+        """Pick the French or English text."""
         return fr_ if fr else en
     V, A = prefs["video"], prefs["audio"]
     sc = Scorer(arr, item)
@@ -115,6 +121,7 @@ def analyse(arr, app, summary, item, prefs, lang="en"):
                             "cf_scores": {n: fmt_score.get(n) for n in gained + lost}})
     # 2. best reachable score under your menu, and the best the profile allows at all
     def best(cs, hs, rs, au):
+        """Best-scoring combination of codec/HDR/resolution/audio (bounded search)."""
         top = None
         for c, h, a_ in itertools.islice(itertools.product(cs, hs, au), MAX_GRID):
             t = build(base, res=rs[0], codec=c, hdr=h, audio=a_)
@@ -129,6 +136,7 @@ def analyse(arr, app, summary, item, prefs, lang="en"):
     advice = []
 
     def add(level, en, fr_):
+        """Add one line of advice (level + text)."""
         advice.append({"level": level, "text": say(en, fr_)})
     where = {"radarr": "Radarr", "sonarr": "Sonarr"}[app]
     prof = summary["name"]
@@ -136,9 +144,11 @@ def analyse(arr, app, summary, item, prefs, lang="en"):
     path_fr = f"{where} > Paramètres > Profils > « {prof} » > Formats personnalisés"
 
     def cf_names(row):
+        """Custom formats gained or lost by a choice, with their scores."""
         return ", ".join(f"'{n}' ({row['cf_scores'].get(n)})" for n in row["gained"] + row["lost"]) or "-"
 
     def explain_row(g, v):
+        """The row of the score table for one value."""
         return next((r for r in rows[g] if r["value"] == v), None)
     for g, order, ban in (("codec", V.get("codec_order") or [], V.get("codec_ban", [])),
                           ("hdr", V.get("hdr_order") or [], V.get("hdr_ban", [])),
@@ -223,9 +233,11 @@ def analyse(arr, app, summary, item, prefs, lang="en"):
 
 
 def cached(key, ttl=600):
+    """A stored advice if it is younger than `ttl` seconds."""
     hit = _CACHE.get(key)
     return hit[1] if hit and time.time() - hit[0] < ttl else None
 
 
 def store(key, value):
+    """Store an advice."""
     _CACHE[key] = (time.time(), value)

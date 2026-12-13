@@ -8,6 +8,7 @@ from . import tools
 
 
 class MuxError(Exception):
+    """mkvmerge failed."""
     pass
 
 
@@ -20,6 +21,7 @@ def audio_ids(path):
 
 
 def video_ids(path):
+    """Track ids of the video streams of a file (from mkvmerge)."""
     p = subprocess.run([tools.exe("mkvmerge"), "-J", path], capture_output=True, encoding="utf-8", errors="replace")
     if p.returncode == 2:
         raise MuxError(f"mkvmerge cannot read {path}: {p.stdout[:200]}{p.stderr[:200]}")
@@ -59,6 +61,7 @@ def build_command(out, base, base_keep, donors, order=None):
 
 
 def run(cmd, progress=None):
+    """Run mkvmerge, reporting its progress. Exit code 2 (error) raises MuxError with the last lines; 1 (warnings) is returned."""
     tail = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as p:
         for line in p.stdout:

@@ -1,4 +1,5 @@
 """Getting a release onto disk: qBittorrent (torrents) or SABnzbd (Usenet), and deciding which one to prefer."""
+import logging
 import os
 import re
 import time
@@ -7,20 +8,99 @@ from . import prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod
 from .config import map_path
 
 
+log = logging.getLogger("audiograft.downloads")
+REG = {"db": None}                       # set at start-up: where every started download is written down
+
+
 class DownloadError(Exception):
+    """A download could not be started, or failed, or stalled."""
     pass
 
 
+class NoSpace(DownloadError):
+    """The download drive does not have room (and waiting did not help)."""
+    pass
+
+
+# What wait_done tells the page while it waits (the step names). phase_of() turns them into 'queued' / 'download' / 'post'.
+STEP_QUEUED, STEP_USENET, STEP_POST, STEP_TORRENT = "Queued in SABnzbd", "Downloading (Usenet)", "Unpacking / repairing", "Downloading (torrent)"
+
+
+def phase_of(text):
+    """'queued' (not started), 'post' (unpacking/repairing: no exact ETA) or 'download' (bytes are arriving)."""
+    return "post" if text == STEP_POST else "queued" if text == STEP_QUEUED else "download"
+
+
+def attach(db):
+    """Give this module the database where started downloads are written down."""
+    REG["db"] = db
+
+
+def _note(handle, item, title, raw, guid=None):
+    """Write a freshly started download down (client, id, item, release, name, size). The release id lets a restart find it again."""
+    db = REG["db"]
+    if db and handle:
+        try:
+            db.dl_add(handle["client"], handle["id"], (item or {}).get("key"), title, (raw.get("size") or 0) / 1073741824,
+                      guid or raw.get("guid"))
+        except Exception:  # noqa: BLE001
+            log.exception("could not write the download down")
+
+
+def _root(handle, path):
+    """Remember where the finished download sits on disk."""
+    db = REG["db"]
+    if db and path:
+        try:
+            db.dl_root(handle["client"], handle["id"], path)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def free_gb(cfg, protocol):
+    """Free GB on the drive of the client that will receive this protocol, or None if unknown."""
+    try:
+        return (sab_client(cfg) if protocol == "usenet" else qbit_client(cfg)).free_gb()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ensure_space(cfg, raw, evict=None, sweep=None, say=None, timeout=1800, reserve_gb=20):
+    """Do not start a download that would fill the disk: free what can be freed, wait for the rest."""
+    need = (raw.get("size") or 0) / 1073741824 + reserve_gb
+    t0, evicted = time.time(), False
+    while True:
+        f = free_gb(cfg, raw.get("protocol"))
+        if f is None or f >= need:
+            return
+        if not evicted and evict:
+            evicted = True
+            evict()
+        if sweep:
+            try:
+                sweep()
+            except Exception:  # noqa: BLE001
+                log.exception("sweep failed")
+        if say:
+            say(f"Waiting for disk space on the download drive ({f:.0f} GB free, {need:.0f} GB needed)")
+        if time.time() - t0 > timeout:
+            raise NoSpace(f"not enough disk space on the download drive ({f:.0f} GB free, {need:.0f} GB needed)")
+        time.sleep(30)
+
+
 def local(cfg, p):
+    """Translate a download client's path into the path Audiograft sees (folder translation setting)."""
     return map_path(p, cfg["path_maps"].get("download", []))
 
 
 def qbit_client(cfg):
+    """A qBittorrent client built from the settings."""
     c = cfg["qbittorrent"]
     return qbmod.QBit(c["url"], c["username"], c["password"])
 
 
 def sab_client(cfg):
+    """A SABnzbd client built from the settings."""
     c = cfg["sabnzbd"]
     return sabmod.SAB(c["url"], c["api_key"])
 
@@ -46,6 +126,7 @@ def usable_protocols(cfg, arr, item):
 
 
 def pick_file(files, item):
+    """Choose the real movie/episode among a download's files: the biggest video, not a sample; for a season pack, the episode asked for."""
     vids = [f for f in files if f["name"].lower().endswith(qbmod.VIDEO_EXT) and "sample" not in f["name"].lower()]
     if not vids:
         raise DownloadError("no video file in the download")
@@ -62,6 +143,7 @@ def pick_file(files, item):
 
 
 def _qbit_path(cfg, q, h, fname):
+    """Local path of a finished torrent file (qBittorrent may still name it .!qB while moving)."""
     t = q.one(h)
     p = os.path.join(local(cfg, t["save_path"]), fname)
     for cand in (p, p + ".!qB"):
@@ -71,11 +153,13 @@ def _qbit_path(cfg, q, h, fname):
 
 
 def prowlarr_client(cfg):
+    """A Prowlarr client built from the settings."""
     c = cfg["prowlarr"]
     return prowlarrmod.Prowlarr(c["url"], c["api_key"])
 
 
 def grab_via_prowlarr(cfg):
+    """True when the download must be handed to Prowlarr's own client (setting `grab_via`), False when Audiograft sends it itself (default)."""
     mode = cfg["search"].get("grab_via", "auto")
     have = cfg["prowlarr"]["enabled"] and cfg["prowlarr"]["url"]
     return bool(have and mode in ("auto", "prowlarr"))
@@ -97,33 +181,78 @@ def _start_via_prowlarr(cfg, raw, item, title):
     return {"client": "qbit", "id": h, "file": f}
 
 
-def start(cfg, raw, item, title, tag):
-    """-> handle dict. Starts the download of one release."""
+def start(cfg, raw, item, title, tag, guid=None):
+    """-> handle dict. Starts the download of one release (`guid` = Audiograft's id of the release, written down so that
+    the download can be picked up again after a restart)."""
     if raw.get("prowlarr") and grab_via_prowlarr(cfg):
-        return _start_via_prowlarr(cfg, raw, item, title)
+        hd = _start_via_prowlarr(cfg, raw, item, title)
+        _note(hd, item, title, raw, guid)
+        return hd
     url = raw.get("downloadUrl") or raw.get("magnetUrl")
     if not url:
         raise DownloadError("release has no download link")
     if raw.get("protocol") == "usenet":
-        return {"client": "sab", "id": sab_client(cfg).add_url(url, cfg["sabnzbd"]["category"], title)}
+        hd = {"client": "sab", "id": sab_client(cfg).add_url(url, cfg["sabnzbd"]["category"], title)}
+        _note(hd, item, title, raw, guid)
+        return hd
     q = qbit_client(cfg)
     q.add(url, cfg["qbittorrent"]["category"], tag, cfg["qbittorrent"]["save_path"])
     h = q.wait_hash(tag)
+    hd = {"client": "qbit", "id": h}
+    _note(hd, item, title, raw, guid)            # written down BEFORE the file list: a failure below cannot leave it unknown
     files = q.wait_files(h)
     f = pick_file(files, item)
     q.only_file(h, files, f["index"])
-    return {"client": "qbit", "id": h, "file": f}
+    hd["file"] = f
+    return hd
+
+
+def reattach(cfg, item, guid):
+    """After a restart: was this release already being downloaded (or finished downloading) for this file? Looks in the
+    list of written-down downloads, checks that the client still has the job, and returns a handle like start() does, or
+    None (then the caller starts a new download). Nothing is ever taken from another application's downloads."""
+    db = REG["db"]
+    row = db.dl_find(item.get("key"), guid) if db and guid else None
+    if not row:
+        return None
+    try:
+        if row["client"] == "sab":
+            st = sab_client(cfg).status(row["dl_id"])
+            if st["state"] in ("gone", "failed"):
+                return None
+            return {"client": "sab", "id": row["dl_id"]}
+        q = qbit_client(cfg)
+        if not q.one(row["dl_id"]):
+            return None
+        files = q.files(row["dl_id"])
+        f = pick_file(files, item)
+        q.only_file(row["dl_id"], files, f["index"])           # harmless if it was already done before the restart
+        return {"client": "qbit", "id": row["dl_id"], "file": f}
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not pick up download %s again: %s", row["dl_id"], e)
+        return None
 
 
 def delete(cfg, handles):
+    """Remove downloads (and their files) from the client. Returns the ones that could not be removed: they stay written
+    down, and the janitor tries again."""
+    failed = []
     for h in handles or []:
         try:
             if h["client"] == "sab":
                 sab_client(cfg).delete(h["id"])
             else:
                 qbit_client(cfg).delete(h["id"], files=True)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not delete download %s: %s", h.get("id"), e)
+            failed.append(h)
+            continue
+        if REG["db"]:
+            try:
+                REG["db"].dl_release(h["client"], h["id"])
+            except Exception:  # noqa: BLE001
+                pass
+    return failed
 
 
 def wait_done(cfg, handle, item, progress, stall_s, max_s):
@@ -134,8 +263,8 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
         s = sab_client(cfg)
         while True:
             st = s.status(handle["id"])
-            progress(st["progress"] * 100, {"queued": "Queued in SABnzbd", "downloading": "Downloading (Usenet)",
-                                              "post": "Unpacking / repairing"}.get(st["state"], st["state"]))
+            progress(st["progress"] * 100, {"queued": STEP_QUEUED, "downloading": STEP_USENET,
+                                              "post": STEP_POST}.get(st["state"], st["state"]))
             if st["state"] == "completed":
                 break
             if st["state"] in ("failed", "gone"):
@@ -148,6 +277,7 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
                 raise DownloadError("download took too long")
             time.sleep(5)
         root = local(cfg, st["path"])
+        _root(handle, root)
         files = []
         for dp, _, fn in os.walk(root):
             for n in fn:
@@ -161,7 +291,7 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
         if not t:
             raise DownloadError("torrent disappeared from qBittorrent")
         fi = next(x for x in q.files(handle["id"]) if x["index"] == idx)
-        progress(fi["progress"] * 100, "Downloading (torrent)")
+        progress(fi["progress"] * 100, STEP_TORRENT)
         if fi["progress"] >= 0.999 and t["state"] not in ("checkingDL", "checkingResumeData", "moving"):
             break
         if t["state"] in ("error", "missingFiles"):
@@ -173,6 +303,12 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
         if time.time() - start_t > max_s:
             raise DownloadError("download took too long")
         time.sleep(10)
+    try:
+        cp = (q.one(handle["id"]) or {}).get("content_path")
+        if cp:
+            _root(handle, local(cfg, cp))
+    except Exception:  # noqa: BLE001
+        pass
     return _qbit_path(cfg, q, handle["id"], handle["file"]["name"])
 
 

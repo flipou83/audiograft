@@ -10,12 +10,17 @@ import traceback
 
 import requests
 
-from . import arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
+from . import arr as arrmod, autoconf, downloads, fixes, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
 from .config import map_path
 from . import context, search
 from .context import GB, Ctx, Skip, UpToDate, cleanup, effective_prefs
 
 def finalize(ctx, key):
+    """Build the new file from the approved plan, check it, swap it in, tell Radarr/Sonarr, and delete the downloads.
+
+    Order matters: nothing touches the original until the new file is assembled AND verified; the original is kept as a
+    backup during the swap and put back if Radarr/Sonarr rate the new file lower.
+    """
     db, cfg = ctx.db, ctx.cfg()
     C = cfg["checks"]
     item = db.get_item(key)
@@ -88,10 +93,10 @@ def finalize(ctx, key):
                              force_backup=cfg["after"].get("require_score_not_lower", True))
         if final_path != target:
             ctx.log(key, f"New file name: {os.path.basename(final_path)}")
-    except BaseException:
-        if cfg["after"]["delete_donor"]:
-            cleanup(ctx, [d["handle"] for d in plan["downloads"]])
-            search.purge_cache(ctx, key)
+    except BaseException as e:
+        remember_sources(ctx, key, plan, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+        cleanup(ctx, [d["handle"] for d in plan["downloads"]])          # whatever happened, the downloads are not kept
+        search.purge_cache(ctx, key)
         raise
     finally:
         for leftover in {tmp, local_tmp}:
@@ -100,10 +105,8 @@ def finalize(ctx, key):
                     os.remove(leftover)
                 except OSError:
                     pass
-    cleanup_donors = cfg["after"]["delete_donor"]
-    if cleanup_donors:
-        cleanup(ctx, [d["handle"] for d in plan["downloads"]])
-        search.purge_cache(ctx, key)
+    cleanup(ctx, [d["handle"] for d in plan["downloads"]])              # the work is done: nothing downloaded is kept
+    search.purge_cache(ctx, key)
     arr_path = item["path"]
     if final_path != target:
         sep = "\\" if "\\" in arr_path and "/" not in arr_path else "/"
@@ -125,6 +128,16 @@ def finalize(ctx, key):
         protect_after_swap(ctx, key, item, cfg, ctx.arr(item["app"]), before, renamed, after=after)
     archive_copy(ctx, key, final_path)
     new = media.probe(final_path)
+    remember_sources(ctx, key, plan, "applied")
+    before_cur = json.loads(item["current"]) if item.get("current") else {}
+    b_audio = before_cur.get("audio") or []
+    kept = set(plan["keep"]) if plan["base"]["id"] == "existing" else None
+    record_change(ctx, key, "applied", "; ".join(plan["explain"][:3]), plan,
+                  size_before=st.st_size, size_after=os.path.getsize(final_path), score_before=b, score_after=n,
+                  video_before=_vlab(before_cur.get("video")), video_after=_vlab(new.video),
+                  audio_before=[_lab(t) for t in b_audio], audio_after=[_lab(t) for t in new.summary().get("audio", [])],
+                  added=[t["name"] for d in plan["donors"] for t in d["tracks"]],
+                  removed=[] if kept is None else [_lab(t) for o, t in enumerate(b_audio) if o not in kept])
     db.add_history(key, "modified", "; ".join(plan["explain"][:3]) + (f" | score {b} -> {n}" if b is not None and n is not None else ""))
     db.update_item(key, last_modified=time.time(), checked=time.time(), last_detail=time.time(), available=None,
                    fail_count=0)
@@ -136,6 +149,11 @@ def finalize(ctx, key):
 
 
 def verify(ctx, key, plan, base_path, tmp, C, cfg):
+    """Check the assembled file BEFORE it replaces anything. Any problem aborts: the original file is untouched.
+
+    Checks, in order: video properties (Dolby Vision / HDR10+ / format), subtitle/chapter/attachment counts, number and type
+    of the audio tracks, then (if enabled) the video stream identical bit for bit, each added audio identical to its source,
+    and the added sound aligned with the original."""
     ctx.step(key, "Verifying the result", 0)
     base = media.probe(base_path)
     new = media.probe(tmp)
@@ -261,6 +279,7 @@ def archive_copy(ctx, key, final_path):
 
 
 def _arr_view(ctx, item):
+    """Radarr/Sonarr's current rating of the file, or an empty answer if it cannot be read."""
     try:
         return ctx.arr(item["app"]).file_score(item)
     except Exception:  # noqa: BLE001
@@ -339,18 +358,85 @@ def protect_after_swap(ctx, key, item, cfg, a, before, new_arr_path=None, after=
 
 
 def reject(ctx, key):
+    """You refused the proposal: forget the plan, delete its downloads, and never propose those versions again."""
     item = ctx.db.get_item(key)
     plan = json.loads(item["plan"]) if item and item["plan"] else None
     if plan:
+        remember_sources(ctx, key, plan, "rejected", "rejected by user")
         for d in plan["downloads"]:
             ctx.db.add_attempt(key, d["guid"], "", "rejected", "rejected by user")
         cleanup(ctx, [d["handle"] for d in plan["downloads"]])
+        record_change(ctx, key, "failed", "You refused this proposal", plan)
     search.purge_cache(ctx, key)
     ctx.db.update_item(key, status="wanted", plan=None, note="Rejected - you can search again", progress=0)
     ctx.log(key, "Plan rejected; those versions will not be proposed again")
 
 
+def _lab(t):
+    """Short text for an audio track of a file summary: 'eng truehd_atmos 7.1'."""
+    ch = {1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1"}.get(t.get("channels"), t.get("channels") or "")
+    return f"{t.get('lang', '?')} {t.get('cls', '?')} {ch}".strip()
+
+
+def _vlab(v):
+    """Short text for a video of a file summary: 'hevc 2160p dv'."""
+    v = v or {}
+    return " ".join(str(x) for x in (v.get("codec"), v.get("res"), v.get("hdr")) if x)
+
+
+def record_change(ctx, key, outcome, note="", plan=None, **extra):
+    """Write a line of the History page (never fails the work). `plan` gives the sources used."""
+    try:
+        ctx.db.add_change(key, outcome, note=note[:300], sources=(plan or {}).get("sources", []), **extra)
+    except Exception:  # noqa: BLE001
+        log_exc = getattr(ctx, "log", None)
+        if log_exc:
+            log_exc(key, "could not write the History line", "warning")
+
+
+def remember_sources(ctx, key, plan, outcome, note=""):
+    """Long-term memory of which release gave what (name, indexer, what it provided): never the file itself."""
+    try:
+        item = ctx.db.get_item(key) or {}
+        for s in (plan or {}).get("sources", []):
+            ctx.db.add_source(key, item.get("title", ""), s.get("release", ""), s.get("indexer", ""), s.get("protocol", ""),
+                              s.get("size_gb", 0), s.get("gives", []), outcome, note)
+        if outcome == "applied" and (plan or {}).get("sources"):
+            ctx.db.add_history(key, "sources", " | ".join(
+                f"{s.get('release','')[:60]} ({s.get('indexer') or '?'}): {', '.join(s.get('gives', []))}" for s in plan["sources"])[:600])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def recover_interrupted_swaps(ctx):
+    """If Audiograft was stopped (restart, update, power cut) between 'the original becomes a backup' and 'the new file
+    takes its place', the library would be missing a film while its backup sits next to it. Put such originals back.
+    Only when nothing else with the same name is in the folder (otherwise the new file is already there)."""
+    cfg, back = ctx.cfg(), 0
+    bdir = (cfg["after"].get("backup_dir") or "").strip()
+    for r in ctx.db.q("SELECT key, path FROM items"):
+        try:
+            target = context.local_path(cfg, r["path"])
+            if os.path.exists(target):
+                continue
+            folder, stem = os.path.dirname(target), os.path.splitext(os.path.basename(target))[0]
+            if os.path.isdir(folder) and any(n.startswith(stem) and ".audiograft-" not in n for n in os.listdir(folder)):
+                continue                                             # the new file (maybe renamed .mkv) is there
+            for cand in (target + ".audiograft-bak", target + ".audiograft-old",
+                         os.path.join(bdir, f"{r['key']}-{os.path.basename(target)}") if bdir else ""):
+                if cand and os.path.exists(cand):
+                    shutil.move(cand, target)
+                    ctx.db.del_backup(cand)
+                    ctx.log(r["key"], "The previous stop interrupted a file swap: the original file was put back", "warning")
+                    back += 1
+                    break
+        except OSError as e:
+            ctx.log(r["key"], f"Could not check for an interrupted swap: {e}", "warning")
+    return back
+
+
 def housekeeping(ctx):
+    """Hourly chores: delete backups older than the configured number of days, trim old rows of the database (db.prune)."""
     cfg = ctx.cfg()
     for p in ctx.db.old_backups(cfg["after"]["backup_days"]):
         try:
@@ -363,27 +449,51 @@ def housekeeping(ctx):
     ctx.db.prune()
 
 
+def _discard_plan(ctx, key):
+    """After a refused or failed step nothing downloaded is kept: remove the plan's downloads and forget the plan
+    (it describes a file that will not be built). A plan that waits for your approval is left alone."""
+    try:
+        it = ctx.db.get_item(key)
+        if it and it["status"] != "awaiting_approval" and it.get("plan"):
+            plan = json.loads(it["plan"])
+            cleanup(ctx, [d["handle"] for d in plan.get("downloads", [])])
+            ctx.db.update_item(key, plan=None)
+    except Exception as e:  # noqa: BLE001
+        ctx.log(key, f"Could not discard the plan's downloads: {e} (the disk janitor will remove them)", "warning")
+
+
 def run_guarded(ctx, key, fn):
-    """Run a step; turn exceptions into a readable status instead of crashing the worker."""
+    """Run a step; turn exceptions into a readable status instead of crashing the worker.
+    Whatever happens, downloads that are no longer needed are removed (see _discard_plan and janitor.py)."""
     try:
         fn(ctx, key)
     except UpToDate as e:
         ctx.db.update_item(key, status="up_to_date", note=str(e), step="", progress=0, checked=time.time(),
-                           available=None)
+                           available=None, fail_count=0)
         ctx.log(key, f"Nothing better found by the names ({e}); nothing was downloaded")
+        record_change(ctx, key, "nothing", str(e))
+        _discard_plan(ctx, key)
     except Skip as e:
         item = ctx.db.get_item(key) or {}
         keep_status = "wanted" if "verification failed" in str(e) else "no_source"
         ctx.db.update_item(key, status=keep_status, note=str(e), step="", progress=0, checked=time.time())
         ctx.db.add_history(key, "checked_detail", str(e)[:200])
         ctx.log(key, str(e), "warning")
+        kind = (fixes.classify({"status": keep_status, "note": str(e)}) or {}).get("kind")
+        if kind == "nothing":
+            record_change(ctx, key, "nothing", str(e))             # looked everywhere, nothing suitable
+        elif kind != "unsupported":
+            record_change(ctx, key, "failed", str(e))              # a real problem (service down, disk full, check failed...)
         search.purge_cache(ctx, key)
+        _discard_plan(ctx, key)
     except Exception as e:  # noqa: BLE001
         ctx.db.update_item(key, status="failed", note=str(e)[:300], step="", progress=0)
         ctx.db.add_history(key, "failed", f"{type(e).__name__}: {str(e)[:160]}")
         ctx.log(key, f"{type(e).__name__}: {e}", "error")
         ctx.log(key, traceback.format_exc()[-600:], "error")
+        record_change(ctx, key, "failed", f"{type(e).__name__}: {e}")
         try:
             search.purge_cache(ctx, key)
         except Exception:  # noqa: BLE001
             pass
+        _discard_plan(ctx, key)

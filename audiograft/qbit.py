@@ -34,10 +34,12 @@ def fetch_torrent(url):
     raise QbitError("the torrent link redirected too many times")
 
 class QbitError(Exception):
+    """Anything that went wrong talking to qBittorrent (message is meant to be read by the user)."""
     pass
 
 
 def _wait(find, timeout, every=2):
+    """Call find() every few seconds until it returns something, or the timeout ends (then None)."""
     end = time.time() + timeout
     while time.time() < end:
         got = find()
@@ -48,6 +50,7 @@ def _wait(find, timeout, every=2):
 
 
 class QBit:
+    """Minimal qBittorrent Web API client: add a torrent, find it, choose its file, read progress, delete it."""
     def __init__(self, url, user="", password=""):
         url = (url or "").strip()
         if url and "://" not in url:
@@ -60,6 +63,7 @@ class QBit:
         self.logged = False
 
     def _login(self):
+        """Log in with the user name/password. Tries with the CSRF headers, then without; gives a precise message for the usual failures (banned, wrong password, host-header protection...)."""
         last = None
         for hdrs in ({"Referer": self.base + "/", "Origin": self.base}, {}):      # then once without the CSRF headers
             try:
@@ -98,6 +102,7 @@ class QBit:
         raise QbitError(f"qBittorrent login refused (HTTP {r.status_code}: {body[:80] or 'empty answer'}) at {self.base}")
 
     def _call(self, method, path, retry=True, **kw):
+        """One API call with automatic login and one retry after a 403 (expired session)."""
         if not self.logged and (self.user or self.pw):
             self._login()
         try:
@@ -115,6 +120,7 @@ class QBit:
         return r
 
     def version(self):
+        """qBittorrent's version string (used by the connection test)."""
         return self._call("GET", "app/version").text
 
     def add(self, url, category, tag, save_path=""):
@@ -137,9 +143,11 @@ class QBit:
             raise QbitError("qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)")
 
     def info(self, tag):
+        """Torrents carrying a given tag."""
         return self._call("GET", "torrents/info", params={"tag": tag}).json()
 
     def wait_hash(self, tag, timeout=120):
+        """Wait until the torrent we just added shows up (by its tag) and return its hash."""
         end = time.time() + timeout
         while time.time() < end:
             t = self.info(tag)
@@ -151,6 +159,7 @@ class QBit:
     def find_by_name(self, same, since, timeout=120):
         """The torrent Prowlarr just sent (we cannot tag it): newest first, added after `since`, name matches."""
         def look():
+            """Find the newest torrent added after the call whose name matches."""
             for t in self._call("GET", "torrents/info", params={"sort": "added_on", "reverse": "true", "limit": 40}).json():
                 if t.get("added_on", 0) >= since - 15 and same(t.get("name")):
                     return t["hash"]
@@ -160,9 +169,11 @@ class QBit:
         return h
 
     def files(self, h):
+        """File list of a torrent."""
         return self._call("GET", "torrents/files", params={"hash": h}).json()
 
     def wait_files(self, h, timeout=180):
+        """Wait until qBittorrent knows the file list (magnet links need time to fetch the metadata)."""
         end = time.time() + timeout
         while time.time() < end:
             f = self.files(h)
@@ -172,19 +183,35 @@ class QBit:
         raise QbitError("could not get the file list (no peers / metadata?)")
 
     def only_file(self, h, files, keep_idx):
+        """Set every file of the torrent to 'do not download' except the one we need."""
         others = "|".join(str(f["index"]) for f in files if f["index"] != keep_idx)
         if others:
             self._call("POST", "torrents/filePrio", data={"hash": h, "id": others, "priority": 0})
         self._call("POST", "torrents/filePrio", data={"hash": h, "id": str(keep_idx), "priority": 7})
 
+    def torrents(self, category):
+        """Every torrent of a category."""
+        return self._call("GET", "torrents/info", params={"category": category}).json()
+
+    def free_gb(self):
+        """Free space (GB) on qBittorrent's download drive, or None if it cannot be read."""
+        try:
+            b = self._call("GET", "sync/maindata").json().get("server_state", {}).get("free_space_on_disk")
+        except Exception:  # noqa: BLE001
+            return None
+        return b / 1073741824 if b is not None else None
+
     def one(self, h):
+        """One torrent by hash, or None if qBittorrent no longer has it."""
         r = self._call("GET", "torrents/info", params={"hashes": h}).json()
         return r[0] if r else None
 
     def delete(self, h, files=True):
+        """Delete a torrent, and its downloaded files unless files=False."""
         self._call("POST", "torrents/delete", data={"hashes": h, "deleteFiles": "true" if files else "false"})
 
     def pause(self, h):
+        """Pause a torrent (the endpoint is called 'pause' or 'stop' depending on the qBittorrent version)."""
         for ep in ("torrents/pause", "torrents/stop"):
             try:
                 self._call("POST", ep, data={"hashes": h})

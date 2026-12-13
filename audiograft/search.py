@@ -13,10 +13,11 @@ import requests
 
 from . import arr as arrmod, autoconf, downloads, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
 from .config import map_path
-from . import context
+from . import context, janitor
 from .context import GB, Ctx, Skip, UpToDate, effective_prefs
 
 def _estimate_kbps(size, duration, tracks):
+    """Video bitrate estimated from the file size, the duration and the audio tracks (what is left after the audio)."""
     if not size or not duration:
         return None
     audio = sum(t.bitrate or media._guess_bps(t) for t in tracks)
@@ -50,6 +51,8 @@ def scan_release_full(ctx, key, item, rel_row, r):
     raw = json.loads(rel_row["raw"])
     raw["protocol"] = rel_row["protocol"]
     keep = cfg["download"]["keep_versions"]
+    downloads.ensure_space(cfg, raw, evict=lambda: purge_cache(ctx, key), sweep=lambda: janitor.sweep(ctx, aggressive=True),
+                           say=lambda t: ctx.step(key, t), timeout=600)
     handle = downloads.start(cfg, raw, item, rel_row["title"], f"audiograft-scan-{abs(hash(rel_row['guid'])) % 10**8}")
     ok = False
     try:
@@ -70,6 +73,7 @@ def scan_release_full(ctx, key, item, rel_row, r):
 
 
 def cache_gb(ctx, key):
+    """GB of fully downloaded versions currently kept for one file."""
     tot = 0
     for row in ctx.db.list_releases(key):
         if row.get("info") and json.loads(row["info"]).get("cache"):
@@ -93,6 +97,7 @@ def purge_cache(ctx, key, keep_guids=()):
 
 
 def source_from_media(sid, kind, title, mi):
+    """A candidate source (video + tracks) built from a measured file."""
     return {"id": sid, "kind": kind, "title": title, "video": mi.video or {}, "tracks": mi.audio,
             "size_gb": (mi.size or 0) / GB, "duration": mi.duration}
 
@@ -125,6 +130,7 @@ def remux_caps(ctx, key, cur_src, P):
 
 
 def uses_prowlarr(cfg):
+    """True when searches go through Prowlarr (settings: source auto/prowlarr, and Prowlarr is set up)."""
     src = cfg["search"].get("source", "auto")
     have = cfg["prowlarr"]["enabled"] and cfg["prowlarr"]["url"] and cfg["prowlarr"]["api_key"]
     return bool(have and src in ("auto", "prowlarr"))
@@ -137,6 +143,7 @@ def frankenstein_scoring(cfg):
 
 
 def search_query(item):
+    """The text sent to the indexers: the title without parentheses."""
     t = re.sub(r"[()]", " ", item["title"])
     return re.sub(r"\s+", " ", t).strip()
 
@@ -188,6 +195,7 @@ def season_query(item):
 
 
 def _search_found(ctx, key, item, q, tv):
+    """Ask Prowlarr (every indexer at once) for a title and return the raw results."""
     t0 = time.time()
     ctx.log(key, f"Asking Prowlarr (all indexers) for: {q}")
     found = prowlarr_search_all(ctx, key, q, tv)
@@ -216,6 +224,7 @@ def prowlarr_releases(ctx, key, item, a, whole_season=None):
 
 
 def _season_results(ctx, key, item):
+    """For TV: one search per season, shared by all its episodes (two episodes never search at the same time)."""
     sk = (item.get("series_id"), item.get("season"))
     with ctx.season_locks.setdefault(sk, threading.Lock()):      # two episodes of one season never search at once
         hit = ctx.season_cache.get(sk)
@@ -229,6 +238,7 @@ def _season_results(ctx, key, item):
 
 
 def _match_results(ctx, key, item, a, found):
+    """Ask Radarr/Sonarr to read every result (title, language, score) in parallel and keep those that are this movie/episode."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     cfg = ctx.cfg()
     name = item["app"].capitalize()
@@ -286,6 +296,7 @@ def best_name(ctx, item, base_title, tracks):
 def make_scorer(ctx, item):
     """scorer(source, tracks) -> (predicted Radarr/Sonarr score | None, release-style name of the combined file)."""
     def scorer(src, tracks):
+        """Radarr/Sonarr score a file with this content would get."""
         return best_name(ctx, item, src["title"], tracks)
     return scorer
 
@@ -299,6 +310,7 @@ def with_heartbeat(ctx, key, label, fn, expect=120):
     stop, t0 = threading.Event(), time.time()
 
     def beat():
+        """Heartbeat: updates the progress shown while a long call is waiting."""
         while not stop.wait(2):
             el = int(time.time() - t0)
             try:
@@ -374,6 +386,7 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
         keep.append((r, row, view))
     # look inside the most promising ones (first MB only) to replace name-based guesses
     def quick(v):
+        """Order the versions: the most promising first (by your preferences, then by Radarr/Sonarr score)."""
         return prefs.score(P, orig, v[2]["video"], releases.view_to_tracks(v[2]), strict=False)[1] + (v[0].get("customFormatScore") or 0) / 1000
     keep.sort(key=quick, reverse=True)
     mode = "none" if names_only else S.get("probe_mode", "none")
@@ -413,6 +426,9 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
             except Exception as e:  # noqa: BLE001
                 ctx.log(key, f"  could not analyse '{r['title'][:50]}': {e}", "warning")
                 ctx.db.set_release_info(key, r["guid"], view, probed=level)
+                if isinstance(e, downloads.NoSpace):
+                    ctx.log(key, "The download drive is full: the remaining versions are judged by their names", "warning")
+                    break
             done += 1
     out = []
     for r, row, view in keep:                          # EVERY version found is judged: no cut-off

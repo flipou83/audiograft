@@ -33,4 +33,5 @@ def norm(value):
 
 
 def name(code):
+    """Readable language name from its 3-letter code."""
     return _NAME.get(code, code).capitalize()

@@ -9,6 +9,7 @@ AUDIO_FEATURE = {"truehd_atmos": "truehd_atmos", "ddp_atmos": "ddp_atmos", "dts_
 
 
 def _order(scores, default):
+    """Preference order from usage scores: most used first, then the defaults."""
     pos = [k for k, v in sorted(scores.items(), key=lambda kv: -kv[1]) if v > 0]
     return pos + [d for d in default if d not in pos]
 
@@ -58,5 +59,6 @@ def suggest(summary, current):
 
 
 def most_used_profile(items):
+    """The quality profile used by the most files."""
     c = Counter(i["profile_id"] for i in items if i.get("profile_id"))
     return c.most_common(1)[0][0] if c else None

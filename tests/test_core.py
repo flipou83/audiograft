@@ -201,9 +201,11 @@ class MediaAndMux(unittest.TestCase):
 
     def test_mkvmerge_command(self):
         import audiograft.mux as m
-        m.audio_ids = lambda p: [1, 2]
-        cmd = m.build_command("out.tmp", "base.mkv", [0], [{"path": "donor.mkv", "ids": [2], "delay_ms": [-2340.4],
-                              "scale": (1001, 960), "lang": ["eng"], "name": ["English TrueHD Atmos 7.1"]}])
+        from unittest import mock
+        # patched only for this test (a permanent patch used to leak into the end-to-end test below)
+        with mock.patch.object(m, "audio_ids", lambda p: [1, 2]):
+            cmd = m.build_command("out.tmp", "base.mkv", [0], [{"path": "donor.mkv", "ids": [2], "delay_ms": [-2340.4],
+                                  "scale": (1001, 960), "lang": ["eng"], "name": ["English TrueHD Atmos 7.1"]}])
         s = " ".join(cmd)
         self.assertIn("--audio-tracks 1 base.mkv", s)
         self.assertIn("--no-video", s)
@@ -240,6 +242,7 @@ class EndToEnd(unittest.TestCase):
             def protect(self, item): calls.append(("protect", item["key"]))
             def delete(self, nzo): calls.append(("delete", nzo))
         ctx.arr = lambda kind: Stub()
+        self.addCleanup(setattr, downloads, "sab_client", downloads.sab_client)      # restored after the test
         downloads.sab_client = lambda cfg: Stub()
 
         key = "radarr-1"

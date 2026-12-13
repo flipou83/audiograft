@@ -10,6 +10,7 @@ _n = 0
 
 @contextmanager
 def track(service, what):
+    """Context manager: records that a call to a service is waiting, so a stuck call is visible in the web page."""
     global _n
     with _lock:
         _n += 1
@@ -23,6 +24,7 @@ def track(service, what):
 
 
 def waiting(min_seconds=3):
+    """Calls that have been waiting at least `min_seconds`, longest first."""
     now = time.time()
     with _lock:
         out = [dict(c, seconds=int(now - c["start"])) for c in _calls.values() if now - c["start"] >= min_seconds]

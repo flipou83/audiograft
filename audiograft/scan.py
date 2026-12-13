@@ -16,6 +16,7 @@ from . import context, search
 from .context import GB, Ctx, Skip, UpToDate, effective_prefs
 
 def scan(ctx):
+    """The inventory: read every file of Radarr and Sonarr (in parallel), open each to read its tracks, and register it."""
     try:
         _scan(ctx)
     finally:
@@ -36,6 +37,7 @@ def _scan(ctx):
     lock = threading.Lock()
 
     def one(kind):
+        """Scan one application (Radarr or Sonarr)."""
         ctx.log(None, f"Scanning {kind}...")
         meta, seen = {}, set()
         a = info["apps"][kind] = {"running": True, "phase": "asking", "done": 0, "total": None, "title": "", "note": "",
@@ -115,6 +117,7 @@ def heal_missing(ctx, item):
 
 
 def _register(ctx, cfg, it):
+    """Add or refresh one file in the database; detect files changed or replaced outside Audiograft."""
     key = it["key"]
     lp = context.local_path(cfg, it["path"])
     old = ctx.db.get_item(key)

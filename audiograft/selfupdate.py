@@ -18,34 +18,42 @@ URL = f"https://codeload.github.com/{REPO}/tar.gz/refs/heads/main"
 
 
 class UpdateError(Exception):
+    """The update could not be done (nothing was changed)."""
     pass
 
 
 class NeedsImage(UpdateError):
+    """The update needs new Python packages: it cannot be installed from the page, the image must be rebuilt."""
     pass
 
 
 def image_dir():
+    """Where the code built into the Docker image lives."""
     return os.environ.get("AUDIOGRAFT_IMAGE_DIR", "/app")
 
 
 def overlay_dir():
+    """Where downloaded updates are stored (inside the config volume)."""
     return os.path.join(os.environ.get("AUDIOGRAFT_CONFIG_DIR", "/config"), "code")
 
 
 def image_version():
+    """Version of the code built into the image."""
     try:
         with open(os.path.join(image_dir(), "audiograft", "__init__.py"), encoding="utf-8") as f:
-            return re.search(r'VERSION\s*=\s*"([^"]+)"', f.read()).group(1)
-    except Exception:  # noqa: BLE001
+            found = re.search(r'VERSION\s*=\s*"([^"]+)"', f.read())
+        return found.group(1) if found else None
+    except OSError:
         return None
 
 
 def has_overlay():
+    """True when a downloaded update is in use."""
     return os.path.isdir(overlay_dir())
 
 
 def _download():
+    """Download the newest code of the repository (a tar.gz) from GitHub."""
     r = requests.get(URL, timeout=(10, 120))
     if not r.ok:
         raise UpdateError(f"GitHub answered HTTP {r.status_code}")
@@ -92,7 +100,10 @@ def install(download=None):
         if p.returncode:
             raise UpdateError("The new code does not start, nothing was changed: " + (p.stderr.strip().splitlines() or ["?"])[-1])
         with open(init, encoding="utf-8") as f:
-            version = re.search(r'VERSION\s*=\s*"([^"]+)"', f.read()).group(1)
+            found = re.search(r'VERSION\s*=\s*"([^"]+)"', f.read())
+        if not found:
+            raise UpdateError("The downloaded code has no version number: nothing was changed")
+        version = found.group(1)
         with open(os.path.join(new, "BASE"), "w", encoding="utf-8") as f:
             f.write(image_version() or "")
         shutil.rmtree(ov + ".old", ignore_errors=True)
@@ -107,11 +118,13 @@ def install(download=None):
 
 
 def reset():
+    """Remove the downloaded update: the program returns to the version built into the image."""
     shutil.rmtree(overlay_dir(), ignore_errors=True)
 
 
 def restart(delay=1.5):
     """Start again in the same process (the container keeps running)."""
     def go():
+        """Replace the running process by a fresh start (same container, new code)."""
         os.execv(sys.executable, [sys.executable, os.path.join(image_dir(), "bootstrap.py")])
     threading.Timer(delay, go).start()

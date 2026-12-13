@@ -14,6 +14,7 @@ CONNECT_TIMEOUT = 4
 
 
 def session(base):
+    """One shared HTTP session per service address (reuses connections)."""
     with _lock:
         s = _sessions.get(base)
         if s is None:

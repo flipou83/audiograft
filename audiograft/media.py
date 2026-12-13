@@ -9,10 +9,12 @@ from . import langs, tools
 
 
 class MediaError(Exception):
+    """A file could not be read by ffprobe/MediaInfo."""
     pass
 
 
 def run(cmd, timeout=None):
+    """Run an external command and capture its output as text."""
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
 
 
@@ -24,6 +26,7 @@ PRETTY = {"truehd": "TrueHD", "truehd_atmos": "TrueHD Atmos", "ddp": "DD+", "ddp
 
 
 def audio_class(codec, profile="", atmos=False, dts_x=False):
+    """Name the audio kind (truehd_atmos, dtshd_ma, ddp, ac3...) from the codec, profile and Atmos/DTS:X flags."""
     p = (profile or "").lower()
     atmos = atmos or "atmos" in p
     dts_x = dts_x or "dts:x" in p or "dts-x" in p
@@ -45,6 +48,7 @@ def audio_class(codec, profile="", atmos=False, dts_x=False):
 
 
 def features_of(cls):
+    """What a class of audio counts as: 'lossless', 'atmos', 'dolby_lossless'... (used by 'I want' requirements)."""
     f = {"any", cls}
     if cls in LOSSLESS:
         f.add("lossless")
@@ -79,11 +83,13 @@ def edition_of(title):
 
 
 def layout(ch):
+    """Channel count as 5.1 / 7.1 text."""
     return {1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1"}.get(ch, f"{ch}ch")
 
 
 @dataclass
 class AudioTrack:
+    """One audio track: language, class, channels, bitrate, features, delay."""
     ordinal: int = 0          # position among the audio tracks of the file
     index: int = -1           # ffprobe stream index (used to match exact byte counts)
     codec: str = ""
@@ -97,6 +103,7 @@ class AudioTrack:
     features: list = field(default_factory=list)
 
     def label(self):
+        """Readable name of the track ('English TrueHD Atmos 7.1')."""
         return f"{langs.name(self.lang) if self.lang != 'und' else 'Und'} {PRETTY.get(self.cls, self.cls)} {layout(self.channels) if self.channels else ''}".strip()
 
 
@@ -112,6 +119,7 @@ def _mediainfo_audio(path):
 
 @dataclass
 class MediaInfo:
+    """What was read from one file: video description, audio tracks, subtitle/chapter counts, duration, size."""
     path: str = ""
     duration: float = 0.0
     size: int = 0
@@ -123,6 +131,7 @@ class MediaInfo:
     container: str = ""
 
     def summary(self):
+        """The track/file description as a dict (for the page and the database)."""
         d = asdict(self)
         d.pop("path", None)
         return d
@@ -142,6 +151,7 @@ def drop_cache(path):
 
 
 def probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
+    """Read a file with ffprobe (and MediaInfo for Atmos/DTS:X and HDR details). `exact` also measures the real bytes of each stream."""
     try:
         return _probe(path, with_mediainfo, hdr10plus_scan, exact)
     finally:
@@ -149,6 +159,7 @@ def probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
 
 
 def _probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
+    """The real reading; see probe()."""
     r = run([tools.exe("ffprobe"), "-v", "error", "-print_format", "json", "-show_format",
              "-show_streams", "-show_chapters", path], timeout=180)
     if r.returncode != 0 or not r.stdout.strip():
@@ -198,6 +209,7 @@ def _probe(path, with_mediainfo=True, hdr10plus_scan=True, exact=False):
 
 
 def _guess_bps(t):
+    """Typical bitrate of an audio class, used when the file does not say."""
     return {"truehd": 3_500_000, "truehd_atmos": 4_500_000, "dtshd_ma": 4_000_000, "dts_x": 4_500_000,
             "ddp": 768_000, "ddp_atmos": 768_000, "ac3": 448_000, "dts": 768_000, "flac": 2_500_000,
             "aac": 192_000, "opus": 128_000}.get(t.cls, 256_000)
@@ -208,6 +220,7 @@ VCODEC = {"av1": "av1", "hevc": "hevc", "h264": "h264", "vp9": "vp9", "mpeg2vide
 
 
 def resolution_class(w, h):
+    """'2160p', '1080p', '720p' or 'sd' from the picture size."""
     if h >= 1900 or w >= 3600:
         return "2160p"
     if h >= 1000 or w >= 1800:
@@ -218,6 +231,7 @@ def resolution_class(w, h):
 
 
 def _video_dict(s, path, scan_frames=True):
+    """Describe a video stream: codec, resolution, HDR kind (Dolby Vision profile, HDR10+...), bitrate."""
     dv = None
     for sd in s.get("side_data_list", []):
         t = (sd.get("side_data_type") or "").lower()
@@ -247,6 +261,7 @@ SIGNATURE_KEYS = ("codec", "width", "height", "pix_fmt", "transfer", "primaries"
 
 
 def video_signature(v):
+    """The video properties that must not change when the file is rebuilt (checked after assembling)."""
     return {k: v.get(k) for k in SIGNATURE_KEYS}
 
 
@@ -275,6 +290,7 @@ def stream_md5(path, kind, ordinal, timeout=None):
 
 # ------------------------------------------------------------------ requirements
 def lang_matches(track_lang, wanted, orig):
+    """True when a track's language is the wanted one ('original' = the film's original language; unknown language only matches the original)."""
     wanted = orig if wanted == "original" else langs.norm(wanted)
     if track_lang == "und":
         return wanted == orig and wanted != "und"
@@ -282,9 +298,11 @@ def lang_matches(track_lang, wanted, orig):
 
 
 def satisfies(track, req, orig):
+    """True when a track satisfies a requirement (language + feature)."""
     return (lang_matches(track.lang, req["language"], orig)
             and (req["feature"] in track.features or req["feature"] in features_of(track.cls)))
 
 
 def missing_requirements(tracks, reqs, orig):
+    """The requirements that no track of the list satisfies."""
     return [r for r in reqs if not any(satisfies(t, r, orig) for t in tracks)]

@@ -10,7 +10,7 @@ import time
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import selfupdate, inflight, advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
+from . import fixes, janitor, selfupdate, inflight, advisor, arr as arrmod, autoconf, pipeline, prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod, tools
 from .config import Settings
 from .db import DB
 from .worker import Worker
@@ -46,6 +46,7 @@ def qbit_used(q):
 
 
 def _scan_view_of(ctx):
+    """The inventory progress, in the shape the web page expects (without the heavy per-file details)."""
     si = dict(ctx.scan_info or {})
     si.pop("meta", None)
     apps = {}
@@ -60,10 +61,21 @@ def _scan_view_of(ctx):
 
 
 def create_app(settings=None, db=None, start_worker=True):
+    """Build the web application: read settings, open the database, start the worker, and declare every route (/api/...).
+
+    Routes only read/write settings and the database, or put jobs in the worker's queue; the real work is never done in a
+    request, so the page never freezes.
+    """
     from .config import config_dir
     settings = settings or Settings()
     db = db or DB(os.path.join(config_dir(), "audiograft.db"))
     ctx = pipeline.Ctx(settings, db)
+    from . import downloads as _dl
+    _dl.attach(db)
+    try:
+        db.backfill_changes()              # once: the History page starts with what the older journal knows
+    except Exception:  # noqa: BLE001
+        pass
     if start_worker:
         db.reset_stale()
     worker = Worker(ctx) if start_worker else None
@@ -73,6 +85,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.before_request
     def auth():
+        """Optional HTTP login (settings 'auth'): every request needs it when a user name is set; /api/health is always open."""
         a = settings.get()["auth"]
         if not a["username"]:
             return None
@@ -88,6 +101,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.get("/")
     def index():
+        """The single-page web interface (static/index.html)."""
         return send_from_directory(STATIC, "index.html")
 
     state_cache = {"t": 0.0, "body": b"", "gz": b""}
@@ -107,6 +121,7 @@ def create_app(settings=None, db=None, start_worker=True):
         return Response(body, mimetype="application/json")
 
     def _build_state():
+        """Everything the page shows, in one JSON: items, queue, journal, scan progress, versions. Cached for a second or two."""
         items = db.list_items()
         for i in items:
             i["current"] = json.loads(i["current"]) if i.get("current") else None
@@ -115,10 +130,17 @@ def create_app(settings=None, db=None, start_worker=True):
             i["decision"] = json.loads(i["decision"]) if i.get("decision") else None
             if i["status"] in ("running", "queued") and ctx.stages.get(i["key"]):
                 i["stages"] = ctx.stages[i["key"]]
+            fx = fixes.classify(i)
+            if fx:                                                    # "To fix": what is wrong and which buttons to offer
+                fx["tries"] = i.get("fail_count") or 0
+                fx["retry_at"] = fixes.next_try(i, time.time())
+                i["fix"] = fx
+            if i["status"] == "running" and ctx.dlplan.get(i["key"]):
+                i["dl"] = ctx.dlplan[i["key"]]               # "version 2 of 3": see process.publish_dl
         if time.time() - cache["tools"][0] > 300:
             cache["tools"] = (time.time(), tools.versions())
         return json.dumps({"items": items, "counts": db.counts(), "worker": worker.status() if worker else {},
-                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "memory": inflight.memory(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx),
+                        "now": time.time(), "preflight": ctx.preflight, "phase": _phase(), "confirmed": bool(settings.get().get("search_confirmed")), "waiting": inflight.waiting(), "memory": inflight.memory(), "version": __import__("audiograft").VERSION, "tools": cache["tools"][1], "mode": settings.get()["mode"], "scan": _scan_view_of(ctx), "resume": ctx.resume,
                         "journal": [{"t": r["ts"], "event": r["event"], "detail": (r["detail"] or "")[:240], "key": r["item_key"],
                                      "title": r["title"] or r["item_key"], "app": r["app"]} for r in db.recent_history(14)],
                         "stats24": db.history_stats(time.time() - 86400),
@@ -128,6 +150,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.get("/api/settings")
     def get_settings():
+        """Settings with passwords and API keys hidden (they are never sent to the browser)."""
         return jsonify(settings.masked())
 
     def import_from_arr(app_name, apply):
@@ -149,6 +172,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/import/<app_name>")
     def import_prefs(app_name):
+        """Fill your preferences from the quality profile used by most of your files in Radarr/Sonarr."""
         if app_name not in ("radarr", "sonarr"):
             return jsonify({"ok": False, "message": "unknown app"}), 404
         try:
@@ -192,6 +216,7 @@ def create_app(settings=None, db=None, start_worker=True):
     advice_job = {"lock": threading.Lock(), "running": False, "result": None}
 
     def report_for(app_name, pid, items, refresh=False):
+        """Score advice for one quality profile (cached 10 minutes): what each choice is worth, best reachable score, what to change by hand."""
         cfg = settings.get()
         lang = cfg.get("ui_language", "en")
         ck = (app_name, pid, lang, json.dumps(cfg["preferences"], sort_keys=True))
@@ -220,6 +245,7 @@ def create_app(settings=None, db=None, start_worker=True):
             if job["result"] is None and not job["running"]:
                 job["running"] = True
                 def _work():
+                    """Compute the advice in the background (the page polls until it is ready)."""
                     try:
                         job["result"] = _advice_compute(refresh)
                     except Exception as e:  # noqa: BLE001
@@ -232,6 +258,7 @@ def create_app(settings=None, db=None, start_worker=True):
             return jsonify(job["result"])
 
     def _advice_compute(refresh):
+        """Compute the advice for the three most used profiles of each application (slow: it asks Radarr/Sonarr many times)."""
         cfg, out = settings.get(), []
         for app_name in ("radarr", "sonarr"):
             if not cfg[app_name]["enabled"]:
@@ -298,6 +325,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/import-clients")
     def import_clients_route():
+        """Copy the download clients configured in Prowlarr into Audiograft's settings."""
         try:
             return jsonify(import_clients(request.get_json(silent=True) or {}))
         except Exception as e:  # noqa: BLE001
@@ -305,6 +333,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/tdarr/libraries")
     def tdarr_libraries():
+        """List the libraries of a Tdarr server, to choose which ones Audiograft asks to rescan."""
         body = request.get_json(silent=True) or {}
         url = (body.get("url") or settings.get()["tdarr"]["url"] or "").rstrip("/")
         if not url:
@@ -320,11 +349,13 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/settings")
     def set_settings():
+        """Save settings at once; the slow network imports that may follow run in the background."""
         settings.update(request.get_json(force=True))     # writing the file: instant
         threading.Thread(target=_after_save, daemon=True, name="after-save").start()   # slow network imports: in the background
         return jsonify(settings.masked())
 
     def _after_save():
+        """After saving: if Prowlarr is set up but no download client is, read the clients from Prowlarr."""
         cfg = settings.get()
         if cfg["prowlarr"]["enabled"] and cfg["prowlarr"]["api_key"] and not cfg["qbittorrent"]["url"] \
                 and not cfg["sabnzbd"]["url"]:
@@ -343,11 +374,13 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.get("/api/logs")
     def logs():
+        """Log lines (all, or one file's), newest first."""
         return jsonify(db.logs(request.args.get("item") or None, int(request.args.get("after", 0)),
                                int(request.args.get("limit", 400))))
 
     @app.get("/api/releases/<key>")
     def rels(key):
+        """Versions seen online for one file (versions that failed to download are hidden)."""
         out = [r for r in db.list_releases(key) if r.get("status") != "failed"]     # versions that failed to download do not count
         for r in out:
             r["info"] = json.loads(r["info"]) if r.get("info") else None
@@ -371,10 +404,12 @@ def create_app(settings=None, db=None, start_worker=True):
                         "free_gb": free, "writable": os.access(path, os.W_OK)})
 
     def paths_report(cfg):
+        """Check that Audiograft can see the folders of Radarr/Sonarr and of the download clients (folder translation)."""
         out = []
         from .config import map_path
 
         def seen(kind, label, p):
+            """One line of the folder check."""
             q = map_path(p, cfg["path_maps"].get(kind, []))
             out.append({"what": label, "path": p, "seen_as": q, "ok": os.path.isdir(q)})
         for app_name in ("radarr", "sonarr"):
@@ -411,10 +446,12 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/scan")
     def scan():
+        """Start the inventory of both libraries."""
         return jsonify({"queued": worker.submit("scan")})
 
     @app.get("/api/history/<key>")
     def history(key):
+        """History of one file."""
         return jsonify(db.history(key))
 
     @app.post("/api/items/<key>/search")
@@ -446,17 +483,109 @@ def create_app(settings=None, db=None, start_worker=True):
             n += bool(worker.submit(kind, it["key"]))
         return jsonify({"queued": n})
 
+    @app.get("/api/changes")
+    def changes():
+        """The History page. ?cat=applied|failed|nothing, ?q=title part, ?limit, ?offset. Also the totals of the three
+        categories and, for the improved ones, a summary (size, score, sources)."""
+        cat = request.args.get("cat", "applied")
+        if cat not in ("applied", "failed", "nothing"):
+            return jsonify({"error": "unknown category"}), 400
+        total, rows = db.changes(cat, request.args.get("q", "").strip(), min(200, int(request.args.get("limit", 30))),
+                                 int(request.args.get("offset", 0)))
+        app_rows = db.q("SELECT size_before, size_after, score_before, score_after, sources FROM changes WHERE outcome='applied'")
+        gained = [r["score_after"] - r["score_before"] for r in app_rows if r["score_after"] is not None and r["score_before"] is not None]
+        sizes = [r["size_after"] - r["size_before"] for r in app_rows if r["size_after"] is not None and r["size_before"] is not None]
+        n_src = 0
+        for r in app_rows:
+            try:
+                n_src += len(json.loads(r["sources"] or "[]"))
+            except ValueError:
+                pass
+        idx = db.q("SELECT indexer, COUNT(*) n FROM sources_used WHERE outcome='applied' AND indexer<>'' GROUP BY indexer ORDER BY n DESC LIMIT 6")
+        stats = {"files": len(app_rows), "sources": n_src, "score_gain": sum(gained), "score_avg": round(sum(gained) / len(gained)) if gained else None,
+                 "bytes_delta": sum(sizes), "indexers": idx}
+        return jsonify({"cat": cat, "total": total, "rows": rows, "counts": db.change_counts(), "stats": stats})
+
+    @app.post("/api/fix")
+    def fix():
+        """The buttons of the "To fix" group. Body: {action, key} for one file, or {action, kind[, app]} for every file with
+        that kind of problem. Actions: retry, fresh, rescan, remove, ignore, free_space, test, scan (see fixes.ACTIONS)."""
+        b = request.get_json(silent=True) or {}
+        action = b.get("action")
+        if action not in ("retry", "fresh", "rescan", "remove", "ignore", "free_space", "test", "scan"):
+            return jsonify({"error": "unknown action"}), 400
+        if action in ("test", "scan"):
+            if worker and action == "test":
+                ctx.preflight["state"] = "queued"
+                worker.submit("preflight")
+            elif worker:
+                worker.submit("scan")
+            for it in db.list_items():                       # the connections may be the cause: allow the automatic tries again
+                if fixes.classify(it) and (not b.get("kind") or fixes.classify(it)["kind"] == b["kind"]):
+                    db.update_item(it["key"], fail_count=0)
+            state_cache["t"] = 0.0
+            return jsonify({"done": 0, "started": True})
+        todo = []
+        for it in db.list_items():
+            fx = fixes.classify(it)
+            if not fx or (b.get("key") and it["key"] != b["key"]) or (not b.get("key") and fx["kind"] != b.get("kind")):
+                continue
+            if b.get("app") and it["app"] != b["app"]:
+                continue
+            todo.append(it)
+        n = 0
+        if action == "free_space":                           # clean the download drive first, then try again
+            def _free():
+                try:
+                    janitor.sweep(ctx, aggressive=True)
+                finally:
+                    for it in todo:
+                        db.update_item(it["key"], fail_count=0)
+                        worker.submit("process", it["key"])
+            threading.Thread(target=_free, daemon=True, name="free-space").start()
+            return jsonify({"done": len(todo), "started": True})
+        for it in todo:
+            k = it["key"]
+            if action in ("retry", "fresh"):
+                if action == "fresh":
+                    db.clear_attempts(k)
+                    db.unfail_releases(k)
+                db.update_item(k, fail_count=0)
+                db.add_history(k, "manual_search", "started by you (" + ("from zero" if action == "fresh" else "another version") + ")")
+                n += bool(worker.submit("process", k))
+            elif action == "ignore":
+                db.update_item(k, status="up_to_date", note="Left as it is, by you", step="", checked=time.time(), fail_count=0)
+                db.add_history(k, "ignored", "left as it is, by you")
+                n += 1
+            elif action == "remove":
+                db.delete_item(k)
+                n += 1
+            elif action == "rescan":
+                def _rescan(item=it):
+                    from .scan import heal_missing
+                    if heal_missing(ctx, item) == "still":
+                        return
+                    if db.get_item(item["key"]):
+                        worker.submit("process", item["key"])
+                threading.Thread(target=_rescan, daemon=True, name="rescan-one").start()
+                n += 1
+        state_cache["t"] = 0.0
+        return jsonify({"done": n})
+
     @app.post("/api/items/<key>/approve")
     def approve(key):
+        """Replace the file with the prepared combination (queued in the main lane, never behind searches)."""
         return jsonify({"queued": worker.submit("finalize", key)})
 
     @app.post("/api/items/<key>/reject")
     def reject(key):
+        """Refuse a proposal: its downloads are deleted and those versions are not proposed again."""
         pipeline.reject(ctx, key)
         return jsonify({"ok": True})
 
     @app.post("/api/pause")
     def pause():
+        """Pause or resume: the file in progress finishes, nothing new starts."""
         worker.paused = bool((request.get_json(silent=True) or {}).get("paused"))
         state_cache["t"] = 0.0
         return jsonify(worker.status())
@@ -503,6 +632,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/tools/update")
     def tools_update():
+        """Update ffmpeg/MKVToolNix now."""
         try:
             msgs = tools.update_all()
         except Exception as e:  # noqa: BLE001
@@ -512,10 +642,12 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.get("/api/tools")
     def tools_now():
+        """Versions of the external tools."""
         cache["tools"] = (time.time(), tools.versions())
         return jsonify(cache["tools"][1])
 
     def run_test(svc, sec):
+        """Test one service with the given address/key: a real call, with its answer as the message."""
         if svc in ("radarr", "sonarr"):
             return arrmod.Arr(svc, sec["url"], sec["api_key"]).status()
         if svc == "prowlarr":
@@ -531,6 +663,7 @@ def create_app(settings=None, db=None, start_worker=True):
         raise KeyError(svc)
 
     def _phase():
+        """Where the start-up is: checking, choose where to start, or searching."""
         pf = ctx.preflight.get("state")
         if pf in ("pending", "queued", "running", "failed"):
             return "checking"
@@ -551,6 +684,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.post("/api/preflight")
     def rerun_preflight():
+        """Run the start-up checks again."""
         if worker:
             ctx.preflight["state"] = "queued"
             worker.submit("preflight")
@@ -604,6 +738,7 @@ def create_app(settings=None, db=None, start_worker=True):
         steps = []
 
         def stage(name, fn):
+            """Run one step of the timed test, recording how long it took and whether it worked."""
             t = time.time()
             try:
                 out = fn()
@@ -631,6 +766,7 @@ def create_app(settings=None, db=None, start_worker=True):
     @app.post("/api/test/<svc>")
     def test(svc):
         # test with the values currently typed in the form (merged over the saved ones)
+        """Connection test of one service, using the values currently typed in the form (not only the saved ones)."""
         body = request.get_json(silent=True) or {}
         cfg = settings.get()
         sec = {**cfg.get(svc, {}), **{k: v for k, v in (body or {}).items() if v not in (None, "********")}}
@@ -668,6 +804,7 @@ def create_app(settings=None, db=None, start_worker=True):
 
     @app.get("/api/health")
     def health():
+        """Always answers {ok: true}: used while the program restarts after an update."""
         return jsonify({"ok": True})
 
     return app
