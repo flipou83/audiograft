@@ -81,6 +81,7 @@ def create_app(settings=None, db=None, start_worker=True):
     worker = Worker(ctx) if start_worker else None
     app = Flask(__name__, static_folder=None)
     app.ctx, app.worker = ctx, worker
+    ctx.worker = worker
     cache = {"tools": (0, {})}
 
     @app.before_request
@@ -598,6 +599,28 @@ def create_app(settings=None, db=None, start_worker=True):
             worker.pinned = [key] + [k for k in worker.pinned if k != key]
             worker.next_keys = [key] + [k for k in worker.next_keys if k != key]
             state_cache["t"] = 0.0
+        return jsonify({"ok": True})
+
+    @app.post("/api/item/cancel")
+    def item_cancel():
+        """Stop the work on this file now: its downloads are removed. Body: {key, restart}: with restart=true the file is
+        searched again from zero right after (what was tried before is forgotten)."""
+        b = request.get_json(silent=True) or {}
+        key = b.get("key")
+        it = db.get_item(key) if key else None
+        if not it:
+            return jsonify({"error": "unknown file"}), 404
+        if it["status"] in ("running", "queued"):
+            ctx.cancelled.add(key)                 # the work stops at its next step (a few seconds)
+            if b.get("restart"):
+                ctx.restart.add(key)
+        else:                                      # nothing is running for it: only the restart part is left
+            if b.get("restart") and worker:
+                db.clear_attempts(key)
+                db.unfail_releases(key)
+                db.update_item(key, fail_count=0)
+                worker.submit("process", key)
+        state_cache["t"] = 0.0
         return jsonify({"ok": True})
 
     @app.post("/api/queue/skip")

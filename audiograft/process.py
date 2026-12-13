@@ -14,7 +14,7 @@ from . import janitor, arr as arrmod, autoconf, downloads, media, mux, prefs, pr
 from .config import map_path
 from . import context, search
 from . import finalize as fin
-from .context import GB, Ctx, Skip, UpToDate, cleanup, effective_prefs
+from .context import GB, Cancelled, Ctx, Skip, UpToDate, cleanup, effective_prefs
 from .search import *  # noqa: F401,F403
 
 def record_decision(ctx, key, trace):
@@ -280,6 +280,9 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
         try:
             p = downloads.wait_done(cfg, old, item, progress, stall, longest)
             handle = old
+        except Cancelled:
+            downloads.delete(cfg, [old])
+            raise
         except downloads.TooSlow as e:                 # not worth waiting for: drop it, the planner uses other versions
             downloads.delete(cfg, [old])
             raise Skip(str(e))
@@ -303,6 +306,9 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
             raise Skip(f"could not start the download: {e}")
         try:
             p = downloads.wait_done(cfg, handle, item, progress, stall, longest)
+        except Cancelled:
+            downloads.delete(cfg, [handle])
+            raise
         except Exception as e:  # noqa: BLE001
             downloads.delete(cfg, [handle])
             raise Skip(str(e))

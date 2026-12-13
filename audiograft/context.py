@@ -20,6 +20,11 @@ class UpToDate(Exception):
     """Name-level check: nothing better is available online (no download was needed)."""
 
 
+class Cancelled(BaseException):
+    """You pressed "Cancel" on a file that was being worked on: raised inside the worker, passes through the normal
+    error handling (that is why it is not an Exception) and is caught only where the work is wrapped (run_guarded)."""
+
+
 class Skip(Exception):
     """Not an error: nothing to do / nothing suitable."""
 
@@ -51,6 +56,9 @@ class Ctx:
         self.stages = {}       # item key -> list of steps shown on the card (name, state, detail, start, end, pct)
         self.scan_info = {}    # what the last/current scan is doing (shown on the Library page)
         self.dlplan = {}       # item key -> the downloads this file needs ("version 2 of 3", progress): see process.dl_overview
+        self.cancelled = set()            # files you asked to cancel: the work stops at its next step
+        self.restart = set()              # ... and those to start again from zero afterwards
+        self.worker = None                # set by the web server: used to queue the "start again from zero"
         self.resume = None     # what the last start-up carried on with (shown on the Library page): see Worker._resume
 
     def cfg(self):
@@ -116,7 +124,9 @@ class Ctx:
             st["end"] = time.time()
 
     def step(self, key, step, pct=0):
-        """Tell the web page what this item is doing now, and how far along (0-100)."""
+        """Tell the web page what this item is doing now, and how far along (0-100). Also where a "Cancel" takes effect."""
+        if key in self.cancelled:
+            raise Cancelled()
         self.db.update_item(key, step=step, progress=pct)
 
 

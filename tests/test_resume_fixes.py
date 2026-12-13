@@ -505,3 +505,64 @@ class SlowTorrentGuard(unittest.TestCase):
                 process.download_source(ctx, "radarr-1", {"key": "radarr-1"}, cand, None)
         de.assert_called_once()
         st.assert_not_called()
+
+
+class ProtocolSwitch(unittest.TestCase):
+    """'Usenet only' really means no torrent, even for a version chosen before the setting was changed."""
+
+    def _cfg(self, mode):
+        cfg = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")).get()
+        cfg["search"]["protocol_priority"] = mode
+        return cfg
+
+    def test_blocked(self):
+        self.assertTrue(downloads.blocked(self._cfg("usenet_only"), "torrent"))
+        self.assertFalse(downloads.blocked(self._cfg("usenet_only"), "usenet"))
+        self.assertTrue(downloads.blocked(self._cfg("torrent_only"), "usenet"))
+        self.assertFalse(downloads.blocked(self._cfg("arr"), "torrent"))
+
+    def test_a_torrent_is_never_started_in_usenet_only(self):
+        with mock.patch.object(downloads, "qbit_client") as q:
+            with self.assertRaises(downloads.DownloadError):
+                downloads.start(self._cfg("usenet_only"), {"protocol": "torrent", "magnetUrl": "magnet:?x"}, {}, "T", "tag")
+        q.assert_not_called()
+
+    def test_an_old_torrent_is_dropped_not_picked_up(self):
+        db = mock.Mock(); db.dl_find.return_value = {"client": "qbit", "dl_id": "H"}
+        with mock.patch.dict(downloads.REG, {"db": db}), mock.patch.object(downloads, "delete") as de:
+            self.assertIsNone(downloads.reattach(self._cfg("usenet_only"), {"key": "k"}, "g"))
+        de.assert_called_once()
+
+
+class CancelRunning(unittest.TestCase):
+    """The Cancel / Start over buttons on a file being worked on."""
+
+    def test_step_stops_a_cancelled_file(self):
+        from audiograft.context import Cancelled, Ctx
+        ctx = Ctx.__new__(Ctx); ctx.cancelled = {"k"}; ctx.db = mock.Mock()
+        with self.assertRaises(Cancelled):
+            ctx.step("k", "x")
+        ctx.step("other", "x")                       # others are not touched
+
+    def test_run_guarded_cleans_and_restarts(self):
+        from audiograft import finalize
+        from audiograft.context import Cancelled
+        ctx = mock.Mock(); ctx.cancelled = {"k"}; ctx.restart = {"k"}
+        def boom(c, k):
+            raise Cancelled()
+        with mock.patch.object(finalize, "_discard_plan") as dp, mock.patch.object(finalize.search, "purge_cache"):
+            finalize.run_guarded(ctx, "k", boom)
+        self.assertNotIn("k", ctx.cancelled); self.assertNotIn("k", ctx.restart)
+        dp.assert_called_once()
+        ctx.worker.submit.assert_called_once_with("process", "k")
+        self.assertEqual(ctx.db.update_item.call_args.kwargs["status"], "wanted")
+
+    def test_a_cancelled_download_is_deleted_and_not_turned_into_a_skip(self):
+        from audiograft.context import Cancelled
+        ctx = mock.Mock(); ctx.cfg.return_value = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")).get()
+        cand = {"id": "g", "title": "Rel", "size_gb": 9.0, "raw": {"protocol": "usenet"}}
+        with mock.patch.object(downloads, "reattach", return_value={"client": "sab", "id": "N"}), \
+                mock.patch.object(downloads, "wait_done", side_effect=Cancelled()), mock.patch.object(downloads, "delete") as de:
+            with self.assertRaises(Cancelled):
+                process.download_source(ctx, "k", {"key": "k"}, cand, None)
+        de.assert_called_once()

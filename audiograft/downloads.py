@@ -186,9 +186,18 @@ def _start_via_prowlarr(cfg, raw, item, title):
     return {"client": "qbit", "id": h, "file": f}
 
 
+def blocked(cfg, protocol):
+    """True when the 'Download priority' setting forbids this protocol ('Usenet only' forbids torrents, and the reverse).
+    Checked again right before every download, so a release chosen earlier (before the setting was changed) is never started."""
+    mode = cfg["search"].get("protocol_priority", "arr")
+    return (mode == "usenet_only" and protocol == "torrent") or (mode == "torrent_only" and protocol == "usenet")
+
+
 def start(cfg, raw, item, title, tag, guid=None):
     """-> handle dict. Starts the download of one release (`guid` = Audiograft's id of the release, written down so that
     the download can be picked up again after a restart)."""
+    if blocked(cfg, raw.get("protocol")):
+        raise DownloadError("this protocol is turned off in 'Download priority'")
     if raw.get("prowlarr") and grab_via_prowlarr(cfg):
         hd = _start_via_prowlarr(cfg, raw, item, title)
         _note(hd, item, title, raw, guid)
@@ -219,6 +228,9 @@ def reattach(cfg, item, guid):
     db = REG["db"]
     row = db.dl_find(item.get("key"), guid) if db and guid else None
     if not row:
+        return None
+    if blocked(cfg, "usenet" if row["client"] == "sab" else "torrent"):
+        delete(cfg, [{"client": row["client"], "id": row["dl_id"]}])      # forbidden since the setting changed: drop it
         return None
     try:
         if row["client"] == "sab":

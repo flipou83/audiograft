@@ -13,7 +13,7 @@ import requests
 from . import arr as arrmod, autoconf, downloads, fixes, media, mux, prefs, prowlarr as prowlarrmod, qbit as qbmod, releases, sync, titles
 from .config import map_path
 from . import context, search
-from .context import GB, Ctx, Skip, UpToDate, cleanup, effective_prefs
+from .context import GB, Cancelled, Ctx, Skip, UpToDate, cleanup, effective_prefs
 
 def finalize(ctx, key):
     """Build the new file from the approved plan, check it, swap it in, tell Radarr/Sonarr, and delete the downloads.
@@ -473,6 +473,22 @@ def run_guarded(ctx, key, fn):
         ctx.log(key, f"Nothing better found by the names ({e}); nothing was downloaded")
         record_change(ctx, key, "nothing", str(e))
         _discard_plan(ctx, key)
+    except Cancelled:
+        ctx.cancelled.discard(key)
+        ctx.db.update_item(key, status="wanted", note="Cancelled by you", step="", progress=0, checked=time.time(), fail_count=0)
+        ctx.db.add_history(key, "cancelled", "cancelled by you")
+        ctx.log(key, "Cancelled by you: downloads removed")
+        try:
+            search.purge_cache(ctx, key)
+        except Exception:  # noqa: BLE001
+            pass
+        _discard_plan(ctx, key)
+        if key in ctx.restart:                              # "start again from zero"
+            ctx.restart.discard(key)
+            ctx.db.clear_attempts(key)
+            ctx.db.unfail_releases(key)
+            if ctx.worker:
+                ctx.worker.submit("process", key)
     except Skip as e:
         item = ctx.db.get_item(key) or {}
         keep_status = "wanted" if "verification failed" in str(e) else "no_source"
