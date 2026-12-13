@@ -548,3 +548,12 @@ class ManyCopiesDoNotHideTheGoodCombination(unittest.TestCase):
         self.assertEqual(plan["video_source"], "existing")
         self.assertTrue(any("counted once" in t for t in trace))
         self.assertTrue(any(t.startswith("Keeping your video") for t in trace))
+
+
+class NoSecondDownload(unittest.TestCase):
+    def test_same_release_from_another_indexer_is_not_downloaded_again(self):
+        a = {"id": "g1", "title": "42.2013.1080p.BluRay.DTS.x264-TayTO", "size_gb": 8.6}
+        b = {"id": "g2", "title": "42 2013 1080p BluRay DTS x264-TayTO", "size_gb": 8.6}
+        c = {"id": "g3", "title": "Other.Release", "size_gb": 9.0}
+        self.assertEqual(prefs.dupe_name(a), prefs.dupe_name(b))
+        self.assertNotEqual(prefs.dupe_name(a), prefs.dupe_name(c))

@@ -81,6 +81,9 @@ def process_item(ctx, key):
             cands = [c for c in cands if c["id"] not in failed]
             for g, rl in real.items():                         # downloaded versions are known for real now
                 cands = [c for c in cands if c["id"] != g] + [rl["src"]]
+            # the same release offered by another indexer is the same files: never download it a second time
+            have = {prefs.dupe_name(c) for c in cands if c["id"] in real}
+            cands = [c for c in cands if c["id"] in real or prefs.dupe_name(c) not in have]
             caps = remux_caps(ctx, key, cur_src, P)
             if caps and loop == 0:
                 ctx.log(key, "Size cap: " + "; ".join(

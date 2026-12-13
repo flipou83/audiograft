@@ -229,6 +229,11 @@ def est_size_gb(V, final, duration):
 RES_RANK = {"2160p": 4, "1080p": 3, "720p": 2, "576p": 1, "480p": 1, "360p": 1}
 
 
+def dupe_name(c):
+    """Same release name (punctuation ignored) and size: the same files, whichever indexer offers them."""
+    return (re.sub(r"[^a-z0-9]", "", (c.get("title") or "").lower()), round(float(c.get("size_gb") or 0), 1))
+
+
 def dedupe(candidates):
     """One entry per release: same name (punctuation ignored) and the same size give the same files."""
     seen, out = set(), []
