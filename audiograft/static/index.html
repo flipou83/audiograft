@@ -445,6 +445,7 @@ function settingsHTML(){let h='';
 function readForm(){document.querySelectorAll('[data-path]').forEach(e=>{const p=e.dataset.path;if(p.startsWith('preferences.video.')&&e.dataset.ord)return;
   let v=e.type=='checkbox'?e.checked:e.type=='number'?parseFloat(e.value||0):e.value;set(S,p,v)})}
 async function adviceHTML(refresh){let r;try{r=await api('/api/advice'+(refresh?'?refresh=1':''))}catch(e){return `<div class="card no">${esc(String(e))}</div>`}
+ if(r&&r.pending){await new Promise(z=>setTimeout(z,3000));if(TAB!='advice')return '';return adviceHTML(false)}
  if(!r.length)return `<div class="card">${L('Connect Radarr or Sonarr and scan your library first, then come back here.')}</div>`;
  const GN={codec:'Video codec',hdr:'HDR',res:'Resolution',audio:'Audio',edition:'Cut of the film'};
  return r.map(p=>p.error?`<div class="card"><h3>${esc((p.app||'').toUpperCase())}</h3><div class="no">${esc(p.error)}</div></div>`:

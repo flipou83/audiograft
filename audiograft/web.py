@@ -189,6 +189,8 @@ def create_app(settings=None, db=None, start_worker=True):
         settings.update(patch)
         return {"ok": True, "notes": notes}
 
+    advice_job = {"lock": threading.Lock(), "running": False, "result": None}
+
     def report_for(app_name, pid, items, refresh=False):
         cfg = settings.get()
         lang = cfg.get("ui_language", "en")
@@ -210,6 +212,26 @@ def create_app(settings=None, db=None, start_worker=True):
     def advice():
         """For each quality profile in use: what Radarr/Sonarr give to each choice, the best score reachable with
         your menu, and what to change by hand in the profile."""
+        refresh = request.args.get("refresh") == "1"
+        job = advice_job
+        with job["lock"]:
+            if refresh and not job["running"]:
+                job["result"] = None
+            if job["result"] is None and not job["running"]:
+                job["running"] = True
+                def _work():
+                    try:
+                        job["result"] = _advice_compute(refresh)
+                    except Exception as e:  # noqa: BLE001
+                        job["result"] = [{"error": str(e)}]
+                    finally:
+                        job["running"] = False
+                threading.Thread(target=_work, daemon=True, name="advice").start()
+            if job["result"] is None:
+                return jsonify({"pending": True})
+            return jsonify(job["result"])
+
+    def _advice_compute(refresh):
         cfg, out = settings.get(), []
         for app_name in ("radarr", "sonarr"):
             if not cfg[app_name]["enabled"]:
@@ -220,7 +242,7 @@ def create_app(settings=None, db=None, start_worker=True):
                     by.setdefault(i["profile_id"], []).append(i)
             for pid, its in sorted(by.items(), key=lambda kv: -len(kv[1]))[:3]:
                 try:
-                    rep = dict(report_for(app_name, pid, its, request.args.get("refresh") == "1"))
+                    rep = dict(report_for(app_name, pid, its, refresh))
                 except Exception as e:  # noqa: BLE001
                     rep = {"error": str(e)}
                 rep.update(app=app_name, items=len(its))
