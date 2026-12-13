@@ -17,6 +17,11 @@ class DownloadError(Exception):
     pass
 
 
+class TooSlow(DownloadError):
+    """A torrent would take too long (see settings download.torrent_max_minutes): it is dropped, not started again."""
+    pass
+
+
 class NoSpace(DownloadError):
     """The download drive does not have room (and waiting did not help)."""
     pass
@@ -286,6 +291,13 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
         return os.path.join(root, pick_file(files, item)["name"])
     q = qbit_client(cfg)
     idx = handle["file"]["index"]
+    # Speed guard: a torrent is only worth waiting for if it can finish soon. Torrents are the slow, unpredictable
+    # protocol: one dead swarm must not block a search slot for days. Two rules (0 disables them):
+    #  - nothing at all after `torrent_start_minutes`  -> dead torrent;
+    #  - after a minute and a half of measuring, the estimate says more than `torrent_max_minutes` -> too slow.
+    D = cfg.get("download", {})
+    max_s_t, start_s = (D.get("torrent_max_minutes") or 0) * 60, (D.get("torrent_start_minutes") or 0) * 60
+    seen = []                                                       # (time, progress 0-1) readings
     while True:
         t = q.one(handle["id"])
         if not t:
@@ -298,7 +310,16 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
             raise DownloadError(f"qBittorrent error ({t['state']})")
         if fi["progress"] > best + 0.0005:
             best, last_move = fi["progress"], time.time()
-        if time.time() - last_move > stall_s:
+        now = time.time()
+        seen = [x for x in seen + [(now, fi["progress"])] if now - x[0] <= 120]
+        if start_s and best <= 0.0005 and now - start_t > start_s:
+            raise TooSlow(f"torrent dead: nothing received after {int((now - start_t) / 60)} min")
+        if max_s_t and len(seen) > 1 and seen[-1][0] - seen[0][0] >= 90 and seen[-1][1] > seen[0][1]:
+            rate = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0])         # fraction per second
+            left = (1 - fi["progress"]) / rate
+            if left > max_s_t:
+                raise TooSlow(f"torrent too slow: about {left / 3600:.1f} h left, the limit is {max_s_t // 60} min")
+        if now - last_move > stall_s:
             raise DownloadError("torrent download stalled")
         if time.time() - start_t > max_s:
             raise DownloadError("download took too long")

@@ -455,3 +455,53 @@ class HistoryPage(unittest.TestCase):
         self.db.backfill_changes(); self.db.backfill_changes()
         r = self.c.get("/api/changes?cat=applied").get_json()
         self.assertEqual((r["total"], r["rows"][0]["score_before"], r["rows"][0]["score_after"]), (1, 10, 30))
+
+
+class SlowTorrentGuard(unittest.TestCase):
+    """A torrent that cannot finish soon is dropped instead of freezing the work for days."""
+
+    def _run(self, progress_per_poll, **dl):
+        cfg = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")).get()
+        cfg["download"].update(dl)
+        clock = {"t": 1000.0, "p": 0.0}
+
+        def one(_id):
+            return {"state": "downloading", "content_path": ""}
+
+        def files(_id):
+            clock["p"] = min(1.0, clock["p"] + progress_per_poll)
+            return [{"index": 0, "name": "m.mkv", "size": 1, "progress": clock["p"]}]
+        q = mock.Mock(); q.one.side_effect = one; q.files.side_effect = files
+        def sleep(s):
+            clock["t"] += s
+        with mock.patch.object(downloads, "qbit_client", return_value=q), mock.patch.object(downloads.time, "time", lambda: clock["t"]), \
+                mock.patch.object(downloads.time, "sleep", sleep), mock.patch.object(downloads, "_qbit_path", return_value="/x.mkv"):
+            return downloads.wait_done(cfg, {"client": "qbit", "id": "h", "file": {"index": 0, "name": "m.mkv"}}, {}, lambda *a: None,
+                                       45 * 60, 12 * 3600)
+
+    def test_a_slow_torrent_is_dropped_after_measuring(self):
+        with self.assertRaises(downloads.TooSlow) as c:
+            self._run(0.0005)                       # 0.05 % every 10 s: about 5.5 h for the whole file
+        self.assertIn("too slow", str(c.exception))
+
+    def test_a_dead_torrent_is_dropped_after_the_start_delay(self):
+        with self.assertRaises(downloads.TooSlow) as c:
+            self._run(0.0)
+        self.assertIn("dead", str(c.exception))
+
+    def test_a_fast_enough_torrent_is_waited_for(self):
+        self.assertEqual(self._run(0.02), "/x.mkv")  # 2 % every 10 s: finishes in about 8 min
+
+    def test_the_guard_can_be_turned_off(self):
+        self.assertEqual(self._run(0.002, torrent_max_minutes=0), "/x.mkv")
+
+    def test_a_too_slow_download_picked_up_again_is_not_started_again(self):
+        ctx = mock.Mock(); ctx.cfg.return_value = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")).get()
+        cand = {"id": "g", "title": "Rel", "size_gb": 9.0, "raw": {"protocol": "torrent"}}
+        with mock.patch.object(downloads, "reattach", return_value={"client": "qbit", "id": "H"}), \
+                mock.patch.object(downloads, "wait_done", side_effect=downloads.TooSlow("torrent too slow")), \
+                mock.patch.object(downloads, "delete") as de, mock.patch.object(downloads, "start") as st:
+            with self.assertRaises(process.Skip):
+                process.download_source(ctx, "radarr-1", {"key": "radarr-1"}, cand, None)
+        de.assert_called_once()
+        st.assert_not_called()

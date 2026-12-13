@@ -280,6 +280,9 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
         try:
             p = downloads.wait_done(cfg, old, item, progress, stall, longest)
             handle = old
+        except downloads.TooSlow as e:                 # not worth waiting for: drop it, the planner uses other versions
+            downloads.delete(cfg, [old])
+            raise Skip(str(e))
         except Exception as e:  # noqa: BLE001
             ctx.log(key, f"The earlier download could not be used ({e}): starting it again", "warning")
             downloads.delete(cfg, [old])

@@ -89,7 +89,8 @@ DEFAULTS = {
               "work_dir": "",       # where the new file is assembled before it replaces the old one (empty = next to the old file)
               "archive_dir": ""},   # optional: a copy of every file Audiograft assembled is kept here (empty = no copy)
     # keep_versions: keep every fully downloaded version on disk while the item is being worked on (needed to assemble)
-    "download": {"stall_minutes": 45, "max_hours": 12, "keep_versions": True, "cache_max_gb": 0},
+    "download": {"stall_minutes": 45, "max_hours": 12, "keep_versions": True, "cache_max_gb": 0,
+                 "torrent_max_minutes": 30, "torrent_start_minutes": 5},
     "tools": {"auto_update": True},
     "auth": {"username": "", "password": ""},
     "ui_language": "en",
