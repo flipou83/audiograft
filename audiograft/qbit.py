@@ -6,6 +6,33 @@ import requests
 VIDEO_EXT = (".mkv", ".mp4", ".m4v", ".m2ts", ".ts")
 
 
+
+def fetch_torrent(url):
+    """-> ("file", bytes) or ("magnet", link). Follows redirects by hand because Prowlarr often answers with a magnet link.
+    If the link cannot be reached from here, qBittorrent is asked to fetch it itself ("url", link)."""
+    cur = url
+    for _ in range(6):
+        try:
+            r = requests.get(cur, allow_redirects=False, timeout=60)
+        except requests.RequestException:
+            return "url", cur
+        loc = r.headers.get("Location", "")
+        if r.status_code in (301, 302, 303, 307, 308) and loc:
+            if loc.lower().startswith("magnet:"):
+                return "magnet", loc
+            cur = requests.compat.urljoin(cur, loc)
+            continue
+        if r.status_code >= 400:
+            raise QbitError(f"the torrent link gave HTTP {r.status_code} (the indexer or Prowlarr refused it): {cur.split('?')[0]}")
+        body = r.content or b""
+        if body[:1] == b"d" and b"announce" in body[:4000] + body[-4000:] or body[:1] == b"d" and b"info" in body[:4000]:
+            return "file", body
+        if body[:7].lower() == b"magnet:":
+            return "magnet", body.decode("utf-8", "ignore").strip()
+        raise QbitError("the torrent link did not give a torrent file (the indexer may have sent a web page, "
+                        f"for example a login or quota message): {body[:80]!r}")
+    raise QbitError("the torrent link redirected too many times")
+
 class QbitError(Exception):
     pass
 
@@ -91,12 +118,23 @@ class QBit:
         return self._call("GET", "app/version").text
 
     def add(self, url, category, tag, save_path=""):
-        data = {"urls": url, "category": category, "tags": tag, "firstLastPiecePrio": "true", "sequentialDownload": "true"}
+        """Give the torrent to qBittorrent. For a web link we download the .torrent ourselves first (Audiograft just
+        reached that link to search, while qBittorrent may not be able to), and hand over the file or the magnet."""
+        data = {"category": category, "tags": tag, "firstLastPiecePrio": "true", "sequentialDownload": "true"}
         if save_path:
             data.update({"savepath": save_path, "autoTMM": "false"})
-        r = self._call("POST", "torrents/add", data=data)
+        files = None
+        if url.lower().startswith("http"):
+            kind, payload = fetch_torrent(url)
+            if kind == "file":
+                files = {"torrents": ("audiograft.torrent", payload, "application/x-bittorrent")}
+            else:
+                data["urls"] = payload
+        else:
+            data["urls"] = url
+        r = self._call("POST", "torrents/add", data=data, files=files)
         if "Fails" in r.text:
-            raise QbitError("qBittorrent refused the torrent")
+            raise QbitError("qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)")
 
     def info(self, tag):
         return self._call("GET", "torrents/info", params={"tag": tag}).json()
@@ -108,7 +146,7 @@ class QBit:
             if t:
                 return t[0]["hash"]
             time.sleep(2)
-        raise QbitError("torrent did not appear in qBittorrent")
+        raise QbitError("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
 
     def find_by_name(self, same, since, timeout=120):
         """The torrent Prowlarr just sent (we cannot tag it): newest first, added after `since`, name matches."""

@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import ff  # noqa: F401  (puts the project on sys.path)
 
@@ -557,3 +558,34 @@ class NoSecondDownload(unittest.TestCase):
         c = {"id": "g3", "title": "Other.Release", "size_gb": 9.0}
         self.assertEqual(prefs.dupe_name(a), prefs.dupe_name(b))
         self.assertNotEqual(prefs.dupe_name(a), prefs.dupe_name(c))
+
+
+class TorrentLinkHandling(unittest.TestCase):
+    """The .torrent is fetched by Audiograft and given to qBittorrent as a file (or magnet), not as a link qBittorrent may not reach."""
+
+    def _resp(self, status=200, body=b"", loc=""):
+        r = mock.Mock()
+        r.status_code, r.content, r.headers = status, body, ({"Location": loc} if loc else {})
+        return r
+
+    def test_file_is_uploaded(self):
+        from audiograft import qbit
+        torrent = b"d8:announce20:http://t.example/a/b4:infod4:name1:xee"
+        q = qbit.QBit("http://x:1")
+        calls = []
+        q._call = lambda m, p, **kw: calls.append((p, kw)) or mock.Mock(text="Ok.")
+        with mock.patch.object(qbit.requests, "get", return_value=self._resp(body=torrent)):
+            q.add("http://prowlarr/1/download?apikey=k", "audiograft", "tag")
+        self.assertIn("torrents", calls[0][1]["files"])
+        self.assertNotIn("urls", calls[0][1]["data"])
+
+    def test_redirect_to_magnet(self):
+        from audiograft import qbit
+        with mock.patch.object(qbit.requests, "get", return_value=self._resp(302, loc="magnet:?xt=urn:btih:abc")):
+            self.assertEqual(qbit.fetch_torrent("http://p/1"), ("magnet", "magnet:?xt=urn:btih:abc"))
+
+    def test_web_page_is_explained(self):
+        from audiograft import qbit
+        with mock.patch.object(qbit.requests, "get", return_value=self._resp(body=b"<html>Login</html>")):
+            with self.assertRaises(qbit.QbitError):
+                qbit.fetch_torrent("http://p/1")

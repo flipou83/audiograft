@@ -62,6 +62,24 @@ button.b.ok2{background:var(--ok)}details.more{position:relative}details.more su
 .nx{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.nx:last-of-type{border-bottom:0}.nx .n{width:20px;color:var(--mut);text-align:right;flex:none}
 .nx .t{flex:1;min-width:0}.nx .t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nx .t span{font-size:12px;color:var(--mut)}
 .nx button{padding:3px 8px;font-size:12px}.nx.now{border-left:3px solid var(--ac);padding-left:8px}
+
+main{font-size:15.5px}
+.f4{display:grid;grid-template-columns:270px minmax(0,1fr) 440px;gap:20px;align-items:start}
+.f4.two{grid-template-columns:270px minmax(0,1fr)}
+.f4>aside{position:sticky;top:62px;max-height:calc(100vh - 76px);overflow:auto}
+@media(max-width:1300px){.f4,.f4.two{grid-template-columns:1fr}.f4>aside{position:static;max-height:none}}
+.rbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;margin-bottom:14px}
+.ri{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;cursor:pointer;font-size:17px;border:1px solid transparent}
+.ri:hover{background:#ffffff0a}.ri.on{background:#14202e;border-color:#2b5a8c;font-weight:700}
+.ri .ric{width:24px;text-align:center;font-size:19px;flex:none}.ri .rt1{flex:1}.ri .rn{color:var(--mut);font-size:14px;font-weight:500}
+.sech{display:flex;align-items:center;gap:10px;margin:20px 0 10px}.sech h2{margin:0;font-size:20px}.sech i{flex:1;height:1px;background:var(--line)}.sech .n{background:#1c1c21;color:var(--mut);border-radius:99px;padding:2px 10px;font-size:13px}
+.ev{display:flex;gap:14px;align-items:flex-start;padding:11px 14px;border-bottom:1px solid #1d1d22;font-size:15px}.ev .tm{color:var(--mut);width:74px;flex:none;font-variant-numeric:tabular-nums}.ev .dt{width:26px;text-align:center;flex:none}.ev .evb{flex:1;min-width:0;word-break:break-word}.ev.error .evb{color:var(--bad)}.ev.warning .evb{color:var(--warn)}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.dh h2{margin:0;font-size:22px}
+.lrow{padding:14px 18px}.lh b{font-size:18px}
+.chipbar{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}.chipbar button{background:var(--card);border:1px solid var(--line);color:var(--mut);border-radius:99px;padding:6px 14px;cursor:pointer;font-size:14px}.chipbar button.on{background:#0d2a4a;border-color:#2b5a8c;color:#7cc0ff}
+.menuline{font-size:16px;line-height:1.55}.menuline b{color:#7cc0ff}
+.psec .card{margin-bottom:14px}
+.card .sech{padding:0 14px}
 </style>
 </head>
 <body>
@@ -86,7 +104,7 @@ const FR={"Version rejected or download failed":"Version rejetée ou télécharg
 "Keep the old file as a backup":"Garder l'ancien fichier en sauvegarde","Backup folder (empty = next to the file)":"Dossier de sauvegarde (vide = à côté du fichier)","Delete backups after N days":"Supprimer les sauvegardes après N jours","Delete downloaded versions afterwards":"Supprimer les versions téléchargées ensuite",
 "Update ffmpeg / MKVToolNix automatically":"Mettre à jour ffmpeg / MKVToolNix automatiquement","Update now":"Mettre à jour maintenant","Library login (optional)":"Accès à la page (optionnel)","Sorry, nothing yet":"Rien pour l'instant",
 "Versions seen online":"Versions vues en ligne","Plan":"Plan","Messages":"Messages","General":"Général","Downloads":"Téléchargements","Safety checks":"Vérifications de sécurité","After replacing":"Après le remplacement","Tools":"Outils","Original language":"Langue originale",
-"Atmos (any)":"Atmos (tous)","DD+ Atmos":"DD+ Atmos","TrueHD Atmos":"TrueHD Atmos","Lossless (any)":"Lossless (tous)","DTS:X":"DTS:X","Any track":"N'importe quelle piste","Saved":"Enregistré","Everything":"Tout"};
+"Atmos (any)":"Atmos (tous)","DD+ Atmos":"DD+ Atmos","TrueHD Atmos":"TrueHD Atmos","Lossless (any)":"Lossless (tous)","DTS:X":"DTS:X","Any track":"N'importe quelle piste","Saved":"Enregistré","Everything":"Tout","To fix":"À régler","Preferences and settings":"Préférences et réglages","Audio and languages":"Audio et langues","Connections":"Connexions","Safety and after replacing":"Sécurité et après remplacement","Newest first":"Plus récent en haut","Today":"Aujourd'hui","Yesterday":"Hier","Errors":"Erreurs","Warnings":"Avertissements","Information":"Informations","Your menu in one line":"Ton menu en une phrase","Languages":"Langues","What is this page for?":"À quoi sert cette page ?","Radarr and Sonarr give every version a score. Here you see what each choice is worth in your profile, the best score your menu can reach, and what to change by hand. Audiograft never changes your profiles.":"Radarr et Sonarr donnent une note à chaque version. Ici tu vois ce que vaut chaque choix dans ton profil, le meilleur score que ton menu peut atteindre, et quoi changer à la main. Audiograft ne modifie jamais tes profils.","Rest of the library":"Reste de la bibliothèque","Log":"Journal détaillé","General":"Général","Video":"Vidéo","Folders and backups":"Dossiers et sauvegardes"};
 let LANG='en',S=null,ST=null,TAB='library',SEL=null,FILTER='',SORT='gain';var LIM={},SEC={};var SF='';
 const L=s=>(LANG==='fr'&&FR[s])||s;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -112,7 +130,7 @@ const BANS={codec_order:'codec_ban',resolution_order:'resolution_ban',hdr_order:
 const ORDERS={codec_order:['av1','hevc','h264','vc1','mpeg2'],resolution_order:['2160p','1080p','720p','sd'],hdr_order:['dv_hdr10plus','dv','hdr10plus','hdr10','hlg'],format_order:['2160p-hdr','2160p-sdr','1080p-hdr','1080p-sdr','720p','sd']};
 const FMTNAME={'dv_hdr10plus':'Dolby Vision + HDR10+ (best of both)','dv':'Dolby Vision','hdr10plus':'HDR10+','hdr10':'HDR10','hlg':'HLG','2160p-hdr':'4K HDR','2160p-sdr':'4K SDR','1080p-hdr':'1080p HDR','1080p-sdr':'1080p SDR','720p':'720p','sd':'SD'};
 
-function nav(){const t=[['library','Library'],['prefs','Preferences'],['advice','Scores'],['settings','Settings'],['log','Log']];
+function nav(){const t=[['library','Library'],['prefs','Preferences and settings'],['advice','Scores'],['log','Log']];
  document.getElementById('nav').innerHTML=t.map(([k,n])=>`<button class="${TAB==k?'on':''}" onclick="TAB='${k}';render()">${L(n)}</button>`).join('');
  document.getElementById('scan').textContent=L('Scan library');document.getElementById('pause').textContent=ST?.worker?.paused?L('Resume'):L('Pause')}
 document.getElementById('scan').onclick=async function(){const b=this,old=b.textContent;b.disabled=true;b.innerHTML='<span class="sp"></span> '+L('Starting...');
@@ -148,7 +166,7 @@ function capRules(){const rc=S.preferences.video.remux_cap;rc.rules=rc.rules||[]
  <td><input type="number" min="1" max="100" value="${r.percent}" oninput="capRule(${i},'percent',this.value)"> %</td>
  <td><button class="r" onclick="S.preferences.video.remux_cap.rules.splice(${i},1);render(true)">✕</button></td></tr>`).join('')+`</table>
  <div class="row"><button class="g" onclick="S.preferences.video.remux_cap.rules.push({codec:'av1',hdr:'any',percent:30});render(true)">+ ${L('Add a rule')}</button></div>`}
-const GRP=[['approve','Waiting for your approval',['awaiting_approval']],['improve','Can be improved',['wanted']],['ok','Up to date',['satisfied','up_to_date','done']],['busy','In progress',['running','queued']],['problem','Nothing found / problems',['no_source','failed','skipped']]];
+const GRP=[['approve','Waiting for your approval',['awaiting_approval']],['improve','Can be improved',['wanted']],['ok','Up to date',['satisfied','up_to_date','done']],['busy','In progress',['running','queued']],['problem','To fix',['no_source','failed','skipped']]];
 const grpOf=st=>(GRP.find(g=>g[2].includes(st))||[])[0]||'problem';
 const ICON={video:'🎬',audio:'🔊',lang:'🌍',score:'📈'};
 const STNAME={awaiting_approval:'Waiting for your approval',wanted:'Can be improved',satisfied:'Matches your menu',up_to_date:'Nothing better found',done:'Improved by Audiograft',running:'Working...',queued:'In line',no_source:'No suitable version found',failed:'Error',skipped:'Not supported'};
@@ -198,7 +216,7 @@ function itemRow(i){const g=grpOf(i.status),run=g=='busy';
   <div class="lw"><div class="pst"><img loading="lazy" src="/api/poster/${i.key}" alt="" onerror="this.parentNode.classList.add('nop')"><i>${i.app=='sonarr'?'📺':'🎬'}</i></div><div class="lx">
   <div class="lh"><b>${esc(i.title)}</b><span class="bd s-${i.status}">${run?'<span class="sp"></span> ':''}${L(STNAME[i.status]||i.status)}</span><span class="mut dts">${dates}</span><span class="grow"></span>${act}</div>
   <div class="lc"><div><div class="lab">${L('Now')}</div>${nowLine(i)}${scoreHTML(i)}</div><div><div class="lab">${L(g=='approve'||g=='improve'?(i.available?'What you would gain':'What is missing'):'Result')}</div>${proposedHTML(i)}</div></div></div></div></div>
-  ${SEL==i.key?`<div class="card" id="detail"><div id="plan"></div><h3>${L('Versions seen online')}</h3><div id="rel"></div><h3>${L('History of this file')}</h3><div id="hist"></div><h3>${L('Messages')}</h3><div class="log" id="ilog"></div></div>`:''}`}
+`}
 function potOf(i){const w=parseWanted(i.wanted,i.orig_lang);return Object.values(w.audio).reduce((t,x)=>t+x.length,0)+w.video.length*3}
 function gainOf(i){const a=i.available;return a&&a.arr_score!=null&&a.arr_score_cur!=null?a.arr_score-a.arr_score_cur:0}
 let CHK=null,CHK_OPEN=null;
@@ -219,34 +237,40 @@ function statusPanel(){const sc=ST.scan||{},n=ST.items.length,en=ST.enabled||{};
   (CHK?`<div class="chk">${CHK.map(x=>`<div class="${x.ok?'ok':'no'}">${x.ok?'✓':'✗'} <b>${esc(x.what)}</b> — ${esc(LM(x.message))}</div>`).join('')}</div>`:'')+
   `<div class="hint" style="margin-top:10px">${L('Recent activity')}</div>`+((ST.recent||[]).length?ST.recent.map(r=>`<div class="act ${r.level=='error'?'e':''}">${r.t?new Date(r.t*1000).toLocaleTimeString():''} ${esc(r.msg)}</div>`).join(''):`<div class="act">${L('Nothing yet')}</div>`)+`</details>`;
  return h}
+var AF='';
+const RI={approve:['✋','#ffc04d'],busy:['⬇','#4da3ff'],problem:['⚠','#ff6b6b'],improve:['✨','#b18cff'],ok:['✓','#3ee08f']};
+function f4(rail,center,right){return `<div class="f4 ${right?'':'two'}"><aside>${rail}</aside><section style="min-width:0">${center}</section>${right?`<aside>${right}</aside>`:''}</div>`}
+function ritem(on,ic,col,label,n,click){return `<div class="ri ${on?'on':''}" onclick="${click}"><span class="ric" style="color:${col}">${ic}</span><span class="rt1">${label}</span>${n!=null?`<span class="rn">${n}</span>`:''}</div>`}
 function libraryHTML(){
  const items=ST.items,cnt={};items.forEach(i=>{const g=grpOf(i.status);cnt[g]=(cnt[g]||0)+1});
- const w=ST.worker||{};
- let h=lastLine()+`<div class="summary"><b>${items.length}</b> ${L('files')}${cnt.approve?` · <b class="s-awaiting_approval">${cnt.approve}</b> ${L('waiting for your approval')}`:''}${cnt.improve?` · <b class="s-wanted">${cnt.improve}</b> ${L('can be improved')}`:''}${w.queued?` · ⏳ ${w.queued} ${L('left to check in this round')}`:''}</div>`;
- h+=`<div class="tabs"><span class="mut">${L('Show')}</span><button class="${!SF?'on':''}" onclick="SF='';render()">${L('All')} <span>${items.length}</span></button>`+GRP.filter(g=>cnt[g[0]]).map(g=>`<button class="${SF==g[0]?'on':''}" onclick="SF='${g[0]}';render()">${L(g[1])} <span>${cnt[g[0]]}</span></button>`).join('')+`</div>`;
- const side=ctrlHTML()+activityHTML()+nextHTML()+journalHTML()+waitHTML()+statusPanel()+planHTML();h=startupHTML()+h;
+ const w=ST.worker||{},app0=i=>(i.app||'radarr');
+ const nR=items.filter(i=>app0(i)=='radarr').length,nS=items.length-nR;
+ let rail=`<div class="rbox">`+ritem(!SF,'▦','#fafafa',L('All'),items.length,"SF='';render()")+
+  ['approve','busy','problem','improve','ok'].map(k=>{const g=GRP.find(x=>x[0]==k);return ritem(SF==k,RI[k][0],RI[k][1],L(g[1]),cnt[k]||0,`SF='${k}';render()`)}).join('')+`</div>`+
+  `<div class="chipbar"><button class="${!AF?'on':''}" onclick="AF='';render()">${L('All')}</button><button class="${AF=='radarr'?'on':''}" onclick="AF='radarr';render()">🎬 ${L('Movies')} ${nR}</button><button class="${AF=='sonarr'?'on':''}" onclick="AF='sonarr';render()">📺 ${L('TV shows')} ${nS}</button></div>`+ctrlHTML();
  const sorts={gain:'Biggest gain (score, else number of gaps)',status:'Status',title:'Title',size:'File size',checked:'Last checked',lang:'Missing language'};
  const order={approve:0,improve:1,busy:2,problem:3,ok:4};
  const wl=i=>Object.keys(parseWanted(i.wanted,i.orig_lang).audio)[0]||'~';
  const cmp={gain:(a,b)=>gainOf(b)-gainOf(a)||potOf(b)-potOf(a)||order[grpOf(a.status)]-order[grpOf(b.status)],
   status:(a,b)=>order[grpOf(a.status)]-order[grpOf(b.status)]||gainOf(b)-gainOf(a),title:(a,b)=>a.title.localeCompare(b.title),
   size:(a,b)=>(b.size||0)-(a.size||0),checked:(a,b)=>(b.checked||0)-(a.checked||0),lang:(a,b)=>wl(a).localeCompare(wl(b))||gainOf(b)-gainOf(a)};
- const fl=items.filter(i=>(!SF||grpOf(i.status)==SF)&&(!FILTER||i.title.toLowerCase().includes(FILTER.toLowerCase())));
+ const pri=i=>i.status=='running'?0:i.status=='awaiting_approval'?1:i.status=='queued'?3:2;
+ const fl=items.filter(i=>(!SF||grpOf(i.status)==SF)&&(!AF||app0(i)==AF)&&(!FILTER||i.title.toLowerCase().includes(FILTER.toLowerCase())));
+ const rows=fl.sort((a,b)=>pri(a)-pri(b)||(cmp[SORT]||cmp.gain)(a,b));
+ const nPin=rows.filter(i=>pri(i)<=1).length,lim=LIM.all||10,shown=[...rows.slice(0,nPin),...rows.slice(nPin,nPin+lim)],nRest=rows.length-nPin;
+ const SECT={0:['Now running','#4da3ff'],1:['Waiting for your approval','#ffc04d'],2:['Rest of the library','#a8a8b3'],3:['In line','#a8a8b3']};
+ let list='',last=-1;
+ for(const i of shown){const p=pri(i);if(p!=last){last=p;const n=rows.filter(x=>pri(x)==p).length;list+=`<div class="sech"><h2 style="color:${SECT[p][1]}">${L(SECT[p][0])}</h2><span class="n">${n}</span><i></i></div>`}list+=itemRow(i)}
+ let h=startupHTML()+lastLine()+`<div class="summary"><b>${items.length}</b> ${L('files')}${cnt.approve?` · <b class="s-awaiting_approval">${cnt.approve}</b> ${L('waiting for your approval')}`:''}${cnt.improve?` · <b class="s-wanted">${cnt.improve}</b> ${L('can be improved')}`:''}${w.queued?` · ⏳ ${w.queued} ${L('left to check in this round')}`:''}</div>`;
  h+=`<div class="actbar"><div class="l"><input id="flt" type="text" placeholder="${L('Search a title...')}" value="${esc(FILTER)}" oninput="FILTER=this.value;render(true)"><span class="mut">${L('Sort by')}</span><select onchange="SORT=this.value;render()">${Object.entries(sorts).map(([k,v])=>`<option value="${k}" ${SORT==k?'selected':''}>${L(v)}</option>`).join('')}</select></div>
-  <div class="r">${cnt.approve?`<button class="b ok2" title="${L('Replace the file with the prepared combination, for every file waiting')}" onclick="bulk(this,'approve')">✔ ${L('Approve')} ${cnt.approve} ${L('replacements')}</button>`:''}${cnt.improve?`<button class="b" title="${L('Audiograft searches Prowlarr for each of these files, one after the other')}" onclick="bulk(this,'search')">▶ ${L('Search for better versions')} (${cnt.improve})</button>`:''}${cnt.ok?`<details class="more"><summary>⋯ ${L('More')}</summary><div class="menu"><button class="g" onclick="this.closest('details').open=false;bulk(this,'recheck')"><b>${L('Look again online')}</b> (${cnt.ok})<br><span class="mut">${L('Files marked up to date are searched again, in case new versions appeared')}</span></button></div></details>`:''}</div></div>
-  ${SF=='problem'&&cnt.problem?`<div class="card"><b>${cnt.problem} ${L('files had a problem')}</b><div class="hint">${L('The reason is written under each file. When it is fixed (path, connection...), retry them all at once:')}</div><button class="b" onclick="bulk(this,'retry')">↻ ${L('Retry these')} ${cnt.problem}</button></div>`:''}
-  <div class="hint">${cnt.improve?L('Nothing is changed on your files by searching: Audiograft only looks, then asks for your approval (or applies automatically if you chose automatic mode).'):''}</div>`;
- h+=`<div class="cols">`;for(const [app,name,icon] of [['radarr','Movies','🎬'],['sonarr','TV shows','📺']]){
-  const pri=i=>i.status=='running'?0:i.status=='awaiting_approval'?1:i.status=='queued'?3:2;
-  const all=items.filter(i=>(i.app||'radarr')==app),rows=fl.filter(i=>(i.app||'radarr')==app).sort((a,b)=>pri(a)-pri(b)||(cmp[SORT]||cmp.gain)(a,b)),nPin=rows.filter(i=>pri(i)<=1).length,nRest=rows.length-nPin;
-  const nImp=all.filter(i=>['approve','improve'].includes(grpOf(i.status))).length,pts=all.reduce((t,i)=>t+Math.max(0,gainOf(i)),0);
-  const lim=LIM[app]||5,open=SEC[app]!==false;
-  h+=`<details class="sec" ${open?'open':''}><summary onclick="SEC['${app}']=!this.parentNode.open"><b>${icon} ${L(name)}</b> <span class="mut">${all.length} ${L('files')} · ${nImp} ${L('can be improved')}${pts?` · +${pts} ${L('points possible')}`:''}</span></summary>`+
-   `<div class="rows">`+[...rows.slice(0,nPin),...rows.slice(nPin,nPin+lim)].map(itemRow).join('')+`</div>`+
-   (nRest>lim?`<div class="row"><button class="g" onclick="LIM['${app}']=${lim}+10;render()">${L('Show 10 more')} (${nRest-lim})</button>${lim>5?`<button class="g" onclick="LIM['${app}']=5;render()">${L('Show less')}</button>`:''}</div>`:(lim>5?`<div class="row"><button class="g" onclick="LIM['${app}']=5;render()">${L('Show less')}</button></div>`:''))+
-   (rows.length?'':`<p class="mut">${all.length?L('Sorry, nothing yet'):emptyWhy(app)}</p>`)+`</details>`}
- h+=`</div>`;
- return `<div class="lay"><div>${h}</div><aside class="side">${side}</aside></div>`}
+  <div class="r">${cnt.approve?`<button class="b ok2" onclick="bulk(this,'approve')">✔ ${L('Approve')} ${cnt.approve} ${L('replacements')}</button>`:''}${cnt.improve?`<button class="b" onclick="bulk(this,'search')">▶ ${L('Search for better versions')} (${cnt.improve})</button>`:''}</div></div>
+  ${SF=='problem'&&cnt.problem?`<div class="card"><b>${cnt.problem} ${L('files had a problem')}</b><div class="hint">${L('The reason is written under each file. When it is fixed (path, connection...), retry them all at once:')}</div><button class="b" onclick="bulk(this,'retry')">↻ ${L('Retry these')} ${cnt.problem}</button></div>`:''}`;
+ h+=list||`<p class="mut">${items.length?L('Sorry, nothing yet'):emptyWhy('radarr')}</p>`;
+ if(nRest>lim)h+=`<div class="row"><button class="g" onclick="LIM.all=${lim}+10;render()">${L('Show 10 more')} (${nRest-lim})</button>${lim>10?`<button class="g" onclick="LIM.all=10;render()">${L('Show less')}</button>`:''}</div>`;
+ else if(lim>10)h+=`<div class="row"><button class="g" onclick="LIM.all=10;render()">${L('Show less')}</button></div>`;
+ const sel=SEL&&items.find(x=>x.key==SEL);
+ const det=sel?`<div class="card" id="detail"><div class="dh"><h2>${esc(sel.title)}</h2><button class="g" onclick="SEL=null;render()">✕</button></div><div id="plan"></div><h3>${L('Versions seen online')}</h3><div id="rel"></div><h3>${L('History of this file')}</h3><div id="hist"></div><h3>${L('Messages')}</h3><div class="log" id="ilog"></div></div>`:'';
+ return f4(rail,h,det+activityHTML()+nextHTML()+journalHTML()+waitHTML()+statusPanel()+planHTML())}
 function emptyWhy(app){const sc=ST.scan||{},en=ST.enabled||{},nm=app=='sonarr'?'Sonarr':'Radarr';
  if(en[app]===false)return `<span class="no">${nm} ${L('is not enabled: turn it on in Settings, press Test, Save, then Scan library.')}</span>`;
  const er=(sc.errors||[]).filter(e=>e.toLowerCase().includes(app));
@@ -458,7 +482,8 @@ async function adviceHTML(refresh){let r;try{r=await api('/api/advice'+(refresh?
   <details><summary>${L('What each choice is worth in this profile')}</summary><table><tr><th></th><th>${L('Value')}</th><th>${L('Score change')}</th><th>${L('Custom formats')}</th></tr>`+
   Object.entries(p.groups).map(([g,rows])=>rows.map(x=>`<tr><td>${L(GN[g]||g)}</td><td>${esc(x.value)}</td><td>${x.delta>0?'+':''}${x.delta}</td><td>${esc([...x.gained.map(n=>'+ '+n+' ('+x.cf_scores[n]+')'),...x.lost.map(n=>'− '+n+' ('+x.cf_scores[n]+')')].join(', '))}</td></tr>`).join('')).join('')+
   `</table></details></div>`).join('')+`<button class="g" onclick="advRefresh()">${L('Analyse again')}</button>`}
-async function advRefresh(){const m=document.getElementById('main');m.innerHTML=`<div class="card mut">${L('Analysing with Radarr/Sonarr...')}</div>`;m.innerHTML=await adviceHTML(true)}
+function advPage(h){return f4(`<div class="card"><h3>${L('What is this page for?')}</h3><div class="hint" style="font-size:14px">${L('Radarr and Sonarr give every version a score. Here you see what each choice is worth in your profile, the best score your menu can reach, and what to change by hand. Audiograft never changes your profiles.')}</div></div>`,h,'')}
+async function advRefresh(){const m=document.getElementById('main');m.innerHTML=advPage('<div class="card mut">'+L('Analysing with Radarr/Sonarr...')+'</div>');m.innerHTML=advPage(await adviceHTML(true))}
 const FC={};
 let TD_LIBS=[];
 function tdOpts(path){const cur=get(S,path)||'';const o=[['',L('None: do not tell Tdarr')],...TD_LIBS.map(l=>[l.id,l.name])];if(cur&&!TD_LIBS.some(l=>l.id==cur))o.push([cur,cur+' ('+L('saved, not loaded')+')']);return o}
@@ -486,8 +511,37 @@ async function testSvc(s,btn){readForm();const sec=S[s]||{};
  const r=await withBtn(btn,'t_'+s,'Testing',()=>api('/api/test/'+s,'POST',sec));if(!r)return;
  setRes('t_'+s,(r.ok?'✓ ':'✗ ')+LM(r.message),r.ok?'ok':'no');toast((r.ok?'✓ ':'✗ ')+LM(r.message),r.ok)}
 
+/* ---------------- preferences + settings ---------------- */
+var PSEC='video';
+const PSECS=[['video','🎬','Video'],['audio','🔊','Audio and languages'],['general','⚙','General'],['conn','🔌','Connections'],['folders','📁','Folders and backups'],['safety','🛡','Safety and after replacing']];
+function pickSec(k){PSEC=k;document.querySelectorAll('.psec').forEach(e=>e.style.display=e.id=='ps_'+k?'block':'none');document.querySelectorAll('[data-ps]').forEach(e=>e.classList.toggle('on',e.dataset.ps==k));scrollTo(0,0)}
+function secOfCard(c){const t=(c.querySelector('h3')||{}).textContent||'';
+ if(t.includes('✨'))return 'video';if(/Folder|Dossier|Traduction/i.test(t))return 'folders';if(/Safety|After replacing|Tools|Vérifications|Après|Out/i.test(t))return 'safety';
+ if(/General|Général/i.test(t))return 'general';if(/Audio|If I cannot|Si je ne/i.test(t))return 'audio';if(/Video|Vidéo/i.test(t))return 'video';return 'conn'}
+function prefsetHTML(){const t=document.createElement('template');t.innerHTML=prefsHTML()+settingsHTML();
+ const by={};[...t.content.children].filter(e=>!e.classList.contains('savebar')).forEach(c=>{(by[secOfCard(c)]=by[secOfCard(c)]||[]).push(c.outerHTML)});
+ const rail=`<div class="rbox">`+PSECS.map(([k,ic,n])=>`<div class="ri ${PSEC==k?'on':''}" data-ps="${k}" onclick="pickSec('${k}')"><span class="ric">${ic}</span><span class="rt1">${L(n)}</span></div>`).join('')+`</div>`;
+ const center=PSECS.map(([k])=>`<div class="psec" id="ps_${k}" style="display:${PSEC==k?'block':'none'}">${(by[k]||[]).join('')}</div>`).join('');
+ const P=S.preferences,V=P.video||{},A=P.audio||{};
+ const cod=(V.codec_order||[]).filter(c=>!((V.codec_ban||[]).includes(c))).slice(0,3).map(c=>c.toUpperCase()).join(' › ')||'—';
+ const lg=(A.languages||[]).map(l=>langN(l,'')).join(', ')||'—';
+ const right=`<div class="card"><button class="b" id="savebtn" style="width:100%;padding:12px;font-size:16px" onclick="save(this)">${L('Save')}</button><div id="msg" class="ok" style="margin-top:8px"></div></div>
+  <div class="card"><h3>${L('Your menu in one line')}</h3><div class="menuline">${L('Video')}: <b>${esc(cod)}</b><br>${L('Languages')}: <b>${esc(lg)}</b></div></div>`;
+ return f4(rail,center,right)}
+
 /* ---------------- log ---------------- */
-async function logHTML(){const lg=await api('/api/logs?limit=300');return `<div class="card"><div class="log" id="glog">${lg.map(l=>`<div class="${l.level}">${new Date(l.ts*1000).toLocaleTimeString()}  ${l.item_key?'['+esc(l.item_key)+'] ':''}${esc(l.msg)}</div>`).join('')}</div></div>`}
+var LF='',LQ='';
+async function logHTML(){const lg=await api('/api/logs?limit=500');lg.sort((a,b)=>b.ts-a.ts);
+ const c={error:0,warning:0,info:0};lg.forEach(l=>{c[l.level]=(c[l.level]||0)+1});
+ const rail=`<div class="rbox">`+ritem(!LF,'▦','#fafafa',L('All'),lg.length,"LF='';render()")+ritem(LF=='error','✗','#ff6b6b',L('Errors'),c.error||0,"LF='error';render()")+ritem(LF=='warning','⚠','#ffc04d',L('Warnings'),c.warning||0,"LF='warning';render()")+ritem(LF=='info','•','#a8a8b3',L('Information'),c.info||0,"LF='info';render()")+`</div>
+  <div class="rbox" style="padding:12px"><div class="mut" style="margin-bottom:6px">${L('Newest first')}</div><input id="lq" type="text" style="width:100%" placeholder="${L('Search a title...')}" value="${esc(LQ)}" oninput="LQ=this.value;clearTimeout(window._lq);window._lq=setTimeout(()=>render(true),400)"></div>`;
+ const tt={};(ST.items||[]).forEach(i=>tt[i.key]=i.title);
+ const q=LQ.toLowerCase(),rows=lg.filter(l=>(!LF||l.level==LF)&&(!q||(l.msg||'').toLowerCase().includes(q)||(tt[l.item_key]||'').toLowerCase().includes(q)));
+ const today=new Date().toDateString(),yest=new Date(Date.now()-864e5).toDateString();let day='',h='';
+ for(const l of rows.slice(0,400)){const d=new Date(l.ts*1000),ds=d.toDateString();if(ds!=day){day=ds;h+=`<div class="sech"><h2>${ds==today?L('Today'):ds==yest?L('Yesterday'):d.toLocaleDateString(LANG=='fr'?'fr-CA':'en-CA',{weekday:'long',day:'numeric',month:'long'})}</h2><i></i></div>`}
+  const ic=l.level=='error'?'<span class="no">✗</span>':l.level=='warning'?'<span style="color:var(--warn)">⚠</span>':'<span class="mut">•</span>';
+  h+=`<div class="ev ${l.level}"><span class="tm">${d.toLocaleTimeString(LANG=='fr'?'fr-CA':'en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span><span class="dt">${ic}</span><div class="evb">${l.item_key?`<b>${esc(tt[l.item_key]||l.item_key)}</b> `:''}${esc(l.msg)}</div></div>`}
+ return f4(rail,`<div class="dh"><h2>${L('Log')}</h2><span class="mut">↑ ${L('Newest first')}</span></div><div class="card" style="padding:4px 0">${h||`<div class="hint" style="padding:14px">${L('Nothing yet.')}</div>`}</div>`,journalHTML()+waitHTML())}
 
 /* ---------------- main loop ---------------- */
 async function render(keep){nav();const m=document.getElementById('main');
@@ -495,9 +549,8 @@ async function render(keep){nav();const m=document.getElementById('main');
  if(!S||!ST)return;
  const f=document.activeElement&&document.activeElement.id=='flt'?document.activeElement.selectionStart:null;
  if(TAB=='library'){m.innerHTML=libraryHTML();detail();const e=document.getElementById('flt');if(f!==null&&e){e.focus();e.setSelectionRange(f,f)}}
- else if(TAB=='prefs')m.innerHTML=prefsHTML();
- else if(TAB=='settings')m.innerHTML=settingsHTML();
- else if(TAB=='advice'){m.innerHTML=`<div class="card mut">${L('Analysing with Radarr/Sonarr...')}</div>`;const h=await adviceHTML(false);if(TAB=='advice')m.innerHTML=h}
+ else if(TAB=='prefs'||TAB=='settings'){if(TAB=='settings'){TAB='prefs';PSEC='conn';nav()}m.innerHTML=prefsetHTML()}
+ else if(TAB=='advice'){m.innerHTML=advPage('<div class="card mut">'+L('Analysing with Radarr/Sonarr...')+'</div>');const h=await adviceHTML(false);if(TAB=='advice')m.innerHTML=advPage(h)}
  else m.innerHTML=await logHTML()}
 let UPD_AT=0;async function updCheck(){UPD_AT=Date.now();try{const r=await api('/api/update-check');const e=document.getElementById('upd');if(!e)return;
  e.innerHTML=r.error?'':(r.newer?`<button class="b" title="${esc(r.published)}" onclick="updateNow(this)">⬆ ${L('Update now')} (${esc(r.published)})</button>`:`<span class="ok">✓ ${L('Up to date')}</span>`)+(r.overlay?` <button class="g" title="${L('Go back to the version built into the image')}" onclick="updateReset(this)">↩</button>`:'')}catch(_){}}
