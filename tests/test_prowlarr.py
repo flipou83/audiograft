@@ -30,11 +30,13 @@ class Titles(unittest.TestCase):
         self.assertTrue(n.startswith("Ma.2019."), n)
         self.assertNotIn("DTS", n)
 
-    def test_only_the_best_audio_is_named(self):
-        n = titles.compose_title("Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-X", [T("opus", 6, 128000), T("truehd_atmos"), T("ac3", 6, 640000)])
+    def test_kinds_named_in_the_title(self):
+        tr = [T("opus", 6, 128000), T("truehd_atmos"), T("ac3", 6, 640000)]
+        n = titles.compose_title("Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-X", tr, 1)
         self.assertIn("TrueHD.Atmos.7.1", n)
         self.assertNotIn("Opus", n)
         self.assertNotIn("DD.5.1", n)
+        self.assertIn("DD.5.1", titles.compose_title("Movie.2020.2160p.WEB-DL.AV1.Opus.5.1-X", tr, 2))
 
 
 class ProwlarrClient(unittest.TestCase):
@@ -159,7 +161,7 @@ def _src(i, title, cls_list, codec="hevc", hdr="hdr10", kind="release"):
 class FrankensteinScore(unittest.TestCase):
     def scorer(self):
         def f(src, tracks):
-            n = titles.compose_title(src["title"], [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks])
+            n = titles.compose_title(src["title"], [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks], 1)
             s = 0
             s += 1500 if ".DV." in n else 0
             s += 3000 if "TrueHD.Atmos" in n else 0
@@ -180,7 +182,7 @@ class FrankensteinScore(unittest.TestCase):
         self.assertEqual(plan["video_source"], "R")                       # DV copy, which alone would score -500
         self.assertEqual([d["source"] for d in plan["donors"]], ["D"])    # its Opus is replaced by the Atmos track
         self.assertEqual(plan["arr_score"], 4500)
-        self.assertEqual(titles.compose_title(plan["base_title"], plan["final_audio"]),
+        self.assertEqual(titles.compose_title(plan["base_title"], plan["final_audio"], 1),
                          "Movie.2020.2160p.WEB-DL.DV.HDR10.AV1.TrueHD.Atmos.7.1-B")
 
     def test_weight_zero_ignores_scores(self):
@@ -521,3 +523,28 @@ class SelfUpdate(unittest.TestCase):
         su = self._env()
         with self.assertRaises(su.NeedsImage):
             su.install(lambda: self._tar("new", req="flask\nnumpy\n"))
+
+
+class ManyCopiesDoNotHideTheGoodCombination(unittest.TestCase):
+    def test_keep_my_video_and_add_atmos_with_dozens_of_duplicates(self):
+        def scorer(src, tracks):
+            n = titles.compose_title(src["title"], [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks])
+            return (2500 if "hallowed" in n else 0) + (1500 if ".DV." in n else 0) + (100 if "TrueHD.Atmos" in n else 0) + (1535 if "FraMeSToR" in n else 0), n
+        cur = _src("existing", "A.Quiet.Place.2018.PROPER.UHD.BluRay.2160p.DDP.7.1.DV.HDR.x265-hallowed", [("ddp", 8)], hdr="dv", kind="existing")
+        cands = []
+        for i in range(14):
+            c = _src(f"R{i}", "A.Quiet.Place.2018.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HEVC.REMUX-FraMeSToR", [("truehd_atmos", 8)], hdr="dv")
+            c["size_gb"] = 52
+            cands.append(c)
+        for i in range(10):
+            c = _src(f"H{i}", "A.Quiet.Place.2018.PROPER.UHD.BluRay.2160p.DDP.7.1.DV.HDR.x265-hallowed", [("ddp", 8)], hdr="dv")
+            c["raw"] = {"customFormatScore": 4040}
+            cands.append(c)
+        p = json.loads(json.dumps(config.DEFAULTS["preferences"]))
+        p["audio"].update(languages=["original"], pair_lossless=True)
+        trace = []
+        plan, why = prefs.plan(p, "eng", cur, cands, scorer=scorer, arr_weight=1.0, no_lower=True, trace=trace)
+        self.assertIsNotNone(plan, why)
+        self.assertEqual(plan["video_source"], "existing")
+        self.assertTrue(any("counted once" in t for t in trace))
+        self.assertTrue(any(t.startswith("Keeping your video") for t in trace))

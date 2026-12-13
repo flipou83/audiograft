@@ -18,8 +18,8 @@ WORDS = {"truehd_atmos": ["TrueHD", "Atmos"], "truehd": ["TrueHD"], "dts_x": ["D
          "ac3": ["DD"], "flac": ["FLAC"], "pcm": ["LPCM"], "aac": ["AAC"], "opus": ["Opus"], "mp3": ["MP3"]}
 
 
-def audio_words(tracks, sep=".", kinds=1):
-    """The words describing the best audio of a track list, e.g. 'TrueHD.Atmos.7.1' (releases name their main track)."""
+def audio_words(tracks, sep=".", kinds=3):
+    """The words describing the best audio of a track list, e.g. 'TrueHD.Atmos.7.1' (the best kinds of audio present are named, so every kept track counts for the Radarr/Sonarr score)."""
     seen, out = set(), []
     for t in sorted(tracks, key=lambda t: (RANK.get(t["cls"], 0), t.get("bitrate") or 0), reverse=True):
         if t["cls"] in seen or t["cls"] not in WORDS or len(seen) >= kinds:
@@ -33,7 +33,7 @@ def audio_words(tracks, sep=".", kinds=1):
     return out
 
 
-def compose_title(base_title, tracks):
+def compose_title(base_title, tracks, kinds=3):
     """base_title: a release name or file name. tracks: [{'cls','channels','bitrate'}] of the combined file.
     The video/source/group words stay, the audio words are replaced."""
     t = re.sub(r"\.(mkv|mp4|m4v)$", "", (base_title or "").strip(), flags=re.I)
@@ -47,6 +47,6 @@ def compose_title(base_title, tracks):
     tail = AUDIO_RX.sub("\0", tail)
     tail = re.sub(r"[ ._]*\0[ ._]*(?:\0[ ._]*)*", sep, tail)
     tail = re.sub(r"\[[ ._-]*\]|\([ ._-]*\)", "", tail).strip(" ._-")
-    words = audio_words(tracks, sep)
+    words = audio_words(tracks, sep, kinds)
     name = head + tail + ((sep + sep.join(words)) if words else "") + group
     return re.sub(r"[\\/:*?\"<>|\x00-\x1f]", "", name).strip()

@@ -1,6 +1,7 @@
 """The 'restaurant menu': scores every possible combination (video from one version + audio from others)
 against the user's priorities, and refuses anything that would be a downgrade."""
 import itertools
+import re
 
 from . import media
 
@@ -223,7 +224,23 @@ def est_size_gb(V, final, duration):
     return max(size, 0.0)
 
 
-TOP_SCORED = 10     # how many of the best combinations get their Radarr/Sonarr score predicted
+
+
+RES_RANK = {"2160p": 4, "1080p": 3, "720p": 2, "576p": 1, "480p": 1, "360p": 1}
+
+
+def dedupe(candidates):
+    """One entry per release: same name (punctuation ignored) and the same size give the same files."""
+    seen, out = set(), []
+    for c in candidates:
+        v = c.get("video") or {}
+        k = (re.sub(r"[^a-z0-9]", "", (c.get("title") or "").lower()), round(float(c.get("size_gb") or 0), 1),
+             v.get("codec"), v.get("res"), v.get("hdr"), tuple((t.cls, t.channels, t.lang) for t in c.get("tracks") or []))
+        if k[0] and k in seen:
+            continue
+        seen.add(k)
+        out.append(c)
+    return out
 
 
 def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_score=None, no_lower=False, size_caps=None,
@@ -231,6 +248,14 @@ def plan(prefs, orig, current, candidates, scorer=None, arr_weight=0.0, min_scor
     """scorer(source, tracks) -> (arr_score|None, title): predicted Radarr/Sonarr custom-format score of a combined file.
     trace (a list): receives, in plain words, how the decision was made (shown on the page and in the log)."""
     info = {"vreason": {}, "ok_v": set(), "pool": [], "cur_arr": None, "n_found": 0}
+    n_all = len(candidates)
+    candidates = dedupe(candidates)             # the same release from 6 indexers is one version, not six
+    info["n_dupes"] = n_all - len(candidates)
+    # only 2160p and 1080p versions are worth looking at (anything lower, or unknown, ranks below them anyway)
+    floor = min(3, RES_RANK.get((current.get("video") or {}).get("res"), 0))
+    low = [c for c in candidates if RES_RANK.get((c.get("video") or {}).get("res"), 0) < floor]
+    candidates = [c for c in candidates if c not in low]
+    info["n_low"] = len(low)
     plan_, why = _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower, size_caps, info)
     if trace is not None:
         trace.extend(_explain(current, candidates, info, plan_, why))
@@ -271,6 +296,15 @@ def _explain(current, candidates, info, plan_, why):
             out.append(f"Rated {sc} by Radarr/Sonarr (yours: {cur_arr}): {t[:70]} -> {r}")
         if not better:
             out.append(f"No online version is rated higher than yours ({cur_arr}) by Radarr/Sonarr")
+    kp = [p_ for p_ in info["pool"] if p_.get("keep") and p_["arr"] is not None]
+    if kp:
+        b = max(kp, key=lambda p_: p_["menu"])
+        out.append(f"Keeping your video and adding the best sound found: rated {b['arr']} by Radarr/Sonarr "
+                   f"(your file: {cur_arr}) -> {'not lower' if cur_arr is None or b['arr'] >= cur_arr else 'LOWER, so refused by the rule \"never lower the Radarr/Sonarr score\"'}")
+    if info.get("n_low"):
+        out.append(f"{info['n_low']} versions below 1080p (or of unknown resolution) were left out: they rank under 2160p/1080p anyway")
+    if info.get("n_dupes"):
+        out.append(f"{info['n_dupes']} copies of the same release (found through several indexers) counted once")
     top = sorted((p_ for p_ in info["pool"] if p_["arr"] is not None), key=lambda p_: -p_["arr"])[:5]
     if top:
         out.append("Best predicted Radarr/Sonarr scores of the combined files:")
@@ -410,24 +444,30 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
         # predict the Radarr/Sonarr score of the best few combined files and let it count in the ranking
         cur_arr, _ = scorer(current, current["tracks"])
         ranked = sorted(found, key=lambda f: -f["score_new"])
-        pool = ranked[:TOP_SCORED]
-        # A version rated high by Radarr/Sonarr itself (its release group may be worth many points) must always be
-        # tried, even if your menu ranks it low: take, for the 8 best-rated versions, their best combination.
-        def cf(f):
-            return ((f["_V"].get("raw") or {}).get("customFormatScore") or 0) if f["_V"] is not current else 0
-        by_v = {}
-        for f in sorted(found, key=lambda f: -f["score_new"]):
-            by_v.setdefault(f["_V"]["id"], f)
-        pool += [f for f in sorted(by_v.values(), key=lambda f: -cf(f))[:8] if f not in pool]
+        pool = list(found)                      # EVERY usable combination is rated: no arbitrary limit
+        keep = [f for f in ranked if f["_V"] is current]
         info["cur_arr"] = cur_arr
-        # every cut of the film gets a fair chance: its best few combinations are scored too, because the total
-        # Radarr score of e.g. an AV1 extended cut can beat the best director's cut
-        for ed in {f["edition"] for f in found}:
-            pool += [f for f in [f for f in ranked if f["edition"] == ed][:4] if f not in pool]
+        info["keep_ids"] = [id(f) for f in keep]
+        # one Radarr/Sonarr question per distinct file name (many combinations give the same name), asked in parallel
+        memo = {}
+
+        def sig(f):
+            return (f["_V"]["id"], tuple((t.cls, t.channels, t.bitrate) for t in f["_tracks"]))
+        todo = {}
+        for f in pool:
+            todo.setdefault(sig(f), f)
+        if len(todo) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(8) as ex:
+                for k_, r_ in zip(todo, ex.map(lambda f: scorer(f["_V"], f["_tracks"]), todo.values())):
+                    memo[k_] = r_
+        else:
+            for k_, f in todo.items():
+                memo[k_] = scorer(f["_V"], f["_tracks"])
         for f in pool:
             f["arr_score_cur"] = cur_arr
-            f["arr_score"], _ = scorer(f["_V"], f["_tracks"])
-            info["pool"].append({"v": f["_V"]["id"], "arr": f["arr_score"], "menu": f["score_new"],
+            f["arr_score"], _ = memo[sig(f)]
+            info["pool"].append({"v": f["_V"]["id"], "arr": f["arr_score"], "menu": f["score_new"], "keep": id(f) in info["keep_ids"],
                                  "text": f"{f['base_title'][:60]}" + (f" + sound from {len(f['donors'])} other version(s)" if f["donors"] else "")})
         if cur_arr is not None:
             cur_total += arr_weight * cur_arr / 100
@@ -439,7 +479,9 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
         if not pool:
             return None, "another cut of the film would not be rated higher than your current one"
         if no_lower and cur_arr is not None:
-            ok = [f for f in pool if f["arr_score"] is None or f["arr_score"] >= cur_arr]
+            # adding better sound to YOUR video is the purpose of the program: the Radarr/Sonarr score never vetoes it
+            ok = [f for f in pool if f["arr_score"] is None or f["arr_score"] >= cur_arr
+                  or (f["_V"] is current and f["donors"])]
             if not ok:
                 return None, f"every combination would be rated lower than your current file ({cur_arr}) by Radarr/Sonarr"
             pool = ok

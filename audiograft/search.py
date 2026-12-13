@@ -269,12 +269,24 @@ def _match_results(ctx, key, item, a, found):
     return out
 
 
+def best_name(ctx, item, base_title, tracks):
+    """The file name that Radarr/Sonarr rate highest: it names the 1, 2 or 3 best kinds of audio kept in the file
+    (naming a track that costs points is optional, naming one that earns points is not)."""
+    tr = [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks]
+    best = None
+    for kinds in (3, 2, 1):
+        title = titles.compose_title(base_title, tr, kinds)
+        info = ctx.parse(item["app"], title)
+        sc = info["score"] if info and info.get("score") is not None else None
+        if best is None or (sc is not None and (best[0] is None or sc > best[0])):
+            best = (sc, title)
+    return best
+
+
 def make_scorer(ctx, item):
     """scorer(source, tracks) -> (predicted Radarr/Sonarr score | None, release-style name of the combined file)."""
     def scorer(src, tracks):
-        title = titles.compose_title(src["title"], [{"cls": t.cls, "channels": t.channels, "bitrate": t.bitrate} for t in tracks])
-        info = ctx.parse(item["app"], title)
-        return (info["score"] if info and info.get("score") is not None else None), title
+        return best_name(ctx, item, src["title"], tracks)
     return scorer
 
 
@@ -403,7 +415,7 @@ def candidates_for(ctx, key, item, cur, orig, failed, real, names_only=False):
                 ctx.db.set_release_info(key, r["guid"], view, probed=level)
             done += 1
     out = []
-    for r, row, view in keep[: S["max_candidates"] * 3]:
+    for r, row, view in keep:                          # EVERY version found is judged: no cut-off
         c = view.get("cache")
         if c and not os.path.exists(c["path"]):          # someone deleted it: it is only measured, not on disk
             view.pop("cache")

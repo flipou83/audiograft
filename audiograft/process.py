@@ -55,7 +55,7 @@ def process_item(ctx, key):
     real = {}      # guid -> {'path','hash','mi'}
     dl_failures = 0
     try:
-        for loop in range(cfg["search"]["max_candidates"] * 2 + 3):
+        for loop in range(500):                       # each turn measures or rejects one version; ends when nothing is left
             if loop == 0 and cfg["search"].get("precheck_names", True):
                 # step 1: only the release NAMES, like Radarr/Sonarr do. Nothing is downloaded or opened.
                 cands = search.candidates_for(ctx, key, item, cur, orig, failed, real, names_only=True)
@@ -236,7 +236,14 @@ def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_pa
             "target_size": st.st_size, "target_mtime": st.st_mtime, "explain": exp,
             "score_new": plan["score_new"], "score_cur": plan["score_cur"],
             "order": plan.get("order"), "arr_score": plan.get("arr_score"), "arr_score_cur": plan.get("arr_score_cur"),
-            "new_title": titles.compose_title(plan["base_title"], plan["final_audio"])}
+            "new_title": _new_title(ctx, item, plan)}
+
+
+def _new_title(ctx, item, plan):
+    try:
+        return search.best_name(ctx, item, plan["base_title"], plan["final_audio"])[1]
+    except Exception:  # noqa: BLE001
+        return titles.compose_title(plan["base_title"], plan["final_audio"])
 
 
 def explain(plan, base_id, base_mi, donors, cands, keep, cur_src):
