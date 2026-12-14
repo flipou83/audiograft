@@ -58,6 +58,7 @@ class Ctx:
         self.dlplan = {}       # item key -> the downloads this file needs ("version 2 of 3", progress): see process.dl_overview
         self.cancelled = set()            # files you asked to cancel: the work stops at its next step
         self.restart = set()              # ... and those to start again from zero afterwards
+        self.story = BoundedDict(400)     # item key -> what the search is trying, step by step (shown on the file): see tell()
         self.worker = None                # set by the web server: used to queue the "start again from zero"
         self.resume = None     # what the last start-up carried on with (shown on the Library page): see Worker._resume
 
@@ -122,6 +123,12 @@ class Ctx:
             st["pct"] = pct
         if state != "run" and not st["end"]:
             st["end"] = time.time()
+
+    def tell(self, key, kind, *args):
+        """Add one line to the story shown on the file ("trying version 2", "did not work, next one"...). Kept short."""
+        lst = self.story.setdefault(key, [])
+        lst.append({"k": kind, "a": [a if isinstance(a, (int, float)) else str(a)[:140] for a in args], "t": round(time.time())})
+        del lst[:-40]
 
     def step(self, key, step, pct=0):
         """Tell the web page what this item is doing now, and how far along (0-100). Also where a "Cancel" takes effect."""

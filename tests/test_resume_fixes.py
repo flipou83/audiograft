@@ -566,3 +566,24 @@ class CancelRunning(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 process.download_source(ctx, "k", {"key": "k"}, cand, None)
         de.assert_called_once()
+
+
+class StoryAndMemory(unittest.TestCase):
+    def test_tell_keeps_a_short_story(self):
+        from audiograft.context import Ctx
+        ctx = Ctx.__new__(Ctx); ctx.story = {}
+        import time as _t
+        for i in range(60):
+            ctx.tell("k", "try", i, "T" * 300, 1.5, "the video")
+        self.assertEqual(len(ctx.story["k"]), 40)
+        self.assertLessEqual(len(ctx.story["k"][-1]["a"][1]), 140)
+
+    def test_what_a_download_contains_is_written_down(self):
+        db = mock.Mock(); db.list_releases.return_value = [{"guid": "g", "info": json.dumps({"video": {"codec": "hevc", "res": "2160p", "hdr": ""}, "audio": []})}]
+        ctx = mock.Mock(); ctx.db = db
+        mi = mock.Mock(); mi.video = {"codec": "hevc", "res": "2160p", "hdr": "dv", "kbps": 20000}; mi.audio = []
+        process.remember(ctx, "k", {"id": "g", "title": "T"}, mi)
+        args = db.set_release_info.call_args
+        self.assertEqual(args.args[1], "g")
+        self.assertEqual(args.kwargs["probed"], 2)
+        self.assertEqual(json.loads(json.dumps(args.args[2]))["video"]["hdr"], "dv")

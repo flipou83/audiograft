@@ -136,6 +136,8 @@ def create_app(settings=None, db=None, start_worker=True):
                 fx["tries"] = i.get("fail_count") or 0
                 fx["retry_at"] = fixes.next_try(i, time.time())
                 i["fix"] = fx
+            if ctx.story.get(i["key"]) and i["status"] not in ("up_to_date", "satisfied", "done"):
+                i["story"] = ctx.story[i["key"]][-14:]                 # what the search tried, step by step
             if i["status"] == "running" and ctx.dlplan.get(i["key"]):
                 i["dl"] = ctx.dlplan[i["key"]]               # "version 2 of 3": see process.publish_dl
         if time.time() - cache["tools"][0] > 300:

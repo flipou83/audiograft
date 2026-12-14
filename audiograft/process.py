@@ -40,6 +40,8 @@ def process_item(ctx, key):
         return
     ctx.rel_cache.pop(key, None)
     ctx.stages[key] = []
+    ctx.story[key] = []
+    ctx.tell(key, "start")
     P = effective_prefs(ctx, item)
     db.update_item(key, status="running", note="", progress=0)
     path = context.local_path(cfg, item["path"])
@@ -63,6 +65,7 @@ def process_item(ctx, key):
     failed = db.tried_guids(key)
     real = {}      # guid -> {'path','hash','mi'}
     dl_failures = 0
+    told, last_sig, n_try = set(), None, 0          # for the story shown on the file
     try:
         for loop in range(500):                       # each turn measures or rejects one version; ends when nothing is left
             if loop == 0 and cfg["search"].get("precheck_names", True):
@@ -82,6 +85,7 @@ def process_item(ctx, key):
                 db.update_item(key, available=json.dumps(av))
                 db.add_history(key, "upgrade_possible", f"{av['text']} (from names; {n_rel} versions seen)")
                 ctx.log(key, "By the names, an upgrade looks possible (" + av["text"] + "): looking at the versions in detail")
+                ctx.tell(key, "goal", av["text"])
                 if cfg["search"].get("probe_mode", "none") != "none":
                     cands = search.candidates_for(ctx, key, item, cur, orig, failed, real)
             elif loop == 0:
@@ -111,18 +115,31 @@ def process_item(ctx, key):
             if plan.get("arr_score") is not None:
                 ctx.log(key, f"  predicted {item['app'].capitalize()} score of the combined file: {plan['arr_score']}"
                              f" (current file: {plan.get('arr_score_cur')})")
+            used = {plan["video_source"], *[d["source"] for d in plan["donors"]]}
+            for g in [g for g in real if g not in used and g not in told]:       # opened, but the new plan does not need it
+                told.add(g)
+                ctx.tell(key, "unused", next((c["title"] for c in cands if c["id"] == g), g)[:70])
+            sig = (plan["video_source"], tuple(sorted(d["source"] for d in plan["donors"])))
+            if sig != last_sig:
+                last_sig = sig
+                ctx.tell(key, "plan", _name(plan["video_source"], cands),
+                         ", ".join(_name(d["source"], cands) for d in plan["donors"]) or "-")
             need = [s for s in {plan["video_source"], *[d["source"] for d in plan["donors"]]}
                     if s != "existing" and s not in real]
             publish_dl(ctx, key, plan, cands, real, running=need[0] if need else None)
             if need:
                 g = need[0]
                 c = next(c for c in cands if c["id"] == g)
+                n_try += 1
+                ctx.tell(key, "try", n_try, c["title"][:70], round(c.get("size_gb") or 0, 1), _gives_text(plan, cands, g))
                 try:
                     real[g] = download_source(ctx, key, item, c, cur, on_pct=lambda *a, g=g: _dl_pct(ctx, key, g, *a))
+                    ctx.tell(key, "got", ", ".join(t.label() for t in real[g]["mi"].audio) or "-")
                 except Skip as e:
                     if getattr(e, "space", False):
                         raise                       # not this version's fault: the disk is full, try again later
                     ctx.log(key, f"Skipping '{c['title'][:60]}': {e}", "warning")
+                    ctx.tell(key, "fail", str(e)[:100])
                     db.add_attempt(key, g, c["title"], "failed", str(e))
                     db.add_history(key, "download_failed", f"{c['title'][:80]}: {e} (this version is ignored from now on)")
                     db.mark_release(key, g, "failed")
@@ -137,6 +154,7 @@ def process_item(ctx, key):
             db.update_item(key, plan=json.dumps(result), progress=100, last_detail=time.time(), fail_count=0,
                            available=json.dumps(available_summary(cur_src, plan, cands, len(ctx.rel_cache.get(key) or []))))
             db.add_history(key, "checked_detail", "a plan was prepared")
+            ctx.tell(key, "ready")
             if not cfg["after"].get("keep_unused_versions"):
                 purge_cache(ctx, key, keep_guids={d["guid"] for d in result["downloads"]})
             if cfg["mode"] == "auto":
@@ -238,6 +256,32 @@ def publish_dl(ctx, key, plan, cands, real, running=None):
                        "gb": round(sum(i["gb"] for i in items), 1)}
 
 
+def _gives_text(plan, cands, g):
+    """What a release is wanted for, in a few words ('the video, English TrueHD Atmos 7.1')."""
+    parts = []
+    if g == plan["video_source"]:
+        parts.append("the video")
+    c = next((x for x in cands if x["id"] == g), None)
+    tr = (c or {}).get("tracks") or []
+    for d in plan["donors"]:
+        if d["source"] == g:
+            parts += [tr[o].label() for o in d["tracks"] if 0 <= o < len(tr)]
+    return ", ".join(parts) or "its content"
+
+
+def remember(ctx, key, cand, mi):
+    """Write down what a downloaded version REALLY contains, so that the next round (after a restart, a retry...) knows
+    it without downloading it again just to look inside."""
+    try:
+        row = next((r for r in ctx.db.list_releases(key) if r["guid"] == cand["id"]), None)
+        if row:
+            view = json.loads(row["info"]) if row.get("info") else {"video": {}, "audio": []}
+            view.setdefault("video", {})
+            ctx.db.set_release_info(key, cand["id"], releases.apply_probe(view, mi, full=True), probed=2)
+    except Exception as e:  # noqa: BLE001
+        ctx.log(key, f"Could not write down what '{cand['title'][:40]}' contains: {e}", "warning")
+
+
 def _name(sid, cands):
     """Readable name of a source in the plan ('your current file' or the release title)."""
     if sid == "existing":
@@ -318,6 +362,7 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
     src = source_from_media(cand["id"], "release", cand["title"], mi)
     src["penalty"] = cand.get("penalty", 0)
     ctx.log(key, "  really contains: " + ", ".join(t.label() for t in mi.audio))
+    remember(ctx, key, cand, mi)
     return {"path": p, "handle": handle, "mi": mi, "src": src}
 
 

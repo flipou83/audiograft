@@ -471,6 +471,7 @@ def run_guarded(ctx, key, fn):
         ctx.db.update_item(key, status="up_to_date", note=str(e), step="", progress=0, checked=time.time(),
                            available=None, fail_count=0)
         ctx.log(key, f"Nothing better found by the names ({e}); nothing was downloaded")
+        ctx.tell(key, "nothing")
         record_change(ctx, key, "nothing", str(e))
         _discard_plan(ctx, key)
     except Cancelled:
@@ -478,6 +479,7 @@ def run_guarded(ctx, key, fn):
         ctx.db.update_item(key, status="wanted", note="Cancelled by you", step="", progress=0, checked=time.time(), fail_count=0)
         ctx.db.add_history(key, "cancelled", "cancelled by you")
         ctx.log(key, "Cancelled by you: downloads removed")
+        ctx.tell(key, "cancelled")
         try:
             search.purge_cache(ctx, key)
         except Exception:  # noqa: BLE001
@@ -495,6 +497,7 @@ def run_guarded(ctx, key, fn):
         ctx.db.update_item(key, status=keep_status, note=str(e), step="", progress=0, checked=time.time())
         ctx.db.add_history(key, "checked_detail", str(e)[:200])
         ctx.log(key, str(e), "warning")
+        ctx.tell(key, "stop", str(e)[:120])
         kind = (fixes.classify({"status": keep_status, "note": str(e)}) or {}).get("kind")
         if kind == "nothing":
             record_change(ctx, key, "nothing", str(e))             # looked everywhere, nothing suitable
