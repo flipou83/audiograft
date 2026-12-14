@@ -823,6 +823,11 @@ def create_app(settings=None, db=None, start_worker=True):
             out.append({"what": r["what"], "ok": r["ok"], "message": " - ".join(x for x in parts if x) or "ok"})
         for name, v in tools.versions().items():
             out.append({"what": name, "ok": not v.startswith(("missing", "error")), "message": v})
+        try:
+            from . import diagnose
+            out.extend(diagnose.audit(ctx))
+        except Exception as e:  # noqa: BLE001
+            out.append({"what": "Diagnosis", "ok": False, "message": f"could not run: {e}"})
         if not any(o["what"] in ("Radarr", "Sonarr") for o in out):
             out.insert(0, {"what": "Radarr / Sonarr", "ok": False, "message": "Neither is enabled: turn one on in Settings"})
         return jsonify(out)

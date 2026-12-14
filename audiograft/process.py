@@ -71,6 +71,7 @@ def process_item(ctx, key):
             if loop == 0 and cfg["search"].get("precheck_names", True):
                 # step 1: only the release NAMES, like Radarr/Sonarr do. Nothing is downloaded or opened.
                 cands = search.candidates_for(ctx, key, item, cur, orig, failed, real, names_only=True)
+                ctx.step(key, "Working out the best combination", 0)
                 trace = []
                 p0, why0 = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
                                       size_caps=remux_caps(ctx, key, cur_src, P), min_score=minscore,
@@ -102,6 +103,7 @@ def process_item(ctx, key):
                 ctx.log(key, "Size cap: " + "; ".join(
                     f"{res} {c['cap']:.1f} GB ({P['video']['remux_cap']['percent']}% of {c['ref']:.1f} GB, "
                     f"{P['video']['remux_cap'].get('reference', 'largest')} of {c['n']} remux)" for res, c in caps.items()))
+            ctx.step(key, "Working out the best combination", 0)
             trace = []
             plan, why = prefs.plan(P, orig, cur_src, cands, scorer=scorer, arr_weight=weight if scorer else 0,
                                    size_caps=caps,
@@ -325,14 +327,14 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
             p = downloads.wait_done(cfg, old, item, progress, stall, longest)
             handle = old
         except Cancelled:
-            downloads.delete(cfg, [old])
+            downloads.delete(cfg, [old], "you cancelled / restarted this file")
             raise
         except downloads.TooSlow as e:                 # not worth waiting for: drop it, the planner uses other versions
-            downloads.delete(cfg, [old])
+            downloads.delete(cfg, [old], f"too slow: {e}")
             raise Skip(str(e))
         except Exception as e:  # noqa: BLE001
             ctx.log(key, f"The earlier download could not be used ({e}): starting it again", "warning")
-            downloads.delete(cfg, [old])
+            downloads.delete(cfg, [old], f"earlier download unusable: {e}")
     # 2) otherwise start a new one (after making sure the drive has room for it)
     if p is None:
         ctx.log(key, f"Downloading '{cand['title'][:70]}' ({cand['size_gb']:.1f} GB, {proto})")
@@ -351,10 +353,10 @@ def download_source(ctx, key, item, cand, cur, on_pct=None):
         try:
             p = downloads.wait_done(cfg, handle, item, progress, stall, longest)
         except Cancelled:
-            downloads.delete(cfg, [handle])
+            downloads.delete(cfg, [handle], "you cancelled / restarted this file")
             raise
         except Exception as e:  # noqa: BLE001
-            downloads.delete(cfg, [handle])
+            downloads.delete(cfg, [handle], f"download failed: {e}")
             raise Skip(str(e))
     ctx.step(key, "Analysing the download")
     mi = media.probe(p, exact=True)

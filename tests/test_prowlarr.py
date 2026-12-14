@@ -645,6 +645,7 @@ class JanitorCleansTheDownloadDrive(unittest.TestCase):
         self.db.upsert_item("radarr-9", app="radarr", title="Film", status="wanted", path=os.path.join(lib, "Film.mkv"))
         self.db.dl_add("sab", "GONE", "radarr-9", "t")
         self.db.dl_root("sab", "GONE", dl)
+        self.db.x("UPDATE downloads SET started=? WHERE ref='sab:GONE'", (1.0,))     # an old download, not a fresh one
         self.db.dl_add("sab", "BAD", "radarr-9", "t")
         self.db.dl_root("sab", "BAD", lib)                 # a wrong root that contains a library file
         ctx, fake, janitor = self._ctx([], [])
@@ -720,3 +721,44 @@ class JanitorNeverTouchesSharedCategories(unittest.TestCase):
         self.assertEqual(janitor._own_category("TV"), "")
         self.assertEqual(janitor._own_category(""), "")
         self.assertEqual(janitor._own_category("audiograft"), "audiograft")
+
+
+class JanitorNeverTouchesFreshDownloads(JanitorCleansTheDownloadDrive):
+    def test_aggressive_sweep_spares_a_download_finished_minutes_ago(self):
+        import time as _t
+        self.db.upsert_item("radarr-1", app="radarr", title="A", status="failed", path="/lib/A/A.mkv")   # item not 'running'
+        self.db.dl_add("sab", "FRESH", "radarr-1", "t")
+        deleted = []
+        ctx, fake, janitor = self._ctx([{"id": "FRESH", "name": "x", "where": "history", "done": _t.time() - 120, "path": None}], deleted)
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            janitor.sweep(ctx, aggressive=True)
+            janitor.sweep(ctx, startup=True)
+        self.assertEqual(deleted, [])
+
+    def test_waiting_item_keeps_its_download(self):
+        self.db.upsert_item("radarr-2", app="radarr", title="B", status="wanted", path="/lib/B/B.mkv")
+        self.db.dl_add("sab", "W", "radarr-2", "t")
+        deleted = []
+        ctx, fake, janitor = self._ctx([{"id": "W", "name": "x", "where": "history", "done": 1.0, "path": None}], deleted)
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            janitor.sweep(ctx, startup=True)
+        self.assertEqual(deleted, [])
+
+    def test_dry_run_removes_nothing_and_says_what_it_would(self):
+        deleted = []
+        ctx, fake, janitor = self._ctx([{"id": "ORPHAN", "name": "y", "where": "history", "done": 1.0, "path": None}], deleted)
+        with mock.patch.object(downloads, "sab_client", return_value=fake):
+            out = janitor.sweep(ctx, startup=True, dry=True)
+        self.assertEqual(deleted, [])
+        self.assertTrue(out and out[0].startswith("[would remove]"))
+
+    def test_every_removal_is_written_down_with_its_reason(self):
+        self.db.dl_add("sab", "X", "radarr-1", "Some.Release")
+        downloads.REG["db"] = self.db
+        try:
+            with mock.patch.object(downloads, "sab_client", return_value=mock.Mock()):
+                downloads.delete(config.Settings().get(), [{"client": "sab", "id": "X"}], "download failed: test")
+        finally:
+            downloads.REG["db"] = None
+        rows = self.db.q("SELECT detail FROM history WHERE event='download_removed'")
+        self.assertTrue(rows and "download failed: test" in rows[0]["detail"] and "Some.Release" in rows[0]["detail"])

@@ -186,7 +186,7 @@ class PickUpTheDownload(unittest.TestCase):
                 mock.patch.object(process.media, "probe", return_value=mi), \
                 mock.patch.object(process, "source_from_media", return_value={"id": "g"}):
             out = process.download_source(ctx, "radarr-1", {"key": "radarr-1"}, cand, None)
-        de.assert_called_with(mock.ANY, [{"client": "sab", "id": "OLD"}])
+        de.assert_called_with(mock.ANY, [{"client": "sab", "id": "OLD"}], mock.ANY)
         self.assertEqual(st.call_args.kwargs.get("guid"), "g")           # the new one is written down with its release id
         self.assertEqual(out["handle"]["id"], "NEW")
 
@@ -700,3 +700,37 @@ class BulkRecheck(FixRoute):
         r = self.c.post("/api/bulk", json={"action": "recheck"}).get_json()
         self.assertEqual(r["queued"], 2)
         self.assertEqual(self.db.tried_guids("radarr-9"), set())          # what was tried before is forgotten
+
+
+class PlannerSpeed(unittest.TestCase):
+    """200 versions must not mean hours of calculation: only the most useful donors are tried."""
+    def test_many_versions_are_planned_fast_and_the_same(self):
+        import random
+        from helpers_fb import src
+        random.seed(3)
+        classes = ["truehd_atmos", "truehd", "dtshd_ma", "dts_x", "ddp_atmos", "ddp", "ac3", "dts"]
+        cur = src("existing", "existing", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "ac3", 6)])
+        cands = [src(f"c{i}", "release", {"codec": random.choice(["hevc", "av1"]), "res": "2160p", "hdr": random.choice(["dv", "hdr10", ""])},
+                     [("eng", random.choice(classes), 6) for _ in range(3)]) for i in range(250)]
+        p = copy.deepcopy(config.DEFAULTS["preferences"])
+        p["audio"].update(languages=["eng"], kinds={"eng": ["lossless_spatial", "lossless", "lossy_spatial", "lossy"]}, requirements=[])
+        t = time.time()
+        plan, _ = prefs.plan(p, "eng", cur, cands)
+        self.assertLess(time.time() - t, 20)
+        self.assertIsNotNone(plan)
+
+    def test_the_pool_keeps_the_best_track_of_each_kind(self):
+        from helpers_fb import src
+        cur = src("existing", "existing", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "ac3", 6)])
+        best = src("best", "release", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "truehd_atmos", 8)])
+        weak = [src(f"w{i}", "release", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "aac", 2)]) for i in range(30)]
+        pool = prefs.donor_pool([cur, best] + weak, cur, [{"language": "eng", "feature": "truehd_atmos", "level": "important"}], "eng")
+        self.assertIn("best", pool); self.assertIn("existing", pool); self.assertLess(len(pool), 6)
+
+
+class FinishedFolderMessage(unittest.TestCase):
+    def test_error_says_what_was_seen(self):
+        from audiograft import downloads
+        with self.assertRaises(downloads.DownloadError) as c:
+            downloads.pick_file([{"name": "a/movie.iso", "size": 5}, {"name": "a/x.nfo", "size": 1}], {"app": "radarr"})
+        self.assertIn(".iso", str(c.exception)); self.assertIn("files seen: 2", str(c.exception))

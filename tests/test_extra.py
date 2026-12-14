@@ -226,7 +226,7 @@ class FullScan(unittest.TestCase):
         orig = (downloads.start, downloads.wait_done, downloads.delete)
         downloads.start = lambda cfg, raw, item, title, tag: {"client": "sab", "id": "Z"}
         downloads.wait_done = lambda cfg, h, item, progress, a, b: (progress(100, "x"), f)[1]
-        downloads.delete = lambda cfg, hs: deleted.extend(hs)
+        downloads.delete = lambda cfg, hs, why="": deleted.extend(hs)
         try:
             row = {"guid": "g", "title": "Movie.2160p.WEB-DL.DDP5.1.Atmos.H.265", "size": os.path.getsize(f),
                    "protocol": "usenet", "raw": json.dumps({"downloadUrl": "http://n"}), "info": None}
@@ -254,7 +254,7 @@ class KeepVersions(unittest.TestCase):
         orig = (downloads.start, downloads.wait_done, downloads.delete)
         downloads.start = lambda *a: {"client": "sab", "id": "K"}
         downloads.wait_done = lambda cfg, h, item, progress, a, b: f
-        downloads.delete = lambda cfg, hs: deleted.extend(hs)
+        downloads.delete = lambda cfg, hs, why="": deleted.extend(hs)
         try:
             row = {"guid": "g", "title": "Movie.1080p", "size": 1, "protocol": "usenet",
                    "raw": json.dumps({}), "info": None}

@@ -347,6 +347,25 @@ def _explain(current, candidates, info, plan_, why):
     return out
 
 
+POOL_ABOVE = 14          # with more versions than this, only the most useful ones are tried as donors
+POOL_PER_WISH = 3        # ...the best few for each wish (the number of combinations grows with the CUBE of the versions)
+
+
+def donor_pool(sources, current, order, orig, per=POOL_PER_WISH):
+    """Ids of the versions worth trying as sound donors: your current file, plus for each wish the few versions that
+    offer the best track for it. Without this, 200 versions would mean millions of combinations (hours of waiting)."""
+    keep = {current["id"]}
+    for r in order:
+        scored = []
+        for s_ in sources:
+            ks = [(CLASS_RANK.get(t.cls, 0), t.bitrate or 0) for t in s_["tracks"] if media.satisfies(t, r, orig)]
+            if ks:
+                scored.append((max(ks), s_["id"]))
+        scored.sort(reverse=True)
+        keep.update(i for _, i in scored[:per])
+    return keep
+
+
 def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lower=False, size_caps=None, info=None):
     """The planner: among every combination of one video source + audio tracks from any source, return the best one that beats the current file (or None and the reason).
 
@@ -372,12 +391,14 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
     by_id = {s["id"]: s for s in sources}
     found = []
     order = sorted(reqs, key=lambda r: -WEIGHT.get(r.get("level"), 5)) + keeps
+    pool = donor_pool(sources, current, order, orig) if len(sources) > POOL_ABOVE else None
     for V in sources:
         if V is not current and not _no_downgrade(prefs, current["video"], V["video"]):
             info["vreason"][V["id"]] = "would downgrade your video (codec, resolution or HDR below what you have)"
             continue
         # only versions of the SAME cut can lend sound to each other (another cut has another running time)
-        others = [s for s in sources if s is not V and s["video"]["edition"] == V["video"]["edition"]]
+        others = [s for s in sources if s is not V and s["video"]["edition"] == V["video"]["edition"]
+                  and (pool is None or s["id"] in pool)]
         donor_sets = [()] + [(a,) for a in others] + list(itertools.combinations(others, 2))
         for donors in donor_sets:
             final = [(V, t) for t in V["tracks"]]

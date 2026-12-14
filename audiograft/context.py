@@ -167,4 +167,4 @@ def effective_prefs(ctx, item):
 
 def cleanup(ctx, handles):
     """Remove downloads from the clients (and their files). Failures are logged and retried by the janitor."""
-    downloads.delete(ctx.cfg(), handles)
+    downloads.delete(ctx.cfg(), handles, "files of this item no longer needed")

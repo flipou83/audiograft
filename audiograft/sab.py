@@ -96,6 +96,11 @@ class SAB:
                             "done": float(sl.get("completed") or 0) or None, "path": sl.get("storage")})
         return out
 
+    def folders(self):
+        """SABnzbd's own download and finished folders as it sees them: (incomplete, complete)."""
+        m = self._get(mode="get_config", section="misc").get("config", {}).get("misc", {})
+        return m.get("download_dir"), m.get("complete_dir")
+
     def free_gb(self):
         """Smallest free space (GB) of SABnzbd's temporary and final folders, or None."""
         q = self._get(mode="queue").get("queue", {})

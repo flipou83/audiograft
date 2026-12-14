@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import time
+import traceback
 
 from . import prowlarr as prowlarrmod, qbit as qbmod, sab as sabmod
 from .config import map_path
@@ -134,7 +135,8 @@ def pick_file(files, item):
     """Choose the real movie/episode among a download's files: the biggest video, not a sample; for a season pack, the episode asked for."""
     vids = [f for f in files if f["name"].lower().endswith(qbmod.VIDEO_EXT) and "sample" not in f["name"].lower()]
     if not vids:
-        raise DownloadError("no video file in the download")
+        seen = ", ".join(sorted({os.path.splitext(f["name"])[1].lower() or "(none)" for f in files})[:8]) or "nothing"
+        raise DownloadError(f"no video file in the download (files seen: {len(files)}; types: {seen})")
     if item.get("app") == "sonarr" and item.get("season") is not None:
         s, e = item["season"], item["episode"]
         rx = re.compile(rf"s0*{s}[ ._-]?e0*{e}(?!\d)|(?<!\d){s}x0*{e}(?!\d)", re.I)
@@ -250,11 +252,13 @@ def reattach(cfg, item, guid):
         return None
 
 
-def delete(cfg, handles):
+def delete(cfg, handles, why=""):
     """Remove downloads (and their files) from the client. Returns the ones that could not be removed: they stay written
-    down, and the janitor tries again."""
+    down, and the janitor tries again. Every removal is written in the History with its reason, so a file that
+    disappears can always be traced."""
     failed = []
     for h in handles or []:
+        _note_removal(h, why)
         try:
             if h["client"] == "sab":
                 sab_client(cfg).delete(h["id"])
@@ -270,6 +274,24 @@ def delete(cfg, handles):
             except Exception:  # noqa: BLE001
                 pass
     return failed
+
+
+def _note_removal(h, why):
+    """History line 'download removed' (what, by which step, why)."""
+    db = REG["db"]
+    if not db:
+        return
+    try:
+        row = next((r for r in db.dl_rows() if r["client"] == h.get("client") and r["dl_id"] == str(h.get("id"))), None)
+        title = (row["title"] if row else str(h.get("id")))[:90]
+        who = ""
+        for fr in traceback.extract_stack()[-6:-1][::-1]:
+            if fr.name not in ("delete", "_note_removal"):
+                who = f"{os.path.basename(fr.filename)}:{fr.name}"
+                break
+        db.add_history(row["item_key"] if row else None, "download_removed", f"{title} | {why or 'no reason given'} | by {who}")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def wait_done(cfg, handle, item, progress, stall_s, max_s):
@@ -296,10 +318,21 @@ def wait_done(cfg, handle, item, progress, stall_s, max_s):
         root = local(cfg, st["path"])
         _root(handle, root)
         files = []
-        for dp, _, fn in os.walk(root):
-            for n in fn:
-                full = os.path.join(dp, n)
-                files.append({"name": os.path.relpath(full, root), "size": os.path.getsize(full)})
+        for _try in range(12):                    # SABnzbd may still be moving the folder when it says "completed"
+            files = []
+            for dp, _, fn in os.walk(root):
+                for n in fn:
+                    full = os.path.join(dp, n)
+                    try:
+                        files.append({"name": os.path.relpath(full, root), "size": os.path.getsize(full)})
+                    except OSError:
+                        pass
+            if any(f["name"].lower().endswith(qbmod.VIDEO_EXT) for f in files):
+                break
+            progress(100, "Waiting for the finished folder")
+            time.sleep(5)
+        if not os.path.isdir(root):
+            raise DownloadError(f"Audiograft cannot see the finished folder '{root}' (SABnzbd says '{st['path']}'): check the folder translation in Settings")
         return os.path.join(root, pick_file(files, item)["name"])
     q = qbit_client(cfg)
     idx = handle["file"]["index"]

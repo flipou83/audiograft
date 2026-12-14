@@ -40,7 +40,7 @@ def probe_release(ctx, key, item, rel_row, duration):
         return view
     finally:
         if h:
-            downloads.delete(cfg, [h])
+            downloads.delete(cfg, [h], "version only measured, no longer needed")
 
 
 def scan_release_full(ctx, key, item, rel_row, r):
@@ -69,7 +69,7 @@ def scan_release_full(ctx, key, item, rel_row, r):
         return view
     finally:
         if not (ok and keep):
-            downloads.delete(cfg, [handle])
+            downloads.delete(cfg, [handle], "version measured and not kept" if ok else "measuring this version failed")
 
 
 def cache_gb(ctx, key):
@@ -93,7 +93,7 @@ def purge_cache(ctx, key, keep_guids=()):
             handles.append(c["handle"])
             ctx.db.set_release_info(key, row["guid"], view)
     if handles:
-        downloads.delete(ctx.cfg(), handles)
+        downloads.delete(ctx.cfg(), handles, "kept versions cleared (cache purge)")
 
 
 def source_from_media(sid, kind, title, mi):
