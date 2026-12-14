@@ -490,7 +490,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		if st.Path != nil {
 			sp = *st.Path
 		}
-		root := c.DownloadLocal(sp)
+		root := resolveFolder(c.DownloadLocal(sp))
 		c.noteRoot(h, root)
 		type file struct {
 			name string
@@ -636,4 +636,35 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 	}
 	c.DeleteDownloads([]Handle{h}, "not enough data for a quick look")
 	return "", Handle{}, dlErr("not enough data received for a quick look")
+}
+
+// resolveFolder finds a finished download folder that SABnzbd names slightly differently from the one on disk (a trailing
+// dot or space cut off, a name shortened): when the exact folder is missing, the folder next to it whose name starts the
+// same way is taken, if there is exactly one.
+func resolveFolder(root string) string {
+	if _, err := os.Stat(root); err == nil || root == "" {
+		return root
+	}
+	trim := strings.TrimRight(root, ". ")
+	if trim != root {
+		if _, err := os.Stat(trim); err == nil {
+			return trim
+		}
+	}
+	parent, name := filepath.Dir(root), strings.ToLower(strings.TrimRight(filepath.Base(root), ". "))
+	ents, err := os.ReadDir(parent)
+	if err != nil || name == "" {
+		return root
+	}
+	var hit []string
+	for _, e := range ents {
+		n := strings.ToLower(e.Name())
+		if e.IsDir() && (strings.HasPrefix(n, name) || strings.HasPrefix(name, strings.TrimRight(n, ". "))) {
+			hit = append(hit, e.Name())
+		}
+	}
+	if len(hit) == 1 {
+		return filepath.Join(parent, hit[0])
+	}
+	return root
 }

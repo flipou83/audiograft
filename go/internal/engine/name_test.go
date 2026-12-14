@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -32,5 +33,16 @@ func TestTdarrRequeueClearsThenScans(t *testing.T) {
 	if len(calls) != 3 || !strings.Contains(calls[0], "removeOne") || !strings.Contains(calls[0], "/m/New.mkv") ||
 		!strings.Contains(calls[1], "/m/Old.mkv") || !strings.Contains(calls[2], "scan-files") {
 		t.Fatal(calls)
+	}
+}
+
+func TestResolveFolderFindsNearName(t *testing.T) {
+	d := t.TempDir()
+	_ = os.MkdirAll(d+"/Agora.2009.1080p.Remux.AVC.DTS-HD.MA.5.1-playBD", 0o755)
+	if got := resolveFolder(d + "/Agora.2009.1080p.Remux."); !strings.HasSuffix(got, "playBD") {
+		t.Fatal(got)
+	}
+	if got := resolveFolder(d + "/Other."); !strings.HasSuffix(got, "Other.") {
+		t.Fatal(got)
 	}
 }
