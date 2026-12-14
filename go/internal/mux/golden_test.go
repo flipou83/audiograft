@@ -15,6 +15,12 @@ import (
 func useFake(t *testing.T) {
 	t.Helper()
 	bin, _ := filepath.Abs("testdata/bin")
+	// files uploaded through the GitHub web page lose their "executable" mark: put it back
+	if ents, err := os.ReadDir(bin); err == nil {
+		for _, e := range ents {
+			_ = os.Chmod(filepath.Join(bin, e.Name()), 0o755)
+		}
+	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := media.ToolDir
 	media.ToolDir = ""
