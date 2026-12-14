@@ -689,3 +689,14 @@ class LossyFallback(unittest.TestCase):
 
     def test_dts_hd_ma_needs_none(self):
         self.assertIsNone(self._plan("dtshd_ma", "ddp_atmos"))
+
+
+class BulkRecheck(FixRoute):
+    def test_check_all_again_puts_the_up_to_date_files_back_in_line(self):
+        self.db.upsert_item("radarr-9", app="radarr", title="Z", status="up_to_date", path="/q")
+        self.db.upsert_item("radarr-8", app="radarr", title="Y", status="satisfied", path="/w")
+        self.db.add_attempt("radarr-9", "g9", "t", "failed", "x")
+        self.W.submit.return_value = True
+        r = self.c.post("/api/bulk", json={"action": "recheck"}).get_json()
+        self.assertEqual(r["queued"], 2)
+        self.assertEqual(self.db.tried_guids("radarr-9"), set())          # what was tried before is forgotten
