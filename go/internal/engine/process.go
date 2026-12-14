@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,15 +294,26 @@ func (c *Ctx) ProcessItem(key string) (err error) {
 			cands = append(out, &Cand{S: rl.Src, Raw: raw})
 		}
 		// the same release offered by another indexer is the same files: never download it a second time
-		have := map[string]bool{}
+		// (indexers announce slightly different sizes for the same files: same name and size within 15 % = same release)
+		have := map[string][]float64{}
 		for _, x := range cands {
 			if real[x.S.ID] != nil {
-				have[dupeKey(x.S)] = true
+				n, _ := planner.DupeName(x.S)
+				have[n] = append(have[n], x.S.SizeGB)
 			}
+		}
+		sameAsOpened := func(x *Cand) bool {
+			n, _ := planner.DupeName(x.S)
+			for _, sz := range have[n] {
+				if sz == 0 || x.S.SizeGB == 0 || math.Abs(sz-x.S.SizeGB) <= 0.15*math.Max(sz, x.S.SizeGB) {
+					return true
+				}
+			}
+			return false
 		}
 		kept = nil
 		for _, x := range cands {
-			if real[x.S.ID] != nil || !have[dupeKey(x.S)] {
+			if real[x.S.ID] != nil || !sameAsOpened(x) {
 				kept = append(kept, x)
 			}
 		}
