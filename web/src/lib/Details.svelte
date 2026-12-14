@@ -1,8 +1,10 @@
 <script>
   import { t } from './i18n.svelte.js';
+  import ScoreExplain from './ScoreExplain.svelte';
 
   let { item } = $props();
   let showNames = $state(false);
+  let showScore = $state(false);
 
   const STEPS = ['Looking', 'Choice', 'Download', 'Merge', 'Check'];
   let at = $derived(item.job?.stepIndex ?? -1);
@@ -11,6 +13,10 @@
 </script>
 
 <div class="det">
+  {#if item.arr_score != null}
+    <button class="link scorebtn" onclick={() => (showScore = !showScore)}>{t('Radarr score')}: <b>{item.arr_score}</b> ▾</button>
+    {#if showScore}<ScoreExplain {item} />{/if}
+  {/if}
   {#if item.job}
     <div class="tl">
       {#each STEPS as s, i}

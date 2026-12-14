@@ -8,6 +8,22 @@
   let tab = $state('library');
   let state = $state(null);
   let offline = $state(false);
+  let upd = $state(null);
+  let updMsg = $state('');
+
+  async function checkUpdate() {
+    try { upd = await api('/api/update-check', 'GET', undefined, 25000); } catch { upd = null; }
+  }
+  async function install() {
+    updMsg = t('Updating...');
+    try {
+      const r = await api('/api/update/install', 'POST', {}, 300000);
+      updMsg = r.message || '';
+      if (r.ok) setTimeout(() => location.reload(), 8000);
+    } catch (e) { updMsg = e.message; }
+  }
+  checkUpdate();
+  setInterval(checkUpdate, 6 * 3600 * 1000);
 
   async function refresh() {
     try {
@@ -65,6 +81,9 @@
   </nav>
   <div class="right">
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
+    {#if updMsg}<span class="pill gold">{updMsg}</span>
+    {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
+    {:else if upd && !upd.error}<span class="pill">{t('Up to date')}</span>{/if}
     {#if state?.scan?.running}<span class="pill gold">{state.scan.note}</span>{/if}
     <button class="primary" onclick={scan} disabled={state?.scan?.running}>{t('Scan library')}</button>
     <button onclick={() => (i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr')}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>

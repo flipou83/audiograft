@@ -1,8 +1,11 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/flipou83/audiograft/internal/engine"
 )
@@ -60,6 +63,45 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"item": it, "job": e.JobOf(*it), "logs": e.DB.Logs(it.Key, 0, 300),
 			"history": e.DB.History(it.Key, 100), "attempts": e.DB.Attempts(it.Key)})
+	})
+	// What makes the Radarr/Sonarr score of a file: every custom format matched by its name, with its points, plus what
+	// the changes already made did to it and what the waiting plan intends.
+	mux.HandleFunc("GET /api/items/{key}/score", func(w http.ResponseWriter, r *http.Request) {
+		it := item(w, r)
+		if it == nil {
+			return
+		}
+		out := map[string]any{"key": it.Key, "title": it.Title, "score": it.ArrScore}
+		name := strings.TrimSuffix(filepath.Base(it.Path), filepath.Ext(it.Path))
+		out["file"] = name
+		if p := e.Parse(it.App, name); p != nil {
+			fs, _ := e.Arr(it.App).ProfileFormatScores(it.ProfileID)
+			type row struct {
+				Name   string `json:"name"`
+				Points int    `json:"points"`
+			}
+			var rows []row
+			sum := 0
+			for _, f := range p.Formats {
+				rows = append(rows, row{f, fs[f]})
+				sum += fs[f]
+			}
+			out["formats"], out["sum"] = rows, sum
+			if p.Score != nil {
+				out["parsed_score"] = *p.Score
+			}
+			if sm, err := e.ProfileSummary(it.App, it.ProfileID); err == nil && sm != nil {
+				out["profile"] = map[string]any{"name": sm.Name, "min": sm.MinScore, "cutoff": sm.CutoffScore}
+			}
+		}
+		out["changes"] = e.DB.ChangesOf(it.Key)
+		if it.Plan != "" {
+			var plan engine.StoredPlan
+			if json.Unmarshal([]byte(it.Plan), &plan) == nil {
+				out["plan"] = plan.Explain
+			}
+		}
+		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.Jobs()) })
 	mux.HandleFunc("GET /api/worker", func(w http.ResponseWriter, r *http.Request) {

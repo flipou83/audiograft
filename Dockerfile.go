@@ -20,9 +20,13 @@ ARG VERSION=next
 RUN go vet ./... && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X github.com/flipou83/audiograft/internal/web.Version=${VERSION}" \
     -o /out/audiograft ./cmd/audiograft
 
+# 2b) Only the program, used by the CI to publish the in-app update (not part of the image)
+FROM scratch AS binary
+COPY --from=build /out/audiograft /audiograft
+
 # 3) What runs: the program + SQLite's library + the tools it calls (they are not rewritten, only called)
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg mediainfo mkvtoolnix libsqlite3-0 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg mediainfo mkvtoolnix libsqlite3-0 xz-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/audiograft /usr/local/bin/audiograft
 # Runs as root by default so an existing /config keeps working. For a non-root run, set the user in your TrueNAS app

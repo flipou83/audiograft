@@ -104,3 +104,26 @@ Ce n'est pas une comparaison équitable (le Python réel de l'utilisateur affich
 
 - Le programme tourne avec un utilisateur **non root** (uid 568). Lancer avec `--read-only --tmpfs /tmp` : seuls `/config`, `/tmp` et vos dossiers de médias sont écrits.
 - Une sauvegarde de la base est faite au démarrage puis toutes les 24 h (réglage `backup.every_hours`, 0 = jamais), dans `/config/backups` (7 copies gardées).
+
+## Update 2026-12-14: everything is in Go
+
+- Ported: autoconf (import prefs from Radarr/Sonarr), advisor (advice per quality profile), in-app update (downloads the
+  program published as release `latest-build`, checks it starts, restarts; "Reset" goes back to the image's version),
+  tools updater (ffmpeg/mkvtoolnix), in-flight call tracking (diagnostics), connection tests for Prowlarr, SABnzbd,
+  qBittorrent and Tdarr, import of download clients from Prowlarr.
+- New: `preferences.video.no_remux` (default on): a Remux video from another release is never used.
+- New: the History explains each change: video bit rate before/after and source release, size as a share of the Remux,
+  custom formats lost/gained with their points (why the score moved).
+- Not exercised for real: mkvmerge assembly, real SAB/qBit/Prowlarr, the CI release publishing and the self-update
+  (only unit-tested with fake servers). The first CI run creates the release `latest-build`.
+- Still Python-only and not ported: the diagnostic audit page (`diagnose.py`), poster/forecast/browse helper routes.
+
+## Update 2026-12-14 (later): nothing is left in Python
+
+Ported too: the detailed audit (`engine/diagnose.go`, used by `/api/selfcheck`), `/api/browse`, `/api/check-paths`,
+`/api/tdarr/libraries`, `/api/test-search`, `/api/selfcheck`, `/api/poster/{key}`, `/api/forecast/{key}`, `/api/logs`,
+`/api/releases/{key}`, `/api/history/{key}`, `/api/bulk`, `/api/fix`, `/api/pause`, `/api/queue/*`, `/api/item/cancel`,
+`/api/start-search`, `/api/preflight`. New: click the Radarr score in a file's details to see every custom format behind
+it, what is planned and the progression of past changes; the new file's NAME is chosen among honest names (groups of
+the releases it really comes from, audio tags it really has) for the best Radarr/Sonarr score
+(`after.optimize_file_name`, on by default).

@@ -145,6 +145,7 @@ func dupeKey(s *planner.Source) string {
 
 func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
 	o := planner.Options{SizeCaps: sizeCaps(caps), MinScore: minScore, Trace: trace,
+		NoRemux: func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
 		NoLower: func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }()}
 	if scorer != nil {
 		o.Scorer, o.ArrWeight = scorer, weight

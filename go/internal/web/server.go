@@ -85,6 +85,8 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"started": s.Jobs.RefreshScoring("")})
 	})
 	mux.HandleFunc("GET /api/penalties", s.penalties)
+	s.extraRoutes(mux)
+	s.moreRoutes(mux)
 	sub, _ := fs.Sub(uiFS, "ui")
 	files := http.FileServerFS(sub)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +220,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		s.Jobs.ImportFrom(svc, c)
 		writeJSON(w, 200, map[string]any{"ok": true, "message": msg})
 	case "prowlarr", "qbittorrent", "sabnzbd", "tdarr":
-		writeJSON(w, 200, map[string]any{"ok": false, "message": "this service is not ported to the Go version yet"})
+		writeJSON(w, 200, s.testOther(svc, sec))
 	default:
 		writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})
 	}

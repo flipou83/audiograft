@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -19,7 +20,9 @@ import (
 	"github.com/flipou83/audiograft/internal/jobs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/scoring"
+	"github.com/flipou83/audiograft/internal/selfupdate"
 	"github.com/flipou83/audiograft/internal/store"
+	"github.com/flipou83/audiograft/internal/tools"
 	"github.com/flipou83/audiograft/internal/web"
 )
 
@@ -39,7 +42,12 @@ func healthcheck(addr string) int {
 func main() {
 	addr := flag.String("addr", ":8201", "address to listen on")
 	health := flag.Bool("healthcheck", false, "ask the running program if it is well, exit 0 when it is (for Docker)")
+	showVersion := flag.Bool("version", false, "print the version and exit (used by the in-app update to check a download)")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(web.Version)
+		return
+	}
 	if v := os.Getenv("AUDIOGRAFT_PORT"); v != "" && *addr == ":8201" { // same variable as the Python version
 		*addr = ":" + v
 	}
@@ -47,6 +55,17 @@ func main() {
 		os.Exit(healthcheck(*addr))
 	}
 	dir := config.Dir()
+	// an updated program downloaded by the in-app update takes over here (the image's own program otherwise runs)
+	builtIn := web.Version
+	if os.Getenv(selfupdate.EnvOverlay) == "1" {
+		if b, err := os.ReadFile(filepath.Join(selfupdate.Dir(dir), "BASE")); err == nil {
+			builtIn = strings.TrimSpace(string(b))
+		}
+	} else {
+		selfupdate.HandOver(dir, builtIn)
+	}
+	web.ConfigDir, web.BuiltIn = dir, builtIn
+	tools.Use(dir)
 	media.ToolDir = filepath.Join(dir, "bin")
 	cfg := config.Open("")
 	st, err := store.Open(filepath.Join(dir, "audiograft-go.db"))
@@ -75,6 +94,19 @@ func main() {
 		},
 	})
 	worker.Start()
+	go func() { // keep the Audiograft tag (custom format + score) in place in Radarr/Sonarr
+		time.Sleep(time.Minute)
+		for {
+			ectx.EnsureMarkAll()
+			time.Sleep(6 * time.Hour)
+		}
+	}()
+	go func() { // keep ffmpeg and the other tools recent, once a week
+		for {
+			time.Sleep(7 * 24 * time.Hour)
+			tools.UpdateAll(dir)
+		}
+	}()
 	defer worker.Stop()
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx

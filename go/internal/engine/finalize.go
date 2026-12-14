@@ -6,11 +6,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/flipou83/audiograft/internal/releases"
+	"github.com/flipou83/audiograft/internal/titles"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -90,6 +95,9 @@ func labVideo(v *media.Video) string {
 			p = append(p, x)
 		}
 	}
+	if v.Kbps > 0 {
+		p = append(p, fmt.Sprintf("~%.1f Mb/s", float64(v.Kbps)/1000))
+	}
 	return strings.Join(p, " ")
 }
 
@@ -99,6 +107,8 @@ func intPtr(i int64) *int64 { return &i }
 // downloads. Nothing touches the original until the new file is assembled AND verified; the original is kept as a
 // backup during the swap and put back if Radarr/Sonarr rate the new file lower.
 func (c *Ctx) Finalize(key string) (err error) {
+	finalizing.Add(1)
+	defer finalizing.Add(-1)
 	cfg := c.Config()
 	it := c.DB.GetItem(key)
 	if it == nil || it.Plan == "" {
@@ -141,6 +151,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	}
 	basePath := plan.Base.Path
 	var finalPath string
+	nameNote := ""
 	defer func() {
 		for _, p := range []string{tmp, localTmp} {
 			removeQuiet(p)
@@ -244,8 +255,18 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		c.Step(key, "Replacing the file", 100)
 		newTarget := ""
-		if config.At(cfg, "after.rename_to_match") != false && plan.NewTitle != "" {
-			cand := filepath.Join(filepath.Dir(target), plan.NewTitle+".mkv")
+		if config.At(cfg, "after.rename_to_match") != false {
+			title := plan.NewTitle
+			if title == "" {
+				title = strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+			}
+			if ti, e := media.Probe(tmp, media.DefaultOptions); e == nil && ti != nil {
+				if nm, _, note := c.bestName(item, title, strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), ti.Audio, plan); note != "" {
+					title, nameNote = nm, note
+					c.Logf(key, "%s", note)
+				}
+			}
+			cand := filepath.Join(filepath.Dir(target), title+".mkv")
 			if filepath.Base(cand) != filepath.Base(target) && !exists(cand) && len(filepath.Base(cand)) <= 240 {
 				newTarget = cand
 			}
@@ -335,7 +356,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		kept[o] = true
 	}
 	ch := Change{SizeBefore: intPtr(st.Size()), ScoreBefore: b, ScoreAfter: n, VideoBefore: labVideo(bc.Video), VideoAfter: labVideo(nw.Video),
-		Note: short(strings.Join(plan.Explain[:min(3, len(plan.Explain))], "; "), 300), Sources: plan.Sources}
+		Note: c.whyLines(item, plan, bc.Video, nw, target, finalPath, b, n) + or2(nameNote), Sources: plan.Sources}
 	if fi, e := os.Stat(finalPath); e == nil {
 		ch.SizeAfter = intPtr(fi.Size())
 	}
@@ -611,16 +632,7 @@ func (c *Ctx) notify(key string, item Item, cfg config.Map, target string, befor
 		lib = config.Str(cfg, "tdarr.library_id")
 	}
 	if config.Bool(cfg, "tdarr.enabled") && config.Str(cfg, "tdarr.url") != "" && lib != "" {
-		body, _ := json.Marshal(map[string]any{"data": map[string]any{"scanConfig": map[string]any{
-			"dbID": lib, "arrayOrPath": []string{filepath.Dir(item.Path)}, "mode": "scanFindNew"}}})
-		cl := &http.Client{Timeout: 30 * time.Second}
-		resp, err := cl.Post(strings.TrimRight(config.Str(cfg, "tdarr.url"), "/")+"/api/v2/scan-files", "application/json", bytes.NewReader(body))
-		if err != nil {
-			c.Warn(key, "Could not notify Tdarr: %v", err)
-		} else {
-			resp.Body.Close()
-			c.Log(key, "Asked Tdarr to scan the folder")
-		}
+		c.tdarrRequeue(key, cfg, lib, item.Path, newArrPath)
 	}
 	return after
 }
@@ -910,4 +922,246 @@ func (c *Ctx) onCancelled(key string) {
 			c.Worker.Submit("process", key)
 		}
 	}
+}
+
+// whyLines is the written explanation kept in the History for a modified file: where the video came from and at what
+// bit rate, why each audio track was kept, added or removed, and which custom formats made the score move.
+func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *media.Info, oldPath, newPath string, b, n *int) string {
+	var l []string
+	src := "your own file"
+	if plan.Base.ID != "existing" {
+		for _, s := range plan.Sources {
+			for _, g := range s.Gives {
+				if strings.HasPrefix(g, "video") {
+					src = s.Release
+				}
+			}
+		}
+	}
+	l = append(l, fmt.Sprintf("Video: %s -> %s, taken from %s", or(labVideo(before), "?"), or(labVideo(nw.Video), "?"), src))
+	if before != nil && nw.Video != nil && before.Kbps > 0 && nw.Video.Kbps > 0 && absf(float64(nw.Video.Kbps-before.Kbps)) > float64(before.Kbps)/10 {
+		l = append(l, fmt.Sprintf("The video bit rate changed from %d to %d kb/s: this is what changes the file size most", before.Kbps, nw.Video.Kbps))
+	}
+	if nw.Video != nil {
+		if fi, err := os.Stat(newPath); err == nil {
+			l = append(l, c.remuxShare(item, nw.Video.Res, float64(fi.Size())/GB))
+		}
+	}
+	l = append(l, plan.Explain...)
+	var dec []string
+	if it := c.DB.GetItem(item.Key); it != nil && it.Decision != "" {
+		_ = json.Unmarshal([]byte(it.Decision), &dec)
+	}
+	for _, d := range dec[:min(6, len(dec))] {
+		l = append(l, "Reasoning: "+d)
+	}
+	if b != nil && n != nil && *b != *n && c.Config() != nil {
+		old := strings.TrimSuffix(filepath.Base(oldPath), filepath.Ext(oldPath))
+		po, pn := c.Parse(item.App, old), c.Parse(item.App, strings.TrimSuffix(filepath.Base(newPath), filepath.Ext(newPath)))
+		if po != nil && pn != nil {
+			have := func(a []string) map[string]bool {
+				m := map[string]bool{}
+				for _, x := range a {
+					m[x] = true
+				}
+				return m
+			}
+			ho, hn := have(po.Formats), have(pn.Formats)
+			var lost, gained []string
+			for _, x := range po.Formats {
+				if !hn[x] {
+					lost = append(lost, x)
+				}
+			}
+			for _, x := range pn.Formats {
+				if !ho[x] {
+					gained = append(gained, x)
+				}
+			}
+			if len(lost)+len(gained) > 0 {
+				fs := map[string]int{}
+				if sum, err := c.ProfileSummary(item.App, item.ProfileID); err == nil && sum != nil {
+					fs, _ = c.Arr(item.App).ProfileFormatScores(item.ProfileID)
+				}
+				withPts := func(a []string) string {
+					var o []string
+					for _, x := range a {
+						o = append(o, fmt.Sprintf("%s (%+d)", x, fs[x]))
+					}
+					return or(strings.Join(o, ", "), "none")
+				}
+				l = append(l, fmt.Sprintf("Score %d -> %d (%+d). Lost: %s. Gained: %s. Radarr/Sonarr reads these from the file NAME (release group, audio and video tags): a format that depends on the original release group cannot be kept by a file made from several releases.", *b, *n, *n-*b, withPts(lost), withPts(gained)))
+			}
+		}
+	}
+	return short(strings.Join(l, "\n"), 2500)
+}
+
+var finalizing atomic.Int32
+
+// FinalizeRunning tells whether a file is being swapped right now (an update must wait for it).
+func (c *Ctx) FinalizeRunning() bool { return finalizing.Load() > 0 }
+
+// remuxShare tells how big the new file is next to the Remux versions of this title found by the searches (your rule:
+// never more than 50 % of the Remux).
+func (c *Ctx) remuxShare(item Item, res string, gb float64) string {
+	ref := 0.0
+	for _, row := range c.DB.ListReleases(item.Key) {
+		if releases.IsRemux(row.Title) && row.Size > 0 && releases.ParseTitle(row.Title, nil, "", nil).Video.Res == res {
+			ref = math.Max(ref, float64(row.Size)/GB)
+		}
+	}
+	if ref == 0 {
+		return fmt.Sprintf("File size %.1f GB. No %s Remux was seen in the searches, so the share of the Remux is unknown.", gb, res)
+	}
+	return fmt.Sprintf("File size %.1f GB = %.0f%% of the biggest %s Remux seen (%.1f GB). Your limit: %v%%.", gb, gb/ref*100, res, ref, c.remuxLimit())
+}
+
+func (c *Ctx) remuxLimit() float64 {
+	if v, ok := config.At(c.Config(), "preferences.video.remux_cap.percent").(float64); ok {
+		return v
+	}
+	return 50
+}
+
+var reGroup = regexp.MustCompile(`-([A-Za-z0-9]{2,15})$`)
+
+func splitGroup(name string) (stem, group string) {
+	if m := reGroup.FindStringSubmatchIndex(name); m != nil {
+		return name[:m[0]], name[m[2]:m[3]]
+	}
+	return name, ""
+}
+
+// bestName chooses, among honest file names for the new content, the one Radarr/Sonarr rate highest. Radarr/Sonarr read the
+// score from the NAME (release group, audio and video tags), so the same file can be worth very different scores. Only
+// true tags are used: the groups of the releases the file really comes from and the audio tracks it really holds.
+// It returns the name (without extension), its score, and a sentence for the History.
+func (c *Ctx) bestName(item Item, t0, oldBase string, tracks []media.AudioTrack, plan StoredPlan) (string, *int, string) {
+	if c.Config() == nil || config.At(c.Config(), "after.optimize_file_name") == false {
+		return t0, nil, ""
+	}
+	stem, grp := splitGroup(t0)
+	_, oldGrp := splitGroup(oldBase)
+	groups := []string{}
+	add := func(g string) {
+		for _, x := range groups {
+			if strings.EqualFold(x, g) {
+				return
+			}
+		}
+		if g != "" {
+			groups = append(groups, g)
+		}
+	}
+	add(grp)
+	add(oldGrp)
+	for _, s := range plan.Sources {
+		_, g := splitGroup(s.Release)
+		add(g)
+	}
+	var tt []titles.Track
+	for _, t := range tracks {
+		tt = append(tt, titles.Track{Cls: t.Cls, Channels: t.Channels, Bitrate: t.Bitrate})
+	}
+	allAudio := strings.Join(titles.AudioWords(tt, ".", 3), ".")
+	stems := []string{stem}
+	if allAudio != "" && !strings.Contains(stem, allAudio) {
+		stems = append(stems, stem+"."+allAudio)
+	}
+	// the mark of a file made by Audiograft: a custom format you create in Radarr/Sonarr can match it (release title
+	// 'AudioGraft') and give it the points that the merged audio is worth. Tried first, so it wins a tie.
+	if tag := or(config.Str(c.Config(), "after.name_tag"), "AudioGraft"); tag != "off" {
+		var marked []string
+		for _, st := range stems {
+			if !strings.Contains(st, tag) {
+				marked = append(marked, st+"."+tag)
+			}
+		}
+		stems = append(marked, stems...)
+	}
+	type cand struct {
+		name  string
+		score int
+	}
+	var best *cand
+	var first *cand
+	tried := 0
+	for _, st := range stems {
+		for _, g := range groups {
+			if tried >= 16 {
+				break
+			}
+			name := st
+			if g != "" {
+				name += "-" + g
+			}
+			tried++
+			var sc *int
+			if ms := c.markedScore(item, name); ms != nil {
+				sc = ms
+			} else if p := c.Parse(item.App, name); p != nil {
+				sc = p.Score
+			}
+			if sc == nil {
+				continue
+			}
+			cd := &cand{name, *sc}
+			if first == nil {
+				first = cd
+			}
+			if best == nil || cd.score > best.score {
+				best = cd
+			}
+		}
+	}
+	if best == nil {
+		return t0, nil, ""
+	}
+	sc := best.score
+	msg := fmt.Sprintf("File name chosen for the best %s score: %d (the planned name would give %d; %d honest names tried: release group and audio tags that the file really has)",
+		map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"}[item.App], best.score, first.score, tried)
+	return best.name, &sc, msg
+}
+
+func or2(s string) string {
+	if s == "" {
+		return ""
+	}
+	return "\n" + s
+}
+
+// tdarrRequeue makes Tdarr treat a modified file as a NEW file: its old records (under the old and the new name) are
+// removed from Tdarr's database, then the file is scanned again, so it goes through the whole queue once more.
+func (c *Ctx) tdarrRequeue(key string, cfg config.Map, lib, oldPath, newPath string) {
+	base := strings.TrimRight(config.Str(cfg, "tdarr.url"), "/")
+	cl := &http.Client{Timeout: 30 * time.Second}
+	post := func(path string, v any) error {
+		b, _ := json.Marshal(v)
+		resp, err := cl.Post(base+path, "application/json", bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("Tdarr answered HTTP %d", resp.StatusCode)
+		}
+		return nil
+	}
+	paths := []string{newPath}
+	if oldPath != "" && oldPath != newPath {
+		paths = append(paths, oldPath)
+	}
+	for _, p := range paths {
+		if err := post("/api/v2/cruddb", map[string]any{"data": map[string]any{"collection": "FileJSONDB", "mode": "removeOne", "docID": p}}); err != nil {
+			c.Warn(key, "Could not clear Tdarr's record of %s: %v", filepath.Base(p), err)
+		}
+	}
+	err := post("/api/v2/scan-files", map[string]any{"data": map[string]any{"scanConfig": map[string]any{
+		"dbID": lib, "arrayOrPath": []string{filepath.Dir(newPath)}, "mode": "scanFindNew"}}})
+	if err != nil {
+		c.Warn(key, "Could not notify Tdarr: %v", err)
+		return
+	}
+	c.Log(key, "Tdarr: the file is queued again, as a new file")
 }

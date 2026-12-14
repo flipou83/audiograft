@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/flipou83/audiograft/internal/inflight"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,8 +29,10 @@ type Client struct {
 
 // New builds a client. The address is whatever the user typed: "http://192.168.1.20:7878" or with a path prefix.
 func New(kind, baseURL, apiKey string) *Client {
+	h := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}}
+	inflight.Wrap(h, strings.ToUpper(kind[:1])+kind[1:])
 	return &Client{Kind: kind, Base: strings.TrimRight(strings.TrimSpace(baseURL), "/"), Key: apiKey,
-		Timeout: 60 * time.Second, HTTP: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}}}
+		Timeout: 60 * time.Second, HTTP: h}
 }
 
 // Req makes one API call and decodes the JSON answer into out (nil = ignore the body).

@@ -9,7 +9,7 @@
   let busy = $state({ radarr: false, sonarr: false });
 
   $effect(() => {
-    api('/api/settings').then((s) => (form = s)).catch((e) => (message = String(e)));
+    api('/api/settings').then((s) => { s.after ??= {}; form = s; }).catch((e) => (message = String(e)));
   });
 
   async function save() {
@@ -23,6 +23,11 @@
           avoid_penalized_video: form.search.avoid_penalized_video,
           penalty_block_at: Number(form.search.penalty_block_at),
           avoid_fake_4k: form.search.avoid_fake_4k,
+        },
+        after: {
+          name_tag: form.after.name_tag || 'AudioGraft',
+          tag_manage: form.after.tag_manage !== false,
+          tag_score: Number(form.after.tag_score ?? 1000),
         },
         scoring: { use_local: form.scoring.use_local, refresh_hours: Number(form.scoring.refresh_hours) },
       });
@@ -71,6 +76,14 @@
     <label class="field"><span>{t('Check for changes every N hours (0 = only when Audiograft starts)')}</span>
       <input type="number" min="0" bind:value={form.scoring.refresh_hours} /></label>
     <ScoringPanel />
+  </div>
+
+  <div class="card">
+    <h3>{t('Audiograft tag')}</h3>
+    <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
+    <label class="field"><span>{t('Tag in the file name (off = none)')}</span><input bind:value={form.after.name_tag} placeholder="AudioGraft" /></label>
+    <label class="field"><span>{t('Points given to the tag (a real, better release can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
+    <label class="check"><input type="checkbox" checked={form.after.tag_manage !== false} onchange={(e) => (form.after.tag_manage = e.currentTarget.checked)} /> {t('Let Audiograft create and maintain the custom format in Radarr/Sonarr')}</label>
   </div>
 
   <div class="card">

@@ -5,6 +5,7 @@ package clients
 
 import (
 	"context"
+	"github.com/flipou83/audiograft/internal/inflight"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -39,6 +40,7 @@ func shared(base string) *http.Client {
 	c := clients[base]
 	if c == nil {
 		c = &http.Client{Transport: newTransport()}
+		inflight.Wrap(c, base)
 		clients[base] = c
 	}
 	return c
@@ -47,7 +49,9 @@ func shared(base string) *http.Client {
 // withCookies is a client of its own that keeps cookies (qBittorrent's session).
 func withCookies() *http.Client {
 	jar, _ := cookiejar.New(nil)
-	return &http.Client{Transport: newTransport(), Jar: jar}
+	c := &http.Client{Transport: newTransport(), Jar: jar}
+	inflight.Wrap(c, "qBittorrent")
+	return c
 }
 
 // trunc cuts a string to n characters (not bytes), like Python's s[:n].

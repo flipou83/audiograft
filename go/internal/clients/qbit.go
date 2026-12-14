@@ -436,3 +436,9 @@ func (q *QBit) Pause(h string) error {
 	}
 	return last
 }
+
+// DefaultSavePath is the folder qBittorrent saves to by default.
+func (q *QBit) DefaultSavePath() (string, error) {
+	b, err := q.get("app/defaultSavePath", nil)
+	return strings.TrimSpace(string(b)), err
+}

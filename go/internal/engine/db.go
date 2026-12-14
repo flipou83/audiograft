@@ -548,6 +548,19 @@ func (d *DB) Changes(outcome, query string, limit, offset int) (int, []Change) {
 		total = int(r[0].Int(0))
 	}
 	args = append(args, limit, offset)
+	return total, d.changeRows(where, args)
+}
+
+// ChangesOf is every change made to one file, oldest first.
+func (d *DB) ChangesOf(key string) []Change {
+	rows := d.changeRows("item_key=?", []any{key, 100, 0})
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	return rows
+}
+
+func (d *DB) changeRows(where string, args []any) []Change {
 	var out []Change
 	for _, r := range d.q("SELECT id,item_key,title,app,ts,outcome,size_before,size_after,score_before,score_after,video_before,video_after,"+
 		"audio_before,audio_after,added,removed,sources,note FROM changes WHERE "+where+" ORDER BY ts DESC LIMIT ? OFFSET ?", args...) {
@@ -568,7 +581,7 @@ func (d *DB) Changes(outcome, query string, limit, offset int) (int, []Change) {
 		_ = json.Unmarshal([]byte(r.Str(16)), &c.Sources)
 		out = append(out, c)
 	}
-	return total, out
+	return out
 }
 
 // ChangeCounts is the number of History lines per outcome.

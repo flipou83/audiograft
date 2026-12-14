@@ -364,8 +364,13 @@ type Options struct {
 	MinScore  *int
 	NoLower   bool
 	SizeCaps  map[string]float64 // resolution -> reference (Remux) size in GB
-	Trace     *[]string
+	// NoRemux refuses an untouched Remux video from another release (the user wants a compressed video); the video of the
+	// current file is always allowed.
+	NoRemux bool
+	Trace   *[]string
 }
+
+var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
 
 type poolEntry struct {
 	v    string
@@ -736,6 +741,12 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				tracks[i] = *pr.T
 			}
 			est := EstSizeGB(V, final, current.Duration)
+			if o.NoRemux && V != current && remuxName.MatchString(strings.ReplaceAll(V.Title, "_", ".")) {
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = "is an untouched Remux video (you want a compressed one)"
+				}
+				continue
+			}
 			var capGB *float64
 			if ref, ok := o.SizeCaps[V.Video.Res]; ok {
 				c := ref * CapPercent(p.Video.RemuxCap, V.Video) / 100
