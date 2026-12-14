@@ -400,6 +400,7 @@ def align_and_plan(ctx, key, item, plan, cur, cur_src, cands, real, orig, cur_pa
         ctx.step(key, "Checking that the sound lines up", 0)
         res = sync.measure(src_path(base_id), bt.ordinal, src_path(d["source"]), dt.ordinal, base_mi.duration,
                            dmi.duration, max_shift=C["max_shift_s"], tol_ms=C["sync_tolerance_ms"],
+                           every_s=(C.get("sync_every_min") or 0) * 60,
                            progress=lambda p: ctx.step(key, "Checking that the sound lines up", p))
         title = _name(d["source"], cands)
         if not res["ok"]:

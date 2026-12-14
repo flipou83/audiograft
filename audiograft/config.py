@@ -79,6 +79,7 @@ DEFAULTS = {
                # arr = follow the Radarr/Sonarr delay profile; or usenet_first | torrent_first | usenet_only | torrent_only
                "protocol_priority": "arr"},
     "checks": {"duration_tolerance_s": 15, "sync_tolerance_ms": 60, "max_shift_s": 60,
+               "sync_every_min": 10,            # compare the sound every N minutes of the film (0 = the 8 fixed spots)
                "verify_video_hash": True},
     "after": {"require_score_not_lower": False,           # never swap in a file rated lower than the one it replaces
               "rename_to_match": True,                    # name the new file after what it really contains (see README)

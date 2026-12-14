@@ -15,6 +15,27 @@ KNOWN_RATIOS = [Fraction(1, 1), Fraction(1001, 1000), Fraction(1000, 1001), Frac
 FRACTIONS = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.9]
 
 
+MAX_POINTS = 30
+
+
+def check_times(base_dur, win, every_s=0.0):
+    """Start times (seconds) of the sound windows that are compared. every_s = 0: the 8 fixed spots (8 % ... 90 % of the film).
+    Otherwise one window every `every_s` seconds from the beginning (4 %) to the end (96 %), at most MAX_POINTS."""
+    if not every_s or every_s <= 0:
+        return [f * base_dur - win / 2 for f in FRACTIONS]
+    centers = [0.04 * base_dur]
+    c = every_s
+    while c < 0.96 * base_dur:
+        centers.append(c)
+        c += every_s
+    centers.append(0.96 * base_dur)
+    if len(centers) < len(FRACTIONS):                                # a short film: the 8 fixed spots give more points
+        return [f * base_dur - win / 2 for f in FRACTIONS]
+    if len(centers) > MAX_POINTS:                                    # a very long film: spread the points evenly
+        centers = [centers[round(i * (len(centers) - 1) / (MAX_POINTS - 1))] for i in range(MAX_POINTS)]
+    return [x - win / 2 for x in centers]
+
+
 def decode(path, ordinal, start, dur):
     """Mono 8 kHz float samples of one window of one audio track."""
     start = max(0.0, start)
@@ -61,24 +82,25 @@ def candidate_ratios(base_dur, donor_dur):
 
 
 def measure(base_path, base_ord, donor_path, donor_ord, base_dur, donor_dur, max_shift=60.0, win=40.0,
-            tol_ms=60.0, ratio=None, progress=None):
+            tol_ms=60.0, ratio=None, progress=None, every_s=0.0):
     """Returns a dict: ok, reason, delay_ms, scale (num, den) or None, points[], confidence."""
     cands = [ratio] if ratio is not None else candidate_ratios(base_dur, donor_dur)
     if not cands:
         return {"ok": False, "reason": f"durations too different ({base_dur:.0f}s vs {donor_dur:.0f}s): another cut?"}
     res = None
     for k in cands:
-        res = _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_shift, win, tol_ms, progress)
+        res = _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_shift, win, tol_ms, progress, every_s)
         if res["ok"]:
             return res
     return res
 
 
-def _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_shift, win, tol_ms, progress):
+def _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_shift, win, tol_ms, progress, every_s=0.0):
     slope = float(k) - 1.0
     points, prev = [], None
-    for i, frac in enumerate(FRACTIONS):
-        t = frac * base_dur - win / 2
+    times = check_times(base_dur, win, every_s)
+    cap = 6 if not every_s else MAX_POINTS
+    for i, t in enumerate(times):
         if t < 0 or t + win > base_dur:
             continue
         ref = decode(base_path, base_ord, t, win)
@@ -94,13 +116,13 @@ def _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_s
         sig = raw
         lag, conf = ncc_peak(ref, sig)
         if progress:
-            progress((i + 1) / len(FRACTIONS) * 100)
+            progress((i + 1) / len(times) * 100)
         if conf <= 0:
             continue
         donor_t = s0 + lag * kf / SR                 # time in donor where base time t is found
         points.append({"t": round(t, 1), "offset": donor_t - t, "conf": round(conf, 2)})
         prev = (t, donor_t)
-        if len(points) >= 6:
+        if len(points) >= cap:
             break
     if len(points) < 3:
         return {"ok": False, "reason": f"could not align the sound (only {len(points)} reliable points)",
@@ -120,9 +142,9 @@ def _measure_with(k, base_path, base_ord, donor_path, donor_ord, base_dur, max_s
             "confidence": round(float(np.mean([p["conf"] for p in points])), 2)}
 
 
-def check_aligned(path, base_ord, new_ord, dur, tol_ms=60.0, max_shift=3.0):
+def check_aligned(path, base_ord, new_ord, dur, tol_ms=60.0, max_shift=3.0, every_s=0.0):
     """After muxing: the added track must now sit at offset ~0 against the base's own track (same file)."""
-    r = measure(path, base_ord, path, new_ord, dur, dur, max_shift=max_shift, tol_ms=tol_ms, ratio=Fraction(1, 1))
+    r = measure(path, base_ord, path, new_ord, dur, dur, max_shift=max_shift, tol_ms=tol_ms, ratio=Fraction(1, 1), every_s=every_s)
     if not r["ok"]:
         return False, r["reason"]
     worst = max(abs(p["offset"]) for p in r["points"]) * 1000

@@ -200,7 +200,8 @@ def verify(ctx, key, plan, base_path, tmp, C, cfg):
             base_ref = keep.index(d["ref"][0]) if d["ref"][0] in keep else None
             for _ in d["tracks"]:
                 if base_ref is not None:
-                    ok, msg = sync.check_aligned(tmp, base_ref, j, new.duration, tol_ms=C["sync_tolerance_ms"])
+                    ok, msg = sync.check_aligned(tmp, base_ref, j, new.duration, tol_ms=C["sync_tolerance_ms"],
+                                                  every_s=(C.get("sync_every_min") or 0) * 60)
                     if not ok:
                         problems.append(msg)
                 j += 1

@@ -622,6 +622,7 @@ class AudioKinds(unittest.TestCase):
         self.assertIn("lossless", f("dts_x")); self.assertNotIn("lossless_spatial", f("truehd"))
         self.assertIn("lossy_spatial", f("ddp_atmos")); self.assertIn("lossy", f("ddp_atmos"))
         self.assertIn("lossy", f("ac3")); self.assertNotIn("lossy", f("truehd"))
+        self.assertIn("lossy", f("dtshd_ma")); self.assertIn("lossy", f("dts_x"))     # their DTS core is inside
 
     def test_wishes_follow_the_ticks(self):
         feats = {r["feature"] for r in prefs.wishes(self._p({"eng": ["lossy_spatial"]}))}
@@ -641,3 +642,24 @@ class AudioKinds(unittest.TestCase):
         a = config.Settings(p).get()["preferences"]["audio"]
         self.assertEqual(a["kinds"]["eng"], ["lossless_spatial", "lossless", "lossy_spatial"])
         self.assertEqual(a["requirements"], [])
+
+
+class SyncDensity(unittest.TestCase):
+    def test_default_is_eight_spots(self):
+        from audiograft import sync
+        self.assertEqual(len(sync.check_times(7200, 40, 0)), 8)
+
+    def test_one_window_every_ten_minutes(self):
+        from audiograft import sync
+        t = sync.check_times(7200, 40, 600)                       # a 2 h film
+        self.assertEqual(len(t), 13)                              # start, 10, 20 ... 110 min, end
+        self.assertLess(t[0], 400); self.assertGreater(t[-1], 6800)
+        self.assertEqual(t, sorted(t))
+
+    def test_a_short_film_keeps_the_eight_spots(self):
+        from audiograft import sync
+        self.assertEqual(len(sync.check_times(300, 40, 600)), 8)
+
+    def test_a_very_long_film_is_capped(self):
+        from audiograft import sync
+        self.assertLessEqual(len(sync.check_times(36000, 40, 60)), sync.MAX_POINTS)
