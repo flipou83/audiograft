@@ -31,7 +31,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Version (date and commit): the same one is in the image and in the update
+      - name: "Version: date and commit, the same one in the image and in the update"
         id: ver
         run: echo "v=$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
@@ -42,7 +42,7 @@ jobs:
           push: true
           build-args: VERSION=${{ steps.ver.outputs.v }}
           tags: ghcr.io/${{ github.repository_owner }}/audiograft:latest
-      # The same program, as a plain file per machine type: this is what the in-app "update" button downloads.
+      # The same program, as a plain file per machine type. This is what the in-app update button downloads.
       - name: Build the program files
         run: |
           for arch in amd64 arm64; do
