@@ -623,10 +623,12 @@ class AudioKinds(unittest.TestCase):
         self.assertIn("lossy_spatial", f("ddp_atmos")); self.assertIn("lossy", f("ddp_atmos"))
         self.assertIn("lossy", f("ac3")); self.assertNotIn("lossy", f("truehd"))
         self.assertIn("lossy", f("dtshd_ma")); self.assertIn("lossy", f("dts_x"))     # their DTS core is inside
+        self.assertIn("lossy_spatial", f("dtshd_ma"))                                 # ...so no fallback is wanted for them
+        self.assertNotIn("lossy", f("truehd")); self.assertNotIn("lossy_spatial", f("truehd_atmos"))
 
     def test_wishes_follow_the_ticks(self):
         feats = {r["feature"] for r in prefs.wishes(self._p({"eng": ["lossy_spatial"]}))}
-        self.assertEqual(feats, {"ddp_atmos"})
+        self.assertEqual(feats, {"lossy_spatial"})
         feats = {r["feature"] for r in prefs.wishes(self._p({"eng": ["lossless_spatial", "lossless"]}))}
         self.assertEqual(feats, {"truehd_atmos", "dts_x", "lossless", "dolby_lossless", "dts_lossless"})
 
@@ -663,3 +665,27 @@ class SyncDensity(unittest.TestCase):
     def test_a_very_long_film_is_capped(self):
         from audiograft import sync
         self.assertLessEqual(len(sync.check_times(36000, 40, 60)), sync.MAX_POINTS)
+
+
+class LossyFallback(unittest.TestCase):
+    """A Dolby lossless track gets a lossy fallback; a DTS-HD MA one does not need any."""
+    cur = None
+
+    def _plan(self, base_cls, lossy_cls=None):
+        from helpers_fb import src
+        cur = src("existing", "existing", {"codec": "hevc", "res": "2160p", "hdr": "hdr10"}, [("eng", base_cls, 8)])
+        cands = []
+        if lossy_cls:
+            cands.append(src("B", "release", {"codec": "hevc", "res": "2160p", "hdr": "hdr10"}, [("eng", lossy_cls, 6)]))
+        K = ["lossless_spatial", "lossless", "lossy_spatial", "lossy"]
+        p = copy.deepcopy(config.DEFAULTS["preferences"]); p["audio"].update(languages=["eng"], kinds={"eng": K}, requirements=[])
+        plan, _ = prefs.plan(p, "eng", cur, cands)
+        return plan
+
+    def test_truehd_gets_a_fallback(self):
+        plan = self._plan("truehd_atmos", "ddp_atmos")
+        self.assertIsNotNone(plan)
+        self.assertIn("ddp_atmos", [t["cls"] for t in plan["final_audio"]])
+
+    def test_dts_hd_ma_needs_none(self):
+        self.assertIsNone(self._plan("dtshd_ma", "ddp_atmos"))

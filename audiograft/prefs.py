@@ -20,11 +20,14 @@ MAX_LANGUAGES = 6
 # The four kinds of sound you tick for each language (spatial = Dolby Atmos or DTS:X, the sound with 3D position data).
 # Each kind turns into wishes; when Dolby AND DTS versions both exist, both are kept (a track that satisfies several
 # wishes is of course kept only once). "lossless" is also satisfied by a lossless spatial track (it is a superset).
+# The two lossy kinds are the FALLBACK for players that cannot read lossless: a DTS-HD MA / DTS:X track carries its DTS
+# core inside and counts as its own fallback; a Dolby lossless track (TrueHD / Atmos) does not, so a lossy track is
+# added for it (the best lossy one wins, so DD+ Atmos is preferred over plain DD+ / DD).
 KINDS = ("lossless_spatial", "lossless", "lossy_spatial", "lossy")
 DEFAULT_KINDS = ["lossless_spatial", "lossless", "lossy_spatial"]
 KIND_WISHES = {"lossless_spatial": ["truehd_atmos", "dts_x"],
                "lossless": ["lossless", "dolby_lossless", "dts_lossless"],
-               "lossy_spatial": ["ddp_atmos"],
+               "lossy_spatial": ["lossy_spatial"],
                "lossy": ["lossy"]}
 
 
@@ -44,7 +47,7 @@ def wishes(prefs):
             continue
         for k in (kinds.get(lg) if lg in kinds else DEFAULT_KINDS) or []:
             for f in KIND_WISHES.get(k, []):
-                out.append({"language": lg, "feature": f, "level": "nice" if k == "lossy" else "important"})
+                out.append({"language": lg, "feature": f, "level": "important"})
     seen = {(r["language"], r["feature"]) for r in out}
     return out + [r for r in a["requirements"] if (r["language"], r["feature"]) not in seen]
 
