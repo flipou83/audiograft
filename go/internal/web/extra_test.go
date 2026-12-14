@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
 )
 
 func TestOtherServicesAreTested(t *testing.T) {
@@ -37,5 +38,27 @@ func TestBrowseListsFolders(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/browse?path="+d, nil))
 	if !strings.Contains(rec.Body.String(), `"a"`) {
 		t.Fatal(rec.Body.String())
+	}
+}
+
+// Every route, with the engine plugged in, must register without a conflict (a duplicate makes the program panic at
+// start-up: the container would stop after one second).
+func TestHandlerWithEngineRegistersEveryRoute(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Open(dir + "/settings.json")
+	db, err := engine.OpenDB(dir + "/e.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Server{Cfg: cfg, Engine: engine.NewCtx(cfg, db, nil)}
+	s.Engine.Worker = engine.NewWorker(s.Engine, engine.Hooks{})
+	h := s.Handler()
+	for _, p := range []string{"/api/health", "/api/engine/logs", "/api/browse?path=/", "/api/tools", "/api/update-check"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if rec.Code == 0 {
+			t.Fatal(p)
+		}
 	}
 }

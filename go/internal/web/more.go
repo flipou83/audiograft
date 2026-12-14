@@ -299,15 +299,6 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return
 	}
 	e := s.Engine
-	mux.HandleFunc("GET /api/logs", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		after, _ := strconv.Atoi(q.Get("after"))
-		lim, _ := strconv.Atoi(q.Get("limit"))
-		if lim <= 0 {
-			lim = 400
-		}
-		writeJSON(w, 200, e.DB.Logs(q.Get("item"), after, lim))
-	})
 	mux.HandleFunc("GET /api/releases/{key}", func(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]any{}
 		for _, x := range e.DB.ListReleases(r.PathValue("key")) {
