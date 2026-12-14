@@ -10,16 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg mediainfo
-      - run: pip install -r requirements.txt scipy
-      - run: python -m unittest discover -s tests
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg gcc libsqlite3-dev
+      - name: Go tests
+        working-directory: go
+        run: go vet ./... && go test ./...
 
   image:
     needs: test
     runs-on: ubuntu-latest
-    permissions: { contents: read, packages: write }
+    permissions: { contents: write, packages: write }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -29,9 +31,29 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version (date and commit): the same one is in the image and in the update
+        id: ver
+        run: echo "v=$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.go
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: VERSION=${{ steps.ver.outputs.v }}
           tags: ghcr.io/${{ github.repository_owner }}/audiograft:latest
+      # The same program, as a plain file per machine type: this is what the in-app "update" button downloads.
+      - name: Build the program files
+        run: |
+          for arch in amd64 arm64; do
+            docker buildx build -f Dockerfile.go --target binary --platform linux/$arch \
+              --build-arg VERSION=${{ steps.ver.outputs.v }} --output type=local,dest=out-$arch .
+            cp out-$arch/audiograft audiograft-linux-$arch
+          done
+      - name: Publish the update (release "latest-build")
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build audiograft-linux-amd64 audiograft-linux-arm64 \
+            --title "${{ steps.ver.outputs.v }}" --notes "Program files used by the in-app update." --prerelease
