@@ -1,0 +1,285 @@
+package clients
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrSab is anything that went wrong talking to SABnzbd.
+var ErrSab = errors.New("SABnzbd")
+
+// SAB is a minimal SABnzbd API client (Usenet).
+type SAB struct {
+	Base, Key string
+	Timeout   time.Duration
+	Every     time.Duration // pause between two looks in FindByName (2 s; shortened by tests)
+}
+
+// NewSAB trims the address.
+func NewSAB(u, key string) *SAB {
+	return &SAB{Base: strings.TrimRight(u, "/"), Key: key, Timeout: 60 * time.Second, Every: 2 * time.Second}
+}
+
+func (s *SAB) get(params map[string]string) (map[string]any, error) {
+	q := url.Values{}
+	for k, v := range params {
+		q.Set(k, v)
+	}
+	q.Set("apikey", s.Key)
+	q.Set("output", "json")
+	c := *shared(s.Base)
+	c.Timeout = s.Timeout
+	resp, err := c.Get(s.Base + "/api?" + q.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSab, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("%w: %d %s", ErrSab, resp.StatusCode, http.StatusText(resp.StatusCode))
+	}
+	var j any
+	if err := json.Unmarshal(b, &j); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSab, err)
+	}
+	m, _ := j.(map[string]any)
+	if m == nil {
+		return map[string]any{}, nil
+	}
+	if e := m["error"]; truthy(e) {
+		return nil, fmt.Errorf("%w: %v", ErrSab, e)
+	}
+	return m, nil
+}
+
+func sub(m map[string]any, k string) map[string]any {
+	x, _ := m[k].(map[string]any)
+	if x == nil {
+		return map[string]any{}
+	}
+	return x
+}
+
+func slots(m map[string]any) []map[string]any {
+	var out []map[string]any
+	l, _ := m["slots"].([]any)
+	for _, s := range l {
+		if x, ok := s.(map[string]any); ok {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func str(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+// Version is SABnzbd's version string (connection test).
+func (s *SAB) Version() (string, error) {
+	j, err := s.get(map[string]string{"mode": "version"})
+	if err != nil {
+		return "", err
+	}
+	if v := str(j["version"]); v != "" {
+		return v, nil
+	}
+	return "?", nil
+}
+
+// AddURL gives SABnzbd an NZB link in Audiograft's own category and returns the job id.
+func (s *SAB) AddURL(link, category, name string) (string, error) {
+	j, err := s.get(map[string]string{"mode": "addurl", "name": link, "cat": category, "nzbname": trunc(name, 120)})
+	if err != nil {
+		return "", err
+	}
+	ids, _ := j["nzo_ids"].([]any)
+	if !truthy(j["status"]) || len(ids) == 0 {
+		return "", fmt.Errorf("%w refused the NZB", ErrSab)
+	}
+	return str(ids[0]), nil
+}
+
+// FindByName finds the NZB Prowlarr just sent: first in the queue, then in the history.
+func (s *SAB) FindByName(same func(string) bool, since float64, timeout time.Duration) (string, error) {
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		q, err := s.get(map[string]string{"mode": "queue"})
+		if err != nil {
+			return "", err
+		}
+		for _, sl := range slots(sub(q, "queue")) {
+			if same(str(sl["filename"])) {
+				return str(sl["nzo_id"]), nil
+			}
+		}
+		h, err := s.get(map[string]string{"mode": "history", "limit": "20"})
+		if err != nil {
+			return "", err
+		}
+		for _, sl := range slots(sub(h, "history")) {
+			if same(str(sl["name"])) && toFloat(sl["completed"]) >= since-15 {
+				return str(sl["nzo_id"]), nil
+			}
+		}
+		time.Sleep(s.Every)
+	}
+	return "", fmt.Errorf("%w: the NZB sent by Prowlarr did not show up in SABnzbd (is it the same SABnzbd?)", ErrSab)
+}
+
+// JobStatus is the state of one job.
+type JobStatus struct {
+	State    string  `json:"state"` // queued|downloading|post|completed|failed|gone
+	Progress float64 `json:"progress"`
+	Path     *string `json:"path"`
+	Msg      string  `json:"msg"`
+}
+
+// Status reads the state of a job.
+func (s *SAB) Status(nzo string) (JobStatus, error) {
+	q, err := s.get(map[string]string{"mode": "queue"})
+	if err != nil {
+		return JobStatus{}, err
+	}
+	for _, sl := range slots(sub(q, "queue")) {
+		if str(sl["nzo_id"]) == nzo {
+			st := strings.ToLower(str(sl["status"]))
+			state := "queued"
+			if st == "downloading" || st == "fetching" {
+				state = "downloading"
+			}
+			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st}, nil
+		}
+	}
+	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
+	if err != nil {
+		return JobStatus{}, err
+	}
+	for _, sl := range slots(sub(h, "history")) {
+		if str(sl["nzo_id"]) != nzo {
+			continue
+		}
+		st := strings.ToLower(str(sl["status"]))
+		switch st {
+		case "completed":
+			var p *string
+			if v, ok := sl["storage"].(string); ok {
+				p = &v
+			}
+			return JobStatus{State: "completed", Progress: 1, Path: p}, nil
+		case "failed":
+			msg := str(sl["fail_message"])
+			if msg == "" {
+				msg = "failed"
+			}
+			return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
+		}
+		return JobStatus{State: "post", Progress: 1, Msg: st}, nil
+	}
+	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
+}
+
+// Delete removes a job and its files, whether queued or finished. SABnzbd answers "ok" for an id it does not know, so
+// an error is raised only when SABnzbd could not be reached at all.
+func (s *SAB) Delete(nzo string) error {
+	var errs []error
+	for _, mode := range []string{"queue", "history"} {
+		if _, err := s.get(map[string]string{"mode": mode, "name": "delete", "value": nzo, "del_files": "1"}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == 2 {
+		return errs[0]
+	}
+	return nil
+}
+
+// Job is one job of Audiograft's own category.
+type Job struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Where string   `json:"where"`
+	Done  *float64 `json:"done"`
+	Path  *string  `json:"path"`
+}
+
+// Jobs lists every job of the category: still in the queue, or finished.
+func (s *SAB) Jobs(category string) ([]Job, error) {
+	var out []Job
+	q, err := s.get(map[string]string{"mode": "queue"})
+	if err != nil {
+		return nil, err
+	}
+	for _, sl := range slots(sub(q, "queue")) {
+		if str(sl["cat"]) == category {
+			out = append(out, Job{ID: str(sl["nzo_id"]), Name: str(sl["filename"]), Where: "queue"})
+		}
+	}
+	h, err := s.get(map[string]string{"mode": "history", "limit": "1000", "category": category})
+	if err != nil {
+		return nil, err
+	}
+	for _, sl := range slots(sub(h, "history")) {
+		if str(sl["category"]) == category {
+			j := Job{ID: str(sl["nzo_id"]), Name: str(sl["name"]), Where: "history"}
+			if d := toFloat(sl["completed"]); d != 0 {
+				j.Done = &d
+			}
+			if v, ok := sl["storage"].(string); ok {
+				j.Path = &v
+			}
+			out = append(out, j)
+		}
+	}
+	return out, nil
+}
+
+// Folders are SABnzbd's own download and finished folders as it sees them.
+func (s *SAB) Folders() (string, string, error) {
+	j, err := s.get(map[string]string{"mode": "get_config", "section": "misc"})
+	if err != nil {
+		return "", "", err
+	}
+	m := sub(sub(j, "config"), "misc")
+	return str(m["download_dir"]), str(m["complete_dir"]), nil
+}
+
+// FreeGB is the smallest free space (GB) of SABnzbd's folders, or nil.
+func (s *SAB) FreeGB() (*float64, error) {
+	j, err := s.get(map[string]string{"mode": "queue"})
+	if err != nil {
+		return nil, err
+	}
+	q := sub(j, "queue")
+	var best *float64
+	for _, k := range []string{"diskspace1", "diskspace2"} {
+		var f float64
+		switch x := q[k].(type) {
+		case float64:
+			f = x
+		case string:
+			v, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+			if err != nil {
+				continue
+			}
+			f = v
+		default:
+			continue
+		}
+		if best == nil || f < *best {
+			v := f
+			best = &v
+		}
+	}
+	return best, nil
+}

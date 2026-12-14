@@ -1,0 +1,239 @@
+// Package mux builds the final file with MKVToolNix. Streams are copied bit for bit: nothing is decoded or
+// re-encoded, so Dolby Vision, HDR10+, Atmos and DTS:X data stay exactly as they were. Port of audiograft/mux.py;
+// the command lines are compared with the Python ones (golden_test.go).
+package mux
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/flipou83/audiograft/internal/media"
+)
+
+// ErrMux means mkvmerge failed.
+var ErrMux = errors.New("mkvmerge")
+
+func trunc(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func trackIDs(path, kind string) ([]int, error) {
+	cmd := exec.Command(media.Exe("mkvmerge"), "-J", path)
+	var out, errb strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 2 {
+		return nil, fmt.Errorf("%w cannot read %s: %s%s", ErrMux, path, trunc(out.String(), 200), trunc(errb.String(), 200))
+	} else if err != nil && !ok {
+		return nil, fmt.Errorf("%w: %v", ErrMux, err)
+	}
+	var j struct {
+		Tracks []struct {
+			ID   int    `json:"id"`
+			Type string `json:"type"`
+		} `json:"tracks"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &j); err != nil {
+		return nil, fmt.Errorf("%w: unreadable answer for %s: %v", ErrMux, path, err)
+	}
+	var ids []int
+	for _, t := range j.Tracks {
+		if t.Type == kind {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, nil
+}
+
+// AudioIDs are the mkvmerge track ids of the audio tracks, in file order.
+func AudioIDs(path string) ([]int, error) { return trackIDs(path, "audio") }
+
+// VideoIDs are the track ids of the video streams of a file.
+func VideoIDs(path string) ([]int, error) { return trackIDs(path, "video") }
+
+// Donor is a file that lends audio tracks.
+type Donor struct {
+	Path    string
+	IDs     []int
+	DelayMs []float64
+	Scale   *[2]int // n/d speed correction, nil = none
+	Lang    []string
+	Name    []string
+}
+
+// Spec describes the final file.
+type Spec struct {
+	Out       string
+	Base      string
+	BaseKeep  []int // audio ordinals of the base to keep
+	KeepAll   bool  // true = keep all of them (BaseKeep ignored)
+	Donors    []Donor
+	Order     [][2]int // (file index, track id) of the audio tracks, best first; empty = untouched
+	BaseNames map[int]string
+}
+
+// BuildCommand is the mkvmerge command line for a Spec.
+func BuildCommand(s Spec) ([]string, error) {
+	cmd := []string{media.Exe("mkvmerge"), "--gui-mode", "-o", s.Out}
+	if !s.KeepAll {
+		ids, err := AudioIDs(s.Base)
+		if err != nil {
+			return nil, err
+		}
+		var parts []string
+		for _, o := range s.BaseKeep {
+			if o < 0 || o >= len(ids) {
+				return nil, fmt.Errorf("%w: the base file has no audio track number %d", ErrMux, o)
+			}
+			parts = append(parts, strconv.Itoa(ids[o]))
+		}
+		cmd = append(cmd, "--audio-tracks", strings.Join(parts, ","))
+	}
+	if len(s.BaseNames) > 0 {
+		bids, err := AudioIDs(s.Base)
+		if err != nil {
+			return nil, err
+		}
+		var ords []int
+		for o := range s.BaseNames {
+			ords = append(ords, o)
+		}
+		sort.Ints(ords)
+		for _, o := range ords {
+			nm := s.BaseNames[o]
+			if nm == "" || o >= len(bids) {
+				continue
+			}
+			if !s.KeepAll {
+				in := false
+				for _, k := range s.BaseKeep {
+					if k == o {
+						in = true
+					}
+				}
+				if !in {
+					continue
+				}
+			}
+			cmd = append(cmd, "--track-name", fmt.Sprintf("%d:%s", bids[o], nm))
+		}
+	}
+	cmd = append(cmd, s.Base)
+	for _, d := range s.Donors {
+		cmd = append(cmd, "--no-video", "--no-subtitles", "--no-buttons", "--no-attachments", "--no-chapters",
+			"--no-global-tags", "--no-track-tags", "--audio-tracks", joinInts(d.IDs))
+		for i, tid := range d.IDs {
+			sync := fmt.Sprintf("%d:%d", tid, int(math.RoundToEven(d.DelayMs[i]))) // Python's round()
+			if d.Scale != nil {
+				sync += fmt.Sprintf(",%d/%d", d.Scale[0], d.Scale[1])
+			}
+			cmd = append(cmd, "--sync", sync, "--default-track-flag", fmt.Sprintf("%d:0", tid))
+			if len(d.Lang) > 0 && d.Lang[i] != "" && d.Lang[i] != "und" {
+				cmd = append(cmd, "--language", fmt.Sprintf("%d:%s", tid, d.Lang[i]))
+			}
+			if len(d.Name) > 0 && d.Name[i] != "" {
+				cmd = append(cmd, "--track-name", fmt.Sprintf("%d:%s", tid, d.Name[i]))
+			}
+		}
+		cmd = append(cmd, d.Path)
+	}
+	if len(s.Order) > 0 {
+		vids, err := VideoIDs(s.Base)
+		if err != nil {
+			return nil, err
+		}
+		var parts []string
+		for _, v := range vids {
+			parts = append(parts, fmt.Sprintf("0:%d", v))
+		}
+		for _, o := range s.Order {
+			parts = append(parts, fmt.Sprintf("%d:%d", o[0], o[1]))
+		}
+		cmd = append(cmd, "--track-order", strings.Join(parts, ","))
+		if first := s.Order[0]; first[0] == 0 {
+			at := -1
+			for i, a := range cmd {
+				if a == s.Base {
+					at = i
+					break
+				}
+			}
+			ins := []string{"--default-track-flag", fmt.Sprintf("%d:1", first[1])}
+			cmd = append(cmd[:at], append(ins, cmd[at:]...)...)
+		}
+	}
+	return cmd, nil
+}
+
+func joinInts(l []int) string {
+	p := make([]string, len(l))
+	for i, v := range l {
+		p[i] = strconv.Itoa(v)
+	}
+	return strings.Join(p, ",")
+}
+
+var progressRx = regexp.MustCompile(`^#GUI#progress (\d+)%`)
+
+// Run runs mkvmerge and reports its progress. Exit code 2 (error) gives an error with the last lines; 1 (warnings) is
+// returned with the warning lines.
+func Run(cmd []string, progress func(int)) (int, []string, error) {
+	c := exec.Command(cmd[0], cmd[1:]...)
+	r, w, err := os.Pipe()
+	if err != nil {
+		return 0, nil, err
+	}
+	c.Stdout, c.Stderr = w, w // both streams in one pipe, like Python's stderr=STDOUT
+	if err := c.Start(); err != nil {
+		r.Close()
+		w.Close()
+		return 0, nil, fmt.Errorf("%w: %v", ErrMux, err)
+	}
+	w.Close()
+	var tail []string
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		if m := progressRx.FindStringSubmatch(line); m != nil && progress != nil {
+			n, _ := strconv.Atoi(m[1])
+			progress(n)
+		} else if t := strings.TrimSpace(line); t != "" {
+			tail = append(tail, t)
+			if len(tail) > 8 {
+				tail = tail[len(tail)-8:]
+			}
+		}
+	}
+	r.Close()
+	code := 0
+	if err := c.Wait(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			return 0, nil, err
+		}
+	}
+	if code == 2 {
+		return code, nil, fmt.Errorf("%w failed: %s", ErrMux, strings.Join(tail, " | "))
+	}
+	var warns []string
+	for _, l := range tail {
+		if strings.Contains(strings.ToLower(l), "warning") {
+			warns = append(warns, l)
+		}
+	}
+	return code, warns, nil
+}

@@ -1,0 +1,375 @@
+//go:build cgo
+
+package engine
+
+import (
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/clients"
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/scoring"
+)
+
+// Stage is one step shown on the card of a file: state run | done | fail | skip, with a timer.
+type Stage struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	State  string   `json:"state"`
+	Detail string   `json:"detail"`
+	Start  float64  `json:"start"`
+	End    *float64 `json:"end"`
+	Pct    *float64 `json:"pct"`
+}
+
+// StoryLine is one line of the story shown on a file ("trying version 2", "did not work, next one"...).
+type StoryLine struct {
+	K string  `json:"k"`
+	A []any   `json:"a"`
+	T float64 `json:"t"`
+}
+
+// DlItem is one release the current plan needs, with its download progress.
+type DlItem struct {
+	GUID  string           `json:"guid"`
+	Title string           `json:"title"`
+	GB    float64          `json:"gb"`
+	Proto string           `json:"proto"`
+	Gives []map[string]any `json:"gives"`
+	State string           `json:"state"` // done | run | wait
+	Pct   float64          `json:"pct"`
+	Step  string           `json:"step,omitempty"`
+	Phase string           `json:"phase,omitempty"`
+	Since float64          `json:"since,omitempty"`
+	ETA   *int             `json:"eta,omitempty"`
+	Speed *float64         `json:"speed,omitempty"`
+}
+
+// DlOverview is what the page shows of the downloads a plan needs ("version 2 of 3").
+type DlOverview struct {
+	Items []*DlItem `json:"items"`
+	Total int       `json:"total"`
+	Done  int       `json:"done"`
+	GB    float64   `json:"gb"`
+}
+
+// Preflight is the result of the start-up checks.
+type Preflight struct {
+	State    string         `json:"state"` // pending | queued | running | ok | failed
+	Checks   []PreflightRow `json:"checks"`
+	Finished float64        `json:"finished"`
+}
+
+// PreflightRow is one check.
+type PreflightRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// Ctx is everything a step of the pipeline needs: settings, database, clients, caches. One for the whole program.
+type Ctx struct {
+	Cfg     *config.Settings
+	DB      *DB
+	Scoring *scoring.Store
+
+	mu         sync.Mutex
+	parsed     *BoundedMap[string, *arr.ParseResult]
+	profiles   map[string]profHit
+	RelCache   *BoundedMap[string, []Rel]
+	seasonC    *BoundedMap[string, seasonHit]
+	seasonLock map[string]*sync.Mutex
+	stages     map[string][]*Stage
+	story      *BoundedMap[string, []StoryLine]
+	dlplan     map[string]*DlOverview
+	cancelled  map[string]bool
+	restart    map[string]bool
+	backups    map[string]string
+
+	Preflight Preflight
+	Worker    *Worker
+	Resume    any
+	Sleep     func(time.Duration) // tests replace it so waits are instant
+	Syncer    *Syncer             // tests replace the decoder
+}
+
+type profHit struct {
+	t float64
+	p *arr.ProfileSummary
+}
+
+type seasonHit struct {
+	t float64
+	r []Rel
+}
+
+// NewCtx builds the context.
+func NewCtx(cfg *config.Settings, db *DB, sc *scoring.Store) *Ctx {
+	c := &Ctx{Cfg: cfg, DB: db, Scoring: sc, profiles: map[string]profHit{}, seasonLock: map[string]*sync.Mutex{},
+		stages: map[string][]*Stage{}, dlplan: map[string]*DlOverview{}, cancelled: map[string]bool{},
+		restart: map[string]bool{}, backups: map[string]string{}, Sleep: time.Sleep}
+	c.parsed = NewBounded[string, *arr.ParseResult](20000)
+	c.RelCache = NewBounded[string, []Rel](6)
+	c.seasonC = NewBounded[string, seasonHit](8)
+	c.story = NewBounded[string, []StoryLine](400)
+	c.Preflight = Preflight{State: "pending"}
+	return c
+}
+
+// Config is a fresh copy of the settings.
+func (c *Ctx) Config() config.Map { return c.Cfg.Get() }
+
+// Arr builds a Radarr or Sonarr client from the settings.
+func (c *Ctx) Arr(kind string) *arr.Client {
+	cfg := c.Config()
+	return arr.New(kind, config.Str(cfg, kind+".url"), config.Str(cfg, kind+".api_key"))
+}
+
+// Prowlarr builds a Prowlarr client.
+func (c *Ctx) Prowlarr() *clients.Prowlarr {
+	cfg := c.Config()
+	return clients.NewProwlarr(config.Str(cfg, "prowlarr.url"), config.Str(cfg, "prowlarr.api_key"))
+}
+
+// Parse is how Radarr/Sonarr read a release name (cached; nil when they could not say).
+func (c *Ctx) Parse(app, title string) *arr.ParseResult {
+	k := app + "\x00" + title
+	if v, ok := c.parsed.Get(k); ok {
+		return v
+	}
+	p, err := c.Arr(app).Parse(title)
+	if err != nil {
+		p = nil
+	}
+	c.parsed.Set(k, p)
+	return p
+}
+
+// ProfileSummary is the quality-profile summary from Radarr/Sonarr, cached for 10 minutes.
+func (c *Ctx) ProfileSummary(app string, pid int) (*arr.ProfileSummary, error) {
+	k := fmt.Sprintf("%s:%d", app, pid)
+	c.mu.Lock()
+	h, ok := c.profiles[k]
+	c.mu.Unlock()
+	if ok && Now()-h.t < 600 {
+		return h.p, nil
+	}
+	s, err := c.Arr(app).ProfileSummary(pid)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.profiles[k] = profHit{Now(), s}
+	c.mu.Unlock()
+	return s, nil
+}
+
+// Log writes a message for an item (key "" = general).
+func (c *Ctx) Log(key, msg string, level ...string) {
+	lv := "info"
+	if len(level) > 0 {
+		lv = level[0]
+	}
+	c.DB.Log(key, lv, msg)
+}
+
+// Logf is Log with a format.
+func (c *Ctx) Logf(key, format string, a ...any) { c.Log(key, fmt.Sprintf(format, a...)) }
+
+// Warn and Err write a warning or an error.
+func (c *Ctx) Warn(key, format string, a ...any) { c.Log(key, fmt.Sprintf(format, a...), "warning") }
+func (c *Ctx) Err(key, format string, a ...any)  { c.Log(key, fmt.Sprintf(format, a...), "error") }
+
+// Stage shows a step on the card: state run | done | fail | skip. pct < 0 = unchanged. Timers are kept per step.
+func (c *Ctx) Stage(key, sid, name, state, detail string, pct float64) {
+	c.mu.Lock()
+	var st *Stage
+	for _, x := range c.stages[key] {
+		if x.ID == sid {
+			st = x
+		}
+	}
+	if st == nil {
+		n := name
+		if n == "" {
+			n = sid
+		}
+		st = &Stage{ID: sid, Name: n, State: "run", Start: Now()}
+		c.stages[key] = append(c.stages[key], st)
+	}
+	if name != "" {
+		st.Name = name
+	}
+	st.State = state
+	if detail != "" {
+		st.Detail = detail
+	}
+	step := st.Name
+	if st.Detail != "" {
+		step = st.Name + ": " + st.Detail
+	}
+	p := 0.0
+	if st.Pct != nil {
+		p = *st.Pct
+	}
+	if pct >= 0 {
+		v := pct
+		st.Pct = &v
+	}
+	if state != "run" && st.End == nil {
+		t := Now()
+		st.End = &t
+	}
+	c.mu.Unlock()
+	c.DB.UpdateItem(key, F{"step": step, "progress": p})
+}
+
+// Stages returns a copy of the steps of one item.
+func (c *Ctx) Stages(key string) []Stage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]Stage, 0, len(c.stages[key]))
+	for _, s := range c.stages[key] {
+		out = append(out, *s)
+	}
+	return out
+}
+
+// ResetStages forgets the steps and the story of an item (a new search begins).
+func (c *Ctx) ResetStages(key string) {
+	c.mu.Lock()
+	c.stages[key] = nil
+	c.mu.Unlock()
+	c.story.Set(key, nil)
+}
+
+// Tell adds one line to the story shown on the file. Kept short (40 lines).
+func (c *Ctx) Tell(key, kind string, args ...any) {
+	l, _ := c.story.Get(key)
+	a := make([]any, len(args))
+	for i, x := range args {
+		switch v := x.(type) {
+		case int, int64, float64:
+			a[i] = v
+		default:
+			a[i] = short(fmt.Sprint(x), 140)
+		}
+	}
+	l = append(l, StoryLine{K: kind, A: a, T: float64(int64(Now() + 0.5))})
+	if len(l) > 40 {
+		l = l[len(l)-40:]
+	}
+	c.story.Set(key, l)
+}
+
+// Story returns the story of one item.
+func (c *Ctx) Story(key string) []StoryLine { l, _ := c.story.Get(key); return l }
+
+// Step tells the page what an item is doing now (0-100). It is also where a "Cancel" takes effect (it panics with
+// Cancelled, recovered by RunGuarded).
+func (c *Ctx) Step(key, step string, pct float64) {
+	if c.IsCancelled(key) {
+		panic(Cancelled{})
+	}
+	c.DB.UpdateItem(key, F{"step": step, "progress": pct})
+}
+
+// Cancel asks a file's work to stop at its next step.
+func (c *Ctx) Cancel(key string, restart bool) {
+	c.mu.Lock()
+	c.cancelled[key] = true
+	if restart {
+		c.restart[key] = true
+	}
+	c.mu.Unlock()
+}
+
+// IsCancelled says whether a Cancel is pending for a file.
+func (c *Ctx) IsCancelled(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cancelled[key]
+}
+
+func (c *Ctx) clearCancel(key string) (wasRestart bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.cancelled, key)
+	wasRestart = c.restart[key]
+	delete(c.restart, key)
+	return
+}
+
+// DlPlan returns the download overview of a file (nil when none).
+func (c *Ctx) DlPlan(key string) *DlOverview {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.dlplan[key]
+}
+
+func (c *Ctx) setDlPlan(key string, o *DlOverview) {
+	c.mu.Lock()
+	if o == nil {
+		delete(c.dlplan, key)
+	} else {
+		c.dlplan[key] = o
+	}
+	c.mu.Unlock()
+}
+
+// LocalPath translates a Radarr/Sonarr path into the path Audiograft sees (folder translation setting).
+func LocalPath(cfg config.Map, p, kind string) string {
+	maps, _ := config.At(cfg, "path_maps."+kind).([]any)
+	return config.MapPath(p, maps)
+}
+
+// Local translates an item's path.
+func (c *Ctx) Local(p string) string { return LocalPath(c.Config(), p, "arr") }
+
+// Cleanup removes downloads from the clients (and their files). Failures are retried by the janitor.
+func (c *Ctx) Cleanup(handles []Handle) {
+	c.DeleteDownloads(handles, "files of this item no longer needed")
+}
+
+// ArrItem converts an engine item into the Radarr/Sonarr item the clients use.
+func (it Item) Arr() arr.Item {
+	a := arr.Item{Key: it.Key, App: it.App, ArrID: it.ArrID, SearchID: it.SearchID, Title: it.Title, Path: it.Path, Size: it.Size,
+		SeriesID: it.SeriesID, OrigLang: it.OrigLang, ProfileID: it.ProfileID, ArrScore: it.ArrScore}
+	if it.Season != nil {
+		a.Season = *it.Season
+	}
+	if it.Episode != nil {
+		a.Episode = *it.Episode
+	}
+	return a
+}
+
+// JobView is what the page shows on a file that is being worked on (its chips use it).
+type JobView struct {
+	Step      string      `json:"step"`
+	Progress  float64     `json:"progress"`
+	Status    string      `json:"status"`
+	Note      string      `json:"note"`
+	Stages    []Stage     `json:"stages"`
+	Story     []StoryLine `json:"story"`
+	Downloads *DlOverview `json:"downloads"`
+	Attempts  int         `json:"attempts"`
+}
+
+// JobOf describes the work on one file.
+func (c *Ctx) JobOf(it Item) JobView {
+	return JobView{Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
+		Downloads: c.DlPlan(it.Key), Attempts: len(c.DB.Attempts(it.Key))}
+}
+
+// Jobs are the files being worked on right now (queued, running, waiting for approval), by key.
+func (c *Ctx) Jobs() map[string]JobView {
+	out := map[string]JobView{}
+	for _, it := range c.DB.ItemsWithStatus("queued", "running", "awaiting_approval") {
+		out[it.Key] = c.JobOf(it)
+	}
+	return out
+}

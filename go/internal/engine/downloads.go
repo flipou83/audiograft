@@ -1,0 +1,639 @@
+//go:build cgo
+
+package engine
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/clients"
+	"github.com/flipou83/audiograft/internal/config"
+)
+
+// What WaitDone tells the page while it waits. PhaseOf turns them into 'queued' / 'download' / 'post'.
+const (
+	StepQueued  = "Queued in SABnzbd"
+	StepUsenet  = "Downloading (Usenet)"
+	StepPost    = "Unpacking / repairing"
+	StepTorrent = "Downloading (torrent)"
+)
+
+// PhaseOf is 'queued' (not started), 'post' (unpacking: no exact ETA) or 'download' (bytes are arriving).
+func PhaseOf(text string) string {
+	switch text {
+	case StepPost:
+		return "post"
+	case StepQueued:
+		return "queued"
+	}
+	return "download"
+}
+
+// VideoExt are the file types taken for the movie inside a download.
+var VideoExt = []string{".mkv", ".mp4", ".m4v", ".m2ts", ".ts"}
+
+func isVideo(name string) bool {
+	n := strings.ToLower(name)
+	for _, e := range VideoExt {
+		if strings.HasSuffix(n, e) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Ctx) sleep(d time.Duration) {
+	if c.Sleep != nil {
+		c.Sleep(d)
+		return
+	}
+	time.Sleep(d)
+}
+
+func (c *Ctx) qbit() *clients.QBit {
+	cfg := c.Config()
+	return clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
+}
+
+func (c *Ctx) sab() *clients.SAB {
+	cfg := c.Config()
+	return clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
+}
+
+// DownloadLocal translates a download client's path into the path Audiograft sees.
+func (c *Ctx) DownloadLocal(p string) string { return LocalPath(c.Config(), p, "download") }
+
+func (c *Ctx) note(h Handle, item *Item, title string, r Rel, guid string) {
+	if guid == "" {
+		guid = r.GUID
+	}
+	key := ""
+	if item != nil {
+		key = item.Key
+	}
+	c.DB.DlAdd(h.Client, h.ID, key, title, float64(r.Size)/GB, guid)
+}
+
+func (c *Ctx) noteRoot(h Handle, path string) {
+	if path != "" {
+		c.DB.DlRoot(h.Client, h.ID, path)
+	}
+}
+
+// FreeGB is the free space on the drive of the client that will receive this protocol (nil when unknown).
+func (c *Ctx) FreeGB(protocol string) *float64 {
+	if protocol == "usenet" {
+		v, err := c.sab().FreeGB()
+		if err != nil {
+			return nil
+		}
+		return v
+	}
+	return c.qbit().FreeGB()
+}
+
+// EnsureSpace does not start a download that would fill the disk: it frees what can be freed and waits for the rest.
+func (c *Ctx) EnsureSpace(r Rel, evict, sweep func(), say func(string), timeout time.Duration) error {
+	return c.ensureSpace(r, evict, sweep, say, timeout, 20)
+}
+
+func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout time.Duration, reserve float64) error {
+	need := float64(r.Size)/GB + reserve
+	t0, evicted := time.Now(), false
+	for {
+		f := c.FreeGB(r.Protocol)
+		if f == nil || *f >= need {
+			return nil
+		}
+		if !evicted && evict != nil {
+			evicted = true
+			evict()
+		}
+		if sweep != nil {
+			sweep()
+		}
+		if say != nil {
+			say(fmt.Sprintf("Waiting for disk space on the download drive (%.0f GB free, %.0f GB needed)", *f, need))
+		}
+		if time.Since(t0) > timeout {
+			return &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", *f, need)}}
+		}
+		c.sleep(30 * time.Second)
+	}
+}
+
+// UsableProtocols says which protocols may be used, best first. 'arr' mode copies the preference set in Radarr/Sonarr
+// (Settings > Profiles > Delay Profiles, including tag-specific profiles).
+func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
+	have := map[string]bool{
+		"usenet":  config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != "",
+		"torrent": config.Str(cfg, "qbittorrent.url") != "",
+	}
+	var order []string
+	switch config.Str(cfg, "search.protocol_priority") {
+	case "usenet_first":
+		order = []string{"usenet", "torrent"}
+	case "torrent_first":
+		order = []string{"torrent", "usenet"}
+	case "usenet_only":
+		order = []string{"usenet"}
+	case "torrent_only":
+		order = []string{"torrent"}
+	default:
+		pref, allowed := a.ProtocolPolicy(item.Arr())
+		other := "usenet"
+		if pref == "usenet" {
+			other = "torrent"
+		}
+		for _, p := range []string{pref, other} {
+			if allowed[p] {
+				order = append(order, p)
+			}
+		}
+	}
+	var out []string
+	for _, p := range order {
+		if have[p] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// PickFile chooses the real movie/episode among a download's files: the biggest video, not a sample; for a season
+// pack, the episode asked for.
+func PickFile(files []clients.File, item Item) (clients.File, error) {
+	var vids []clients.File
+	for _, f := range files {
+		if isVideo(f.Name) && !strings.Contains(strings.ToLower(f.Name), "sample") {
+			vids = append(vids, f)
+		}
+	}
+	if len(vids) == 0 {
+		ext := map[string]bool{}
+		for _, f := range files {
+			e := strings.ToLower(filepath.Ext(f.Name))
+			if e == "" {
+				e = "(none)"
+			}
+			ext[e] = true
+		}
+		var l []string
+		for e := range ext {
+			l = append(l, e)
+		}
+		sort.Strings(l)
+		if len(l) > 8 {
+			l = l[:8]
+		}
+		seen := strings.Join(l, ", ")
+		if seen == "" {
+			seen = "nothing"
+		}
+		return clients.File{}, dlErr("no video file in the download (files seen: %d; types: %s)", len(files), seen)
+	}
+	biggest := func(l []clients.File) clients.File {
+		b := l[0]
+		for _, f := range l[1:] {
+			if f.Size > b.Size {
+				b = f
+			}
+		}
+		return b
+	}
+	if item.App == "sonarr" && item.Season != nil && item.Episode != nil {
+		var m []clients.File
+		for _, f := range vids {
+			if episodeIn(filepath.Base(f.Name), *item.Season, *item.Episode) {
+				m = append(m, f)
+			}
+		}
+		if len(m) > 0 {
+			return biggest(m), nil
+		}
+		if len(vids) == 1 {
+			return vids[0], nil
+		}
+		return clients.File{}, dlErr("episode not found inside the season pack")
+	}
+	return biggest(vids), nil
+}
+
+func isDigitAt(s string, i int) bool { return i >= 0 && i < len(s) && s[i] >= '0' && s[i] <= '9' }
+
+// episodeIn is Python's re.search(r"s0*S[ ._-]?e0*E(?!\d)|(?<!\d)SxE0*(?!\d)", name, I): the look-around is checked by hand.
+func episodeIn(name string, s, e int) bool {
+	a := regexp.MustCompile(`(?i)s0*` + strconv.Itoa(s) + `[ ._-]?e0*` + strconv.Itoa(e))
+	b := regexp.MustCompile(`(?i)` + strconv.Itoa(s) + `x0*` + strconv.Itoa(e))
+	for i := range name {
+		if m := a.FindStringIndex(name[i:]); m != nil && m[0] == 0 && !isDigitAt(name, i+m[1]) {
+			return true
+		}
+		if m := b.FindStringIndex(name[i:]); m != nil && m[0] == 0 && !isDigitAt(name, i-1) && !isDigitAt(name, i+m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Ctx) qbitPath(q *clients.QBit, h, fname string) string {
+	t, _ := q.One(h)
+	save := ""
+	if t != nil {
+		save = t.SavePath
+	}
+	p := filepath.Join(c.DownloadLocal(save), fname)
+	for _, cand := range []string{p, p + ".!qB"} {
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
+	}
+	return p
+}
+
+func (c *Ctx) grabViaProwlarr(cfg config.Map) bool {
+	mode := config.Str(cfg, "search.grab_via")
+	if mode == "" {
+		mode = "auto"
+	}
+	have := config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != ""
+	return have && (mode == "auto" || mode == "prowlarr")
+}
+
+func (c *Ctx) startViaProwlarr(raw Rel, item Item, title string) (Handle, error) {
+	t0 := Now()
+	if err := c.Prowlarr().Grab(clients.Release{GUID: raw.GUID, IndexerID: raw.IndexerID}); err != nil {
+		return Handle{}, err
+	}
+	same := func(n string) bool { return clients.SameName(n, title) }
+	if raw.Protocol == "usenet" {
+		id, err := c.sab().FindByName(same, t0, 120*time.Second)
+		return Handle{Client: "sab", ID: id}, err
+	}
+	q := c.qbit()
+	h, err := q.FindByName(same, t0, 120*time.Second)
+	if err != nil {
+		return Handle{}, err
+	}
+	files, err := q.WaitFiles(h, 180*time.Second)
+	if err != nil {
+		return Handle{}, err
+	}
+	f, err := PickFile(files, item)
+	if err != nil {
+		return Handle{}, err
+	}
+	if err := q.OnlyFile(h, files, f.Index); err != nil {
+		return Handle{}, err
+	}
+	return Handle{Client: "qbit", ID: h, File: &DlFile{f.Index, f.Name, f.Size}}, nil
+}
+
+// Blocked is true when the 'Download priority' setting forbids this protocol. Checked right before every download.
+func Blocked(cfg config.Map, protocol string) bool {
+	mode := config.Str(cfg, "search.protocol_priority")
+	return (mode == "usenet_only" && protocol == "torrent") || (mode == "torrent_only" && protocol == "usenet")
+}
+
+// StartDownload starts the download of one release; guid is Audiograft's id of the release, written down so that the
+// download can be picked up again after a restart.
+func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle, error) {
+	cfg := c.Config()
+	if Blocked(cfg, raw.Protocol) {
+		return Handle{}, dlErr("this protocol is turned off in 'Download priority'")
+	}
+	if raw.Prowlarr && c.grabViaProwlarr(cfg) {
+		h, err := c.startViaProwlarr(raw, item, title)
+		if err != nil {
+			return Handle{}, err
+		}
+		c.note(h, &item, title, raw, guid)
+		return h, nil
+	}
+	url := raw.DownloadURL
+	if url == "" {
+		url = raw.MagnetURL
+	}
+	if url == "" {
+		return Handle{}, dlErr("release has no download link")
+	}
+	if raw.Protocol == "usenet" {
+		id, err := c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
+		if err != nil {
+			return Handle{}, err
+		}
+		h := Handle{Client: "sab", ID: id}
+		c.note(h, &item, title, raw, guid)
+		return h, nil
+	}
+	q := c.qbit()
+	if err := q.Add(url, config.Str(cfg, "qbittorrent.category"), tag, config.Str(cfg, "qbittorrent.save_path")); err != nil {
+		return Handle{}, err
+	}
+	hash, err := q.WaitHash(tag, 120*time.Second)
+	if err != nil {
+		return Handle{}, err
+	}
+	h := Handle{Client: "qbit", ID: hash}
+	c.note(h, &item, title, raw, guid) // written down BEFORE the file list: a failure below cannot leave it unknown
+	files, err := q.WaitFiles(hash, 180*time.Second)
+	if err != nil {
+		return h, err
+	}
+	f, err := PickFile(files, item)
+	if err != nil {
+		return h, err
+	}
+	if err := q.OnlyFile(hash, files, f.Index); err != nil {
+		return h, err
+	}
+	h.File = &DlFile{f.Index, f.Name, f.Size}
+	return h, nil
+}
+
+// Reattach: after a restart, was this release already being downloaded (or finished) for this file? Looks in the
+// written-down downloads, checks that the client still has the job, and returns a handle (nil: start a new download).
+// Nothing is ever taken from another application's downloads.
+func (c *Ctx) Reattach(item Item, guid string) *Handle {
+	if guid == "" {
+		return nil
+	}
+	row := c.DB.DlFind(item.Key, guid)
+	if row == nil {
+		return nil
+	}
+	cfg := c.Config()
+	proto := "torrent"
+	if row.Client == "sab" {
+		proto = "usenet"
+	}
+	if Blocked(cfg, proto) {
+		c.DeleteDownloads([]Handle{{Client: row.Client, ID: row.ID}}, "")
+		return nil
+	}
+	if row.Client == "sab" {
+		st, err := c.sab().Status(row.ID)
+		if err != nil || st.State == "gone" || st.State == "failed" {
+			return nil
+		}
+		return &Handle{Client: "sab", ID: row.ID}
+	}
+	q := c.qbit()
+	t, err := q.One(row.ID)
+	if err != nil || t == nil {
+		return nil
+	}
+	files, err := q.Files(row.ID)
+	if err != nil {
+		return nil
+	}
+	f, err := PickFile(files, item)
+	if err != nil {
+		return nil
+	}
+	if q.OnlyFile(row.ID, files, f.Index) != nil {
+		return nil
+	}
+	return &Handle{Client: "qbit", ID: row.ID, File: &DlFile{f.Index, f.Name, f.Size}}
+}
+
+// DeleteDownloads removes downloads (and their files) from the client. Returns the ones that could not be removed: they
+// stay written down, and the janitor tries again. Every removal is written in the History with its reason.
+func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
+	var failed []Handle
+	for _, h := range handles {
+		c.noteRemoval(h, why)
+		var err error
+		if h.Client == "sab" {
+			err = c.sab().Delete(h.ID)
+		} else {
+			err = c.qbit().Delete(h.ID, true)
+		}
+		if err != nil {
+			failed = append(failed, h)
+			continue
+		}
+		c.DB.DlRelease(h.Client, h.ID)
+	}
+	return failed
+}
+
+func (c *Ctx) noteRemoval(h Handle, why string) {
+	var row *Dl
+	for _, r := range c.DB.DlRows() {
+		if r.Client == h.Client && r.ID == h.ID {
+			x := r
+			row = &x
+			break
+		}
+	}
+	title, key := h.ID, ""
+	if row != nil {
+		title, key = row.Title, row.ItemKey
+	}
+	if why == "" {
+		why = "no reason given"
+	}
+	c.DB.AddHistory(key, "download_removed", fmt.Sprintf("%s | %s | by engine", short(title, 90), why))
+}
+
+// WaitDone blocks until the file is fully on disk and returns its local path. progress(pct, text) is called while waiting.
+func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (string, error) {
+	start := time.Now()
+	lastMove := start
+	best := -1.0
+	cfg := c.Config()
+	if h.Client == "sab" {
+		s := c.sab()
+		var st clients.JobStatus
+		for {
+			var err error
+			st, err = s.Status(h.ID)
+			if err != nil {
+				return "", err
+			}
+			txt := st.State
+			switch st.State {
+			case "queued":
+				txt = StepQueued
+			case "downloading":
+				txt = StepUsenet
+			case "post":
+				txt = StepPost
+			}
+			progress(st.Progress*100, txt)
+			if st.State == "completed" {
+				break
+			}
+			if st.State == "failed" || st.State == "gone" {
+				return "", dlErr("SABnzbd: %s", st.Msg)
+			}
+			if st.Progress > best+0.001 || st.State == "post" {
+				best, lastMove = st.Progress, time.Now()
+			}
+			if time.Since(lastMove) > stall {
+				return "", dlErr("Usenet download stalled")
+			}
+			if time.Since(start) > maxWait {
+				return "", dlErr("download took too long")
+			}
+			c.sleep(5 * time.Second)
+		}
+		sp := ""
+		if st.Path != nil {
+			sp = *st.Path
+		}
+		root := c.DownloadLocal(sp)
+		c.noteRoot(h, root)
+		type file struct {
+			name string
+			size int64
+		}
+		var files []file
+		for try := 0; try < 12; try++ { // SABnzbd may still be moving the folder when it says "completed"
+			files = nil
+			_ = filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
+				if err == nil && !fi.IsDir() {
+					rel, _ := filepath.Rel(root, p)
+					files = append(files, file{rel, fi.Size()})
+				}
+				return nil
+			})
+			ok := false
+			for _, f := range files {
+				ok = ok || isVideo(f.name)
+			}
+			if ok {
+				break
+			}
+			progress(100, "Waiting for the finished folder")
+			c.sleep(5 * time.Second)
+		}
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			return "", dlErr("Audiograft cannot see the finished folder '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+		}
+		var cf []clients.File
+		for _, f := range files {
+			cf = append(cf, clients.File{Name: f.name, Size: f.size})
+		}
+		pf, err := PickFile(cf, item)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(root, pf.Name), nil
+	}
+	if h.File == nil {
+		return "", dlErr("torrent without a chosen file")
+	}
+	q := c.qbit()
+	idx := h.File.Index
+	// Speed guard: a torrent is only worth waiting for if it can finish soon (0 disables the rules): nothing at all after
+	// torrent_start_minutes -> dead; after 90 s of measuring, an estimate over torrent_max_minutes -> too slow.
+	maxT := time.Duration(config.Int(cfg, "download.torrent_max_minutes")) * time.Minute
+	startT := time.Duration(config.Int(cfg, "download.torrent_start_minutes")) * time.Minute
+	type reading struct {
+		t time.Time
+		p float64
+	}
+	var seen []reading
+	for {
+		t, err := q.One(h.ID)
+		if err != nil {
+			return "", err
+		}
+		if t == nil {
+			return "", dlErr("torrent disappeared from qBittorrent")
+		}
+		files, err := q.Files(h.ID)
+		if err != nil {
+			return "", err
+		}
+		var fi *clients.File
+		for i := range files {
+			if files[i].Index == idx {
+				fi = &files[i]
+			}
+		}
+		if fi == nil {
+			return "", dlErr("the wanted file is no longer in the torrent")
+		}
+		progress(fi.Progress*100, StepTorrent)
+		if fi.Progress >= 0.999 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
+			break
+		}
+		if t.State == "error" || t.State == "missingFiles" {
+			return "", dlErr("qBittorrent error (%s)", t.State)
+		}
+		if fi.Progress > best+0.0005 {
+			best, lastMove = fi.Progress, time.Now()
+		}
+		now := time.Now()
+		seen = append(seen, reading{now, fi.Progress})
+		kept := seen[:0]
+		for _, x := range seen {
+			if now.Sub(x.t) <= 120*time.Second {
+				kept = append(kept, x)
+			}
+		}
+		seen = kept
+		if startT > 0 && best <= 0.0005 && now.Sub(start) > startT {
+			return "", &TooSlow{DownloadError{fmt.Sprintf("torrent dead: nothing received after %d min", int(now.Sub(start).Minutes()))}}
+		}
+		if maxT > 0 && len(seen) > 1 && seen[len(seen)-1].t.Sub(seen[0].t) >= 90*time.Second && seen[len(seen)-1].p > seen[0].p {
+			rate := (seen[len(seen)-1].p - seen[0].p) / seen[len(seen)-1].t.Sub(seen[0].t).Seconds()
+			left := (1 - fi.Progress) / rate
+			if left > maxT.Seconds() {
+				return "", &TooSlow{DownloadError{fmt.Sprintf("torrent too slow: about %.1f h left, the limit is %d min", left/3600, int(maxT.Minutes()))}}
+			}
+		}
+		if now.Sub(lastMove) > stall {
+			return "", dlErr("torrent download stalled")
+		}
+		if time.Since(start) > maxWait {
+			return "", dlErr("download took too long")
+		}
+		c.sleep(10 * time.Second)
+	}
+	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {
+		c.noteRoot(h, c.DownloadLocal(t.ContentPath))
+	}
+	return c.qbitPath(q, h.ID, h.File.Name), nil
+}
+
+// ProbeTorrentHeader fetches just the first bytes of a torrent's video file so ffprobe can read its header. The caller
+// must delete the returned handle afterwards.
+func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needBytes int64, timeout time.Duration) (string, Handle, error) {
+	h, err := c.StartDownload(raw, item, title, tag, "")
+	if err != nil {
+		if h.ID != "" {
+			c.DeleteDownloads([]Handle{h}, "header look failed")
+		}
+		return "", Handle{}, err
+	}
+	if h.File == nil {
+		c.DeleteDownloads([]Handle{h}, "header look is only for torrents")
+		return "", Handle{}, dlErr("a quick look needs a torrent")
+	}
+	q := c.qbit()
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		files, err := q.Files(h.ID)
+		if err == nil {
+			for _, f := range files {
+				if f.Index == h.File.Index && int64(f.Progress*float64(f.Size)) >= needBytes {
+					return c.qbitPath(q, h.ID, h.File.Name), h, nil
+				}
+			}
+		}
+		c.sleep(4 * time.Second)
+	}
+	c.DeleteDownloads([]Handle{h}, "not enough data for a quick look")
+	return "", Handle{}, dlErr("not enough data received for a quick look")
+}

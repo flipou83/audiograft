@@ -1,0 +1,279 @@
+// Package config holds the settings file (settings.json). It reads and writes the very same file as the Python
+// version, so switching from one to the other keeps every setting. The defaults are embedded (defaults.json, dumped
+// from the Python DEFAULTS by testdata/gen_golden_config.py) and a value you never set keeps its default.
+package config
+
+import (
+	_ "embed"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+//go:embed defaults.json
+var defaultsJSON []byte
+
+// Mask replaces passwords and API keys when settings are sent to the browser.
+const Mask = "********"
+
+// Secrets are the (section, key) pairs that are masked.
+var Secrets = [][2]string{{"prowlarr", "api_key"}, {"sabnzbd", "api_key"}, {"radarr", "api_key"}, {"sonarr", "api_key"},
+	{"qbittorrent", "password"}, {"auth", "password"}}
+
+// Dir is the folder holding settings, database and tools (/config in Docker).
+func Dir() string {
+	d := os.Getenv("AUDIOGRAFT_CONFIG_DIR")
+	if d == "" {
+		d = "/config"
+	}
+	if tryDir(d) {
+		return d
+	}
+	abs, _ := filepath.Abs("./config")
+	_ = os.MkdirAll(abs, 0o755)
+	return abs
+}
+
+func tryDir(d string) bool {
+	if os.MkdirAll(d, 0o755) != nil {
+		return false
+	}
+	f, err := os.CreateTemp(d, ".w")
+	if err != nil {
+		return false
+	}
+	f.Close()
+	os.Remove(f.Name())
+	return true
+}
+
+// Map is a settings tree.
+type Map = map[string]any
+
+func clone(v any) any {
+	switch x := v.(type) {
+	case Map:
+		o := make(Map, len(x))
+		for k, e := range x {
+			o[k] = clone(e)
+		}
+		return o
+	case []any:
+		o := make([]any, len(x))
+		for i, e := range x {
+			o[i] = clone(e)
+		}
+		return o
+	}
+	return v
+}
+
+// merge overlays `over` on `base`: values you saved replace the defaults, anything never set keeps its default.
+func merge(base, over Map) Map {
+	out := clone(base).(Map)
+	for k, v := range over {
+		if ov, ok := v.(Map); ok {
+			if bv, ok := out[k].(Map); ok {
+				out[k] = merge(bv, ov)
+				continue
+			}
+		}
+		out[k] = clone(v)
+	}
+	return out
+}
+
+// Defaults returns a fresh copy of the default settings.
+func Defaults() Map {
+	var m Map
+	if err := json.Unmarshal(defaultsJSON, &m); err != nil {
+		panic("config: bad embedded defaults: " + err.Error())
+	}
+	return m
+}
+
+// Settings is the settings file: loaded once, saved atomically, upgraded when a new version changes defaults.
+type Settings struct {
+	Path string
+	mu   sync.RWMutex
+	data Map
+}
+
+// Open loads the settings file (defaults when missing or unreadable).
+func Open(path string) *Settings {
+	if path == "" {
+		path = filepath.Join(Dir(), "settings.json")
+	}
+	s := &Settings{Path: path, data: Defaults()}
+	if b, err := os.ReadFile(path); err == nil {
+		var saved Map
+		if json.Unmarshal(b, &saved) == nil {
+			s.data = merge(Defaults(), saved)
+			migrate(s.data)
+		}
+	}
+	return s
+}
+
+func section(m Map, k string) Map {
+	if s, ok := m[k].(Map); ok {
+		return s
+	}
+	s := Map{}
+	m[k] = s
+	return s
+}
+
+func num(v any) float64 {
+	f, _ := v.(float64)
+	return f
+}
+
+// migrate upgrades settings written by older versions (same steps as the Python version).
+func migrate(d Map) {
+	search := section(d, "search")
+	v := func() float64 { return num(search["_defaults_v"]) }
+	if v() < 2 { // release names are the default way to judge versions
+		search["probe_mode"], search["_defaults_v"] = "none", 2.0
+	}
+	if v() < 3 { // searching one file after the other is on by default
+		d["auto_search"], search["_defaults_v"] = true, 3.0
+	}
+	if v() < 4 { // results read per search 150 -> 1000
+		if num(search["prowlarr_max_results"]) == 150 {
+			search["prowlarr_max_results"] = 1000.0
+		}
+		search["_defaults_v"] = 4.0
+	}
+	if v() < 5 { // downloads go straight to the client, own category
+		search["grab_via"], search["_defaults_v"] = "direct", 5.0
+	}
+	if v() < 6 { // the Radarr/Sonarr score is no longer Audiograft's business
+		p := section(d, "preferences")
+		p["optimize_arr_score"], p["arr_score_weight"] = false, 0.0
+		section(d, "after")["require_score_not_lower"] = false
+		section(d, "after")["protect"] = "never"
+		search["respect_profile_min_score"], search["_defaults_v"] = false, 6.0
+	}
+	if v() < 7 { // audio = tick boxes per language
+		a := section(section(d, "preferences"), "audio")
+		kinds := Map{}
+		if ls, ok := a["languages"].([]any); ok {
+			for _, l := range ls {
+				if name, ok := l.(string); ok {
+					kinds[name] = []any{"lossless_spatial", "lossless", "lossy_spatial"}
+				}
+			}
+		}
+		a["kinds"], a["requirements"], a["pair_lossless"] = kinds, []any{}, false
+		search["_defaults_v"] = 7.0
+	}
+}
+
+// Get returns a private copy of the settings (changing it does not change the real ones).
+func (s *Settings) Get() Map {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return clone(s.data).(Map)
+}
+
+// Masked is a copy with passwords and API keys replaced by a placeholder (what the browser receives).
+func (s *Settings) Masked() Map {
+	d := s.Get()
+	for _, sk := range Secrets {
+		if sec, ok := d[sk[0]].(Map); ok {
+			if v, _ := sec[sk[1]].(string); v != "" {
+				sec[sk[1]] = Mask
+			}
+		}
+	}
+	return d
+}
+
+// Update merges new values into the settings and saves the file. A masked value coming back from the page means "unchanged".
+func (s *Settings) Update(nw Map) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	merged := merge(s.data, nw)
+	for _, sk := range Secrets {
+		if sec, ok := merged[sk[0]].(Map); ok && sec[sk[1]] == Mask {
+			old, _ := section(s.data, sk[0])[sk[1]].(string)
+			sec[sk[1]] = old
+		}
+	}
+	b, err := json.MarshalIndent(merged, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.Path); err != nil {
+		return err
+	}
+	s.data = merged
+	return nil
+}
+
+// ---------------------------------------------------------------- typed reading of "a.b.c" paths
+func at(m Map, path string) any {
+	var cur any = m
+	for _, k := range strings.Split(path, ".") {
+		mm, ok := cur.(Map)
+		if !ok {
+			return nil
+		}
+		cur = mm[k]
+	}
+	return cur
+}
+
+// At reads any setting ("a.b.c"), or nil.
+func At(m Map, path string) any { return at(m, path) }
+
+// Bool reads a boolean setting ("search.avoid_fake_4k").
+func Bool(m Map, path string) bool { b, _ := at(m, path).(bool); return b }
+
+// Int reads a number setting as an int.
+func Int(m Map, path string) int { return int(num(at(m, path))) }
+
+// Float reads a number setting.
+func Float(m Map, path string) float64 { return num(at(m, path)) }
+
+// Str reads a text setting.
+func Str(m Map, path string) string { s, _ := at(m, path).(string); return s }
+
+// Itoa is a small helper for building keys.
+func Itoa(n int) string { return strconv.Itoa(n) }
+
+// MapPath translates a path using rules [{"from","to"}] (the longest prefix wins).
+func MapPath(path string, maps []any) string {
+	if path == "" {
+		return path
+	}
+	bestLen, best := -1, ""
+	for _, r := range maps {
+		rm, _ := r.(Map)
+		from := strings.TrimRight(str(rm["from"]), `/\`)
+		to := strings.TrimRight(str(rm["to"]), "/")
+		if from == "" {
+			continue
+		}
+		if path == from || strings.HasPrefix(path, from+"/") || strings.HasPrefix(path, from+`\`) {
+			if len(from) > bestLen {
+				bestLen = len(from)
+				best = to + strings.ReplaceAll(path[len(from):], `\`, "/")
+			}
+		}
+	}
+	if bestLen >= 0 {
+		return best
+	}
+	return path
+}
+
+func str(v any) string { s, _ := v.(string); return s }

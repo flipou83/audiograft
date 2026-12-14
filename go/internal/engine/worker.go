@@ -1,0 +1,898 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/store"
+)
+
+type tag struct{ Kind, Key string }
+
+// Hooks are what the worker needs from the rest of the program (set in main; tests use fakes).
+type Hooks struct {
+	// Scan reads both libraries and returns when finished (the inventory itself lives in the store).
+	Scan func() error
+	// Entries are the files of the inventory (after a scan).
+	Entries func(app string) []store.Entry
+	// RefreshScoring renews the local copy of the scoring system.
+	RefreshScoring func()
+	// Backup makes a copy of the databases (nil = none).
+	Backup func() error
+}
+
+// Worker runs the jobs: several searches may run together (setting "concurrency"), one main thread does the rest
+// (replacing an approved file, inventory, checks) so it never waits behind a search. A scheduler feeds the queue.
+type Worker struct {
+	c     *Ctx
+	Hooks Hooks
+
+	mu       sync.Mutex
+	q, q2    chan tag
+	queued   map[tag]bool
+	running  map[tag]bool
+	heavy    sync.Mutex
+	pinned   []string
+	paused   bool
+	lastScan time.Time
+
+	resumeJobs   []Job
+	resumed      bool
+	startupSwept chan struct{}
+
+	NextKeys   []string
+	NextTotal  int
+	CycleTotal int
+	Feeder     Feeder
+
+	lastTools, lastHouse, lastScoring, lastJanitor, lastBackup time.Time
+	janitored                                                  bool
+	janitorBusy                                                bool
+	stop                                                       chan struct{}
+	tick                                                       time.Duration
+}
+
+// Feeder says why nothing starts (shown on the page).
+type Feeder struct {
+	Why  string `json:"why"`
+	Text string `json:"text"`
+	Due  int    `json:"due,omitempty"`
+}
+
+// NewWorker builds the worker and starts its threads.
+func NewWorker(c *Ctx, h Hooks) *Worker {
+	w := &Worker{c: c, Hooks: h, q: make(chan tag, 100000), q2: make(chan tag, 100000), queued: map[tag]bool{}, running: map[tag]bool{},
+		startupSwept: make(chan struct{}), stop: make(chan struct{}), tick: 4 * time.Second}
+	w.resumeJobs = c.DB.JobsOpen()
+	w.resumed = len(w.resumeJobs) == 0
+	_ = c.DB.KVGet("pinned", &w.pinned)
+	_ = c.DB.KVGet("paused", &w.paused)
+	c.Worker = w
+	return w
+}
+
+// Start launches the threads.
+func (w *Worker) Start() {
+	for n := 0; n < 8; n++ {
+		go w.loop(n)
+	}
+	go w.loop(-1)
+	go w.scheduler()
+}
+
+// Stop ends the scheduler (running jobs finish their step).
+func (w *Worker) Stop() { close(w.stop) }
+
+func (w *Worker) Pinned() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.pinned...)
+}
+
+func (w *Worker) SetPinned(v []string) {
+	w.mu.Lock()
+	w.pinned = v
+	w.mu.Unlock()
+	w.c.DB.KVSet("pinned", v)
+}
+
+func (w *Worker) Paused() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.paused }
+
+func (w *Worker) SetPaused(v bool) {
+	w.mu.Lock()
+	w.paused = v
+	w.mu.Unlock()
+	w.c.DB.KVSet("paused", v)
+}
+
+// Submit puts a job in line (ignored if the same job is already waiting or running).
+func (w *Worker) Submit(kind, key string) bool {
+	w.mu.Lock()
+	t := tag{kind, key}
+	if w.queued[t] || w.running[t] {
+		w.mu.Unlock()
+		return false
+	}
+	w.queued[t] = true
+	w.mu.Unlock()
+	if key != "" && (kind == "process" || kind == "finalize") {
+		w.c.DB.JobAdd(kind, key)
+		step := "Starting…"
+		if kind == "process" {
+			step = "Waiting in line"
+		}
+		w.c.DB.UpdateItem(key, F{"status": "queued", "step": step, "progress": 0})
+	}
+	if kind == "process" {
+		w.q <- t
+	} else {
+		w.q2 <- t
+	}
+	return true
+}
+
+// Status is the snapshot for the web page.
+func (w *Worker) Status() map[string]any {
+	w.mu.Lock()
+	var run [][2]string
+	for t := range w.running {
+		run = append(run, [2]string{t.Kind, t.Key})
+	}
+	sort.Slice(run, func(i, j int) bool { return run[i][0]+run[i][1] < run[j][0]+run[j][1] })
+	queued := len(w.queued)
+	paused, pinned, next := w.paused, append([]string(nil), w.pinned...), append([]string(nil), w.NextKeys...)
+	w.mu.Unlock()
+	var cur any
+	if len(run) > 0 {
+		cur = run[0]
+	}
+	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": w.CycleTotal,
+		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned}
+}
+
+func (w *Worker) concurrency() int {
+	n := config.Int(w.c.Config(), "concurrency")
+	return max(1, min(8, n))
+}
+
+func (w *Worker) sleep(d time.Duration) {
+	select {
+	case <-w.stop:
+	case <-time.After(d):
+	}
+}
+
+func (w *Worker) loop(n int) {
+	main := n < 0
+	q := w.q
+	if main {
+		q = w.q2
+	}
+	for {
+		for !main && (n >= w.concurrency() || w.Paused()) {
+			select {
+			case <-w.stop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+		var t tag
+		select {
+		case <-w.stop:
+			return
+		case t = <-q:
+		}
+		for !main && (w.Paused() || n >= w.concurrency()) {
+			time.Sleep(time.Second)
+		}
+		for t.Kind == "process" && w.scanPending() { // inventory first: read both libraries completely
+			time.Sleep(2 * time.Second)
+		}
+		w.run(t)
+	}
+}
+
+func (w *Worker) run(t tag) {
+	c := w.c
+	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
+	if t.Kind != "process" {
+		w.heavy.Lock()
+		defer w.heavy.Unlock()
+	}
+	w.mu.Lock()
+	delete(w.queued, t)
+	w.running[t] = true
+	w.mu.Unlock()
+	if journal {
+		c.DB.JobState(t.Kind, t.Key, "running")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			c.Err(t.Key, "%s failed: %v", t.Kind, r)
+		}
+		w.mu.Lock()
+		delete(w.running, t)
+		w.mu.Unlock()
+		if journal {
+			c.DB.JobDone(t.Kind, t.Key)
+		}
+	}()
+	switch t.Kind {
+	case "preflight":
+		if c.RunPreflight() {
+			w.Submit("scan", "") // the inventory starts only when everything answers
+			w.mu.Lock()
+			w.lastScan = time.Now()
+			w.mu.Unlock()
+		}
+	case "scan":
+		if c.Preflight.State != "ok" && !c.RunPreflight() {
+			c.Err("", "The scan did not start: fix the failed start-up checks first")
+			return
+		}
+		if err := w.scan(); err != nil {
+			c.Err("", "Scan: %v", err)
+		}
+		w.mu.Lock()
+		w.lastScan = time.Now()
+		w.mu.Unlock()
+		w.afterScan()
+	case "process":
+		c.RunGuarded(t.Key, c.ProcessItem)
+	case "finalize":
+		c.RunGuarded(t.Key, c.Finalize)
+	case "house":
+		c.Housekeeping()
+	}
+}
+
+func (w *Worker) scan() error {
+	if w.Hooks.Scan != nil {
+		if err := w.Hooks.Scan(); err != nil {
+			return err
+		}
+	}
+	if w.Hooks.Entries != nil {
+		n := w.c.Mirror(w.Hooks.Entries(""))
+		w.c.Logf("", "Scan finished (%d files analysed)", n)
+	}
+	return nil
+}
+
+func (w *Worker) scanPending() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for t := range w.running {
+		if t.Kind == "scan" {
+			return true
+		}
+	}
+	for t := range w.queued {
+		if t.Kind == "scan" {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *Worker) busyWithRound() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for t := range w.running {
+		if t.Kind == "process" || t.Kind == "finalize" {
+			return true
+		}
+	}
+	for t := range w.queued {
+		if t.Kind == "process" || t.Kind == "finalize" {
+			return true
+		}
+	}
+	return false
+}
+
+// Idle is true when nothing runs and nothing waits.
+func (w *Worker) Idle() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.running) == 0 && len(w.queued) == 0
+}
+
+func (w *Worker) readyToResume() bool {
+	select {
+	case <-w.startupSwept:
+	default:
+		return false
+	}
+	w.mu.Lock()
+	scanned := !w.lastScan.IsZero()
+	done := w.resumed
+	w.mu.Unlock()
+	return !done && w.c.Preflight.State == "ok" && scanned && !w.scanPending()
+}
+
+// Resume carries on with what the previous run was doing, in the same order, and writes a summary.
+func (w *Worker) resume() {
+	c := w.c
+	w.mu.Lock()
+	jobs := w.resumeJobs
+	w.resumeJobs, w.resumed = nil, true
+	w.mu.Unlock()
+	type row struct {
+		Key, Title, Kind, Was string
+		Pct                   int
+		Running               bool
+	}
+	var items []row
+	nP, nF := 0, 0
+	for _, j := range jobs {
+		it := c.DB.GetItem(j.Key)
+		if it == nil || (j.Kind == "finalize" && it.Plan == "") {
+			c.DB.JobDone(j.Kind, j.Key) // the file left the library, or there is nothing to apply any more
+			continue
+		}
+		was, pct := it.Step, it.Progress
+		if w.Submit(j.Kind, j.Key) {
+			if j.Kind == "process" {
+				nP++
+			} else {
+				nF++
+			}
+			c.DB.UpdateItem(j.Key, F{"step": "Resuming after the restart"})
+			c.DB.AddHistory(j.Key, "resumed", short("after a restart; it was at: "+or(was, "waiting in line"), 200))
+			items = append(items, row{j.Key, it.Title, j.Kind, was, int(pct + 0.5), j.State == "running"})
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	keys := map[string]bool{}
+	for _, i := range items {
+		keys[i.Key] = true
+	}
+	nDl := 0
+	for _, r := range c.DB.DlRows() {
+		if !r.IsReleased && keys[r.ItemKey] {
+			nDl++
+		}
+	}
+	text := fmt.Sprintf("Restart detected: resuming %d search(es)", nP)
+	if nF > 0 {
+		text += fmt.Sprintf(" and %d replacement(s)", nF)
+	}
+	if nDl > 0 {
+		text += fmt.Sprintf("; %d download(s) already under way will be picked up again", nDl)
+	}
+	c.Resume = map[string]any{"t": Now(), "searches": nP, "replacements": nF, "downloads": nDl, "items": items[:min(30, len(items))]}
+	c.Log("", text)
+	for _, i := range items[:min(8, len(items))] {
+		s := "Resumed after the restart. It was at: " + or(i.Was, "waiting in line")
+		if i.Pct != 0 {
+			s += fmt.Sprintf(" (%d %%)", i.Pct)
+		}
+		c.Log(i.Key, s)
+	}
+	c.DB.AddHistory("", "resume", text)
+}
+
+// autoRetry: problems that can go away by themselves are tried again later, up to MaxAuto times, waiting longer each time.
+func (w *Worker) autoRetry(cfg config.Map) {
+	if !config.Bool(cfg, "auto_search") || !config.Bool(cfg, "search_confirmed") || w.Paused() {
+		return
+	}
+	w.mu.Lock()
+	noScan := w.lastScan.IsZero()
+	w.mu.Unlock()
+	if w.c.Preflight.State != "ok" || noScan || w.scanPending() {
+		return
+	}
+	now, started := Now(), 0
+	for _, it := range w.c.DB.ItemsWithStatus("failed", "no_source") {
+		at := NextTry(it, now)
+		if at == 0 || at > now {
+			continue
+		}
+		tries := it.FailCount + 1
+		w.c.DB.UpdateItem(it.Key, F{"fail_count": tries})
+		w.c.DB.AddHistory(it.Key, "auto_retry", fmt.Sprintf("try %d of %d, by itself", tries, MaxAuto))
+		w.c.Logf(it.Key, "Trying again by itself (try %d of %d): %s", tries, MaxAuto, short(it.Note, 120))
+		w.Submit("process", it.Key)
+		started++
+		if started >= w.concurrency() { // never flood the queue
+			break
+		}
+	}
+}
+
+func orderKey(mode string, it Item) [2]float64 {
+	var cur struct {
+		Video *media.Video       `json:"video"`
+		Audio []media.AudioTrack `json:"audio"`
+	}
+	if it.Current != "" {
+		_ = json.Unmarshal([]byte(it.Current), &cur)
+	}
+	b2f := func(b bool) float64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	switch mode {
+	case "lowest_score":
+		if it.ArrScore == nil {
+			return [2]float64{1, 0}
+		}
+		return [2]float64{0, float64(*it.ArrScore)}
+	case "worst_video":
+		rank := map[string]float64{"av1": 3, "hevc": 2, "h265": 2, "vp9": 1}
+		if cur.Video == nil {
+			return [2]float64{0, 0}
+		}
+		return [2]float64{rank[strings.ToLower(cur.Video.Codec)], float64(cur.Video.Kbps)}
+	case "lossy_only":
+		l := false
+		for _, t := range cur.Audio {
+			l = l || media.Lossless[t.Cls]
+		}
+		return [2]float64{b2f(l), 0}
+	case "one_language":
+		s := map[string]bool{}
+		for _, t := range cur.Audio {
+			s[t.Lang] = true
+		}
+		return [2]float64{float64(len(s)), 0}
+	case "biggest":
+		return [2]float64{-float64(it.Size), 0}
+	}
+	return [2]float64{0, 0}
+}
+
+// DueItems are the files to look at in this round: never checked, or last checked more than recheck_days ago.
+func (w *Worker) DueItems() []Item {
+	cfg := w.c.Config()
+	days := config.Float(cfg, "recheck_days")
+	if days == 0 {
+		days = 30
+	}
+	todo := w.c.DB.DueItems(Now() - days*86400)
+	mode := or(config.Str(cfg, "search_order"), "oldest")
+	sort.SliceStable(todo, func(i, j int) bool {
+		a, b := orderKey(mode, todo[i]), orderKey(mode, todo[j])
+		if a != b {
+			return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])
+		}
+		return todo[i].Checked < todo[j].Checked
+	})
+	todo = clusterSeasons(todo)
+	if pin := w.Pinned(); len(pin) > 0 { // "search this one first" always wins over the chosen order
+		rank := map[string]int{}
+		for n, k := range pin {
+			rank[k] = n
+		}
+		r := func(k string) int {
+			if v, ok := rank[k]; ok {
+				return v
+			}
+			return len(rank)
+		}
+		sort.SliceStable(todo, func(i, j int) bool { return r(todo[i].Key) < r(todo[j].Key) })
+	}
+	return todo
+}
+
+// clusterSeasons keeps the chosen order, but once an episode is picked its season-mates follow right after it: they share
+// ONE Prowlarr search for the season.
+func clusterSeasons(todo []Item) []Item {
+	type sk struct{ series, season int }
+	seasons := map[sk][]Item{}
+	type slot struct {
+		k  *sk
+		it Item
+	}
+	var first []slot
+	for _, i := range todo {
+		if i.App != "sonarr" || i.Season == nil {
+			first = append(first, slot{nil, i})
+			continue
+		}
+		k := sk{i.SeriesID, *i.Season}
+		if _, ok := seasons[k]; !ok {
+			first = append(first, slot{&k, Item{}})
+		}
+		seasons[k] = append(seasons[k], i)
+	}
+	var out []Item
+	for _, s := range first {
+		if s.k != nil {
+			out = append(out, seasons[*s.k]...)
+		} else {
+			out = append(out, s.it)
+		}
+	}
+	return out
+}
+
+func (w *Worker) afterScan() {
+	cfg := w.c.Config()
+	if config.Bool(cfg, "auto_search") {
+		todo := w.DueItems()
+		w.CycleTotal = len(todo)
+		w.c.Logf("", "Inventory finished. Automatic search will go through %d files, order: %s", len(todo), or(config.Str(cfg, "search_order"), "oldest"))
+	}
+}
+
+// feed keeps every allowed slot busy with the next file and says why nothing starts.
+func (w *Worker) feed(cfg config.Map) Feeder {
+	w.mu.Lock()
+	noScan := w.lastScan.IsZero()
+	w.mu.Unlock()
+	if !noScan && !w.scanPending() {
+		nxt := w.DueItems()
+		keys := []string{}
+		for _, i := range nxt[:min(8, len(nxt))] {
+			keys = append(keys, i.Key)
+		}
+		w.mu.Lock()
+		w.NextKeys, w.NextTotal = keys, len(nxt)
+		w.mu.Unlock()
+	}
+	switch {
+	case !config.Bool(cfg, "auto_search"):
+		return Feeder{Why: "off", Text: "Automatic search is off"}
+	case !config.Bool(cfg, "search_confirmed"):
+		return Feeder{Why: "unconfirmed", Text: "Waiting for you to press Start searching"}
+	case w.Paused():
+		return Feeder{Why: "paused", Text: "Paused"}
+	case noScan:
+		return Feeder{Why: "noscan", Text: "Waiting for the first inventory of your libraries"}
+	case w.c.Preflight.State != "ok":
+		return Feeder{Why: "preflight", Text: "The start-up checks have not passed yet"}
+	case w.scanPending():
+		return Feeder{Why: "scan", Text: "The inventory is running: searches start right after it"}
+	}
+	w.mu.Lock()
+	pending := 0
+	for t := range w.running {
+		if t.Kind == "process" || t.Kind == "finalize" || t.Kind == "scan" {
+			pending++
+		}
+	}
+	for t := range w.queued {
+		if t.Kind == "process" || t.Kind == "finalize" || t.Kind == "scan" {
+			pending++
+		}
+	}
+	w.mu.Unlock()
+	free := w.concurrency() - pending
+	due := w.DueItems()
+	if pin := w.Pinned(); len(pin) > 0 {
+		var keep []string
+		for _, k := range pin {
+			for _, i := range due {
+				if i.Key == k {
+					keep = append(keep, k)
+					break
+				}
+			}
+		}
+		if len(keep) != len(pin) {
+			w.SetPinned(keep)
+		}
+	}
+	if free <= 0 {
+		return Feeder{Why: "busy", Text: "Searching", Due: len(due)}
+	}
+	if len(due) == 0 {
+		days := config.Int(cfg, "recheck_days")
+		if days == 0 {
+			days = 30
+		}
+		return Feeder{Why: "done", Text: fmt.Sprintf("Nothing left to check: every file was checked in the last %d days", days)}
+	}
+	for _, i := range due[:min(free, len(due))] {
+		if w.CycleTotal < 1 {
+			w.CycleTotal = 1
+		}
+		w.c.Logf("", "Automatic search: next file is %s", i.Title)
+		w.Submit("process", i.Key)
+	}
+	return Feeder{Why: "started", Text: "Searching", Due: len(due)}
+}
+
+func (w *Worker) scheduler() {
+	c := w.c
+	for {
+		select {
+		case <-w.stop:
+			return
+		case <-time.After(w.tick):
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					c.Err("", "scheduler: %v", r)
+				}
+			}()
+			w.schedule()
+		}()
+	}
+}
+
+func (w *Worker) schedule() {
+	c := w.c
+	cfg := c.Config()
+	now := time.Now()
+	w.mu.Lock()
+	lastScan := w.lastScan
+	w.mu.Unlock()
+	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && now.Sub(lastScan) > time.Duration(iv)*time.Minute && !w.busyWithRound() {
+		w.mu.Lock()
+		w.lastScan = now
+		w.mu.Unlock()
+		w.Submit("scan", "")
+	}
+	switch c.Preflight.State {
+	case "pending":
+		if lastScan.IsZero() { // first thing after a start: the checks
+			c.Preflight.State = "queued"
+			w.Submit("preflight", "")
+		}
+	case "failed":
+		if now.Sub(time.Unix(int64(c.Preflight.Finished), 0)) > time.Minute {
+			w.Submit("preflight", "") // try again every minute until all is well
+		}
+	}
+	if w.readyToResume() {
+		w.resume()
+	}
+	w.autoRetry(cfg)
+	w.Feeder = w.feed(cfg)
+	if now.Sub(w.lastJanitor) > 300*time.Second && !w.janitorBusy {
+		w.lastJanitor = now
+		first := !w.janitored
+		w.janitored, w.janitorBusy = true, true
+		go func() {
+			defer func() {
+				w.janitorBusy = false
+				if first {
+					select {
+					case <-w.startupSwept:
+					default:
+						close(w.startupSwept) // the interrupted swaps are repaired: interrupted jobs may be resumed
+					}
+				}
+			}()
+			defer func() {
+				if r := recover(); r != nil {
+					c.Warn("", "disk cleanup failed: %v", r)
+				}
+			}()
+			c.Sweep(first, false, false)
+		}()
+	}
+	hrs := config.Int(cfg, "scoring.refresh_hours")
+	if hrs == 0 && config.At(cfg, "scoring.refresh_hours") == nil {
+		hrs = 24
+	}
+	due := w.lastScoring.IsZero() || (hrs > 0 && now.Sub(w.lastScoring) > time.Duration(hrs)*time.Hour)
+	if due && (config.Bool(cfg, "radarr.enabled") || config.Bool(cfg, "sonarr.enabled")) && w.Hooks.RefreshScoring != nil {
+		w.lastScoring = now
+		go w.Hooks.RefreshScoring()
+	}
+	if now.Sub(w.lastHouse) > time.Hour {
+		w.lastHouse = now
+		w.Submit("house", "")
+	}
+	// automatic backup of the databases: once at start-up, then every N hours
+	bh := config.Int(cfg, "backup.every_hours")
+	if config.At(cfg, "backup.every_hours") == nil {
+		bh = 24
+	}
+	if w.Hooks.Backup != nil && bh > 0 && (w.lastBackup.IsZero() || now.Sub(w.lastBackup) > time.Duration(bh)*time.Hour) {
+		w.lastBackup = now
+		go func() {
+			if err := w.Hooks.Backup(); err != nil {
+				c.Warn("", "automatic backup failed: %v", err)
+			}
+		}()
+	}
+}
+
+// ---------------------------------------------------------------- inventory mirror and start-up checks
+
+// Mirror registers every file of the inventory in the engine's table (add or refresh), detects files changed or replaced
+// outside Audiograft and removes what left the library. Returns how many files were (re)analysed.
+func (c *Ctx) Mirror(entries []store.Entry) int {
+	cfg := c.Config()
+	var P planner.Prefs
+	b, _ := json.Marshal(config.At(cfg, "preferences"))
+	_ = json.Unmarshal(b, &P)
+	reqs := []media.Requirement{}
+	for _, w := range planner.Wishes(P) {
+		reqs = append(reqs, media.Requirement{Language: w.Language, Feature: w.Feature})
+	}
+	seen := map[string]map[string]bool{"radarr": {}, "sonarr": {}}
+	n := 0
+	for _, e := range entries {
+		seen[e.App][e.Key] = true
+		n += c.register(cfg, P, reqs, e)
+	}
+	for app, keys := range seen {
+		if len(keys) == 0 {
+			continue
+		}
+		for _, old := range c.DB.ListItems() {
+			if old.App == app && !keys[old.Key] && old.Status != "queued" && old.Status != "running" && old.Status != "awaiting_approval" {
+				c.DB.DeleteItem(old.Key)
+			}
+		}
+	}
+	return n
+}
+
+func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement, e store.Entry) int {
+	it := e.Item
+	f := F{"app": it.App, "arr_id": it.ArrID, "search_id": it.SearchID, "title": it.Title, "path": it.Path, "series_id": it.SeriesID,
+		"orig_lang": it.OrigLang, "profile_id": it.ProfileID, "arr_score": it.ArrScore}
+	if it.App == "sonarr" {
+		f["season"], f["episode"] = it.Season, it.Episode
+	}
+	old := c.DB.GetItem(it.Key)
+	lp := LocalPath(cfg, it.Path, "arr")
+	st, err := os.Stat(lp)
+	if err != nil {
+		f["status"], f["note"] = "failed", "file not found - check path mapping"
+		c.DB.UpsertItem(it.Key, f)
+		return 0
+	}
+	ext := strings.ToLower(filepath.Ext(lp))
+	ok := false
+	for _, x := range MuxExt {
+		ok = ok || x == ext
+	}
+	if !ok {
+		f["status"] = "skipped"
+		f["note"] = fmt.Sprintf("this file is '%s': mkvmerge cannot read that container, so Audiograft cannot rebuild it", or(ext, "without extension"))
+		c.DB.UpsertItem(it.Key, f)
+		return 0
+	}
+	same := old != nil && old.Size == st.Size() && int64(old.MTime) == st.ModTime().Unix()
+	if same && old.Status != "new" && old.Status != "failed" {
+		c.DB.UpsertItem(it.Key, F{"title": it.Title, "path": it.Path, "profile_id": it.ProfileID, "orig_lang": it.OrigLang, "arr_score": it.ArrScore})
+		return 0
+	}
+	if e.Error != "" || (e.Video == nil && len(e.Audio) == 0) {
+		f["status"], f["note"] = "failed", or(e.Error, "the file could not be read")
+		c.DB.UpsertItem(it.Key, f)
+		return 0
+	}
+	mi := &media.Info{Duration: e.Duration, Size: st.Size(), Audio: e.Audio, Video: e.Video}
+	f["size"], f["mtime"], f["current"] = st.Size(), float64(st.ModTime().UnixNano())/1e9, string(mi.Summary())
+	missing := media.MissingRequirements(e.Audio, reqs, it.OrigLang)
+	var reasons []string
+	for _, r := range missing {
+		reasons = append(reasons, r.Language+" "+r.Feature)
+	}
+	V := P.Video
+	if e.Video != nil {
+		if len(V.CodecOrder) > 0 && e.Video.Codec != V.CodecOrder[0] {
+			reasons = append(reasons, fmt.Sprintf("video is %s, you prefer %s", e.Video.Codec, V.CodecOrder[0]))
+		}
+		reasons = append(reasons, planner.BannedReasons(V, vidOf(e.Video))...)
+	}
+	status := "satisfied"
+	if len(reasons) > 0 {
+		status = "wanted"
+	}
+	if old != nil && (old.Status == "queued" || old.Status == "running" || old.Status == "awaiting_approval") {
+		status = old.Status
+	}
+	if old != nil && old.Size != 0 && !same {
+		f["checked"], f["available"] = 0, nil // the file changed under us (e.g. Radarr upgraded it): look again
+		c.DB.AddHistory(it.Key, "file_changed", "the file was replaced from outside Audiograft")
+	}
+	f["status"], f["wanted"], f["note"] = status, strings.Join(reasons, ", "), ""
+	c.DB.UpsertItem(it.Key, f)
+	return 1
+}
+
+// RunPreflight: the start-up checks. Everything Audiograft needs before it searches; slow or failing steps are shown live.
+func (c *Ctx) RunPreflight() bool {
+	cfg := c.Config()
+	rows := []PreflightRow{}
+	c.Preflight = Preflight{State: "running", Checks: rows}
+	add := func(id, name string, fn func() (string, error)) {
+		d, err := fn()
+		r := PreflightRow{ID: id, Name: name, OK: err == nil, Detail: d}
+		if err != nil {
+			r.Detail = short(err.Error(), 300)
+		}
+		rows = append(rows, r)
+		c.Preflight.Checks = rows
+	}
+	on := 0
+	for _, k := range []string{"radarr", "sonarr"} {
+		if !config.Bool(cfg, k+".enabled") {
+			continue
+		}
+		on++
+		a := c.Arr(k)
+		name := capital(k)
+		sample := "The.Matrix.1999.1080p.BluRay.x264-GROUP"
+		if k == "sonarr" {
+			sample = "Breaking.Bad.S01E01.1080p.BluRay.x264-GROUP"
+		}
+		add(k+".status", name+": answers", func() (string, error) { return a.Status() })
+		if !rows[len(rows)-1].OK {
+			continue
+		}
+		add(k+".parse", name+": reads a release name and gives its score", func() (string, error) {
+			p, err := a.Parse(sample)
+			if err != nil {
+				return "", err
+			}
+			if p == nil || p.Score == nil {
+				return "", fmt.Errorf("%s did not give a score for a sample release name", name)
+			}
+			return fmt.Sprintf("scores a release name (sample score %d)", *p.Score), nil
+		})
+		add(k+".profiles", name+": quality profiles and custom formats", func() (string, error) {
+			p, err := a.QualityProfiles()
+			if err != nil {
+				return "", err
+			}
+			cf, err := a.CustomFormats()
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%d profiles, %d custom formats", len(p), len(cf)), nil
+		})
+	}
+	if on == 0 {
+		rows = append(rows, PreflightRow{ID: "none", Name: "Radarr / Sonarr", Detail: "Neither is enabled: turn one on in Settings, press Test, then Save"})
+	}
+	for _, t := range []string{"ffprobe", "mkvmerge", "ffmpeg"} {
+		add("tool."+t, "Tool "+t, func() (string, error) {
+			p := media.Exe(t)
+			if _, err := exec.LookPath(p); err != nil && !filepath.IsAbs(p) {
+				return "", fmt.Errorf("missing: %s", t)
+			}
+			return p, nil
+		})
+	}
+	c.Preflight.Checks = rows
+	ok := true
+	for _, r := range rows {
+		ok = ok && r.OK
+	}
+	c.Preflight.Finished = Now()
+	c.Preflight.State = "failed"
+	if ok {
+		c.Preflight.State = "ok"
+	}
+	if ok {
+		c.Log("", "Start-up checks: all good")
+	} else {
+		var bad []string
+		for _, r := range rows {
+			if !r.OK {
+				bad = append(bad, r.Name+": "+r.Detail)
+			}
+		}
+		c.Err("", "Start-up checks: FAILED - %s", strings.Join(bad, "; "))
+	}
+	return ok
+}

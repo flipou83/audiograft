@@ -1,0 +1,959 @@
+package planner
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/flipou83/audiograft/internal/media"
+)
+
+// ---------- helpers that must behave exactly like Python
+
+// round2 is Python's round(x, 2): the decimal text of the exact binary value, rounded half to even.
+func round2(x float64) float64 {
+	f, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', 2, 64), 64)
+	return f
+}
+
+// pyRepr is Python's str(float): the shortest text that reads back the same, with ".0" for whole numbers.
+func pyRepr(x float64) string {
+	s := strconv.FormatFloat(x, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
+var nonAlnum = regexp.MustCompile(`[^a-z0-9]`)
+
+func f1(x float64) string { return strconv.FormatFloat(x, 'f', 1, 64) }
+
+func trunc(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// ---------- small policies
+
+var resRank = map[string]int{"2160p": 4, "1080p": 3, "720p": 2, "576p": 1, "480p": 1, "360p": 1}
+
+// DupeName is the same release name (punctuation ignored) and size: the same files, whichever indexer offers them.
+func DupeName(c *Source) (string, float64) {
+	return nonAlnum.ReplaceAllString(strings.ToLower(c.Title), ""), roundHalf1(c.SizeGB)
+}
+
+// roundHalf1 is round(x, 1).
+func roundHalf1(x float64) float64 {
+	f, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', 1, 64), 64)
+	return f
+}
+
+// Dedupe keeps one entry per release.
+func Dedupe(cands []*Source) []*Source {
+	seen := map[string]bool{}
+	var out []*Source
+	for _, c := range cands {
+		var sb strings.Builder
+		name := nonAlnum.ReplaceAllString(strings.ToLower(c.Title), "")
+		fmt.Fprintf(&sb, "%s|%s|%s|%s|%s|%s|", name, pyRepr(roundHalf1(c.SizeGB)), c.Video.Codec, c.Video.Res, c.Video.HDR, "")
+		for _, t := range c.Tracks {
+			fmt.Fprintf(&sb, "%s,%d,%s;", t.Cls, t.Channels, t.Lang)
+		}
+		k := sb.String()
+		if name != "" && seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+func extra(t *media.AudioTrack) bool {
+	ti := strings.ToLower(t.Title)
+	return strings.Contains(ti, "comment") || strings.Contains(ti, "descript")
+}
+
+func family(t *media.AudioTrack) string {
+	if t.Cls == "ac3" || t.Cls == "ddp" {
+		return "dolby_lossy"
+	}
+	return t.Cls
+}
+
+type bk [3]int
+
+func bestKey(t *media.AudioTrack) bk { return bk{t.Channels, ClassRank[t.Cls], t.Bitrate} }
+func (a bk) gt(b bk) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
+}
+
+// WidestPerLanguage gives each language ONE track per kind, with the most channels. Returns the new list, the ids of
+// the donors used and the tracks removed.
+func WidestPerLanguage(final []Pair, donors []*Source) ([]Pair, map[string]bool, []*media.AudioTrack) {
+	final = append([]Pair(nil), final...)
+	used := map[string]bool{}
+	lossless := func(t *media.AudioTrack) bool { return media.Lossless[t.Cls] }
+	langSet := map[string]bool{}
+	for _, p := range final {
+		langSet[p.T.Lang] = true
+	}
+	var langs []string
+	for l := range langSet {
+		langs = append(langs, l)
+	}
+	sort.Strings(langs)
+	for _, lg := range langs {
+		for _, lossy := range []bool{true, false} {
+			top, have := 0, false
+			for _, p := range final {
+				t := p.T
+				if t.Lang == lg && !extra(t) && lossless(t) != lossy {
+					have = true
+					if t.Channels > top {
+						top = t.Channels
+					}
+				}
+			}
+			if !have {
+				continue
+			}
+			var bd *Source
+			var bt *media.AudioTrack
+			for _, d := range donors {
+				for i := range d.Tracks {
+					t := &d.Tracks[i]
+					if t.Lang == lg && !extra(t) && lossless(t) != lossy && t.Channels > top {
+						if bt == nil || bestKey(t).gt(bestKey(bt)) {
+							bd, bt = d, t
+						}
+					}
+				}
+			}
+			if bt != nil {
+				final = append(final, Pair{bd, bt})
+				used[bd.ID] = true
+			}
+		}
+	}
+	order := map[*media.AudioTrack]int{}
+	for i, p := range final {
+		order[p.T] = i
+	}
+	sorted := append([]Pair(nil), final...)
+	sort.SliceStable(sorted, func(i, j int) bool { return bestKey(sorted[i].T).gt(bestKey(sorted[j].T)) })
+	var out []Pair
+	var removed []*media.AudioTrack
+	seen := map[[2]string]bool{}
+	for _, p := range sorted {
+		if extra(p.T) {
+			out = append(out, p)
+			continue
+		}
+		k := [2]string{p.T.Lang, family(p.T)}
+		if seen[k] {
+			removed = append(removed, p.T)
+			continue
+		}
+		seen[k] = true
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return order[out[i].T] < order[out[j].T] })
+	still := map[string]bool{}
+	for _, p := range out {
+		still[p.Src.ID] = true
+	}
+	keep := map[string]bool{}
+	for u := range used {
+		if still[u] {
+			keep[u] = true
+		}
+	}
+	return out, keep, removed
+}
+
+const (
+	PoolAbove   = 14
+	PoolPerWish = 3
+)
+
+// DonorPool are the ids of the versions worth trying as sound donors.
+func DonorPool(sources []*Source, current *Source, order []Wish, orig string) map[string]bool {
+	keep := map[string]bool{current.ID: true}
+	for _, r := range order {
+		type sc struct {
+			k  bk
+			id string
+		}
+		var scored []sc
+		for _, s := range sources {
+			var best *bk
+			for i := range s.Tracks {
+				t := &s.Tracks[i]
+				if media.Satisfies(*t, r.req(), orig) {
+					k := bk{ClassRank[t.Cls], t.Bitrate, 0}
+					if best == nil || k.gt(*best) {
+						kk := k
+						best = &kk
+					}
+				}
+			}
+			if best != nil {
+				scored = append(scored, sc{*best, s.ID})
+			}
+		}
+		sort.SliceStable(scored, func(i, j int) bool {
+			if scored[i].k != scored[j].k {
+				return scored[i].k.gt(scored[j].k)
+			}
+			return scored[i].id > scored[j].id
+		})
+		for i, s := range scored {
+			if i >= PoolPerWish {
+				break
+			}
+			keep[s.id] = true
+		}
+	}
+	return keep
+}
+
+// ImplicitKeeps are the languages the current file has and that were not asked to be removed.
+func ImplicitKeeps(p Prefs, orig string, current *Source) []Wish {
+	rml := map[string]bool{}
+	for _, l := range p.Audio.RemoveLanguages {
+		rml[l] = true
+	}
+	keepOrig := p.keepOriginal()
+	var langs []string
+	for _, t := range current.Tracks {
+		if t.Lang == "und" || t.Lang == "" || contains(langs, t.Lang) {
+			continue
+		}
+		if rml[t.Lang] && !(keepOrig && t.Lang == orig) {
+			continue
+		}
+		langs = append(langs, t.Lang)
+	}
+	out := make([]Wish, len(langs))
+	for i, l := range langs {
+		out[i] = Wish{l, "any", "required"}
+	}
+	return out
+}
+
+const gbytes = 1 << 30
+
+// EstSizeGB estimates the size of the combined file.
+func EstSizeGB(V *Source, final []Pair, duration float64) float64 {
+	size := V.SizeGB
+	if size == 0 {
+		return 0
+	}
+	if duration != 0 {
+		gb := func(t *media.AudioTrack) float64 {
+			br := t.Bitrate
+			if br == 0 {
+				br = media.GuessBps(t.Cls)
+			}
+			return float64(br) * duration / 8 / gbytes
+		}
+		add, sub := 0.0, 0.0
+		for _, p := range final {
+			add += gb(p.T)
+		}
+		for i := range V.Tracks {
+			sub += gb(&V.Tracks[i])
+		}
+		size += add - sub
+	}
+	return math.Max(size, 0)
+}
+
+// pickFor is the best audio track among the donors for one requirement.
+func pickFor(r Wish, donors []*Source, orig string) (*Source, *media.AudioTrack) {
+	type key struct{ a, b, c, d int }
+	var best *key
+	var bd *Source
+	var bt *media.AudioTrack
+	for _, d := range donors {
+		for i := range d.Tracks {
+			t := &d.Tracks[i]
+			if media.Satisfies(*t, r.req(), orig) {
+				c := 0
+				if t.Confirmed {
+					c = 1
+				}
+				k := key{ClassRank[t.Cls], t.Bitrate, t.Channels, c}
+				if best == nil || k.a > best.a || (k.a == best.a && (k.b > best.b || (k.b == best.b && (k.c > best.c || (k.c == best.c && k.d > best.d))))) {
+					kk := k
+					best, bd, bt = &kk, d, t
+				}
+			}
+		}
+	}
+	return bd, bt
+}
+
+// ---------- the result
+
+// Donor is a version that lends some of its tracks.
+type Donor struct {
+	Source string `json:"source"`
+	Tracks []int  `json:"tracks"`
+}
+
+// OrderItem is one track of the final order.
+type OrderItem struct {
+	Src     string `json:"src"`
+	Ordinal int    `json:"ordinal"`
+}
+
+// FinalAudio is a short description of a track of the result.
+type FinalAudio struct {
+	Cls      string `json:"cls"`
+	Channels int    `json:"channels"`
+	Bitrate  int    `json:"bitrate"`
+	Lang     string `json:"lang"`
+}
+
+// Combo is one usable combination, and the chosen plan when it wins.
+type Combo struct {
+	VideoSource    string       `json:"video_source"`
+	ScoreNew       float64      `json:"score_new"`
+	ScoreCur       float64      `json:"score_cur"`
+	Edition        string       `json:"edition"`
+	BaseTitle      string       `json:"base_title"`
+	EstSizeGB      float64      `json:"est_size_gb"`
+	SizeCapGB      *float64     `json:"size_cap_gb"`
+	FinalAudio     []FinalAudio `json:"final_audio"`
+	Donors         []Donor      `json:"donors"`
+	Order          []OrderItem  `json:"order"`
+	Drop           []int        `json:"drop"`
+	Downloads      int          `json:"downloads"`
+	KeepBase       []int        `json:"keep_base_tracks"`
+	ArrScore       *int         `json:"arr_score,omitempty"`
+	ArrScoreCur    *int         `json:"arr_score_cur,omitempty"`
+	hasArr         bool
+	v              *Source
+	tracks         []Pair
+	switchEd, pref bool
+	isKeep         bool
+}
+
+// Scorer predicts the Radarr/Sonarr score of a combined file: scorer(source, tracks) -> (score or nil, title).
+type Scorer func(src *Source, tracks []media.AudioTrack) (*int, string)
+
+// Options are the extra arguments of Plan.
+type Options struct {
+	Scorer    Scorer
+	ArrWeight float64
+	MinScore  *int
+	NoLower   bool
+	SizeCaps  map[string]float64 // resolution -> reference (Remux) size in GB
+	Trace     *[]string
+}
+
+type poolEntry struct {
+	v    string
+	arr  *int
+	menu float64
+	keep bool
+	text string
+}
+
+type info struct {
+	vreason map[string]string
+	okV     map[string]bool
+	pool    []poolEntry
+	curArr  *int
+	nFound  int
+	nLow    int
+	nDupes  int
+}
+
+// Plan is the planner: among every combination of one video source + audio from any source, return the best one that
+// beats the current file (or nil and the reason).
+func Plan(p Prefs, orig string, current *Source, candidates []*Source, o Options) (*Combo, string) {
+	in := &info{vreason: map[string]string{}, okV: map[string]bool{}}
+	nAll := len(candidates)
+	candidates = Dedupe(candidates)
+	in.nDupes = nAll - len(candidates)
+	floor := resRank[current.Video.Res]
+	if floor > 3 {
+		floor = 3
+	}
+	var kept []*Source
+	for _, c := range candidates {
+		if resRank[c.Video.Res] < floor {
+			in.nLow++
+		} else {
+			kept = append(kept, c)
+		}
+	}
+	candidates = kept
+	best, why := plan(p, orig, current, candidates, o, in)
+	if o.Trace != nil {
+		*o.Trace = append(*o.Trace, explain(current, candidates, in, best, why)...)
+	}
+	return best, why
+}
+
+// noneIfEmpty prints a missing value the way Python prints None.
+func noneIfEmpty(s string) string {
+	if s == "" {
+		return "None"
+	}
+	return s
+}
+
+func cfScore(c *Source) int {
+	if c.CFScore == nil {
+		return 0
+	}
+	return *c.CFScore
+}
+
+func explain(current *Source, candidates []*Source, in *info, best *Combo, why string) []string {
+	var out []string
+	cv := current.Video
+	codec := strings.ToUpper(cv.Codec)
+	if cv.Codec == "" {
+		codec = "?"
+	}
+	line := "Your file: " + codec + " " + noneIfEmpty(cv.Res) + " " + noneIfEmpty(cv.HDR)
+	if in.curArr != nil {
+		line += fmt.Sprintf(", Radarr/Sonarr score %d", *in.curArr)
+	}
+	out = append(out, line)
+	out = append(out, fmt.Sprintf("%d online versions considered; %d usable combinations "+
+		"(a version alone, or its video with sound borrowed from other versions of the same cut)", len(candidates), in.nFound))
+	if in.curArr != nil {
+		var better []*Source
+		for _, c := range candidates {
+			if cfScore(c) > *in.curArr {
+				better = append(better, c)
+			}
+		}
+		sort.SliceStable(better, func(i, j int) bool { return cfScore(better[i]) > cfScore(better[j]) })
+		seenT := map[string]bool{}
+		n := 0
+		for _, c := range better {
+			if seenT[c.Title] {
+				continue
+			}
+			seenT[c.Title] = true
+			n++
+			if n > 6 {
+				break
+			}
+			var r string
+			_, bad := in.vreason[c.ID]
+			switch {
+			case bad && !in.okV[c.ID]:
+				r = in.vreason[c.ID]
+			case in.okV[c.ID]:
+				var mx *int
+				for _, pe := range in.pool {
+					if pe.v == c.ID && pe.arr != nil && (mx == nil || *pe.arr > *mx) {
+						v := *pe.arr
+						mx = &v
+					}
+				}
+				if mx != nil {
+					r = "as the whole file it would be rated " + strconv.Itoa(*mx) + " once renamed to describe its content"
+				} else {
+					r = "usable, but a combination ranked higher by your menu was preferred"
+				}
+			default:
+				r = "not usable"
+			}
+			out = append(out, fmt.Sprintf("Rated %d by Radarr/Sonarr (yours: %d): %s -> %s", cfScore(c), *in.curArr, trunc(c.Title, 70), r))
+		}
+		if len(better) == 0 {
+			out = append(out, fmt.Sprintf("No online version is rated higher than yours (%d) by Radarr/Sonarr", *in.curArr))
+		}
+	}
+	var bp *poolEntry
+	for i := range in.pool {
+		pe := &in.pool[i]
+		if pe.keep && pe.arr != nil && (bp == nil || pe.menu > bp.menu) {
+			bp = pe
+		}
+	}
+	if bp != nil {
+		cur := "None"
+		verdict := "not lower"
+		if in.curArr != nil {
+			cur = strconv.Itoa(*in.curArr)
+			if *bp.arr < *in.curArr {
+				verdict = "LOWER, so refused by the rule \"never lower the Radarr/Sonarr score\""
+			}
+		}
+		out = append(out, fmt.Sprintf("Keeping your video and adding the best sound found: rated %d by Radarr/Sonarr "+
+			"(your file: %s) -> %s", *bp.arr, cur, verdict))
+	}
+	var blocked []*Source
+	for _, c := range candidates {
+		if len(c.VideoBlocked) > 0 {
+			blocked = append(blocked, c)
+		}
+	}
+	if len(blocked) > 0 {
+		out = append(out, fmt.Sprintf("%d versions refused as VIDEO (penalised by your profile, or a fake 4K); their sound can still be used:", len(blocked)))
+		for i, c := range blocked {
+			if i >= 5 {
+				break
+			}
+			out = append(out, "   "+trunc(c.Title, 70)+" -> "+trunc(strings.Join(c.VideoBlocked, "; "), 110))
+		}
+	}
+	if in.nLow > 0 {
+		out = append(out, fmt.Sprintf("%d versions below 1080p (or of unknown resolution) were left out: they rank under 2160p/1080p anyway", in.nLow))
+	}
+	if in.nDupes > 0 {
+		out = append(out, fmt.Sprintf("%d copies of the same release (found through several indexers) counted once", in.nDupes))
+	}
+	var top []poolEntry
+	for _, pe := range in.pool {
+		if pe.arr != nil {
+			top = append(top, pe)
+		}
+	}
+	sort.SliceStable(top, func(i, j int) bool { return *top[i].arr > *top[j].arr })
+	if len(top) > 5 {
+		top = top[:5]
+	}
+	if len(top) > 0 {
+		out = append(out, "Best predicted Radarr/Sonarr scores of the combined files:")
+		for _, pe := range top {
+			out = append(out, fmt.Sprintf("   %d  (menu score %s): %s", *pe.arr, pyRepr(pe.menu), pe.text))
+		}
+	}
+	if best != nil {
+		out = append(out, "DECISION: take the version "+trunc(best.BaseTitle, 60))
+	} else {
+		out = append(out, "DECISION: "+why)
+	}
+	return out
+}
+
+func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options, in *info) (*Combo, string) {
+	strict := p.Fallback == "keep_current" || p.Fallback == ""
+	all := append([]*Source{current}, candidates...)
+	for _, s := range all {
+		if s.Video.Edition == "" {
+			s.Video.Edition = media.EditionOf(s.Title)
+		}
+	}
+	curEd := current.Video.Edition
+	reqs := Wishes(p)
+	_, curScore, _ := Score(p, orig, current.Video, current.Tracks, false)
+	if strict {
+		if ok, _, _ := Score(p, orig, current.Video, current.Tracks, true); !ok {
+			strict = false
+		}
+	}
+	keeps := ImplicitKeeps(p, orig, current)
+	allReqs := append(append([]Wish(nil), reqs...), keeps...)
+	satisfiedBy := func(tracks []media.AudioTrack, r Wish) bool {
+		for _, t := range tracks {
+			if media.Satisfies(t, r.req(), orig) {
+				return true
+			}
+		}
+		return false
+	}
+	var curSat []Wish
+	for _, r := range allReqs {
+		if satisfiedBy(current.Tracks, r) {
+			curSat = append(curSat, r)
+		}
+	}
+	sources := all
+	byID := map[string]*Source{}
+	for _, s := range sources {
+		byID[s.ID] = s
+	}
+	var found []*Combo
+	order := append([]Wish(nil), reqs...)
+	sort.SliceStable(order, func(i, j int) bool { return -weightOr(order[i].Level, 5) < -weightOr(order[j].Level, 5) })
+	order = append(order, keeps...)
+	var pool map[string]bool
+	if len(sources) > PoolAbove {
+		pool = DonorPool(sources, current, order, orig)
+	}
+	rm := map[string]bool{}
+	for _, c := range p.Audio.RemoveCodecs {
+		rm[c] = true
+	}
+	rml := map[string]bool{}
+	for _, c := range p.Audio.RemoveLanguages {
+		rml[c] = true
+	}
+	for _, V := range sources {
+		if V != current && !noDowngrade(p, current.Video, V.Video) {
+			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
+			continue
+		}
+		if V != current && len(V.VideoBlocked) > 0 {
+			in.vreason[V.ID] = "video refused: " + trunc(strings.Join(V.VideoBlocked, "; "), 170)
+			continue
+		}
+		var others []*Source
+		for _, s := range sources {
+			if s != V && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
+				others = append(others, s)
+			}
+		}
+		donorSets := [][]*Source{nil}
+		for _, a := range others {
+			donorSets = append(donorSets, []*Source{a})
+		}
+		for i := 0; i < len(others); i++ {
+			for j := i + 1; j < len(others); j++ {
+				donorSets = append(donorSets, []*Source{others[i], others[j]})
+			}
+		}
+		for _, donors := range donorSets {
+			var final []Pair
+			for i := range V.Tracks {
+				final = append(final, Pair{V, &V.Tracks[i]})
+			}
+			used := map[string]bool{}
+			for _, r := range order {
+				have := false
+				for _, pr := range final {
+					if media.Satisfies(*pr.T, r.req(), orig) {
+						have = true
+						break
+					}
+				}
+				if have {
+					continue
+				}
+				if d, t := pickFor(r, donors, orig); t != nil {
+					final = append(final, Pair{d, t})
+					used[d.ID] = true
+				}
+			}
+			if o.Scorer != nil && o.ArrWeight != 0 {
+				langSet := map[string]bool{}
+				for _, pr := range final {
+					if pr.T.Lang != "und" {
+						langSet[pr.T.Lang] = true
+					}
+				}
+				var langs []string
+				for l := range langSet {
+					langs = append(langs, l)
+				}
+				sort.Strings(langs)
+				for _, lg := range langs {
+					have := 0
+					first := true
+					for _, pr := range final {
+						if pr.T.Lang == lg {
+							if r := ClassRank[pr.T.Cls]; first || r > have {
+								have, first = r, false
+							}
+						}
+					}
+					var pd *Source
+					var pt *media.AudioTrack
+					var pk [2]int
+					for _, d := range donors {
+						for i := range d.Tracks {
+							t := &d.Tracks[i]
+							k := [2]int{ClassRank[t.Cls], t.Bitrate}
+							if t.Lang == lg && k[0] > have && (pt == nil || k[0] > pk[0] || (k[0] == pk[0] && k[1] > pk[1])) {
+								pd, pt, pk = d, t, k
+							}
+						}
+					}
+					if pt != nil {
+						final = append(final, Pair{pd, pt})
+						used[pd.ID] = true
+					}
+				}
+			}
+			final, more, _ := WidestPerLanguage(final, donors)
+			for u := range more {
+				used[u] = true
+			}
+			if len(donors) > 0 && len(used) == 0 {
+				continue
+			}
+			var dropped []int
+			var droppedL int
+			if len(rm) > 0 {
+				var keep []Pair
+				for _, pr := range final {
+					t := pr.T
+					othersSame := false
+					for _, x := range final {
+						if x.T != t && x.T.Lang == t.Lang && !rm[x.T.Cls] && !rm[x.T.Codec] {
+							othersSame = true
+						}
+					}
+					if pr.Src == V && (rm[t.Cls] || rm[t.Codec]) && othersSame {
+						dropped = append(dropped, t.Ordinal)
+					} else {
+						keep = append(keep, pr)
+					}
+				}
+				final = keep
+			}
+			if len(rml) > 0 {
+				keepOrig := p.keepOriginal()
+				var keep []Pair
+				for _, pr := range final {
+					protected := keepOrig && pr.T.Lang == orig
+					if pr.Src == V && rml[pr.T.Lang] && !protected && len(final)-droppedL > 1 {
+						dropped = append(dropped, pr.T.Ordinal)
+						droppedL++
+					} else {
+						keep = append(keep, pr)
+					}
+				}
+				final = keep
+			}
+			tracks := make([]media.AudioTrack, len(final))
+			for i, pr := range final {
+				tracks[i] = *pr.T
+			}
+			est := EstSizeGB(V, final, current.Duration)
+			var capGB *float64
+			if ref, ok := o.SizeCaps[V.Video.Res]; ok {
+				c := ref * CapPercent(p.Video.RemuxCap, V.Video) / 100
+				capGB = &c
+			}
+			if capGB != nil && est > *capGB && (len(donors) > 0 || len(dropped) > 0 || V != current) {
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = fmt.Sprintf("too big for your size cap (%s GB > %s GB)", f1(est), f1(*capGB))
+				}
+				continue
+			}
+			valid, sc, why := Score(p, orig, V.Video, tracks, strict)
+			if !valid {
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = "does not meet your required criteria: " + trunc(strings.Join(why, "; "), 120)
+				}
+				continue
+			}
+			lost := false
+			for _, r := range curSat {
+				if !satisfiedBy(tracks, r) {
+					lost = true
+					break
+				}
+			}
+			if lost {
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = "would lose something your file already has"
+				}
+				continue
+			}
+			ids := map[string]bool{V.ID: true}
+			for u := range used {
+				ids[u] = true
+			}
+			delete(ids, current.ID)
+			var idl []string
+			for i := range ids {
+				idl = append(idl, i)
+			}
+			sort.Strings(idl)
+			for _, i := range idl {
+				sc -= DownloadPenalty + byID[i].Penalty
+			}
+			in.okV[V.ID] = true
+			in.nFound++
+			edOrder := p.Video.EditionOrder
+			c := &Combo{VideoSource: V.ID, ScoreNew: round2(sc), ScoreCur: round2(curScore), Edition: V.Video.Edition,
+				BaseTitle: V.Title, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final,
+				switchEd: V.Video.Edition != curEd,
+				pref:     len(edOrder) > 0 && Rank(edOrder, V.Video.Edition) < Rank(edOrder, curEd),
+				isKeep:   V == current}
+			if capGB != nil {
+				v := roundHalf1(*capGB)
+				c.SizeCapGB = &v
+			}
+			for _, pr := range final {
+				c.FinalAudio = append(c.FinalAudio, FinalAudio{pr.T.Cls, pr.T.Channels, pr.T.Bitrate, pr.T.Lang})
+			}
+			c.Donors = []Donor{}
+			for _, s := range sources {
+				if used[s.ID] && s != V {
+					d := Donor{Source: s.ID, Tracks: []int{}}
+					for _, pr := range final {
+						if pr.Src.ID == s.ID && pr.Src != V {
+							d.Tracks = append(d.Tracks, pr.T.Ordinal)
+						}
+					}
+					c.Donors = append(c.Donors, d)
+				}
+			}
+			if len(p.Audio.Languages) > 0 {
+				c.Order = []OrderItem{}
+				for _, pr := range OrderTracks(p, orig, final) {
+					c.Order = append(c.Order, OrderItem{pr.Src.ID, pr.T.Ordinal})
+				}
+			}
+			c.Drop = append([]int{}, dropped...)
+			c.KeepBase = []int{}
+			for _, pr := range final {
+				if pr.Src == V {
+					c.KeepBase = append(c.KeepBase, pr.T.Ordinal)
+				}
+			}
+			found = append(found, c)
+		}
+	}
+	if len(found) == 0 {
+		w := "no combination satisfies your required criteria"
+		if len(o.SizeCaps) > 0 {
+			w += " and stays under your Remux size cap"
+		}
+		return nil, w
+	}
+	scoring := o.Scorer != nil && o.ArrWeight != 0
+	var f2 []*Combo
+	for _, f := range found {
+		if !f.switchEd || f.pref || scoring {
+			f2 = append(f2, f)
+		}
+	}
+	found = f2
+	if len(found) == 0 {
+		return nil, "no combination of the same cut of the film satisfies your criteria"
+	}
+	curTotal, poolC := curScore, found
+	if scoring {
+		curArr, _ := o.Scorer(current, current.Tracks)
+		in.curArr = curArr
+		poolC = append([]*Combo(nil), found...)
+		type sigT = string
+		sig := func(f *Combo) sigT {
+			var sb strings.Builder
+			sb.WriteString(f.v.ID + "|")
+			for _, pr := range f.tracks {
+				fmt.Fprintf(&sb, "%s,%d,%d;", pr.T.Cls, pr.T.Channels, pr.T.Bitrate)
+			}
+			return sb.String()
+		}
+		todo := map[sigT]*Combo{}
+		var keys []sigT
+		for _, f := range poolC {
+			k := sig(f)
+			if _, ok := todo[k]; !ok {
+				todo[k] = f
+				keys = append(keys, k)
+			}
+		}
+		memo := map[sigT]*int{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 8)
+		for _, k := range keys {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(k sigT, f *Combo) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				ts := make([]media.AudioTrack, len(f.tracks))
+				for i, pr := range f.tracks {
+					ts[i] = *pr.T
+				}
+				r, _ := o.Scorer(f.v, ts)
+				mu.Lock()
+				memo[k] = r
+				mu.Unlock()
+			}(k, todo[k])
+		}
+		wg.Wait()
+		for _, f := range poolC {
+			f.hasArr = true
+			f.ArrScoreCur = curArr
+			f.ArrScore = memo[sig(f)]
+			text := trunc(f.BaseTitle, 60)
+			if len(f.Donors) > 0 {
+				text += fmt.Sprintf(" + sound from %d other version(s)", len(f.Donors))
+			}
+			in.pool = append(in.pool, poolEntry{v: f.v.ID, arr: f.ArrScore, menu: f.ScoreNew, keep: f.isKeep, text: text})
+		}
+		if curArr != nil {
+			curTotal += o.ArrWeight * float64(*curArr) / 100
+			for _, f := range poolC {
+				if f.ArrScore != nil {
+					f.ScoreNew = round2(f.ScoreNew + o.ArrWeight*float64(*f.ArrScore)/100)
+				}
+			}
+		}
+		var np []*Combo
+		for _, f := range poolC {
+			if !f.switchEd || f.pref || (f.ArrScore != nil && curArr != nil && *f.ArrScore > *curArr) {
+				np = append(np, f)
+			}
+		}
+		poolC = np
+		if len(poolC) == 0 {
+			return nil, "another cut of the film would not be rated higher than your current one"
+		}
+		if o.NoLower && curArr != nil {
+			var ok []*Combo
+			for _, f := range poolC {
+				if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) {
+					ok = append(ok, f)
+				}
+			}
+			if len(ok) == 0 {
+				return nil, fmt.Sprintf("every combination would be rated lower than your current file (%d) by Radarr/Sonarr", *curArr)
+			}
+			poolC = ok
+		}
+		if o.MinScore != nil {
+			var ok []*Combo
+			for _, f := range poolC {
+				if f.ArrScore == nil || *f.ArrScore >= *o.MinScore {
+					ok = append(ok, f)
+				}
+			}
+			if len(ok) == 0 {
+				return nil, fmt.Sprintf("no combination would reach the minimum score of your Radarr/Sonarr profile (%d)", *o.MinScore)
+			}
+			poolC = ok
+		}
+	}
+	best := poolC[0]
+	for _, f := range poolC[1:] {
+		if f.ScoreNew > best.ScoreNew {
+			best = f
+		}
+	}
+	best.ScoreCur = round2(curTotal)
+	if best.ScoreNew < curTotal+MinGain {
+		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
+	}
+	nd := []Donor{}
+	for _, d := range best.Donors {
+		if len(d.Tracks) > 0 {
+			nd = append(nd, d)
+		}
+	}
+	best.Donors = nd
+	return best, "ok"
+}

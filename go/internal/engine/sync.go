@@ -1,0 +1,426 @@
+package engine
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"os/exec"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/media"
+)
+
+// Audio alignment: how must an audio track from another release be shifted (and, for PAL-speedup style differences,
+// stretched) so it lines up with the base file? Pure listening: cross-correlation of the sound at several points.
+// Nothing here modifies any file. Port of sync.py (numpy's FFT is replaced by a radix-2 FFT).
+
+const (
+	// SR is the sample rate the sound is brought to for comparing.
+	SR        = 8000
+	maxPoints = 30
+)
+
+// Ratio is a speed ratio donor/base as a fraction.
+type Ratio struct{ Num, Den int }
+
+func (r Ratio) F() float64     { return float64(r.Num) / float64(r.Den) }
+func (r Ratio) String() string { return fmt.Sprintf("%d/%d", r.Num, r.Den) }
+func (r Ratio) isOne() bool    { return r.Num == r.Den }
+
+// KnownRatios are the speed ratios we know how to fix with a timestamp scale (no re-encode).
+var KnownRatios = []Ratio{{1, 1}, {1001, 1000}, {1000, 1001}, {25, 24}, {24, 25}, {1001, 960}, {960, 1001}}
+
+var fractions = []float64{0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.9}
+
+// SyncPoint is one place where the two sounds were compared.
+type SyncPoint struct {
+	T      float64 `json:"t"`
+	Offset float64 `json:"offset"`
+	Conf   float64 `json:"conf"`
+}
+
+// SyncResult is the answer of Measure.
+type SyncResult struct {
+	OK         bool        `json:"ok"`
+	Reason     string      `json:"reason"`
+	DelayMS    float64     `json:"delay_ms"`
+	Scale      *[2]int     `json:"scale"`
+	Ratio      string      `json:"ratio,omitempty"`
+	Points     []SyncPoint `json:"points"`
+	MaxResidMS float64     `json:"max_resid_ms"`
+	Confidence float64     `json:"confidence"`
+}
+
+// Decoder reads mono 8 kHz samples of a window of one audio track.
+type Decoder func(path string, ordinal int, start, dur float64) []float32
+
+// FFDecode is the real decoder (ffmpeg).
+func FFDecode(path string, ordinal int, start, dur float64) []float32 {
+	if start < 0 {
+		start = 0
+	}
+	cmd := exec.Command(media.Exe("ffmpeg"), "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-t",
+		strconv.FormatFloat(dur, 'f', 3, 64), "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-ac", "1", "-ar", strconv.Itoa(SR), "-f", "f32le", "-")
+	done := make(chan struct{})
+	var out []byte
+	go func() { out, _ = cmd.Output(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(300 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+	}
+	n := len(out) / 4
+	s := make([]float32, n)
+	for i := range s {
+		s[i] = math.Float32frombits(binary.LittleEndian.Uint32(out[i*4:]))
+	}
+	return s
+}
+
+// CheckTimes are the start times (seconds) of the sound windows that are compared. every = 0: 8 fixed spots (8 % ... 90 %
+// of the film). Otherwise one window every `every` seconds from 4 % to 96 %, at most 30.
+func CheckTimes(baseDur, win, every float64) []float64 {
+	fixed := func() []float64 {
+		out := make([]float64, len(fractions))
+		for i, f := range fractions {
+			out[i] = f*baseDur - win/2
+		}
+		return out
+	}
+	if every <= 0 {
+		return fixed()
+	}
+	centers := []float64{0.04 * baseDur}
+	c := every
+	for c < 0.96*baseDur {
+		centers = append(centers, c)
+		c += every
+	}
+	centers = append(centers, 0.96*baseDur)
+	if len(centers) < len(fractions) {
+		return fixed()
+	}
+	if len(centers) > maxPoints {
+		sel := make([]float64, maxPoints)
+		for i := 0; i < maxPoints; i++ {
+			sel[i] = centers[int(math.RoundToEven(float64(i)*float64(len(centers)-1)/float64(maxPoints-1)))]
+		}
+		centers = sel
+	}
+	out := make([]float64, len(centers))
+	for i, x := range centers {
+		out[i] = x - win/2
+	}
+	return out
+}
+
+// CandidateRatios are the speed ratios (donor/base) that could explain the two durations, most likely first. Ratio 1 is
+// always tried when the lengths are close.
+func CandidateRatios(baseDur, donorDur float64) []Ratio {
+	if baseDur == 0 || donorDur == 0 {
+		return nil
+	}
+	r := donorDur / baseDur
+	var near []Ratio
+	for _, k := range KnownRatios {
+		if !k.isOne() && math.Abs(r-k.F()) < 0.006 {
+			near = append(near, k)
+		}
+	}
+	sort.SliceStable(near, func(i, j int) bool { return math.Abs(r-near[i].F()) < math.Abs(r-near[j].F()) })
+	if math.Abs(r-1) < 0.0004 || math.Abs(donorDur-baseDur) <= 60 {
+		if math.Abs(r-1) >= 0.0004 {
+			near = append(near, Ratio{1, 1})
+		} else {
+			near = append([]Ratio{{1, 1}}, near...)
+		}
+	}
+	if len(near) > 3 {
+		near = near[:3]
+	}
+	return near
+}
+
+// ---- FFT (iterative radix-2)
+
+func fft(a []complex128, inverse bool) {
+	n := len(a)
+	for i, j := 1, 0; i < n; i++ {
+		bit := n >> 1
+		for ; j&bit != 0; bit >>= 1 {
+			j ^= bit
+		}
+		j ^= bit
+		if i < j {
+			a[i], a[j] = a[j], a[i]
+		}
+	}
+	for l := 2; l <= n; l <<= 1 {
+		ang := 2 * math.Pi / float64(l)
+		if !inverse {
+			ang = -ang
+		}
+		half := l / 2
+		w := make([]complex128, half)
+		for k := range w {
+			w[k] = complex(math.Cos(ang*float64(k)), math.Sin(ang*float64(k)))
+		}
+		for i := 0; i < n; i += l {
+			for k := 0; k < half; k++ {
+				u, v := a[i+k], a[i+k+half]*w[k]
+				a[i+k], a[i+k+half] = u+v, u-v
+			}
+		}
+	}
+	if inverse {
+		s := complex(1/float64(n), 0)
+		for i := range a {
+			a[i] *= s
+		}
+	}
+}
+
+func bitLen(n int) int {
+	l := 0
+	for ; n > 0; n >>= 1 {
+		l++
+	}
+	return l
+}
+
+// NccPeak says where `ref` (short) best matches inside `sig` (longer): (lag in samples, confidence 0..1).
+func NccPeak(ref, sig []float32) (int, float64) {
+	n, m := len(ref), len(sig)
+	if n < SR*5 || m < n {
+		return 0, 0
+	}
+	var mr, ms float64
+	for _, v := range ref {
+		mr += float64(v)
+	}
+	for _, v := range sig {
+		ms += float64(v)
+	}
+	mr /= float64(n)
+	ms /= float64(m)
+	size := 1 << bitLen(m+n)
+	z := make([]complex128, size) // sig in the real part, ref in the imaginary part: one FFT gives both spectra
+	for i, v := range sig {
+		z[i] = complex(float64(v)-ms, 0)
+	}
+	var refE float64
+	for i, v := range ref {
+		x := float64(v) - mr
+		refE += x * x
+		z[i] += complex(0, x)
+	}
+	fft(z, false)
+	p := make([]complex128, size)
+	for k := 0; k < size; k++ {
+		zk, zn := z[k], z[(size-k)%size]
+		cn := complex(real(zn), -imag(zn))
+		s := (zk + cn) / 2
+		r := (zk - cn) / complex(0, 2)
+		p[k] = s * complex(real(r), -imag(r))
+	}
+	fft(p, true)
+	cum := make([]float64, m+1)
+	for i, v := range sig {
+		x := float64(v) - ms
+		cum[i+1] = cum[i] + x*x
+	}
+	den0 := math.Sqrt(math.Max(refE, 1e-9))
+	cnt := m - n + 1
+	ncc := make([]float64, cnt)
+	k, peak := 0, math.Inf(-1)
+	for i := 0; i < cnt; i++ {
+		e := cum[i+n] - cum[i]
+		ncc[i] = real(p[i]) / (math.Sqrt(math.Max(e, 1e-9)) * den0)
+		if ncc[i] > peak {
+			peak, k = ncc[i], i
+		}
+	}
+	guard := int(0.2 * SR)
+	other := 0.0
+	lo, hi := max(0, k-guard), min(cnt, k+guard)
+	for i := 0; i < cnt; i++ {
+		if i >= lo && i < hi {
+			continue
+		}
+		if a := math.Abs(ncc[i]); a > other {
+			other = a
+		}
+	}
+	if peak < 0.15 || peak < 1.6*other { // not a clear, unique match
+		return k, 0
+	}
+	return k, peak
+}
+
+func pyRound(x float64, nd int) float64 {
+	v, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', nd, 64), 64)
+	return v
+}
+
+func median(v []float64) float64 {
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	n := len(s)
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	return (s[n/2-1] + s[n/2]) / 2
+}
+
+// Syncer measures the alignment of two tracks.
+type Syncer struct {
+	Decode Decoder
+}
+
+// NewSyncer uses ffmpeg to read the sound.
+func NewSyncer() *Syncer { return &Syncer{Decode: FFDecode} }
+
+// MeasureOpts are the optional arguments of Measure.
+type MeasureOpts struct {
+	MaxShift float64 // seconds, default 60
+	Win      float64 // seconds, default 40
+	TolMS    float64 // default 60
+	Ratio    *Ratio
+	Progress func(pct float64)
+	Every    float64
+}
+
+// Measure says whether the donor's sound lines up with the base's, and by how much it must be shifted or stretched.
+func (s *Syncer) Measure(basePath string, baseOrd int, donorPath string, donorOrd int, baseDur, donorDur float64, o MeasureOpts) SyncResult {
+	if o.MaxShift == 0 {
+		o.MaxShift = 60
+	}
+	if o.Win == 0 {
+		o.Win = 40
+	}
+	if o.TolMS == 0 {
+		o.TolMS = 60
+	}
+	var cands []Ratio
+	if o.Ratio != nil {
+		cands = []Ratio{*o.Ratio}
+	} else {
+		cands = CandidateRatios(baseDur, donorDur)
+	}
+	if len(cands) == 0 {
+		return SyncResult{Reason: fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", baseDur, donorDur)}
+	}
+	var res SyncResult
+	for _, k := range cands {
+		res = s.measureWith(k, basePath, baseOrd, donorPath, donorOrd, baseDur, o)
+		if res.OK {
+			return res
+		}
+	}
+	return res
+}
+
+func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath string, donorOrd int, baseDur float64, o MeasureOpts) SyncResult {
+	kf := k.F()
+	slope := kf - 1
+	times := CheckTimes(baseDur, o.Win, o.Every)
+	limit := 6
+	if o.Every != 0 {
+		limit = maxPoints
+	}
+	var points []SyncPoint
+	var prevT, prevD float64
+	havePrev := false
+	for i, t := range times {
+		if t < 0 || t+o.Win > baseDur {
+			continue
+		}
+		ref := s.Decode(basePath, baseOrd, t, o.Win)
+		var expected, margin float64
+		if !havePrev {
+			expected, margin = t, o.MaxShift
+		} else {
+			expected, margin = prevD+(t-prevT)*(1+slope), 6.0
+		}
+		s0 := math.Max(0, expected-margin*kf)
+		raw := s.Decode(donorPath, donorOrd, s0, (o.Win+2*margin)*kf)
+		if !k.isOne() && len(raw) > 2 { // bring the donor onto the base's time scale before comparing
+			n := int(math.Ceil(float64(len(raw)-1) / kf))
+			out := make([]float32, n)
+			for j := range out {
+				x := float64(j) * kf
+				i0 := int(x)
+				if i0 >= len(raw)-1 {
+					out[j] = raw[len(raw)-1]
+					continue
+				}
+				f := x - float64(i0)
+				out[j] = float32(float64(raw[i0])*(1-f) + float64(raw[i0+1])*f)
+			}
+			raw = out
+		}
+		lag, conf := NccPeak(ref, raw)
+		if o.Progress != nil {
+			o.Progress(float64(i+1) / float64(len(times)) * 100)
+		}
+		if conf <= 0 {
+			continue
+		}
+		donorT := s0 + float64(lag)*kf/SR // time in donor where base time t is found
+		points = append(points, SyncPoint{T: pyRound(t, 1), Offset: donorT - t, Conf: pyRound(conf, 2)})
+		prevT, prevD, havePrev = t, donorT, true
+		if len(points) >= limit {
+			break
+		}
+	}
+	if len(points) < 3 {
+		return SyncResult{Reason: fmt.Sprintf("could not align the sound (only %d reliable points)", len(points)), Points: points}
+	}
+	// donor_time = base_time * k + a
+	avals := make([]float64, len(points))
+	for i, p := range points {
+		avals[i] = (p.T + p.Offset) - kf*p.T
+	}
+	a := median(avals)
+	maxResid := 0.0
+	for _, v := range avals {
+		if r := math.Abs(v-a) * 1000; r > maxResid {
+			maxResid = r
+		}
+	}
+	if maxResid > o.TolMS {
+		return SyncResult{Reason: fmt.Sprintf("sound drifts by up to %.0f ms: different cut or speed", maxResid), Points: points}
+	}
+	var scale *[2]int
+	if !k.isOne() { // map donor timestamps onto the base timeline: base_time = (donor_time - a) / k
+		scale = &[2]int{k.Den, k.Num}
+	}
+	var cs float64
+	for _, p := range points {
+		cs += p.Conf
+	}
+	return SyncResult{OK: true, Reason: "ok", DelayMS: pyRound(-a/kf*1000, 1), Scale: scale, Ratio: k.String(), Points: points,
+		MaxResidMS: pyRound(maxResid, 1), Confidence: pyRound(cs/float64(len(points)), 2)}
+}
+
+// CheckAligned: after muxing, the added track must sit at offset ~0 against the base's own track (same file).
+func (s *Syncer) CheckAligned(path string, baseOrd, newOrd int, dur, tolMS float64, every float64) (bool, string) {
+	one := Ratio{1, 1}
+	r := s.Measure(path, baseOrd, path, newOrd, dur, dur, MeasureOpts{MaxShift: 3, TolMS: tolMS, Ratio: &one, Every: every})
+	if !r.OK {
+		return false, r.Reason
+	}
+	worst := 0.0
+	for _, p := range r.Points {
+		if a := math.Abs(p.Offset) * 1000; a > worst {
+			worst = a
+		}
+	}
+	if worst > tolMS {
+		return false, fmt.Sprintf("added track is %.0f ms out of sync", worst)
+	}
+	return true, fmt.Sprintf("aligned within %.0f ms", worst)
+}

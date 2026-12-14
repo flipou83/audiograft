@@ -1,0 +1,153 @@
+{
+ "after": {
+  "archive_dir": "",
+  "backup_days": 7,
+  "backup_dir": "",
+  "delete_donor": true,
+  "keep_backup": false,
+  "keep_unused_versions": false,
+  "protect": "never",
+  "rename_to_match": true,
+  "require_score_not_lower": false,
+  "work_dir": ""
+ },
+ "auth": {
+  "password": "",
+  "username": ""
+ },
+ "auto_search": true,
+ "checks": {
+  "duration_tolerance_s": 15,
+  "max_shift_s": 60,
+  "sync_every_min": 10,
+  "sync_tolerance_ms": 60,
+  "verify_video_hash": true
+ },
+ "concurrency": 1,
+ "download": {
+  "cache_max_gb": 0,
+  "keep_versions": true,
+  "max_hours": 12,
+  "stall_minutes": 45,
+  "torrent_max_minutes": 30,
+  "torrent_start_minutes": 5
+ },
+ "import_notes": [],
+ "max_items_per_run": 0,
+ "mode": "semi",
+ "path_maps": {
+  "arr": [],
+  "download": []
+ },
+ "preferences": {
+  "arr_score_weight": 0.0,
+  "audio": {
+   "keep_original_language": true,
+   "kinds": {},
+   "languages": [],
+   "pair_lossless": false,
+   "remove_codecs": [],
+   "remove_languages": [],
+   "requirements": []
+  },
+  "fallback": "keep_current",
+  "follow_arr_profile": true,
+  "optimize_arr_score": false,
+  "video": {
+   "codec_ban": [],
+   "codec_level": "important",
+   "codec_order": [],
+   "edition_ban": [],
+   "edition_level": "important",
+   "edition_order": [],
+   "format_ban": [],
+   "format_level": "important",
+   "format_order": [],
+   "hdr_ban": [],
+   "hdr_level": "nice",
+   "hdr_order": [],
+   "kbps_level": "nice",
+   "max_gb": 0,
+   "max_mbps": 0,
+   "min_mbps": 0,
+   "never_downgrade": true,
+   "remux_cap": {
+    "enabled": true,
+    "percent": 50,
+    "reference": "largest",
+    "rules": []
+   },
+   "resolution_ban": [],
+   "resolution_level": "important",
+   "resolution_order": []
+  }
+ },
+ "prefs_imported_from": "",
+ "prowlarr": {
+  "api_key": "",
+  "enabled": false,
+  "url": ""
+ },
+ "qbittorrent": {
+  "category": "audiograft",
+  "password": "",
+  "save_path": "",
+  "url": "http://qbittorrent:8080",
+  "username": ""
+ },
+ "radarr": {
+  "api_key": "",
+  "enabled": false,
+  "url": "http://radarr:7878"
+ },
+ "recheck_days": 30,
+ "retry_days": 7,
+ "sabnzbd": {
+  "api_key": "",
+  "category": "audiograft",
+  "enabled": false,
+  "url": "http://sabnzbd:8080"
+ },
+ "scan_interval_minutes": 0,
+ "scoring": {
+  "refresh_hours": 24,
+  "use_local": true
+ },
+ "search": {
+  "avoid_fake_4k": true,
+  "avoid_penalized_video": true,
+  "full_scan_max": 8,
+  "grab_via": "direct",
+  "indexer_timeout": 40,
+  "max_candidates": 5,
+  "min_seeders": 1,
+  "penalty_block_at": -1000,
+  "precheck_names": true,
+  "probe_mb": 12,
+  "probe_mode": "none",
+  "probe_top_n": 6,
+  "protocol_priority": "arr",
+  "prowlarr_max_results": 1000,
+  "respect_profile_min_score": false,
+  "source": "auto",
+  "verify_protocol": "usenet"
+ },
+ "search_confirmed": false,
+ "search_order": "worst_video",
+ "sonarr": {
+  "api_key": "",
+  "enabled": false,
+  "url": "http://sonarr:8989"
+ },
+ "tdarr": {
+  "enabled": false,
+  "library_id": "",
+  "library_movies": "",
+  "library_tv": "",
+  "url": "http://tdarr:8265"
+ },
+ "tools": {
+  "auto_update": true
+ },
+ "ui_language": "en"
+}

@@ -1,0 +1,120 @@
+package mux
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/flipou83/audiograft/internal/media"
+)
+
+func useFake(t *testing.T) {
+	t.Helper()
+	bin, _ := filepath.Abs("testdata/bin")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := media.ToolDir
+	media.ToolDir = ""
+	t.Cleanup(func() { media.ToolDir = old })
+}
+
+type gDonor struct {
+	Path    string    `json:"path"`
+	IDs     []int     `json:"ids"`
+	DelayMs []float64 `json:"delay_ms"`
+	Scale   *[2]int   `json:"scale"`
+	Lang    []string  `json:"lang"`
+	Name    []string  `json:"name"`
+}
+
+func TestCommandsMatchPython(t *testing.T) {
+	useFake(t)
+	b, err := os.ReadFile("testdata/golden_mux.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Spec struct {
+			Out     string            `json:"out"`
+			Base    string            `json:"base"`
+			Keep    []int             `json:"keep"`
+			KeepAll bool              `json:"keep_all"`
+			Donors  []gDonor          `json:"donors"`
+			Order   [][2]int          `json:"order"`
+			Names   map[string]string `json:"names"`
+		} `json:"spec"`
+		Cmd []string `json:"cmd"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	withOrder, withScale, withNames := 0, 0, 0
+	for i, c := range cases {
+		s := Spec{Out: c.Spec.Out, Base: c.Spec.Base, BaseKeep: c.Spec.Keep, KeepAll: c.Spec.KeepAll, Order: c.Spec.Order}
+		for _, d := range c.Spec.Donors {
+			s.Donors = append(s.Donors, Donor{Path: d.Path, IDs: d.IDs, DelayMs: d.DelayMs, Scale: d.Scale, Lang: d.Lang, Name: d.Name})
+			if d.Scale != nil {
+				withScale++
+			}
+		}
+		if c.Spec.Names != nil {
+			s.BaseNames = map[int]string{}
+			for k, v := range c.Spec.Names {
+				n := 0
+				for _, ch := range k {
+					n = n*10 + int(ch-'0')
+				}
+				s.BaseNames[n] = v
+			}
+			withNames++
+		}
+		if len(s.Order) > 0 {
+			withOrder++
+		}
+		got, err := BuildCommand(s)
+		if err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		if !reflect.DeepEqual(got[1:], c.Cmd[1:]) { // [0] is the tool's full path, which differs by machine
+			t.Fatalf("case %d differs:\n go     %q\n python %q", i, got[1:], c.Cmd[1:])
+		}
+	}
+	if withOrder < 100 || withScale < 50 || withNames < 100 {
+		t.Fatalf("golden data too poor: %d order, %d scale, %d names", withOrder, withScale, withNames)
+	}
+}
+
+func TestOutOfRangeAndBrokenFile(t *testing.T) {
+	useFake(t)
+	if _, err := BuildCommand(Spec{Out: "o.mkv", Base: "/m/base.mkv", BaseKeep: []int{7}}); err == nil {
+		t.Fatal("a track number that does not exist must be an error, not a crash")
+	}
+	_, err := AudioIDs("/m/broken.mkv")
+	if err == nil || !errors.Is(err, ErrMux) {
+		t.Fatalf("exit code 2 must be a mux error: %v", err)
+	}
+}
+
+func TestRunProgressWarningsAndErrors(t *testing.T) {
+	useFake(t)
+	exe := media.Exe("mkvmerge")
+	var seen []int
+	code, warns, err := Run([]string{exe, "-o", "x.mkv"}, func(p int) { seen = append(seen, p) })
+	if err != nil || code != 0 || len(warns) != 0 || !reflect.DeepEqual(seen, []int{10, 100}) {
+		t.Fatalf("ok run: %d %v %v %v", code, warns, err, seen)
+	}
+	code, warns, err = Run([]string{exe, "WARN"}, nil)
+	if err != nil || code != 1 || len(warns) != 1 || !strings.Contains(warns[0], "something odd") {
+		t.Fatalf("warning run: %d %v %v", code, warns, err)
+	}
+	_, _, err = Run([]string{exe, "FAIL"}, nil)
+	if err == nil || !errors.Is(err, ErrMux) || !strings.Contains(err.Error(), "no space left | Error: giving up") {
+		t.Fatalf("failing run: %v", err)
+	}
+	if _, _, err = Run([]string{"/no/such/tool"}, nil); err == nil {
+		t.Fatal("a missing tool must be an error")
+	}
+}

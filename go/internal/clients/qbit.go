@@ -1,0 +1,438 @@
+package clients
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrQbit is anything that went wrong talking to qBittorrent (the message is meant to be read by the user).
+var ErrQbit = errors.New("qBittorrent")
+
+func qerr(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrQbit}, a...)...)
+}
+
+// FetchTorrent returns ("file", bytes), ("magnet", link) or ("url", link). Redirects are followed by hand because
+// Prowlarr often answers with a magnet link. If the link cannot be reached from here, qBittorrent is asked to fetch
+// it itself.
+func FetchTorrent(link string) (string, []byte, error) {
+	c := &http.Client{Transport: newTransport(), Timeout: 60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	cur := link
+	for i := 0; i < 6; i++ {
+		resp, err := c.Get(cur)
+		if err != nil {
+			return "url", []byte(cur), nil
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		loc := resp.Header.Get("Location")
+		switch resp.StatusCode {
+		case 301, 302, 303, 307, 308:
+			if loc != "" {
+				if strings.HasPrefix(strings.ToLower(loc), "magnet:") {
+					return "magnet", []byte(loc), nil
+				}
+				base, _ := url.Parse(cur)
+				ref, err := url.Parse(loc)
+				if err != nil || base == nil {
+					return "", nil, qerr("the torrent link redirected to an unreadable address")
+				}
+				cur = base.ResolveReference(ref).String()
+				continue
+			}
+		}
+		if resp.StatusCode >= 400 {
+			return "", nil, qerr("the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s", resp.StatusCode, strings.SplitN(cur, "?", 2)[0])
+		}
+		head := body
+		if len(head) > 4000 {
+			head = head[:4000]
+		}
+		tail := body
+		if len(tail) > 4000 {
+			tail = tail[len(tail)-4000:]
+		}
+		if len(body) > 0 && body[0] == 'd' && (bytes.Contains(append(append([]byte{}, head...), tail...), []byte("announce")) || bytes.Contains(head, []byte("info"))) {
+			return "file", body, nil
+		}
+		if len(body) >= 7 && strings.ToLower(string(body[:7])) == "magnet:" {
+			return "magnet", []byte(strings.TrimSpace(string(body))), nil
+		}
+		show := body
+		if len(show) > 80 {
+			show = show[:80]
+		}
+		return "", nil, qerr("the torrent link did not give a torrent file (the indexer may have sent a web page, for example a login or quota message): %q", show)
+	}
+	return "", nil, qerr("the torrent link redirected too many times")
+}
+
+// QBit is a minimal qBittorrent Web API client.
+type QBit struct {
+	Base, User, PW string
+	c              *http.Client
+	logged         bool
+	Every          time.Duration // pause between two looks (2 s; shortened by tests)
+}
+
+// NewQBit accepts "192.168.1.5:8080" and strips "/api/v2", "/api" or "/index.html" from the end.
+func NewQBit(u, user, password string) *QBit {
+	u = strings.TrimSpace(u)
+	if u != "" && !strings.Contains(u, "://") {
+		u = "http://" + u
+	}
+	for _, tail := range []string{"/api/v2", "/api", "/index.html"} {
+		if strings.HasSuffix(strings.TrimRight(u, "/"), tail) {
+			u = strings.TrimRight(u, "/")
+			u = u[:len(u)-len(tail)]
+		}
+	}
+	c := withCookies()
+	c.Timeout = 60 * time.Second
+	return &QBit{Base: strings.TrimRight(u, "/"), User: strings.TrimSpace(user), PW: password, c: c, Every: 2 * time.Second}
+}
+
+func (q *QBit) post(path string, form url.Values, hdr map[string]string) (*http.Response, string, error) {
+	r, _ := http.NewRequest("POST", q.Base+path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	resp, err := q.c.Do(r)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b), nil
+}
+
+func (q *QBit) login() error {
+	var last *http.Response
+	var lastBody string
+	for _, hdrs := range []map[string]string{{"Referer": q.Base + "/", "Origin": q.Base}, {}} {
+		resp, body, err := q.post("/api/v2/auth/login", url.Values{"username": {q.User}, "password": {q.PW}}, hdrs)
+		if err != nil {
+			return qerr("not reachable at %s: %v", q.Base, err)
+		}
+		body = strings.TrimSpace(body)
+		if body == "Ok." {
+			q.logged = true
+			return nil
+		}
+		last, lastBody = resp, body
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			if v, err := q.c.Get(q.Base + "/api/v2/app/version"); err == nil {
+				vb, _ := io.ReadAll(v.Body)
+				v.Body.Close()
+				if v.StatusCode == 200 && strings.TrimSpace(string(vb)) != "" {
+					q.logged = true
+					return nil
+				}
+			}
+		}
+		if strings.Contains(strings.ToLower(body), "banned") || body == "Fails." {
+			break
+		}
+	}
+	body := lastBody
+	switch {
+	case strings.Contains(strings.ToLower(body), "banned"):
+		return qerr("qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)")
+	case body == "Fails.":
+		return qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW)))
+	case last.StatusCode == 401 || last.StatusCode == 403:
+		return qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base)
+	case last.StatusCode == 404:
+		return qerr("qBittorrent answered HTTP 404 at %s: check the address (http://IP:port) and that the Web UI is on", q.Base)
+	}
+	if body == "" {
+		body = "empty answer"
+	}
+	return qerr("qBittorrent login refused (HTTP %d: %s) at %s", last.StatusCode, trunc(body, 80), q.Base)
+}
+
+type fileUpload struct {
+	name string
+	data []byte
+}
+
+// call is one API call with automatic login and one retry after a 403 (expired session).
+func (q *QBit) call(method, path string, params url.Values, form url.Values, file *fileUpload, retry bool) ([]byte, error) {
+	if !q.logged && (q.User != "" || q.PW != "") {
+		if err := q.login(); err != nil {
+			return nil, err
+		}
+	}
+	u := q.Base + "/api/v2/" + path
+	if len(params) > 0 {
+		u += "?" + params.Encode()
+	}
+	var body io.Reader
+	ctype := ""
+	if file != nil {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, vs := range form {
+			for _, v := range vs {
+				_ = mw.WriteField(k, v)
+			}
+		}
+		h := make(map[string][]string)
+		h["Content-Disposition"] = []string{fmt.Sprintf(`form-data; name="torrents"; filename="%s"`, file.name)}
+		h["Content-Type"] = []string{"application/x-bittorrent"}
+		pw, _ := mw.CreatePart(h)
+		pw.Write(file.data)
+		mw.Close()
+		body, ctype = &buf, mw.FormDataContentType()
+	} else if form != nil {
+		body, ctype = strings.NewReader(form.Encode()), "application/x-www-form-urlencoded"
+	}
+	r, _ := http.NewRequest(method, u, body)
+	if ctype != "" {
+		r.Header.Set("Content-Type", ctype)
+	}
+	resp, err := q.c.Do(r)
+	if err != nil {
+		return nil, qerr("%v", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == 403 && retry {
+		q.logged = false
+		return q.call(method, path, params, form, file, false)
+	}
+	if (resp.StatusCode == 401 || resp.StatusCode == 403) && q.User == "" && q.PW == "" {
+		return nil, qerr("qBittorrent asks for a login but no user name / password is filled in: fill both in (or enable 'Bypass authentication for clients in whitelisted IP subnets' in qBittorrent)")
+	}
+	if resp.StatusCode >= 400 {
+		return nil, qerr("qBittorrent %s: HTTP %d", path, resp.StatusCode)
+	}
+	return b, nil
+}
+
+func (q *QBit) get(path string, params url.Values) ([]byte, error) {
+	return q.call("GET", path, params, nil, nil, true)
+}
+func (q *QBit) postForm(path string, form url.Values) ([]byte, error) {
+	return q.call("POST", path, nil, form, nil, true)
+}
+
+// Torrent is the part of qBittorrent's torrent record that Audiograft reads.
+type Torrent struct {
+	Hash     string  `json:"hash"`
+	Name     string  `json:"name"`
+	AddedOn  float64 `json:"added_on"`
+	Progress float64 `json:"progress"`
+	State    string  `json:"state"`
+	SavePath string  `json:"save_path"`
+	Category string  `json:"category"`
+	Tags     string  `json:"tags"`
+	Size     int64   `json:"size"`
+	// CompletionOn is when the torrent finished (seconds since 1970; 0 or -1 = not finished).
+	CompletionOn float64 `json:"completion_on"`
+	ContentPath  string  `json:"content_path"`
+}
+
+func (q *QBit) torrentList(params url.Values) ([]Torrent, error) {
+	b, err := q.get("torrents/info", params)
+	if err != nil {
+		return nil, err
+	}
+	var l []Torrent
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, qerr("unreadable answer: %v", err)
+	}
+	return l, nil
+}
+
+// Version is qBittorrent's version string.
+func (q *QBit) Version() (string, error) {
+	b, err := q.get("app/version", nil)
+	return string(b), err
+}
+
+// Add gives the torrent to qBittorrent: for a web link the .torrent is downloaded here first (Audiograft just reached
+// that link to search, while qBittorrent may not be able to), and the file or the magnet is handed over.
+func (q *QBit) Add(link, category, tag, savePath string) error {
+	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"}}
+	if savePath != "" {
+		form.Set("savepath", savePath)
+		form.Set("autoTMM", "false")
+	}
+	var file *fileUpload
+	if strings.HasPrefix(strings.ToLower(link), "http") {
+		kind, payload, err := FetchTorrent(link)
+		if err != nil {
+			return err
+		}
+		if kind == "file" {
+			file = &fileUpload{"audiograft.torrent", payload}
+		} else {
+			form.Set("urls", string(payload))
+		}
+	} else {
+		form.Set("urls", link)
+	}
+	b, err := q.call("POST", "torrents/add", nil, form, file, true)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(string(b), "Fails") {
+		return qerr("qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)")
+	}
+	return nil
+}
+
+// Info lists the torrents carrying a tag.
+func (q *QBit) Info(tag string) ([]Torrent, error) { return q.torrentList(url.Values{"tag": {tag}}) }
+
+// WaitHash waits until the torrent just added shows up (by its tag) and returns its hash.
+func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		t, err := q.Info(tag)
+		if err != nil {
+			return "", err
+		}
+		if len(t) > 0 {
+			return t[0].Hash, nil
+		}
+		time.Sleep(q.Every)
+	}
+	return "", qerr("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
+}
+
+// FindByName finds the torrent Prowlarr just sent: newest first, added after `since`, name matches.
+func (q *QBit) FindByName(same func(string) bool, since float64, timeout time.Duration) (string, error) {
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		l, err := q.torrentList(url.Values{"sort": {"added_on"}, "reverse": {"true"}, "limit": {"40"}})
+		if err != nil {
+			return "", err
+		}
+		for _, t := range l {
+			if t.AddedOn >= since-15 && same(t.Name) {
+				return t.Hash, nil
+			}
+		}
+		time.Sleep(q.Every)
+	}
+	return "", qerr("the torrent sent by Prowlarr did not show up in qBittorrent (is it the same qBittorrent?)")
+}
+
+// File is one file of a torrent.
+type File struct {
+	Index    int     `json:"index"`
+	Name     string  `json:"name"`
+	Size     int64   `json:"size"`
+	Priority int     `json:"priority"`
+	Progress float64 `json:"progress"`
+}
+
+// Files is the file list of a torrent.
+func (q *QBit) Files(h string) ([]File, error) {
+	b, err := q.get("torrents/files", url.Values{"hash": {h}})
+	if err != nil {
+		return nil, err
+	}
+	var l []File
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, qerr("unreadable answer: %v", err)
+	}
+	return l, nil
+}
+
+// WaitFiles waits until qBittorrent knows the file list (a magnet link needs time to fetch its metadata).
+func (q *QBit) WaitFiles(h string, timeout time.Duration) ([]File, error) {
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		f, err := q.Files(h)
+		if err != nil {
+			return nil, err
+		}
+		if len(f) > 0 {
+			return f, nil
+		}
+		time.Sleep(q.Every)
+	}
+	return nil, qerr("could not get the file list (no peers / metadata?)")
+}
+
+// OnlyFile sets every file of the torrent to "do not download" except the one needed.
+func (q *QBit) OnlyFile(h string, files []File, keep int) error {
+	var others []string
+	for _, f := range files {
+		if f.Index != keep {
+			others = append(others, strconv.Itoa(f.Index))
+		}
+	}
+	if len(others) > 0 {
+		if _, err := q.postForm("torrents/filePrio", url.Values{"hash": {h}, "id": {strings.Join(others, "|")}, "priority": {"0"}}); err != nil {
+			return err
+		}
+	}
+	_, err := q.postForm("torrents/filePrio", url.Values{"hash": {h}, "id": {strconv.Itoa(keep)}, "priority": {"7"}})
+	return err
+}
+
+// Torrents lists every torrent of a category.
+func (q *QBit) Torrents(category string) ([]Torrent, error) {
+	return q.torrentList(url.Values{"category": {category}})
+}
+
+// FreeGB is the free space (GB) on qBittorrent's download drive, or nil if it cannot be read.
+func (q *QBit) FreeGB() *float64 {
+	b, err := q.get("sync/maindata", nil)
+	if err != nil {
+		return nil
+	}
+	var j struct {
+		ServerState struct {
+			Free *float64 `json:"free_space_on_disk"`
+		} `json:"server_state"`
+	}
+	if json.Unmarshal(b, &j) != nil || j.ServerState.Free == nil {
+		return nil
+	}
+	v := *j.ServerState.Free / 1073741824
+	return &v
+}
+
+// One returns a torrent by hash, or nil if qBittorrent no longer has it.
+func (q *QBit) One(h string) (*Torrent, error) {
+	l, err := q.torrentList(url.Values{"hashes": {h}})
+	if err != nil || len(l) == 0 {
+		return nil, err
+	}
+	return &l[0], nil
+}
+
+// Delete deletes a torrent, and its downloaded files unless files is false.
+func (q *QBit) Delete(h string, files bool) error {
+	_, err := q.postForm("torrents/delete", url.Values{"hashes": {h}, "deleteFiles": {strconv.FormatBool(files)}})
+	return err
+}
+
+// Pause pauses a torrent (the endpoint is called "pause" or "stop" depending on the qBittorrent version).
+func (q *QBit) Pause(h string) error {
+	var last error
+	for _, ep := range []string{"torrents/pause", "torrents/stop"} {
+		if _, err := q.postForm(ep, url.Values{"hashes": {h}}); err != nil {
+			last = err
+			continue
+		}
+		return nil
+	}
+	return last
+}

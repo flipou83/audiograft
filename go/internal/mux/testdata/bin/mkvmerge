@@ -1,0 +1,15 @@
+#!/bin/sh
+# stand-in for mkvmerge: answers -J from the file name, and plays a progress run otherwise
+if [ "$1" = "-J" ]; then
+  case "$2" in
+    *broken*) echo "boom"; exit 2;;
+    *base*) echo '{"tracks":[{"id":0,"type":"video"},{"id":1,"type":"audio"},{"id":2,"type":"audio"},{"id":3,"type":"audio"},{"id":4,"type":"subtitles"},{"id":5,"type":"video"}]}';;
+    *) echo '{"tracks":[{"id":0,"type":"video"},{"id":1,"type":"audio"},{"id":2,"type":"audio"}]}';;
+  esac
+  exit 0
+fi
+case "$*" in
+  *FAIL*) echo "Error: no space left" ; echo "Error: giving up" >&2; exit 2;;
+  *WARN*) echo "#GUI#progress 50%"; echo "Warning: something odd"; echo "#GUI#progress 100%"; exit 1;;
+  *) echo "#GUI#progress 10%"; echo "#GUI#progress 100%"; echo; echo "Multiplexing took 1 second"; exit 0;;
+esac

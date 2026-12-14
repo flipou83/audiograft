@@ -1,0 +1,327 @@
+// Package web is the HTTP server: the JSON API (same routes and shapes as the Python version where they exist) and
+// the web page (embedded, built from web/ with Svelte).
+package web
+
+import (
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
+	"github.com/flipou83/audiograft/internal/jobs"
+	"github.com/flipou83/audiograft/internal/scoring"
+	"github.com/flipou83/audiograft/internal/store"
+)
+
+//go:embed all:ui
+var uiFS embed.FS
+
+// Version is shown by /api/health; set at build time (-ldflags "-X .../web.Version=...").
+var Version = "dev"
+
+// Server holds what the routes need.
+type Server struct {
+	Cfg     *config.Settings
+	Store   *store.Store
+	Scoring *scoring.Store
+	Jobs    *jobs.Runner
+	// Engine is the search/assemble engine (nil = inventory only).
+	Engine *engine.Ctx
+	// NewArr builds a Radarr/Sonarr client; replaced in tests.
+	NewArr func(kind, url, key string) *arr.Client
+}
+
+// New builds the server.
+func New(cfg *config.Settings, st *store.Store, sc *scoring.Store, j *jobs.Runner) *Server {
+	return &Server{Cfg: cfg, Store: st, Scoring: sc, Jobs: j, NewArr: arr.New}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Handler returns the routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "version": Version, "engine": "go"})
+	})
+	mux.HandleFunc("GET /api/state", s.state)
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Cfg.Masked()) })
+	mux.HandleFunc("POST /api/settings", s.saveSettings)
+	mux.HandleFunc("POST /api/test/{svc}", s.test)
+	mux.HandleFunc("POST /api/scan", func(w http.ResponseWriter, r *http.Request) {
+		if s.Engine != nil && s.Engine.Worker != nil { // the worker scans, then registers the files for the searches
+			writeJSON(w, 200, map[string]any{"started": s.Engine.Worker.Submit("scan", "")})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"started": s.Jobs.Scan()})
+	})
+	s.engineRoutes(mux)
+	mux.HandleFunc("GET /api/items", s.items)
+	mux.HandleFunc("GET /api/events", s.events)
+	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.Store.Stats(r.URL.Query().Get("app"))
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
+			return
+		}
+		writeJSON(w, 200, st)
+	})
+	mux.HandleFunc("GET /api/logs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Jobs.Logs()) })
+	mux.HandleFunc("GET /api/scoring", s.scoringStatus)
+	mux.HandleFunc("POST /api/scoring/refresh", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"started": s.Jobs.RefreshScoring("")})
+	})
+	mux.HandleFunc("GET /api/penalties", s.penalties)
+	sub, _ := fs.Sub(uiFS, "ui")
+	files := http.FileServerFS(sub)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if f, err := sub.Open(p); err == nil {
+				f.Close()
+				files.ServeHTTP(w, r)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		r.URL.Path = "/"
+		files.ServeHTTP(w, r)
+	})
+	return s.auth(mux)
+}
+
+// auth asks for the user name and password when they are set in the settings.
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := s.Cfg.Get()
+		u, p := config.Str(c, "auth.username"), config.Str(c, "auth.password")
+		if u != "" && r.URL.Path != "/api/health" {
+			gu, gp, ok := r.BasicAuth()
+			if !ok || subtle.ConstantTimeCompare([]byte(gu), []byte(u)) != 1 || subtle.ConstantTimeCompare([]byte(gp), []byte(p)) != 1 {
+				w.Header().Set("WWW-Authenticate", `Basic realm="Audiograft"`)
+				http.Error(w, "Authentication required", http.StatusUnauthorized)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) stateData() map[string]any {
+	c := s.Cfg.Get()
+	total, counts := s.Store.Counts()
+	return map[string]any{"engine": "go", "version": Version, "mode": config.Str(c, "mode"),
+		"scan": s.Jobs.ScanState(), "items": total, "by_status": counts,
+		"radarr": config.Bool(c, "radarr.enabled"), "sonarr": config.Bool(c, "sonarr.enabled")}
+}
+
+func (s *Server) state(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.stateData()) }
+
+// events pushes the state to the page as soon as it changes (Server-Sent Events), so the page does not have to ask
+// again and again. One short check per second while someone is watching, nothing when nobody is.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming not supported", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no") // a reverse proxy (nginx) must not hold the stream back
+	last := ""
+	send := func() bool {
+		b, _ := json.Marshal(s.stateData())
+		if string(b) == last {
+			return true
+		}
+		last = string(b)
+		_, err := fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
+		fl.Flush()
+		return err == nil
+	}
+	if !send() {
+		return
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+			if !send() {
+				return
+			}
+		case <-ping.C: // keeps proxies from closing a quiet connection
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
+	var body config.Map
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": "unreadable settings"})
+		return
+	}
+	if err := s.Cfg.Update(body); err != nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// test checks a connection with the values typed in the form (merged over the saved ones). Radarr/Sonarr also start
+// copying their scoring system as soon as they answer.
+func (s *Server) test(w http.ResponseWriter, r *http.Request) {
+	svc := r.PathValue("svc")
+	var body config.Map
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	saved, _ := s.Cfg.Get()[svc].(config.Map)
+	sec := config.Map{}
+	for k, v := range saved {
+		sec[k] = v
+	}
+	for k, v := range body {
+		if v != nil && v != config.Mask {
+			sec[k] = v
+		}
+	}
+	switch svc {
+	case "radarr", "sonarr":
+		c := s.NewArr(svc, str(sec["url"]), str(sec["api_key"]))
+		msg, err := c.Status()
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "message": friendly(err, str(sec["url"]))})
+			return
+		}
+		s.Jobs.ImportFrom(svc, c)
+		writeJSON(w, 200, map[string]any{"ok": true, "message": msg})
+	case "prowlarr", "qbittorrent", "sabnzbd", "tdarr":
+		writeJSON(w, 200, map[string]any{"ok": false, "message": "this service is not ported to the Go version yet"})
+	default:
+		writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})
+	}
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+// friendly turns a network error into a sentence a person can act on.
+func friendly(err error, url string) string {
+	m := err.Error()
+	switch {
+	case strings.Contains(m, "401") || strings.Contains(m, "403"):
+		return "The address answers, but the API key is refused. Check the API key."
+	case strings.Contains(m, "connection refused"):
+		return "Nothing answers at " + url + ": wrong port, or the program is stopped."
+	case strings.Contains(m, "no such host"):
+		return "The address " + url + " cannot be found (check the name or IP address)."
+	case strings.Contains(m, "deadline exceeded") || strings.Contains(m, "timeout"):
+		return "No answer from " + url + " in time."
+	case strings.Contains(m, "404"):
+		return "The address answers but this is not Radarr/Sonarr (wrong port or URL base?)."
+	}
+	return m
+}
+
+func (s *Server) items(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	app := q.Get("app")
+	if app != "radarr" && app != "sonarr" {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": "app must be radarr or sonarr"})
+		return
+	}
+	off, _ := strconv.Atoi(q.Get("offset"))
+	lim, _ := strconv.Atoi(q.Get("limit"))
+	page, err := s.Store.Page(app, q.Get("filter"), q.Get("q"), off, lim)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
+		return
+	}
+	writeJSON(w, 200, page)
+}
+
+func (s *Server) blockAt() int {
+	n := config.Int(s.Cfg.Get(), "search.penalty_block_at")
+	if n == 0 {
+		n = -1000
+	}
+	return n
+}
+
+func (s *Server) scoringStatus(w http.ResponseWriter, r *http.Request) {
+	st := s.Scoring.StatusOf(s.Store, s.blockAt())
+	st.Busy = s.Jobs.ScoringBusy()
+	writeJSON(w, 200, st)
+}
+
+// penalties: every quality profile with its scored custom formats, the most penalised first (read-only).
+func (s *Server) penalties(w http.ResponseWriter, r *http.Request) {
+	d := s.Scoring.Load()
+	type prof struct {
+		ID      int      `json:"id"`
+		Name    string   `json:"name"`
+		Min     int      `json:"min"`
+		Cutoff  int      `json:"cutoff"`
+		Formats [][2]any `json:"formats"`
+		App     string   `json:"app"`
+	}
+	out := []prof{}
+	for _, app := range []string{"radarr", "sonarr"} {
+		sn := d.Snap(app)
+		if sn == nil {
+			continue
+		}
+		names := map[string]string{}
+		for _, f := range sn.Formats {
+			names[config.Itoa(f.ID)] = f.Name
+		}
+		for _, p := range sn.Profiles {
+			rows := [][2]any{}
+			for k, v := range p.Scores {
+				if v != 0 {
+					rows = append(rows, [2]any{names[k], v})
+				}
+			}
+			sortRows(rows)
+			out = append(out, prof{p.ID, p.Name, p.Min, p.Cutoff, rows, app})
+		}
+	}
+	writeJSON(w, 200, map[string]any{"block_at": s.blockAt(), "profiles": out})
+}
+
+func sortRows(rows [][2]any) {
+	for i := 1; i < len(rows); i++ {
+		for j := i; j > 0 && less(rows[j], rows[j-1]); j-- {
+			rows[j], rows[j-1] = rows[j-1], rows[j]
+		}
+	}
+}
+
+func less(a, b [2]any) bool {
+	x, y := a[1].(int), b[1].(int)
+	if x != y {
+		return x < y
+	}
+	return str(a[0]) < str(b[0])
+}

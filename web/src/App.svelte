@@ -1,0 +1,93 @@
+<script>
+  import { api } from './lib/api.js';
+  import { t, i18n } from './lib/i18n.svelte.js';
+  import Library from './lib/Library.svelte';
+  import Settings from './lib/Settings.svelte';
+  import Activity from './lib/Activity.svelte';
+
+  let tab = $state('library');
+  let state = $state(null);
+  let offline = $state(false);
+
+  async function refresh() {
+    try {
+      state = await api('/api/state');
+      offline = false;
+    } catch {
+      offline = true;
+    }
+  }
+
+  async function scan() {
+    await api('/api/scan', 'POST');
+    refresh();
+  }
+
+  // Live: the server pushes the state the moment it changes (Server-Sent Events). If the stream breaks, the browser
+  // reconnects by itself; meanwhile a slow poll keeps the page honest.
+  $effect(() => {
+    refresh();
+    let es;
+    try {
+      es = new EventSource('/api/events');
+      es.addEventListener('state', (e) => {
+        state = JSON.parse(e.data);
+        offline = false;
+      });
+      es.onerror = () => (offline = true);
+    } catch {
+      /* no EventSource: the slow poll below is enough */
+    }
+    const slow = setInterval(refresh, 30000);
+    return () => {
+      es?.close();
+      clearInterval(slow);
+    };
+  });
+
+  const tabs = [
+    ['library', 'Library'],
+    ['settings', 'Settings'],
+    ['activity', 'Activity'],
+  ];
+</script>
+
+<header>
+  <div class="brand">
+    <img src="/logo.svg" alt="" width="30" height="30" />
+    <strong>Audiograft</strong>
+    {#if state}<span class="pill">{state.engine} {state.version}</span>{/if}
+  </div>
+  <nav>
+    {#each tabs as [id, label]}
+      <button class:active={tab === id} onclick={() => (tab = id)}>{t(label)}</button>
+    {/each}
+  </nav>
+  <div class="right">
+    {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
+    {#if state?.scan?.running}<span class="pill gold">{state.scan.note}</span>{/if}
+    <button class="primary" onclick={scan} disabled={state?.scan?.running}>{t('Scan library')}</button>
+    <button onclick={() => (i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr')}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
+  </div>
+</header>
+
+<main>
+  {#if tab === 'library'}
+    <Library {state} />
+  {:else if tab === 'settings'}
+    <Settings />
+  {:else}
+    <Activity />
+  {/if}
+</main>
+
+<style>
+  header { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: 1px solid var(--line);
+    background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: .6em; color: var(--gold2); }
+  nav { display: flex; gap: .4em; flex: 1; }
+  nav button { background: transparent; border-color: transparent; }
+  nav button.active { border-color: var(--gold); color: var(--gold2); }
+  .right { display: flex; align-items: center; gap: .6em; }
+  main { padding: 1.2em; max-width: 1500px; margin: 0 auto; }
+</style>

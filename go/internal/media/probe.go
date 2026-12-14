@@ -1,0 +1,354 @@
+package media
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/langs"
+)
+
+// ToolDir is a folder searched first for ffprobe, ffmpeg, mkvmerge, mediainfo (the downloaded copies).
+var ToolDir string
+
+// Exe finds a tool: the downloaded copy first, then the PATH.
+func Exe(name string) string {
+	if ToolDir != "" {
+		p := filepath.Join(ToolDir, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return name
+}
+
+// ErrMedia means a file could not be read.
+var ErrMedia = errors.New("media")
+
+func run(timeout time.Duration, name string, args ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, Exe(name), args...)
+	var so, se strings.Builder
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err := cmd.Run()
+	return so.String(), se.String(), err
+}
+
+// DV is the Dolby Vision description of a video stream.
+type DV struct {
+	Profile *int `json:"profile"`
+	Level   *int `json:"level"`
+	RPU     *int `json:"rpu"`
+	EL      *int `json:"el"`
+	BL      *int `json:"bl"`
+	Compat  *int `json:"compat"`
+}
+
+// Video describes a video stream: codec, resolution, HDR kind and bitrate.
+type Video struct {
+	Index     int    `json:"index"`
+	Codec     string `json:"codec"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	Res       string `json:"res"`
+	PixFmt    string `json:"pix_fmt"`
+	Transfer  string `json:"transfer"`
+	Primaries string `json:"primaries"`
+	Space     string `json:"space"`
+	DV        *DV    `json:"dv"`
+	DVFrames  bool   `json:"dv_frames"`
+	HDR10Plus bool   `json:"hdr10plus"`
+	HDR       string `json:"hdr"`
+	FPS       string `json:"fps"`
+	Kbps      int    `json:"kbps"`
+	Exact     bool   `json:"exact"`
+	Edition   string `json:"edition,omitempty"`
+	Source    string `json:"source,omitempty"`
+}
+
+// Info is what was read from one file.
+type Info struct {
+	Path      string       `json:"path"`
+	Duration  float64      `json:"duration"`
+	Size      int64        `json:"size"`
+	Audio     []AudioTrack `json:"audio"`
+	Video     *Video       `json:"video"`
+	NSub      int          `json:"n_sub"`
+	NAttach   int          `json:"n_attach"`
+	NChapters int          `json:"n_chapters"`
+	Container string       `json:"container"`
+}
+
+type ffStream struct {
+	Index         int               `json:"index"`
+	CodecName     string            `json:"codec_name"`
+	CodecType     string            `json:"codec_type"`
+	Profile       string            `json:"profile"`
+	Channels      int               `json:"channels"`
+	BitRate       string            `json:"bit_rate"`
+	Width         int               `json:"width"`
+	Height        int               `json:"height"`
+	PixFmt        string            `json:"pix_fmt"`
+	ColorTransfer string            `json:"color_transfer"`
+	ColorPrimary  string            `json:"color_primaries"`
+	ColorSpace    string            `json:"color_space"`
+	AvgFrameRate  string            `json:"avg_frame_rate"`
+	Tags          map[string]string `json:"tags"`
+	Disposition   map[string]int    `json:"disposition"`
+	SideData      []map[string]any  `json:"side_data_list"`
+}
+
+type ffProbe struct {
+	Streams  []ffStream `json:"streams"`
+	Chapters []any      `json:"chapters"`
+	Format   struct {
+		Duration   string `json:"duration"`
+		Size       string `json:"size"`
+		FormatName string `json:"format_name"`
+	} `json:"format"`
+}
+
+// Options of Probe.
+type Options struct {
+	MediaInfo  bool // ask mediainfo for the commercial names (Atmos, DTS:X)
+	ScanFrames bool // look at the first frames for Dolby Vision / HDR10+
+	Exact      bool // measure the real bytes of each stream
+}
+
+// DefaultOptions are what a normal inventory uses.
+var DefaultOptions = Options{MediaInfo: true, ScanFrames: true}
+
+// Probe reads a file with ffprobe (and MediaInfo for Atmos/DTS:X).
+func Probe(path string, o Options) (*Info, error) {
+	out, stderr, err := run(180*time.Second, "ffprobe", "-v", "error", "-print_format", "json", "-show_format",
+		"-show_streams", "-show_chapters", path)
+	if err != nil || strings.TrimSpace(out) == "" {
+		return nil, fmt.Errorf("%w: ffprobe failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+	}
+	var j ffProbe
+	if err := json.Unmarshal([]byte(out), &j); err != nil {
+		return nil, fmt.Errorf("%w: ffprobe answer unreadable: %v", ErrMedia, err)
+	}
+	var mi []map[string]any
+	if o.MediaInfo {
+		mi = mediainfoAudio(path)
+	}
+	info := &Info{Path: path, NChapters: len(j.Chapters), Container: j.Format.FormatName, Audio: []AudioTrack{}}
+	info.Duration, _ = strconv.ParseFloat(j.Format.Duration, 64)
+	info.Size, _ = strconv.ParseInt(j.Format.Size, 10, 64)
+	ordinal := 0
+	for _, s := range j.Streams {
+		switch s.CodecType {
+		case "audio":
+			tags := map[string]string{}
+			for k, v := range s.Tags {
+				tags[strings.ToLower(k)] = v
+			}
+			var extra map[string]any
+			if ordinal < len(mi) {
+				extra = mi[ordinal]
+			}
+			comm := strings.ToLower(str(extra["Format_Commercial_IfAny"]))
+			addf := strings.ToLower(str(extra["Format_AdditionalFeatures"]))
+			atmos := strings.Contains(comm, "atmos") || strings.Contains(addf, "joc") || strings.Contains(strings.ToLower(s.Profile), "atmos")
+			dtsX := strings.Contains(addf, "xll x") || strings.Contains(comm, "dts:x")
+			cls := AudioClass(s.CodecName, s.Profile, atmos, dtsX)
+			br := atoi(s.BitRate)
+			if br == 0 {
+				br = atoi(tags["bps"])
+			}
+			info.Audio = append(info.Audio, AudioTrack{Ordinal: ordinal, Index: s.Index, Codec: s.CodecName, Cls: cls,
+				Channels: s.Channels, Lang: langs.Norm(tags["language"]), Title: tags["title"],
+				Default: s.Disposition["default"] != 0, Bitrate: br, Confirmed: true, Features: FeaturesOf(cls)})
+			ordinal++
+		case "video":
+			if s.Disposition["attached_pic"] == 0 && info.Video == nil {
+				v := videoOf(s, path, o.ScanFrames)
+				info.Video = &v
+			}
+		case "subtitle":
+			info.NSub++
+		case "attachment":
+			info.NAttach++
+		}
+	}
+	if info.Video != nil && info.Duration > 0 {
+		var audioBps int
+		for _, t := range info.Audio {
+			if t.Bitrate != 0 {
+				audioBps += t.Bitrate
+			} else {
+				audioBps += GuessBps(t.Cls)
+			}
+		}
+		var total float64
+		if info.Size > 0 {
+			total = float64(info.Size) * 8 / info.Duration
+		}
+		k := int((total - float64(audioBps)) / 1000)
+		if k < 0 {
+			k = 0
+		}
+		info.Video.Kbps = k
+	}
+	if o.Exact && info.Duration > 0 {
+		sizes := ExactSizes(path)
+		for i := range info.Audio {
+			if s := sizes[info.Audio[i].Index]; s != 0 {
+				info.Audio[i].Bitrate = int(float64(s) * 8 / info.Duration)
+			}
+		}
+		if info.Video != nil && sizes[info.Video.Index] != 0 {
+			info.Video.Kbps = int(float64(sizes[info.Video.Index]) * 8 / info.Duration / 1000)
+			info.Video.Exact = true
+		}
+	}
+	DropCache(path)
+	return info, nil
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(s))
+	return n
+}
+
+func mediainfoAudio(path string) []map[string]any {
+	out, _, err := run(120*time.Second, "mediainfo", "--Output=JSON", path)
+	if err != nil {
+		return nil
+	}
+	var j struct {
+		Media struct {
+			Track []map[string]any `json:"track"`
+		} `json:"media"`
+	}
+	if json.Unmarshal([]byte(out), &j) != nil {
+		return nil
+	}
+	var audio []map[string]any
+	for _, t := range j.Media.Track {
+		if t["@type"] == "Audio" {
+			audio = append(audio, t)
+		}
+	}
+	return audio
+}
+
+// GuessBps is the typical bitrate of an audio class, used when the file does not say.
+func GuessBps(cls string) int {
+	m := map[string]int{"truehd": 3_500_000, "truehd_atmos": 4_500_000, "dtshd_ma": 4_000_000, "dts_x": 4_500_000,
+		"ddp": 768_000, "ddp_atmos": 768_000, "ac3": 448_000, "dts": 768_000, "flac": 2_500_000, "aac": 192_000, "opus": 128_000}
+	if v, ok := m[cls]; ok {
+		return v
+	}
+	return 256_000
+}
+
+var vcodec = map[string]string{"av1": "av1", "hevc": "hevc", "h264": "h264", "vp9": "vp9", "mpeg2video": "mpeg2", "vc1": "vc1"}
+
+func intp(v any) *int {
+	switch x := v.(type) {
+	case float64:
+		n := int(x)
+		return &n
+	}
+	return nil
+}
+
+func videoOf(s ffStream, path string, scan bool) Video {
+	var dv *DV
+	for _, sd := range s.SideData {
+		t := strings.ToLower(str(sd["side_data_type"]))
+		if strings.Contains(t, "dovi") || strings.Contains(t, "dolby vision") {
+			dv = &DV{Profile: intp(sd["dv_profile"]), Level: intp(sd["dv_level"]), RPU: intp(sd["rpu_present_flag"]),
+				EL: intp(sd["el_present_flag"]), BL: intp(sd["bl_present_flag"]), Compat: intp(sd["dv_bl_signal_compatibility_id"])}
+		}
+	}
+	frameDV, hdr10plus := false, false
+	if scan {
+		out, _, _ := run(180*time.Second, "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#3",
+			"-show_frames", "-show_entries", "frame=side_data_list", "-print_format", "json", path)
+		txt := strings.ToLower(out)
+		hdr10plus = strings.Contains(txt, "2094-40") || strings.Contains(txt, "hdr10+")
+		frameDV = strings.Contains(txt, "dolby vision rpu") || strings.Contains(txt, "dolby vision metadata")
+	}
+	hdr := "sdr"
+	switch {
+	case dv != nil || frameDV:
+		hdr = "dv"
+		if hdr10plus {
+			hdr = "dv_hdr10plus"
+		}
+	case hdr10plus:
+		hdr = "hdr10plus"
+	case s.ColorTransfer == "smpte2084":
+		hdr = "hdr10"
+	case s.ColorTransfer == "arib-std-b67":
+		hdr = "hlg"
+	}
+	codec := s.CodecName
+	if c, ok := vcodec[codec]; ok {
+		codec = c
+	}
+	return Video{Index: s.Index, Codec: codec, Width: s.Width, Height: s.Height, Res: ResolutionClass(s.Width, s.Height),
+		PixFmt: s.PixFmt, Transfer: s.ColorTransfer, Primaries: s.ColorPrimary, Space: s.ColorSpace, DV: dv,
+		DVFrames: frameDV, HDR10Plus: hdr10plus, HDR: hdr, FPS: s.AvgFrameRate}
+}
+
+// ExactSizes sums the bytes of every stream from packet sizes: one fast pass, nothing is decoded.
+func ExactSizes(path string) map[int]int64 {
+	cmd := exec.Command(Exe("ffprobe"), "-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return map[int]int64{}
+	}
+	totals := map[int]int64{}
+	sc := bufio.NewScanner(pipe)
+	for sc.Scan() {
+		a, b, ok := strings.Cut(strings.TrimSpace(sc.Text()), ",")
+		if !ok {
+			continue
+		}
+		i, e1 := strconv.Atoi(a)
+		n, e2 := strconv.ParseInt(b, 10, 64)
+		if e1 == nil && e2 == nil {
+			totals[i] += n
+		}
+	}
+	_ = cmd.Wait()
+	return totals
+}
+
+var md5Rx = regexp.MustCompile(`MD5=([0-9a-f]{32})`)
+
+// StreamMD5 is the MD5 of the raw packets of one stream (no decoding): proof that nothing changed.
+func StreamMD5(path, kind string, ordinal int, timeout time.Duration) (string, error) {
+	if timeout <= 0 {
+		timeout = time.Hour
+	}
+	out, stderr, _ := run(timeout, "ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
+		"-c", "copy", "-f", "md5", "-")
+	m := md5Rx.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("%w: hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+	}
+	return m[1], nil
+}

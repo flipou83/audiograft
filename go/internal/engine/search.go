@@ -1,0 +1,1090 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/clients"
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/penalties"
+	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/releases"
+	"github.com/flipou83/audiograft/internal/scoring"
+	"github.com/flipou83/audiograft/internal/titles"
+)
+
+// MuxExt are the containers mkvmerge reads; the result is always .mkv.
+var MuxExt = []string{".mkv", ".mp4", ".m4v", ".mov", ".avi", ".ts", ".m2ts"}
+
+// Cand is a version the planner may use, with what the engine needs to download it.
+type Cand struct {
+	S      *planner.Source
+	Raw    Rel
+	Cache  *releases.Cache
+	Cached bool
+}
+
+func sourcesOf(c []*Cand) []*planner.Source {
+	out := make([]*planner.Source, len(c))
+	for i, x := range c {
+		out[i] = x.S
+	}
+	return out
+}
+
+func findCand(c []*Cand, id string) *Cand {
+	for _, x := range c {
+		if x.S.ID == id {
+			return x
+		}
+	}
+	return nil
+}
+
+// vidOf turns what a file really contains into what the planner knows about a video.
+func vidOf(v *media.Video) planner.Vid {
+	if v == nil {
+		return planner.Vid{}
+	}
+	return planner.Vid{Codec: v.Codec, Res: v.Res, HDR: v.HDR, Edition: v.Edition, KBPS: v.Kbps, DV: v.DV != nil, HDR10Plus: v.HDR10Plus}
+}
+
+func vidOfGuess(g releases.VideoGuess) planner.Vid {
+	k := 0
+	if g.Kbps != nil {
+		k = *g.Kbps
+	}
+	return planner.Vid{Codec: g.Codec, Res: g.Res, HDR: g.HDR, Edition: g.Edition, KBPS: k}
+}
+
+// SourceFromMedia is a candidate source (video + tracks) built from a measured file.
+func SourceFromMedia(id, kind, title string, mi *media.Info) *planner.Source {
+	return &planner.Source{ID: id, Kind: kind, Title: title, Video: vidOf(mi.Video), Tracks: mi.Audio,
+		SizeGB: float64(mi.Size) / GB, Duration: mi.Duration}
+}
+
+func estimateKbps(size int64, duration float64, tracks []media.AudioTrack) *int {
+	if size == 0 || duration == 0 {
+		return nil
+	}
+	audio := 0
+	for _, t := range tracks {
+		if t.Bitrate != 0 {
+			audio += t.Bitrate
+		} else {
+			audio += media.GuessBps(t.Cls)
+		}
+	}
+	v := max(0, int((float64(size)*8/duration-float64(audio))/1000))
+	return &v
+}
+
+func hashOf(s string) int {
+	h := 0
+	for _, c := range s {
+		h = (h*31 + int(c)) % 100000000
+	}
+	return h
+}
+
+func viewOf(r Release) releases.View {
+	var v releases.View
+	if r.Info != "" && json.Unmarshal([]byte(r.Info), &v) == nil {
+		return v
+	}
+	return releases.View{Audio: []media.AudioTrack{}}
+}
+
+func relOf(r Release) Rel {
+	var raw Rel
+	_ = json.Unmarshal([]byte(r.Raw), &raw)
+	raw.Protocol, raw.GUID = r.Protocol, r.Guid
+	if raw.Size == 0 {
+		raw.Size = r.Size
+	}
+	return raw
+}
+
+// ProbeRelease downloads only the first few MB of a torrent and reads its header. Returns the updated view.
+func (c *Ctx) ProbeRelease(key string, item Item, row Release, duration float64) (releases.View, error) {
+	cfg := c.Config()
+	raw := relOf(row)
+	tag := fmt.Sprintf("audiograft-probe-%d", hashOf(row.Guid))
+	path, h, err := c.ProbeTorrentHeader(raw, item, row.Title, tag, int64(config.Int(cfg, "search.probe_mb"))*1024*1024, 180*time.Second)
+	if err != nil {
+		return releases.View{}, err
+	}
+	defer c.DeleteDownloads([]Handle{h}, "version only measured, no longer needed")
+	mi, err := media.Probe(path, media.Options{})
+	if err != nil {
+		return releases.View{}, err
+	}
+	view := releases.ApplyProbe(viewOf(row), mi, false)
+	view.Video.Kbps = estimateKbps(row.Size, duration, mi.Audio)
+	return view, nil
+}
+
+// ScanReleaseFull downloads one version completely and measures it exactly. The file is kept while this item is being
+// worked on (so assembling needs no second download) and the result is stored in the release database.
+func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View, error) {
+	cfg := c.Config()
+	raw := relOf(row)
+	keep := config.Bool(cfg, "download.keep_versions")
+	if err := c.ensureSpace(raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) },
+		func(t string) { c.Step(key, t, 0) }, 600*time.Second, 20); err != nil {
+		return releases.View{}, err
+	}
+	h, err := c.StartDownload(raw, item, row.Title, fmt.Sprintf("audiograft-scan-%d", hashOf(row.Guid)), "")
+	if err != nil {
+		if h.ID != "" {
+			c.DeleteDownloads([]Handle{h}, "measuring this version failed")
+		}
+		return releases.View{}, err
+	}
+	ok := false
+	defer func() {
+		if !(ok && keep) {
+			why := "measuring this version failed"
+			if ok {
+				why = "version measured and not kept"
+			}
+			c.DeleteDownloads([]Handle{h}, why)
+		}
+	}()
+	p, err := c.WaitDone(h, item, func(pct float64, txt string) {
+		c.Step(key, fmt.Sprintf("%s (measuring %s)", txt, short(row.Title, 36)), pct)
+	}, time.Duration(config.Int(cfg, "download.stall_minutes"))*time.Minute, time.Duration(config.Float(cfg, "download.max_hours")*3600)*time.Second)
+	if err != nil {
+		return releases.View{}, err
+	}
+	c.Step(key, "Measuring every track exactly", 0)
+	mi, err := media.Probe(p, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
+	if err != nil {
+		return releases.View{}, err
+	}
+	view := releases.ApplyProbe(viewOf(row), mi, true)
+	if keep {
+		hb, _ := json.Marshal(h)
+		view.Cache = &releases.Cache{Path: p, Handle: hb}
+	}
+	ok = true
+	return view, nil
+}
+
+// CacheGB is the GB of fully downloaded versions currently kept for one file.
+func (c *Ctx) CacheGB(key string) float64 {
+	tot := 0.0
+	for _, r := range c.DB.ListReleases(key) {
+		if r.Info != "" && viewOf(r).Cache != nil {
+			tot += float64(r.Size) / GB
+		}
+	}
+	return tot
+}
+
+// PurgeCache deletes kept versions (except the ones named) and forgets where they were.
+func (c *Ctx) PurgeCache(key string, keepGUIDs map[string]bool) {
+	var handles []Handle
+	for _, r := range c.DB.ListReleases(key) {
+		if r.Info == "" || keepGUIDs[r.Guid] {
+			continue
+		}
+		v := viewOf(r)
+		if v.Cache == nil {
+			continue
+		}
+		var h Handle
+		if json.Unmarshal(v.Cache.Handle, &h) == nil {
+			handles = append(handles, h)
+		}
+		v.Cache = nil
+		c.DB.SetReleaseInfo(key, r.Guid, v, -1)
+	}
+	if len(handles) > 0 {
+		c.DeleteDownloads(handles, "kept versions cleared (cache purge)")
+	}
+}
+
+// CapInfo is a size cap for one resolution: a share of the Remux versions found for the title.
+type CapInfo struct {
+	Cap float64 `json:"cap"`
+	Ref float64 `json:"ref"`
+	N   int     `json:"n"`
+}
+
+// RemuxCaps is the optional size cap: a share (e.g. 50 %) of the Remux versions found for this title, per resolution.
+func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg config.Map) map[string]CapInfo {
+	rc := P.Video.RemuxCap
+	if !config.Bool(cfg, "preferences.video.remux_cap.enabled") {
+		return map[string]CapInfo{}
+	}
+	sizes := map[string][]float64{}
+	for _, row := range c.DB.ListReleases(key) {
+		if !releases.IsRemux(row.Title) || row.Size == 0 {
+			continue
+		}
+		var raw struct {
+			FullSeason bool `json:"fullSeason"`
+		}
+		_ = json.Unmarshal([]byte(row.Raw), &raw)
+		if raw.FullSeason { // a whole-season pack is not the size of one episode
+			continue
+		}
+		res := releases.ParseTitle(row.Title, nil, "", nil).Video.Res
+		sizes[res] = append(sizes[res], float64(row.Size)/GB)
+	}
+	if releases.IsRemux(cur.Title) && cur.SizeGB != 0 {
+		sizes[cur.Video.Res] = append(sizes[cur.Video.Res], cur.SizeGB)
+	}
+	how := config.Str(cfg, "preferences.video.remux_cap.reference")
+	if how == "" {
+		how = "largest"
+	}
+	pct := 50.0
+	if rc.Percent != nil {
+		pct = *rc.Percent
+	}
+	out := map[string]CapInfo{}
+	for res, v := range sizes {
+		var ref float64
+		switch how {
+		case "largest":
+			ref = v[0]
+			for _, x := range v {
+				ref = math.Max(ref, x)
+			}
+		case "median":
+			s := append([]float64(nil), v...)
+			sort.Float64s(s)
+			if n := len(s); n%2 == 1 {
+				ref = s[n/2]
+			} else {
+				ref = (s[n/2-1] + s[n/2]) / 2
+			}
+		default:
+			for _, x := range v {
+				ref += x
+			}
+			ref /= float64(len(v))
+		}
+		out[res] = CapInfo{Cap: ref * pct / 100, Ref: ref, N: len(v)}
+	}
+	return out
+}
+
+// UsesProwlarr is true when searches go through Prowlarr (settings: source auto/prowlarr, and Prowlarr is set up).
+func UsesProwlarr(cfg config.Map) bool {
+	src := config.Str(cfg, "search.source")
+	if src == "" {
+		src = "auto"
+	}
+	have := config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != "" && config.Str(cfg, "prowlarr.api_key") != ""
+	return have && (src == "auto" || src == "prowlarr")
+}
+
+// FrankensteinScoring: predicting the Radarr/Sonarr score of the combined file needs the new file to carry a
+// descriptive name.
+func FrankensteinScoring(cfg config.Map) bool {
+	opt := config.At(cfg, "preferences.optimize_arr_score")
+	optimize := opt == nil || opt == true
+	rename := config.At(cfg, "after.rename_to_match")
+	return optimize && config.Float(cfg, "preferences.arr_score_weight") != 0 && (rename == nil || rename == true)
+}
+
+var (
+	reParens = regexp.MustCompile(`[()]`)
+	reSpaces = regexp.MustCompile(`\s+`)
+	reEpTail = regexp.MustCompile(`\s+S\d+E\d+\s*$`)
+)
+
+// SearchQuery is the text sent to the indexers: the title without parentheses.
+func SearchQuery(title string) string {
+	return strings.TrimSpace(reSpaces.ReplaceAllString(reParens.ReplaceAllString(title, " "), " "))
+}
+
+// SeasonQuery is 'Show S02' for an episode 'Show S02E05': one search for the whole season.
+func SeasonQuery(it Item) string {
+	t := strings.TrimSpace(reEpTail.ReplaceAllString(it.Title, ""))
+	s := 0
+	if it.Season != nil {
+		s = *it.Season
+	}
+	return fmt.Sprintf("%s S%02d", SearchQuery(t), s)
+}
+
+func relFromProwlarr(r clients.Release) Rel {
+	rel := Rel{GUID: r.GUID, Title: r.Title, Indexer: r.Indexer, IndexerID: r.IndexerID, Protocol: r.Protocol, Size: r.Size,
+		DownloadURL: r.DownloadURL, MagnetURL: r.MagnetURL}
+	if r.Seeders != nil {
+		rel.Seeders = *r.Seeders
+	}
+	var extra struct {
+		InfoHash string `json:"infoHash"`
+	}
+	_ = json.Unmarshal(r.Raw, &extra)
+	rel.InfoHash = extra.InfoHash
+	return rel
+}
+
+// ProwlarrSearchAll asks every indexer separately (several at a time) so a live count can be shown and a slow one skipped.
+func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
+	pr := c.Prowlarr()
+	cfg := c.Config()
+	tmo := time.Duration(config.Int(cfg, "search.indexer_timeout")) * time.Second
+	if tmo <= 0 {
+		tmo = 40 * time.Second
+	}
+	idx, err := pr.Indexers()
+	if err != nil {
+		c.Err(key, "Could not list Prowlarr's indexers (%v): asking all of them in one request", err)
+		idx = nil
+	}
+	if len(idx) == 0 {
+		res, _ := pr.Search(q, tv, 200)
+		out := make([]Rel, len(res))
+		for i, r := range res {
+			out[i] = relFromProwlarr(r)
+		}
+		return out
+	}
+	type answer struct {
+		ix  clients.Indexer
+		res []clients.Release
+		err error
+	}
+	ch := make(chan answer, len(idx))
+	sem := make(chan struct{}, 8)
+	for _, ix := range idx {
+		go func(ix clients.Indexer) {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			res, err := pr.SearchOne(ix.ID, q, tv, 200, tmo)
+			ch <- answer{ix, res, err}
+		}(ix)
+	}
+	var out []Rel
+	answered := 0
+	pending := map[int]string{}
+	for _, ix := range idx {
+		pending[ix.ID] = ix.Name
+	}
+	c.Stage(key, "prowlarr", fmt.Sprintf("1. Prowlarr: asking %d indexers", len(idx)), "run", fmt.Sprintf("0/%d answered", len(idx)), 0)
+	deadline := time.After(tmo + 15*time.Second)
+loop:
+	for answered < len(idx) {
+		select {
+		case a := <-ch:
+			answered++
+			delete(pending, a.ix.ID)
+			if a.err != nil {
+				c.Err(key, "  %s: no answer (%s)", a.ix.Name, short(a.err.Error(), 90))
+			} else {
+				for _, r := range a.res {
+					out = append(out, relFromProwlarr(r))
+				}
+				c.Logf(key, "  %s: %d results", a.ix.Name, len(a.res))
+			}
+			c.Stage(key, "prowlarr", "", "run", fmt.Sprintf("%d/%d indexers answered · %d results so far", answered, len(idx), len(out)),
+				float64(100*answered/len(idx)))
+		case <-deadline:
+			break loop
+		}
+	}
+	if len(pending) > 0 {
+		var names []string
+		for _, n := range pending {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		c.Err(key, "Skipped (too slow or failing): %s", strings.Join(names, ", "))
+	}
+	return out
+}
+
+const seasonTTL = 2 * 3600
+
+func (c *Ctx) searchFound(key string, item Item, q string, tv bool) []Rel {
+	t0 := time.Now()
+	c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
+	found := c.ProwlarrSearchAll(key, q, tv)
+	el := time.Since(t0).Seconds()
+	c.Stage(key, "prowlarr", "", "done", fmt.Sprintf("%d results in %.1f s", len(found), el), -1)
+	c.Logf(key, "Prowlarr returned %d results in %.1f s", len(found), el)
+	if cap := config.Int(c.Config(), "search.prowlarr_max_results"); cap > 0 && len(found) > cap {
+		c.Logf(key, "Only the first %d of %d results are read (setting 'Results read per search')", cap, len(found))
+		found = found[:cap]
+	}
+	return found
+}
+
+func (c *Ctx) seasonResults(key string, item Item) []Rel {
+	sid := 0
+	if item.Season != nil {
+		sid = *item.Season
+	}
+	sk := fmt.Sprintf("%d:%d", item.SeriesID, sid)
+	c.mu.Lock()
+	lk := c.seasonLock[sk]
+	if lk == nil {
+		lk = &sync.Mutex{}
+		c.seasonLock[sk] = lk
+	}
+	c.mu.Unlock()
+	lk.Lock() // two episodes of one season never search at once
+	defer lk.Unlock()
+	if hit, ok := c.seasonC.Get(sk); ok && Now()-hit.t < seasonTTL {
+		c.Logf(key, "Season search already done %d min ago: reusing its %d results", int((Now()-hit.t)/60), len(hit.r))
+		c.Stage(key, "prowlarr", "1. Prowlarr: season search already done", "done", fmt.Sprintf("%d results reused", len(hit.r)), -1)
+		return hit.r
+	}
+	found := c.searchFound(key, item, SeasonQuery(item), true)
+	c.seasonC.Set(sk, seasonHit{Now(), found})
+	return found
+}
+
+// ProwlarrReleases searches through Prowlarr, then asks Radarr/Sonarr to read every result: keeps only those that are
+// THIS movie or episode, with their custom-format score and languages. TV: ONE search covers the whole season.
+func (c *Ctx) ProwlarrReleases(key string, item Item) []Rel {
+	cfg := c.Config()
+	whole := item.App == "sonarr" && item.Season != nil
+	if v := config.At(cfg, "search.season_search"); v != nil && v != true {
+		whole = false
+	}
+	var found []Rel
+	if whole {
+		found = c.seasonResults(key, item)
+	}
+	out := c.matchResults(key, item, found, whole)
+	if whole && len(out) == 0 {
+		c.Log(key, "Nothing for this episode in the season search: searching this episode alone")
+		out = c.matchResults(key, item, nil, false)
+	}
+	return out
+}
+
+func (c *Ctx) matchResults(key string, item Item, found []Rel, have bool) []Rel {
+	name := capital(item.App)
+	if !have {
+		found = c.searchFound(key, item, SearchQuery(item.Title), item.App == "sonarr")
+	}
+	t1, total := time.Now(), len(found)
+	c.Stage(key, "read", fmt.Sprintf("2. %s: reading each result (score, language)", name), "run", fmt.Sprintf("0/%d", total), 0)
+	a := c.Arr(item.App)
+	type res struct {
+		i int
+		p *parsedRel
+	}
+	ch := make(chan res, total)
+	sem := make(chan struct{}, 3)
+	for i, r := range found {
+		go func(i int, title string) {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ch <- res{i, c.parseRel(item.App, title)}
+		}(i, r.Title)
+	}
+	infos := map[int]*parsedRel{}
+	done := 0
+	limit := time.After(time.Duration(max(90, total)) * time.Second)
+wait:
+	for done < total {
+		select {
+		case r := <-ch:
+			infos[r.i] = r.p
+			done++
+			if done%5 == 0 || done == total {
+				c.Stage(key, "read", "", "run", fmt.Sprintf("%d/%d results read", done, total), float64(100*done/max(1, total)))
+			}
+		case <-limit:
+			c.Err(key, "%s was too slow to read all results: kept the %d it had read", name, done)
+			break wait
+		}
+	}
+	state := "done"
+	if done != total {
+		state = "fail"
+	}
+	c.Stage(key, "read", "", state, fmt.Sprintf("%d/%d read in %.1f s", done, total, time.Since(t1).Seconds()), -1)
+	c.Logf(key, "%s read %d/%d results in %.1f s", name, done, total, time.Since(t1).Seconds())
+	var out []Rel
+	for i, r := range found {
+		p := infos[i]
+		if p == nil || p.raw == nil || !a.IsSameItem(p.raw, item.Arr()) {
+			continue
+		}
+		r.Prowlarr = true
+		r.CFScore = p.score
+		r.CustomFormats = p.formats
+		r.Languages = p.languages
+		r.Rejections = nil
+		r.FullSeason = item.App == "sonarr" && len(p.raw.EpisodeIDs) > 1
+		out = append(out, r)
+	}
+	what := "episode"
+	if item.App == "radarr" {
+		what = "movie"
+	}
+	c.Stage(key, "match", "3. Keeping the ones that are this "+what, "done", fmt.Sprintf("%d of %d", len(out), total), -1)
+	c.Logf(key, "%d of them are this %s (according to %s)", len(out), what, name)
+	return out
+}
+
+type parsedRel struct {
+	raw       *arr.ParseResult
+	score     int
+	formats   []string
+	languages []string
+}
+
+// IsSame helpers: arr.ParseResult is used directly.
+func (c *Ctx) parseRel(app, title string) *parsedRel {
+	p := c.Parse(app, title)
+	if p == nil {
+		return nil
+	}
+	sc := 0
+	if p.Score != nil {
+		sc = *p.Score
+	}
+	return &parsedRel{raw: p, score: sc, formats: p.Formats, languages: p.Languages}
+}
+
+// localScore is the score a made-up file name would get, worked out from the local copy of the profile (nil: ask
+// Radarr/Sonarr). Only when allowed, trusted and fully decided.
+func (c *Ctx) localScore(app string, profileID int, title string) *int {
+	cfg := c.Config()
+	if v := config.At(cfg, "scoring.use_local"); v != nil && v != true {
+		return nil
+	}
+	if c.Scoring == nil || profileID == 0 {
+		return nil
+	}
+	sn := c.Scoring.Load().Snap(app)
+	if !scoring.Trusted(sn) {
+		return nil
+	}
+	s, ok := scoring.LocalScore(sn, app, profileID, scoring.Release{Title: title})
+	if !ok {
+		return nil
+	}
+	return &s.Score
+}
+
+type named struct {
+	score *int
+	title string
+}
+
+// BestName is the file name that Radarr/Sonarr rate highest: it names the 1, 2 or 3 best kinds of audio kept in the
+// file (naming a track that costs points is optional, naming one that earns points is not).
+func (c *Ctx) BestName(item Item, baseTitle string, tracks []media.AudioTrack) (*int, string) {
+	tr := make([]titles.Track, len(tracks))
+	for i, t := range tracks {
+		tr[i] = titles.Track{Cls: t.Cls, Channels: t.Channels, Bitrate: t.Bitrate}
+	}
+	var best *named
+	for _, kinds := range []int{3, 2, 1} {
+		title := titles.ComposeTitle(baseTitle, tr, kinds)
+		if mine := c.localScore(item.App, item.ProfileID, title); mine != nil {
+			if best == nil || best.score == nil || *mine > *best.score {
+				best = &named{mine, title}
+			}
+			continue
+		}
+		var sc *int
+		if p := c.Parse(item.App, title); p != nil && p.Score != nil {
+			sc = p.Score
+		}
+		if best == nil || (sc != nil && (best.score == nil || *sc > *best.score)) {
+			best = &named{sc, title}
+		}
+	}
+	return best.score, best.title
+}
+
+// MakeScorer is scorer(source, tracks) -> (predicted Radarr/Sonarr score | nil, release-style name of the combined file).
+func (c *Ctx) MakeScorer(item Item) planner.Scorer {
+	return func(src *planner.Source, tracks []media.AudioTrack) (*int, string) {
+		return c.BestName(item, src.Title, tracks)
+	}
+}
+
+// WithHeartbeat runs fn (one long blocking call) while the item's step shows the elapsed time and a moving bar.
+func (c *Ctx) WithHeartbeat(key, label string, fn func() []Rel, expect int) []Rel {
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	t0 := time.Now()
+	go func() {
+		defer close(done)
+		defer func() { _ = recover() }() // a Cancel raised here must not crash the program
+		tk := time.NewTicker(2 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tk.C:
+				el := int(time.Since(t0).Seconds())
+				c.Step(key, fmt.Sprintf("%s (%d s)", label, el), float64(min(95, 100*el/expect)))
+			}
+		}
+	}()
+	defer func() {
+		close(stop)
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}()
+	return fn()
+}
+
+// relFromArr converts a Radarr/Sonarr interactive-search result.
+func relFromArr(m map[string]any) Rel {
+	s := func(k string) string { v, _ := m[k].(string); return v }
+	n := func(k string) float64 { v, _ := m[k].(float64); return v }
+	names := func(k string) []string {
+		var out []string
+		l, _ := m[k].([]any)
+		for _, x := range l {
+			switch v := x.(type) {
+			case map[string]any:
+				if nm, _ := v["name"].(string); nm != "" {
+					out = append(out, nm)
+				}
+			case string:
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	r := Rel{GUID: s("guid"), Title: s("title"), Indexer: s("indexer"), Protocol: strings.ToLower(s("protocol")), Size: int64(n("size")),
+		Seeders: int(n("seeders")), CFScore: int(n("customFormatScore")), DownloadURL: s("downloadUrl"), MagnetURL: s("magnetUrl"),
+		InfoHash: s("infoHash"), Languages: names("languages"), CustomFormats: names("customFormats"), FullSeason: m["fullSeason"] == true}
+	if v, ok := m["indexerId"].(float64); ok {
+		i := int(v)
+		r.IndexerID = &i
+	}
+	for _, x := range func() []any { l, _ := m["rejections"].([]any); return l }() {
+		if t, ok := x.(string); ok {
+			r.Rejections = append(r.Rejections, t)
+		}
+	}
+	return r
+}
+
+// CandidatesFor asks Radarr/Sonarr (or Prowlarr), stores everything in the release database and returns planner sources.
+func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string, failed, real map[string]bool, P planner.Prefs, namesOnly bool) ([]*Cand, error) {
+	cfg := c.Config()
+	a := c.Arr(item.App)
+	var rels []Rel
+	if r, ok := c.RelCache.Get(key); ok {
+		rels = r // already searched a moment ago (name check)
+	} else if UsesProwlarr(cfg) {
+		c.Step(key, "Searching through Prowlarr", 0)
+		rels = c.ProwlarrReleases(key, item)
+	} else {
+		label := "Asking indexers through " + capital(item.App)
+		c.Step(key, label, 0)
+		rels = c.WithHeartbeat(key, label, func() []Rel {
+			raw, err := a.Releases(item.Arr())
+			if err != nil {
+				c.Err(key, "%s did not answer the search: %v", capital(item.App), err)
+				return nil
+			}
+			out := make([]Rel, len(raw))
+			for i, m := range raw {
+				out[i] = relFromArr(m)
+			}
+			return out
+		}, 120)
+	}
+	c.RelCache.Set(key, rels)
+	order := UsableProtocols(cfg, a, item)
+	if len(order) == 0 {
+		return nil, skipf("enable SABnzbd and/or qBittorrent in the settings first")
+	}
+	allowed := map[string]bool{}
+	for _, p := range order {
+		allowed[p] = true
+	}
+	pref := order[0]
+	c.Log(key, "Download order: "+strings.Join(order, " > "))
+	var minScore *int
+	if config.Bool(cfg, "search.respect_profile_min_score") && item.ProfileID != 0 {
+		v := a.MinFormatScore(item.ProfileID)
+		minScore = &v
+	}
+	if FrankensteinScoring(cfg) {
+		minScore = nil // a low-scoring version may still become a good file once its audio is replaced
+	}
+	c.Logf(key, "%d releases found by the indexers", len(rels))
+	var fmtScores map[string]int
+	if v := config.At(cfg, "search.avoid_penalized_video"); v == nil || v == true {
+		fmtScores = c.formatScores(a, item.App, item.ProfileID)
+	}
+	for _, r := range rels {
+		c.DB.SaveRelease(key, r)
+	}
+	rows := map[string]Release{}
+	for _, r := range c.DB.ListReleases(key) {
+		rows[r.Guid] = r
+	}
+	type kept struct {
+		r    Rel
+		row  Release
+		view releases.View
+	}
+	var keep []kept
+	minSeeders := config.Int(cfg, "search.min_seeders")
+	for _, r := range rels {
+		g := r.GUID
+		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {
+			continue
+		}
+		if r.Protocol == "usenet" && r.FullSeason {
+			continue // an NZB cannot be limited to one episode
+		}
+		rej := strings.ToLower(strings.Join(r.Rejections, " "))
+		if strings.Contains(rej, "blocklist") || strings.Contains(rej, "blacklist") {
+			continue
+		}
+		if r.Protocol == "torrent" && r.Seeders < minSeeders {
+			continue
+		}
+		if minScore != nil && r.CFScore < *minScore {
+			continue
+		}
+		if !r.FullSeason {
+			if ok, _ := planner.VideoOKForRelease(P, float64(r.Size)/GB); !ok {
+				continue
+			}
+		}
+		row := rows[g]
+		var view releases.View
+		if row.Info != "" {
+			view = viewOf(row)
+		} else {
+			view = releases.ParseTitle(r.Title, r.Languages, orig, r.CustomFormats)
+			c.DB.SetReleaseInfo(key, g, view, -1)
+		}
+		if len(planner.BannedReasons(P.Video, vidOfGuess(view.Video))) > 0 {
+			continue // uses something on your banned list
+		}
+		keep = append(keep, kept{r, row, view})
+	}
+	// look inside the most promising ones (first MB only) to replace name-based guesses
+	quick := func(k kept) float64 {
+		_, sc, _ := planner.Score(P, orig, vidOfGuess(k.view.Video), k.view.Audio, false)
+		return sc + float64(k.r.CFScore)/1000
+	}
+	sort.SliceStable(keep, func(i, j int) bool { return quick(keep[i]) > quick(keep[j]) })
+	mode := config.Str(cfg, "search.probe_mode")
+	if mode == "" {
+		mode = "none"
+	}
+	if namesOnly {
+		mode = "none"
+	}
+	vp := config.Str(cfg, "search.verify_protocol")
+	verifyUsenet := (vp == "usenet" || vp == "") && config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
+	if mode != "none" {
+		limit, level := config.Int(cfg, "search.probe_top_n"), 1
+		if mode == "full" {
+			limit, level = config.Int(cfg, "search.full_scan_max"), 2
+		}
+		done := 0
+		for i := range keep {
+			if done >= limit {
+				break
+			}
+			r, row, view := keep[i].r, keep[i].row, keep[i].view
+			if row.Probed >= level || (mode == "header" && r.Protocol != "torrent") {
+				continue
+			}
+			if mode == "full" && verifyUsenet && r.Protocol != "usenet" {
+				continue // torrents are judged by name; only the (fast) Usenet versions are downloaded to check
+			}
+			if mode == "full" {
+				if mx := config.Float(cfg, "download.cache_max_gb"); mx != 0 && c.CacheGB(key) >= mx {
+					c.Warn(key, "Kept-versions limit reached (%v GB): not measuring more versions", mx)
+					break
+				}
+			}
+			verb := "Looking inside"
+			if mode == "full" {
+				verb = "Measuring"
+			}
+			c.Step(key, fmt.Sprintf("%s version %d/%d", verb, done+1, limit), 0)
+			var nv releases.View
+			var err error
+			if mode == "full" {
+				nv, err = c.ScanReleaseFull(key, item, row)
+			} else {
+				nv, err = c.ProbeRelease(key, item, row, cur.Duration)
+			}
+			if err != nil {
+				c.Warn(key, "  could not analyse '%s': %v", short(r.Title, 50), err)
+				c.DB.SetReleaseInfo(key, r.GUID, view, level)
+				if AsNoSpace(err) {
+					c.Warn(key, "The download drive is full: the remaining versions are judged by their names")
+					break
+				}
+				done++
+				continue
+			}
+			if mode == "full" {
+				if mm := releases.Mismatch(view, nv); len(mm) > 0 {
+					nv.Mismatch = mm
+					c.Warn(key, "  the name of '%s' does not match its content (%s): the real content is used", short(r.Title, 50), strings.Join(mm, "; "))
+				}
+			}
+			c.DB.SetReleaseInfo(key, r.GUID, nv, level)
+			keep[i].view = nv
+			var tl []string
+			for _, t := range nv.Audio {
+				tl = append(tl, t.Lang+" "+t.Cls)
+			}
+			kb := "?"
+			if nv.Video.Kbps != nil {
+				kb = fmt.Sprint(*nv.Video.Kbps)
+			}
+			c.Logf(key, "  %s: %s %s %s %s kb/s, %s", short(r.Title, 70), nv.Video.Codec, nv.Video.Res, nv.Video.HDR, kb, strings.Join(tl, ", "))
+			done++
+		}
+	}
+	var out []*Cand
+	var refused []string
+	for _, k := range keep { // EVERY version found is judged: no cut-off
+		r, view := k.r, k.view
+		v := vidOfGuess(view.Video)
+		score := float64(r.CFScore)
+		blocked := penalties.VideoBlockReasons(penaltySettings(cfg), penalties.Release{Title: r.Title, CustomFormats: r.CustomFormats, Score: &score}, view, fmtScores)
+		if len(blocked) > 0 {
+			refused = append(refused, fmt.Sprintf("%s: %s", short(r.Title, 70), strings.Join(blocked, "; ")))
+		}
+		cache := view.Cache
+		if cache != nil {
+			if _, err := os.Stat(cache.Path); err != nil { // someone deleted it: it is only measured, not on disk
+				cache = nil
+			}
+		}
+		pen := 0.3
+		if r.Protocol == pref {
+			pen = 0
+		}
+		cf := r.CFScore
+		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: view.Audio, SizeGB: float64(r.Size) / GB,
+			Penalty: pen, VideoBlocked: blocked, CFScore: &cf}
+		out = append(out, &Cand{S: src, Raw: r, Cache: cache, Cached: cache != nil})
+	}
+	if len(refused) > 0 {
+		c.Logf(key, "%d versions refused as VIDEO (their sound can still be used): penalised by your profile or a fake 4K", len(refused))
+		for _, t := range refused[:min(8, len(refused))] {
+			c.Log(key, "  "+t)
+		}
+	}
+	return out, nil
+}
+
+func penaltySettings(cfg config.Map) penalties.Settings {
+	v := config.At(cfg, "search.avoid_penalized_video")
+	f := config.At(cfg, "search.avoid_fake_4k")
+	return penalties.Settings{AvoidPenalizedVideo: v == nil || v == true, PenaltyBlockAt: config.Int(cfg, "search.penalty_block_at"),
+		AvoidFake4K: f == nil || f == true}
+}
+
+// formatScores is {custom format name: score} of a quality profile: from the local copy, else from Radarr/Sonarr.
+func (c *Ctx) formatScores(a interface {
+	ProfileFormatScores(int) (map[string]int, error)
+}, app string, profileID int) map[string]int {
+	if profileID == 0 {
+		return map[string]int{}
+	}
+	if c.Scoring != nil {
+		if m := c.Scoring.FormatScoresOf(app, profileID); len(m) > 0 {
+			return m
+		}
+	}
+	m, err := a.ProfileFormatScores(profileID)
+	if err != nil {
+		return map[string]int{}
+	}
+	return m
+}
+
+// Gain is one line of "what would be gained".
+type Gain struct {
+	K string `json:"k"`
+	T string `json:"t"`
+}
+
+// Seen is one kind of video seen among the versions found.
+type Seen struct {
+	Codec string `json:"codec"`
+	Res   string `json:"res"`
+	HDR   string `json:"hdr"`
+	N     int    `json:"n"`
+	Kbps  int    `json:"kbps"`
+	Now   bool   `json:"now"`
+}
+
+// Available is what would be gained for a file, in a few typed lines (shown in the library and kept in the database).
+type Available struct {
+	Text        string           `json:"text"`
+	Gains       []Gain           `json:"gains"`
+	Seen        []Seen           `json:"seen"`
+	Releases    int              `json:"releases"`
+	TS          float64          `json:"ts"`
+	ToTitle     string           `json:"to_title"`
+	ToVideo     map[string]any   `json:"to_video"`
+	ToAudio     []map[string]any `json:"to_audio"`
+	EstSizeGB   float64          `json:"est_size_gb"`
+	NFound      int              `json:"n_found"`
+	ScoreNew    float64          `json:"score_new"`
+	ScoreCur    float64          `json:"score_cur"`
+	ArrScore    *int             `json:"arr_score"`
+	ArrScoreCur *int             `json:"arr_score_cur"`
+}
+
+// AvailableSummary: what would be gained for this file.
+func AvailableSummary(cur *planner.Source, plan *planner.Combo, cands []*Cand, nReleases int) Available {
+	V := cur
+	if c := findCand(cands, plan.VideoSource); c != nil {
+		V = c.S
+	}
+	cv, nv := cur.Video, V.Video
+	var gains []Gain
+	for _, f := range []struct{ field, label, c, n string }{
+		{"edition", "cut", cv.Edition, nv.Edition}, {"res", "resolution", cv.Res, nv.Res}, {"hdr", "HDR", cv.HDR, nv.HDR}, {"codec", "codec", cv.Codec, nv.Codec}} {
+		if f.n != "" && f.n != f.c {
+			from := f.c
+			if from == "" {
+				from = "?"
+			}
+			gains = append(gains, Gain{"video", fmt.Sprintf("%s: %s -> %s", f.label, from, f.n)})
+		}
+	}
+	pretty := func(c string) string {
+		if p, ok := media.Pretty[c]; ok {
+			return p
+		}
+		return c
+	}
+	have := map[[2]string]bool{}
+	langsHave := map[string]bool{}
+	for _, t := range cur.Tracks {
+		have[[2]string{t.Lang, t.Cls}] = true
+		langsHave[t.Lang] = true
+	}
+	for _, a := range plan.FinalAudio {
+		switch {
+		case langsHave[a.Lang] && !have[[2]string{a.Lang, a.Cls}]:
+			t := "+ " + a.Lang + " " + pretty(a.Cls)
+			if media.Lossless[a.Cls] {
+				t += " (lossless)"
+			}
+			gains = append(gains, Gain{"audio", t})
+		case !langsHave[a.Lang] && a.Lang != "" && a.Lang != "und":
+			gains = append(gains, Gain{"lang", fmt.Sprintf("+ language %s (%s)", a.Lang, pretty(a.Cls))})
+		}
+	}
+	curBest, newBest := 0, 0
+	for _, t := range cur.Tracks {
+		curBest = max(curBest, planner.ClassRank[t.Cls])
+	}
+	var bestCls string
+	for _, a := range plan.FinalAudio {
+		if r := planner.ClassRank[a.Cls]; r > newBest || bestCls == "" {
+			if r > newBest {
+				newBest = r
+			}
+			if bestCls == "" || r > planner.ClassRank[bestCls] {
+				bestCls = a.Cls
+			}
+		}
+	}
+	anyAudio := false
+	for _, g := range gains {
+		anyAudio = anyAudio || g.K == "audio"
+	}
+	if newBest > curBest && !anyAudio {
+		gains = append(gains, Gain{"audio", "better audio: " + pretty(bestCls)})
+	}
+	sc, sc0 := plan.ArrScore, plan.ArrScoreCur
+	if sc != nil && sc0 != nil && *sc != *sc0 {
+		gains = append(gains, Gain{"score", fmt.Sprintf("score %d -> %d", *sc0, *sc)})
+	}
+	seen := map[[3]string]*Seen{}
+	var order [][3]string
+	all := []*planner.Source{cur}
+	for _, c := range cands {
+		all = append(all, c.S)
+	}
+	for _, s := range all {
+		v := s.Video
+		k := [3]string{or(v.Codec, "?"), or(v.Res, "?"), or(v.HDR, "sdr")}
+		e := seen[k]
+		if e == nil {
+			e = &Seen{Codec: k[0], Res: k[1], HDR: k[2]}
+			seen[k] = e
+			order = append(order, k)
+		}
+		if s != cur {
+			e.N++
+		}
+		e.Now = e.Now || s == cur
+		e.Kbps = max(e.Kbps, v.KBPS)
+	}
+	var seenList []Seen
+	for _, k := range order {
+		seenList = append(seenList, *seen[k])
+	}
+	sort.SliceStable(seenList, func(i, j int) bool {
+		if seenList[i].N != seenList[j].N {
+			return seenList[i].N > seenList[j].N
+		}
+		return seenList[i].Codec < seenList[j].Codec
+	})
+	if len(seenList) > 10 {
+		seenList = seenList[:10]
+	}
+	var texts []string
+	for _, g := range gains {
+		texts = append(texts, g.T)
+	}
+	text := strings.Join(texts, "; ")
+	if text == "" {
+		text = "a better combination of tracks"
+	}
+	toAudio := []map[string]any{}
+	for _, a := range plan.FinalAudio {
+		toAudio = append(toAudio, map[string]any{"lang": a.Lang, "cls": a.Cls, "channels": a.Channels, "bitrate": a.Bitrate,
+			"new": !have[[2]string{a.Lang, a.Cls}]})
+	}
+	if gains == nil {
+		gains = []Gain{}
+	}
+	return Available{Text: text, Gains: gains, Seen: seenList, Releases: nReleases, TS: Now(), ToTitle: V.Title,
+		ToVideo: map[string]any{"codec": nv.Codec, "res": nv.Res, "hdr": nv.HDR, "edition": nv.Edition, "kbps": nv.KBPS},
+		ToAudio: toAudio, EstSizeGB: plan.EstSizeGB, NFound: nReleases, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur,
+		ArrScore: sc, ArrScoreCur: sc0}
+}
+
+func or(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}

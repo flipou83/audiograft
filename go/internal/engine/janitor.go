@@ -1,0 +1,254 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/flipou83/audiograft/internal/config"
+)
+
+// The janitor keeps the download drive from filling up, by itself. Everything Audiograft downloads is written down
+// (table downloads). The janitor looks at what is really in SABnzbd / qBittorrent (only Audiograft's own category: never
+// what Radarr/Sonarr downloaded) and on disk, and removes whatever is no longer needed.
+const (
+	recent = 6 * 3600 // a download started less than 6 hours ago is never cleaned up, whatever the mode
+	minAge = 15 * 60  // a finished job is left alone for 15 minutes (something may still be reading it)
+)
+
+var sweepLock sync.Mutex
+
+// sharedCategories may be used by Radarr/Sonarr (or anyone else): the janitor never cleans these.
+var sharedCategories = map[string]bool{"": true, "*": true, "default": true, "movies": true, "movie": true, "tv": true, "tv-sonarr": true,
+	"radarr": true, "sonarr": true, "radarr-movies": true, "series": true}
+
+func ownCategory(name string) string {
+	c := strings.TrimSpace(name)
+	if sharedCategories[strings.ToLower(c)] {
+		return ""
+	}
+	return c
+}
+
+type clientID struct{ client, id string }
+
+func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
+	need, busy = map[clientID]bool{}, map[string]bool{}
+	for _, it := range c.DB.ItemsWithStatus("running", "queued", "awaiting_approval") {
+		if it.Status != "awaiting_approval" {
+			busy[it.Key] = true
+		} else if it.Plan != "" {
+			var p struct {
+				Downloads []struct {
+					Handle Handle `json:"handle"`
+				} `json:"downloads"`
+			}
+			if json.Unmarshal([]byte(it.Plan), &p) == nil {
+				for _, d := range p.Downloads {
+					need[clientID{d.Handle.Client, d.Handle.ID}] = true
+				}
+			}
+		}
+	}
+	return
+}
+
+func (c *Ctx) libraryPaths(cfg config.Map) []string {
+	var out []string
+	for _, it := range c.DB.ListItems() {
+		if p, err := filepath.Abs(LocalPath(cfg, it.Path, "arr")); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// safeRoot: never remove anything that is, or contains, a file of your library.
+func safeRoot(root string, lib []string) bool {
+	root, _ = filepath.Abs(root)
+	n := 0
+	for _, p := range strings.Split(root, string(os.PathSeparator)) {
+		if p != "" {
+			n++
+		}
+	}
+	if n < 3 {
+		return false
+	}
+	for _, p := range lib {
+		if p == root || strings.HasPrefix(p, root+string(os.PathSeparator)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Sweep is one cleanup pass; safe to call from several places (one sweep at a time). Returns what was removed.
+func (c *Ctx) Sweep(startup, aggressive, dry bool) []string {
+	if !sweepLock.TryLock() {
+		return nil
+	}
+	defer sweepLock.Unlock()
+	return c.sweep(startup, aggressive, dry)
+}
+
+func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
+	cfg, now := c.Config(), Now()
+	var done []string
+	if startup && !dry {
+		c.RecoverInterruptedSwaps() // first, make sure no film is missing from the library
+	}
+	need, busy := c.needed()
+	rows := map[clientID]Dl{}
+	for _, r := range c.DB.DlRows() {
+		rows[clientID{r.Client, r.ID}] = r
+	}
+	protected := func(client, id string) bool {
+		r, ok := rows[clientID{client, id}]
+		if ok && !r.IsReleased && now-r.Started < recent {
+			return true
+		}
+		return need[clientID{client, id}] || (ok && !r.IsReleased && busy[r.ItemKey])
+	}
+	oldEnough := func(client, id string, finished float64) bool {
+		r, ok := rows[clientID{client, id}]
+		if ok && r.IsReleased {
+			return true
+		}
+		if !ok && (startup || aggressive) {
+			return finished == 0 || now-finished > minAge // unknown to Audiograft: only when it is not brand new
+		}
+		return finished != 0 && now-finished > minAge
+	}
+	drop := func(client, id, label string) {
+		if dry {
+			done = append(done, "[would remove] "+label)
+			return
+		}
+		if len(c.DeleteDownloads([]Handle{{Client: client, ID: id}}, "disk cleanup (janitor): "+short(label, 60))) > 0 {
+			return
+		}
+		done = append(done, label)
+	}
+	// 1) what the download clients still hold in Audiograft's own category
+	if cat := ownCategory(config.Str(cfg, "sabnzbd.category")); config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && cat != "" {
+		if jobs, err := c.sab().Jobs(cat); err == nil {
+			for _, j := range jobs {
+				if protected("sab", j.ID) {
+					continue
+				}
+				if j.Where == "queue" && !(startup || aggressive || rows[clientID{"sab", j.ID}].IsReleased) {
+					continue
+				}
+				fin := 0.0
+				if j.Done != nil {
+					fin = *j.Done
+				}
+				if oldEnough("sab", j.ID, fin) {
+					name := j.Name
+					if name == "" {
+						name = j.ID
+					}
+					drop("sab", j.ID, "SABnzbd: "+short(name, 70))
+				}
+			}
+		}
+	}
+	if cat := ownCategory(config.Str(cfg, "qbittorrent.category")); config.Str(cfg, "qbittorrent.url") != "" && cat != "" {
+		if ts, err := c.qbit().Torrents(cat); err == nil {
+			for _, t := range ts {
+				if protected("qbit", t.Hash) {
+					continue
+				}
+				fin := 0.0
+				if t.CompletionOn > 0 {
+					fin = t.CompletionOn
+				}
+				if fin == 0 && !(startup || aggressive || rows[clientID{"qbit", t.Hash}].IsReleased) {
+					continue
+				}
+				if oldEnough("qbit", t.Hash, fin) {
+					name := t.Name
+					if name == "" {
+						name = t.Hash
+					}
+					drop("qbit", t.Hash, "qBittorrent: "+short(name, 70))
+				}
+			}
+		}
+	}
+	// 2) folders left on the disk although the client forgot the job
+	var lib []string
+	libOK := false
+	for _, r := range c.DB.DlRows() {
+		if protected(r.Client, r.ID) {
+			continue
+		}
+		exists := false
+		if r.Root != "" {
+			_, err := os.Stat(r.Root)
+			exists = err == nil
+		}
+		if exists {
+			if !r.IsReleased && !((startup || aggressive) && now-r.Started > recent) {
+				continue
+			}
+			if !libOK {
+				lib, libOK = c.libraryPaths(cfg), true
+			}
+			if !safeRoot(r.Root, lib) {
+				continue
+			}
+			if dry {
+				done = append(done, "[would remove] disk: "+short(filepath.Base(r.Root), 70))
+				continue
+			}
+			t := r.Title
+			if t == "" {
+				t = filepath.Base(r.Root)
+			}
+			c.DB.AddHistory(r.ItemKey, "download_removed", fmt.Sprintf("%s | folder removed by the disk cleanup (janitor) | by janitor", short(t, 90)))
+			if err := os.RemoveAll(r.Root); err != nil {
+				continue
+			}
+			done = append(done, "disk: "+short(filepath.Base(r.Root), 70))
+		}
+		if !r.IsReleased && !dry {
+			c.DB.DlRelease(r.Client, r.ID)
+		}
+		if !exists && r.IsReleased && now-r.Released > 3*86400 && !dry {
+			c.DB.DlForget(r.Ref)
+		}
+	}
+	// 3) half-assembled files in the work folder
+	if work := strings.TrimSpace(config.Str(cfg, "after.work_dir")); work != "" && len(busy) == 0 {
+		if ents, err := os.ReadDir(work); err == nil {
+			for _, e := range ents {
+				p := filepath.Join(work, e.Name())
+				fi, err := e.Info()
+				if err != nil || e.IsDir() || !strings.Contains(e.Name(), ".audiograft-tmp") {
+					continue
+				}
+				if startup || now-float64(fi.ModTime().UnixNano())/1e9 > 3600 {
+					if os.Remove(p) == nil {
+						done = append(done, "work folder: "+short(e.Name(), 70))
+					}
+				}
+			}
+		}
+	}
+	if len(done) > 0 && !dry {
+		more := ""
+		if len(done) > 3 {
+			more = " ..."
+		}
+		c.Logf("", "Disk cleanup: %d leftover(s) removed (%s%s)", len(done), strings.Join(done[:min(3, len(done))], "; "), more)
+		c.DB.AddHistory("", "cleanup", fmt.Sprintf("%d leftover download(s) removed", len(done)))
+	}
+	return done
+}

@@ -1,0 +1,83 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestMatchesPythonSettings(t *testing.T) {
+	b, err := os.ReadFile("../../testdata/golden_config.json")
+	if err != nil {
+		t.Skip("no golden file")
+	}
+	var cases []json.RawMessage
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range cases[:len(cases)-1] {
+		var c struct {
+			File     Map `json:"file"`
+			Settings Map `json:"settings"`
+		}
+		if err := json.Unmarshal(raw, &c); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(t.TempDir(), "s.json")
+		fb, _ := json.Marshal(c.File)
+		os.WriteFile(p, fb, 0o600)
+		got := Open(p).Get()
+		if !reflect.DeepEqual(got, c.Settings) {
+			for k := range c.Settings {
+				if !reflect.DeepEqual(got[k], c.Settings[k]) {
+					t.Errorf("case %d key %q:\n go: %v\n py: %v", i, k, got[k], c.Settings[k])
+				}
+			}
+		}
+	}
+}
+
+func TestMapPathMatchesPython(t *testing.T) {
+	b, err := os.ReadFile("../../testdata/golden_config.json")
+	if err != nil {
+		t.Skip("no golden file")
+	}
+	var cases []json.RawMessage
+	json.Unmarshal(b, &cases)
+	var last struct {
+		Paths []struct{ In, Out string } `json:"map_paths"`
+		Maps  []any                      `json:"maps"`
+	}
+	json.Unmarshal(cases[len(cases)-1], &last)
+	for _, p := range last.Paths {
+		if got := MapPath(p.In, last.Maps); got != p.Out {
+			t.Errorf("MapPath(%q) = %q, python %q", p.In, got, p.Out)
+		}
+	}
+}
+
+func TestSecretsAreMaskedAndKept(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	s := Open(p)
+	if err := s.Update(Map{"radarr": Map{"enabled": true, "api_key": "secret"}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Masked()["radarr"].(Map)["api_key"] != Mask {
+		t.Error("api key should be masked for the browser")
+	}
+	// the browser sends the mask back untouched: the real key stays
+	if err := s.Update(Map{"radarr": Map{"api_key": Mask, "url": "http://x:1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Get()["radarr"].(Map)["api_key"] != "secret" {
+		t.Error("a masked value coming back must mean 'unchanged'")
+	}
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		t.Errorf("settings file mode %v, want 0600", st.Mode().Perm())
+	}
+	if !Bool(Open(p).Get(), "radarr.enabled") {
+		t.Error("saved settings must survive a restart")
+	}
+}

@@ -1,0 +1,964 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/releases"
+	"github.com/flipou83/audiograft/internal/titles"
+)
+
+// PlanTrack is one audio track lent by a donor.
+type PlanTrack struct {
+	Ordinal int     `json:"ordinal"`
+	DelayMS float64 `json:"delay_ms"`
+	Scale   *[2]int `json:"scale"`
+	Lang    string  `json:"lang"`
+	Cls     string  `json:"cls"`
+	Name    string  `json:"name"`
+}
+
+// PlanDonor is a file that lends tracks, with how its sound was checked.
+type PlanDonor struct {
+	ID     string      `json:"id"`
+	Path   string      `json:"path"`
+	Tracks []PlanTrack `json:"tracks"`
+	Ref    [2]int      `json:"ref"`
+	Sync   SyncResult  `json:"sync"`
+}
+
+// PlanSource says what a release gave (kept in the long-term memory).
+type PlanSource struct {
+	GUID     string   `json:"guid"`
+	Release  string   `json:"release"`
+	Indexer  string   `json:"indexer"`
+	Protocol string   `json:"protocol"`
+	SizeGB   float64  `json:"size_gb"`
+	Gives    []string `json:"gives"`
+}
+
+// PlanDownload is a download that must be removed when the work ends.
+type PlanDownload struct {
+	GUID   string `json:"guid"`
+	Handle Handle `json:"handle"`
+}
+
+// StoredPlan is the plan written in the item (what will be built once approved).
+type StoredPlan struct {
+	Base struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+	} `json:"base"`
+	Keep        []int               `json:"keep"`
+	Donors      []PlanDonor         `json:"donors"`
+	Sources     []PlanSource        `json:"sources"`
+	Downloads   []PlanDownload      `json:"downloads"`
+	TargetSize  int64               `json:"target_size"`
+	TargetMTime float64             `json:"target_mtime"`
+	Explain     []string            `json:"explain"`
+	ScoreNew    float64             `json:"score_new"`
+	ScoreCur    float64             `json:"score_cur"`
+	Order       []planner.OrderItem `json:"order"`
+	ArrScore    *int                `json:"arr_score"`
+	ArrScoreCur *int                `json:"arr_score_cur"`
+	NewTitle    string              `json:"new_title"`
+}
+
+// Real is a version that was downloaded and measured.
+type Real struct {
+	Path   string
+	Handle Handle
+	MI     *media.Info
+	Src    *planner.Source
+}
+
+// EffectivePrefs is your menu adjusted for THIS movie/series: its own Radarr/Sonarr quality profile decides the allowed
+// resolutions and (when the bitrate window was left at 0 = automatic) the size limit.
+func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
+	cfg := c.Config()
+	var P planner.Prefs
+	b, _ := json.Marshal(config.At(cfg, "preferences"))
+	_ = json.Unmarshal(b, &P)
+	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
+		return P
+	}
+	s, err := c.ProfileSummary(item.App, item.ProfileID)
+	if err != nil || s == nil {
+		return P
+	}
+	V := &P.Video
+	if len(s.Resolutions) > 0 && len(V.ResolutionOrder) == 0 { // your own list always wins
+		V.ResolutionOrder = s.Resolutions
+	}
+	if V.MaxMbps == 0 && s.MaxKbps != 0 { // 0 = automatic: use the profile's limit
+		V.MaxKbps = s.MaxKbps
+	}
+	if V.MinMbps == 0 && s.MinKbps != 0 {
+		V.MinKbps = s.MinKbps
+	}
+	return P
+}
+
+// RecordDecision keeps the reasoning (shown under the result on the card) and writes it to the file's log.
+func (c *Ctx) RecordDecision(key string, trace []string) {
+	b, _ := json.Marshal(trace)
+	c.DB.UpdateItem(key, F{"decision": string(b)})
+	for _, l := range trace {
+		c.Log(key, "decision: "+l)
+	}
+}
+
+func nameOf(sid string, cands []*Cand) string {
+	if sid == "existing" {
+		return "your current file"
+	}
+	if x := findCand(cands, sid); x != nil {
+		return short(x.S.Title, 60)
+	}
+	return sid
+}
+
+func sizeCaps(caps map[string]CapInfo) map[string]float64 {
+	if len(caps) == 0 {
+		return nil
+	}
+	out := map[string]float64{}
+	for r, c := range caps {
+		out[r] = c.Ref
+	}
+	return out
+}
+
+func dupeKey(s *planner.Source) string {
+	n, sz := planner.DupeName(s)
+	return fmt.Sprintf("%s|%.1f", n, sz)
+}
+
+func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
+	o := planner.Options{SizeCaps: sizeCaps(caps), MinScore: minScore, Trace: trace,
+		NoLower: func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }()}
+	if scorer != nil {
+		o.Scorer, o.ArrWeight = scorer, weight
+	}
+	return o
+}
+
+// ProcessItem is the search for one file (the heart of Audiograft).
+//
+//  1. Read the release NAMES only (like Radarr/Sonarr). If nothing could be better, stop: nothing is downloaded.
+//  2. Otherwise, repeatedly: ask the planner for the best combination of video + audio among ALL versions seen; download
+//     the versions it needs and does not have yet (measuring them for real); re-plan with the real content.
+//  3. When the plan only needs files already downloaded, align the sound, store the plan, and either wait for your
+//     approval or build it at once (automatic mode).
+//
+// Any exit (done, nothing better, error) removes what was downloaded.
+func (c *Ctx) ProcessItem(key string) (err error) {
+	cfg := c.Config()
+	it := c.DB.GetItem(key)
+	if it == nil {
+		return nil
+	}
+	item := *it
+	c.RelCache.Delete(key)
+	c.ResetStages(key)
+	c.Tell(key, "start")
+	P := c.EffectivePrefs(item)
+	c.DB.UpdateItem(key, F{"status": "running", "note": "", "progress": 0})
+	path := LocalPath(cfg, item.Path, "arr")
+	if _, e := os.Stat(path); e != nil {
+		if c.HealMissing(item) == "removed" {
+			return nil
+		}
+		return skipf("file not found - check path mapping")
+	}
+	cur, e := media.Probe(path, media.DefaultOptions)
+	if e != nil {
+		return e
+	}
+	orig := item.OrigLang
+	if orig == "" {
+		orig = "und"
+	}
+	curSrc := SourceFromMedia("existing", "existing", strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), cur)
+	var scorer planner.Scorer
+	var minScore *int
+	weight := config.Float(cfg, "preferences.arr_score_weight")
+	if weight != 0 && FrankensteinScoring(cfg) {
+		scorer = c.MakeScorer(item)
+		if config.Bool(cfg, "search.respect_profile_min_score") && item.ProfileID != 0 {
+			v := c.Arr(item.App).MinFormatScore(item.ProfileID)
+			minScore = &v
+		}
+	}
+	failed := c.DB.TriedGuids(key)
+	real := map[string]*Real{}
+	var realOrder []string
+	dlFailures, nTry := 0, 0
+	told := map[string]bool{}
+	lastSig := ""
+	realSet := func() map[string]bool {
+		m := map[string]bool{}
+		for g := range real {
+			m[g] = true
+		}
+		return m
+	}
+	defer func() {
+		r := recover()
+		if err != nil || r != nil {
+			var hs []Handle
+			for _, rl := range real {
+				hs = append(hs, rl.Handle)
+			}
+			c.Cleanup(hs)
+			c.PurgeCache(key, nil)
+		}
+		c.RelCache.Delete(key)
+		c.setDlPlan(key, nil) // the download overview is only shown while the search runs
+		if r != nil {
+			panic(r)
+		}
+	}()
+	var cands []*Cand
+	for loop := 0; loop < 500; loop++ { // each turn measures or rejects one version; ends when nothing is left
+		if loop == 0 && config.At(cfg, "search.precheck_names") != false {
+			// step 1: only the release NAMES, like Radarr/Sonarr do. Nothing is downloaded or opened.
+			cands, err = c.CandidatesFor(key, item, cur, orig, failed, realSet(), P, true)
+			if err != nil {
+				return err
+			}
+			c.Step(key, "Working out the best combination", 0)
+			var trace []string
+			p0, why0 := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(cfg, scorer, weight, c.RemuxCaps(key, curSrc, P, cfg), minScore, &trace))
+			c.RecordDecision(key, trace)
+			nRel := 0
+			if r, ok := c.RelCache.Get(key); ok {
+				nRel = len(r)
+			}
+			c.DB.UpdateItem(key, F{"last_names": Now()})
+			if p0 == nil {
+				c.DB.AddHistory(key, "checked_names", fmt.Sprintf("%d versions seen, nothing better: %s", nRel, why0))
+				return &UpToDate{why0}
+			}
+			av := AvailableSummary(curSrc, p0, cands, nRel)
+			ab, _ := json.Marshal(av)
+			c.DB.UpdateItem(key, F{"available": string(ab)})
+			c.DB.AddHistory(key, "upgrade_possible", fmt.Sprintf("%s (from names; %d versions seen)", av.Text, nRel))
+			c.Log(key, "By the names, an upgrade looks possible ("+av.Text+"): looking at the versions in detail")
+			c.Tell(key, "goal", av.Text)
+			if pm := config.Str(cfg, "search.probe_mode"); pm != "none" && pm != "" {
+				cands, err = c.CandidatesFor(key, item, cur, orig, failed, realSet(), P, false)
+				if err != nil {
+					return err
+				}
+			}
+		} else if loop == 0 {
+			cands, err = c.CandidatesFor(key, item, cur, orig, failed, realSet(), P, false)
+			if err != nil {
+				return err
+			}
+		}
+		failed = c.DB.TriedGuids(key)
+		var kept []*Cand
+		for _, x := range cands {
+			if !failed[x.S.ID] {
+				kept = append(kept, x)
+			}
+		}
+		cands = kept
+		for _, g := range realOrder { // downloaded versions are known for real now
+			rl := real[g]
+			if rl == nil {
+				continue
+			}
+			var raw Rel
+			var out []*Cand
+			for _, x := range cands {
+				if x.S.ID == g {
+					raw = x.Raw
+				} else {
+					out = append(out, x)
+				}
+			}
+			cands = append(out, &Cand{S: rl.Src, Raw: raw})
+		}
+		// the same release offered by another indexer is the same files: never download it a second time
+		have := map[string]bool{}
+		for _, x := range cands {
+			if real[x.S.ID] != nil {
+				have[dupeKey(x.S)] = true
+			}
+		}
+		kept = nil
+		for _, x := range cands {
+			if real[x.S.ID] != nil || !have[dupeKey(x.S)] {
+				kept = append(kept, x)
+			}
+		}
+		cands = kept
+		caps := c.RemuxCaps(key, curSrc, P, cfg)
+		if len(caps) > 0 && loop == 0 {
+			var parts []string
+			for res, ci := range caps {
+				pct := 50.0
+				if P.Video.RemuxCap.Percent != nil {
+					pct = *P.Video.RemuxCap.Percent
+				}
+				parts = append(parts, fmt.Sprintf("%s %.1f GB (%v%% of %.1f GB, %s of %d remux)", res, ci.Cap, pct, ci.Ref, or(config.Str(cfg, "preferences.video.remux_cap.reference"), "largest"), ci.N))
+			}
+			c.Log(key, "Size cap: "+strings.Join(parts, "; "))
+		}
+		c.Step(key, "Working out the best combination", 0)
+		var trace []string
+		plan, why := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(cfg, scorer, weight, caps, minScore, &trace))
+		c.RecordDecision(key, trace)
+		if plan == nil {
+			return &Skip{Msg: why}
+		}
+		msg := fmt.Sprintf("Best combination: video from %s, score %v (now %v), about %v GB", nameOf(plan.VideoSource, cands), plan.ScoreNew, plan.ScoreCur, plan.EstSizeGB)
+		if plan.SizeCapGB != nil {
+			msg += fmt.Sprintf(" (cap %v GB)", *plan.SizeCapGB)
+		}
+		c.Log(key, msg)
+		if plan.ArrScore != nil {
+			cs := "None"
+			if plan.ArrScoreCur != nil {
+				cs = fmt.Sprint(*plan.ArrScoreCur)
+			}
+			c.Log(key, fmt.Sprintf("  predicted %s score of the combined file: %d (current file: %s)", capital(item.App), *plan.ArrScore, cs))
+		}
+		used := map[string]bool{plan.VideoSource: true}
+		var dsrc []string
+		for _, d := range plan.Donors {
+			used[d.Source] = true
+			dsrc = append(dsrc, d.Source)
+		}
+		for _, g := range realOrder {
+			if !used[g] && !told[g] { // opened, but the new plan does not need it
+				told[g] = true
+				t := g
+				if x := findCand(cands, g); x != nil {
+					t = x.S.Title
+				}
+				c.Tell(key, "unused", short(t, 70))
+			}
+		}
+		sortStrings(dsrc)
+		sig := plan.VideoSource + "|" + strings.Join(dsrc, ",")
+		if sig != lastSig {
+			lastSig = sig
+			var names []string
+			for _, d := range plan.Donors {
+				names = append(names, nameOf(d.Source, cands))
+			}
+			c.Tell(key, "plan", nameOf(plan.VideoSource, cands), or(strings.Join(names, ", "), "-"))
+		}
+		var need []string
+		seenNeed := map[string]bool{}
+		for _, s := range append([]string{plan.VideoSource}, func() []string {
+			var l []string
+			for _, d := range plan.Donors {
+				l = append(l, d.Source)
+			}
+			return l
+		}()...) {
+			if s != "existing" && real[s] == nil && !seenNeed[s] {
+				seenNeed[s] = true
+				need = append(need, s)
+			}
+		}
+		running := ""
+		if len(need) > 0 {
+			running = need[0]
+		}
+		c.publishDl(key, plan, cands, real, running)
+		if len(need) > 0 {
+			g := need[0]
+			cd := findCand(cands, g)
+			if cd == nil {
+				return skipf("a version the plan needs is no longer in the list")
+			}
+			nTry++
+			c.Tell(key, "try", nTry, short(cd.S.Title, 70), roundTo(cd.S.SizeGB, 1), givesText(plan, cands, g))
+			rl, derr := c.downloadSource(key, item, cd, cur, func(pct float64, txt, phase string, eta *int, speed *float64) {
+				c.dlPct(key, g, pct, txt, phase, eta, speed)
+			})
+			if derr == nil {
+				real[g] = rl
+				realOrder = append(realOrder, g)
+				var lb []string
+				for _, t := range rl.MI.Audio {
+					lb = append(lb, t.Label())
+				}
+				c.Tell(key, "got", or(strings.Join(lb, ", "), "-"))
+				continue
+			}
+			sk, isSkip := derr.(*Skip)
+			if !isSkip {
+				return derr
+			}
+			if sk.Space {
+				return sk // not this version's fault: the disk is full, try again later
+			}
+			c.Warn(key, "Skipping '%s': %v", short(cd.S.Title, 60), sk)
+			c.Tell(key, "fail", short(sk.Msg, 100))
+			c.DB.AddAttempt(key, g, cd.S.Title, "failed", sk.Msg)
+			c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))
+			c.DB.MarkRelease(key, g, "failed")
+			failed[g] = true
+			dlFailures++
+			if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
+				return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", dlFailures)
+			}
+			continue
+		}
+		stored, retry, aerr := c.alignAndPlan(key, item, plan, cur, curSrc, cands, real, orig, path)
+		if aerr != nil {
+			return aerr
+		}
+		if retry {
+			// a donor was refused: forget its download (done inside) and plan again
+			var nr []string
+			for _, g := range realOrder {
+				if real[g] != nil {
+					nr = append(nr, g)
+				}
+			}
+			realOrder = nr
+			continue
+		}
+		sb, _ := json.Marshal(stored)
+		nRel := 0
+		if r, ok := c.RelCache.Get(key); ok {
+			nRel = len(r)
+		}
+		ab, _ := json.Marshal(AvailableSummary(curSrc, plan, cands, nRel))
+		c.DB.UpdateItem(key, F{"plan": string(sb), "progress": 100, "last_detail": Now(), "fail_count": 0, "available": string(ab)})
+		c.DB.AddHistory(key, "checked_detail", "a plan was prepared")
+		c.Tell(key, "ready")
+		if !config.Bool(cfg, "after.keep_unused_versions") {
+			keep := map[string]bool{}
+			for _, d := range stored.Downloads {
+				keep[d.GUID] = true
+			}
+			c.PurgeCache(key, keep)
+		}
+		if config.Str(cfg, "mode") == "auto" {
+			c.Log(key, "Automatic mode: applying now")
+			return c.Finalize(key)
+		}
+		c.DB.UpdateItem(key, F{"status": "awaiting_approval", "step": "Waiting for your approval"})
+		c.Log(key, "Ready - waiting for your approval in the web page")
+		return nil
+	}
+	return skipf("no suitable version found after several attempts")
+}
+
+func sortStrings(s []string) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j] < s[j-1]; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+func roundTo(x float64, n int) float64 { return pyRound(x, n) }
+
+// dlOverview is what the current plan needs to download, for the page ("version 2 of 3"): one entry per release to look
+// inside (your current file is never listed), in the order they are downloaded, with what each one brings and its state.
+func dlOverview(plan *planner.Combo, cands []*Cand, real map[string]*Real, running string) []*DlItem {
+	ids := []string{}
+	add := func(g string) {
+		if g == "existing" {
+			return
+		}
+		for _, x := range ids {
+			if x == g {
+				return
+			}
+		}
+		ids = append(ids, g)
+	}
+	add(plan.VideoSource)
+	for _, d := range plan.Donors {
+		add(d.Source)
+	}
+	var out []*DlItem
+	for _, g := range ids {
+		cd := findCand(cands, g)
+		if cd == nil {
+			continue
+		}
+		var gives []map[string]any
+		if g == plan.VideoSource {
+			gives = append(gives, map[string]any{"video": cd.S.Video})
+		}
+		for _, d := range plan.Donors {
+			if d.Source != g {
+				continue
+			}
+			for _, o := range d.Tracks {
+				if o >= 0 && o < len(cd.S.Tracks) {
+					t := cd.S.Tracks[o]
+					gives = append(gives, map[string]any{"audio": map[string]any{"lang": t.Lang, "cls": t.Cls, "ch": t.Channels}})
+				}
+			}
+		}
+		it := &DlItem{GUID: g, Title: short(cd.S.Title, 90), GB: roundTo(cd.S.SizeGB, 1), Proto: cd.Raw.Protocol, Gives: gives, State: "wait"}
+		if real[g] != nil {
+			it.State, it.Pct = "done", 100
+		} else if g == running {
+			it.State = "run"
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+func (c *Ctx) publishDl(key string, plan *planner.Combo, cands []*Cand, real map[string]*Real, running string) {
+	items := dlOverview(plan, cands, real, running)
+	o := &DlOverview{Items: items, Total: len(items)}
+	for _, i := range items {
+		if i.State == "done" {
+			o.Done++
+		}
+		o.GB += i.GB
+	}
+	o.GB = roundTo(o.GB, 1)
+	c.setDlPlan(key, o)
+}
+
+func (c *Ctx) dlPct(key, guid string, pct float64, step, phase string, eta *int, speed *float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ov := c.dlplan[key]
+	if ov == nil {
+		return
+	}
+	for _, i := range ov.Items {
+		if i.GUID == guid {
+			i.Pct = roundTo(pct, 1)
+			if i.Phase != phase {
+				i.Since = Now() // when this step began (shown while unpacking: no ETA there)
+			}
+			i.Step, i.Phase, i.ETA, i.Speed = step, phase, eta, speed
+		}
+	}
+}
+
+func givesText(plan *planner.Combo, cands []*Cand, g string) string {
+	var parts []string
+	if g == plan.VideoSource {
+		parts = append(parts, "the video")
+	}
+	var tr []media.AudioTrack
+	if x := findCand(cands, g); x != nil {
+		tr = x.S.Tracks
+	}
+	for _, d := range plan.Donors {
+		if d.Source == g {
+			for _, o := range d.Tracks {
+				if o >= 0 && o < len(tr) {
+					parts = append(parts, tr[o].Label())
+				}
+			}
+		}
+	}
+	return or(strings.Join(parts, ", "), "its content")
+}
+
+// Pace is the download speed and time left, measured from the percentages seen (the same way for SABnzbd and
+// qBittorrent). Only the last 90 seconds count, so the estimate follows the real speed. Unpacking has no estimate.
+type Pace struct {
+	pts []struct{ t, p float64 }
+}
+
+const paceWindow = 90.0
+
+// Add records one reading.
+func (p *Pace) Add(pct float64, now float64) {
+	if now == 0 {
+		now = Now()
+	}
+	p.pts = append(p.pts, struct{ t, p float64 }{now, pct})
+	kept := p.pts[:0]
+	for _, x := range p.pts {
+		if now-x.t <= paceWindow {
+			kept = append(kept, x)
+		}
+	}
+	p.pts = kept
+}
+
+func (p *Pace) rate() float64 {
+	if len(p.pts) < 2 {
+		return 0
+	}
+	a, b := p.pts[0], p.pts[len(p.pts)-1]
+	if b.t-a.t < 5 || b.p <= a.p {
+		return 0
+	}
+	return (b.p - a.p) / (b.t - a.t)
+}
+
+// ETA is the seconds left, or nil.
+func (p *Pace) ETA(pct float64) *int {
+	r := p.rate()
+	if r == 0 {
+		return nil
+	}
+	v := max(0, int((100-pct)/r))
+	return &v
+}
+
+// Speed is MB per second, or nil.
+func (p *Pace) Speed(sizeGB float64) *float64 {
+	r := p.rate()
+	if r == 0 {
+		return nil
+	}
+	v := pyRound(sizeGB*1024*r/100, 1)
+	return &v
+}
+
+func (c *Ctx) remember(key string, cd *Cand, mi *media.Info) {
+	for _, r := range c.DB.ListReleases(key) {
+		if r.Guid == cd.S.ID {
+			c.DB.SetReleaseInfo(key, cd.S.ID, applyFull(viewOf(r), mi), 2)
+			return
+		}
+	}
+}
+
+// downloadSource downloads one release completely (or reuses the copy kept while this file is worked on, or the download
+// already under way before a restart) and measures its real content.
+func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, onPct func(pct float64, txt, phase string, eta *int, speed *float64)) (rl *Real, err error) {
+	cfg := c.Config()
+	if cd.Cache != nil {
+		if _, e := os.Stat(cd.Cache.Path); e == nil {
+			c.Log(key, fmt.Sprintf("Using the copy already downloaded: '%s'", short(cd.S.Title, 70)))
+			mi, e := media.Probe(cd.Cache.Path, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
+			if e != nil {
+				return nil, e
+			}
+			src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
+			src.Penalty, src.CFScore = cd.S.Penalty, cd.S.CFScore
+			var h Handle
+			_ = json.Unmarshal(cd.Cache.Handle, &h)
+			return &Real{Path: cd.Cache.Path, Handle: h, MI: mi, Src: src}, nil
+		}
+	}
+	pace := &Pace{}
+	progress := func(pct float64, txt string) {
+		phase := PhaseOf(txt)
+		var eta *int
+		var speed *float64
+		if phase == "download" {
+			pace.Add(pct, 0)
+			eta, speed = pace.ETA(pct), pace.Speed(cd.S.SizeGB)
+		}
+		c.Step(key, fmt.Sprintf("%s (%s)", txt, short(cd.S.Title, 40)), pct)
+		if onPct != nil {
+			onPct(pct, txt, phase, eta, speed)
+		}
+	}
+	stall := time.Duration(config.Int(cfg, "download.stall_minutes")) * time.Minute
+	longest := time.Duration(config.Float(cfg, "download.max_hours")*3600) * time.Second
+	var p string
+	var handle Handle
+	gotP := false
+	// a download removed when work is cancelled or the wait fails
+	wait := func(h Handle, why string) (string, error) {
+		defer func() {
+			if r := recover(); r != nil {
+				if IsCancelled(r) {
+					c.DeleteDownloads([]Handle{h}, "you cancelled / restarted this file")
+				}
+				panic(r)
+			}
+		}()
+		return c.WaitDone(h, item, progress, stall, longest)
+	}
+	// 1) after a restart the download may already be under way (or finished): pick it up instead of starting again
+	if old := c.Reattach(item, cd.S.ID); old != nil {
+		c.Log(key, fmt.Sprintf("Picking up the download that was already under way: '%s'", short(cd.S.Title, 70)))
+		path, e := wait(*old, "")
+		switch {
+		case e == nil:
+			p, handle, gotP = path, *old, true
+		case AsTooSlow(e): // not worth waiting for: drop it, the planner uses other versions
+			c.DeleteDownloads([]Handle{*old}, "too slow: "+e.Error())
+			return nil, &Skip{Msg: e.Error()}
+		default:
+			c.Warn(key, "The earlier download could not be used (%v): starting it again", e)
+			c.DeleteDownloads([]Handle{*old}, "earlier download unusable: "+e.Error())
+		}
+	}
+	// 2) otherwise start a new one (after making sure the drive has room for it)
+	if !gotP {
+		c.Log(key, fmt.Sprintf("Downloading '%s' (%.1f GB, %s)", short(cd.S.Title, 70), cd.S.SizeGB, cd.Raw.Protocol))
+		tag := fmt.Sprintf("audiograft-%s-%d", key, time.Now().Unix())
+		if e := c.EnsureSpace(cd.Raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) }, func(t string) { c.Step(key, t, 0) }, 30*time.Minute); e != nil {
+			return nil, &Skip{Msg: e.Error(), Space: true}
+		}
+		h, e := c.StartDownload(cd.Raw, item, cd.S.Title, tag, cd.S.ID)
+		if e != nil {
+			if h.ID != "" {
+				c.DeleteDownloads([]Handle{h}, "could not finish starting: "+e.Error())
+			}
+			return nil, skipf("could not start the download: %v", e)
+		}
+		path, e := wait(h, "")
+		if e != nil {
+			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
+			return nil, &Skip{Msg: e.Error()}
+		}
+		p, handle = path, h
+	}
+	c.Step(key, "Analysing the download", 0)
+	mi, e := media.Probe(p, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
+	if e != nil {
+		c.DeleteDownloads([]Handle{handle}, "the download could not be read: "+e.Error())
+		return nil, skipf("the download could not be read: %v", e)
+	}
+	// the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
+	src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
+	src.Penalty, src.CFScore = cd.S.Penalty, cd.S.CFScore
+	var lb []string
+	for _, t := range mi.Audio {
+		lb = append(lb, t.Label())
+	}
+	c.Log(key, "  really contains: "+strings.Join(lb, ", "))
+	c.remember(key, cd, mi)
+	return &Real{Path: p, Handle: handle, MI: mi, Src: src}, nil
+}
+
+// pickRef chooses the pair of audio tracks (one of the current file, one of the donor) that carry the same sound.
+func pickRef(base, donor []media.AudioTrack, orig string) (*media.AudioTrack, *media.AudioTrack) {
+	order := []string{orig}
+	for _, t := range base {
+		order = append(order, t.Lang)
+	}
+	for _, lg := range order {
+		var b, d *media.AudioTrack
+		for i := range base {
+			if base[i].Lang == lg || (base[i].Lang == "und" && lg == orig) {
+				b = &base[i]
+				break
+			}
+		}
+		for i := range donor {
+			if donor[i].Lang == lg || (donor[i].Lang == "und" && lg == orig) {
+				d = &donor[i]
+				break
+			}
+		}
+		if b != nil && d != nil {
+			return b, d
+		}
+	}
+	if len(base) > 0 && len(donor) > 0 {
+		return &base[0], &donor[0]
+	}
+	return nil, nil
+}
+
+func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
+	if sid == "existing" {
+		return
+	}
+	c.DB.AddAttempt(key, sid, nameOf(sid, cands), "failed", reason)
+}
+
+// alignAndPlan checks that every donor's sound lines up with the base file (delay, speed) and turns the chosen combination
+// into the stored plan. retry = a version was refused: plan again.
+func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *media.Info, curSrc *planner.Source, cands []*Cand,
+	real map[string]*Real, orig, curPath string) (*StoredPlan, bool, error) {
+	cfg := c.Config()
+	srcPath := func(sid string) string {
+		if sid == "existing" {
+			return curPath
+		}
+		return real[sid].Path
+	}
+	srcMI := func(sid string) *media.Info {
+		if sid == "existing" {
+			return cur
+		}
+		return real[sid].MI
+	}
+	baseID := plan.VideoSource
+	baseMI := srcMI(baseID)
+	syn := c.syncer()
+	var donorsOut []PlanDonor
+	for _, d := range plan.Donors {
+		dmi := srcMI(d.Source)
+		bt, dt := pickRef(baseMI.Audio, dmi.Audio, orig)
+		if bt == nil || dt == nil {
+			c.failSrc(key, d.Source, cands, "no audio track to compare with")
+			return nil, true, nil
+		}
+		c.Step(key, "Checking that the sound lines up", 0)
+		res := syn.Measure(srcPath(baseID), bt.Ordinal, srcPath(d.Source), dt.Ordinal, baseMI.Duration, dmi.Duration, MeasureOpts{
+			MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
+			Every:    config.Float(cfg, "checks.sync_every_min") * 60,
+			Progress: func(p float64) { c.Step(key, "Checking that the sound lines up", p) }})
+		title := nameOf(d.Source, cands)
+		if !res.OK {
+			c.Warn(key, "'%s' does not match: %s -> trying another version", title, res.Reason)
+			victim := d.Source
+			if victim == "existing" {
+				victim = baseID
+			}
+			c.failSrc(key, victim, cands, res.Reason)
+			if rl := real[victim]; rl != nil {
+				c.Cleanup([]Handle{rl.Handle})
+				delete(real, victim)
+			}
+			return nil, true, nil
+		}
+		c.Log(key, fmt.Sprintf("'%s' lines up (delay %v ms, %.2f match, %d checkpoints)", title, res.DelayMS, res.Confidence, len(res.Points)))
+		var tracks []PlanTrack
+		for _, o := range d.Tracks {
+			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: dmi.Audio[o].Lang, Cls: dmi.Audio[o].Cls, Name: dmi.Audio[o].Label()})
+		}
+		donorsOut = append(donorsOut, PlanDonor{ID: d.Source, Path: srcPath(d.Source), Tracks: tracks, Ref: [2]int{bt.Ordinal, dt.Ordinal}, Sync: res})
+	}
+	if baseID != "existing" { // when we also change the video source, the base must carry the same film as the old file
+		c.Log(key, "Video comes from another version; embedded subtitles/chapters of the old file are not kept")
+	}
+	keep := plan.KeepBase
+	if keep == nil {
+		keep = []int{}
+	}
+	st, err := os.Stat(curPath)
+	if err != nil {
+		return nil, false, err
+	}
+	exp := explainPlan(plan, baseID, baseMI, donorsOut, cands, keep)
+	for _, l := range exp {
+		c.Log(key, "  "+l)
+	}
+	var sources []PlanSource
+	var gids []string
+	for g := range real {
+		gids = append(gids, g)
+	}
+	sortStrings(gids)
+	for _, g := range gids {
+		cd := findCand(cands, g)
+		if cd == nil {
+			continue
+		}
+		var gives []string
+		if baseID == g {
+			v := cd.S.Video
+			var p []string
+			for _, x := range []string{v.Codec, v.Res, v.HDR} {
+				if x != "" {
+					p = append(p, x)
+				}
+			}
+			gives = append(gives, "video "+strings.Join(p, " "))
+		}
+		for _, dd := range donorsOut {
+			if dd.ID == g {
+				for _, t := range dd.Tracks {
+					gives = append(gives, fmt.Sprintf("audio %s %s", t.Lang, t.Cls))
+				}
+			}
+		}
+		if len(gives) > 0 {
+			sources = append(sources, PlanSource{GUID: g, Release: cd.S.Title, Indexer: cd.Raw.Indexer, Protocol: cd.Raw.Protocol,
+				SizeGB: roundTo(cd.S.SizeGB, 1), Gives: gives})
+		}
+	}
+	sp := &StoredPlan{Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
+		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
+		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan)}
+	if donorsOut == nil {
+		sp.Donors = []PlanDonor{}
+	}
+	if sources == nil {
+		sp.Sources = []PlanSource{}
+	}
+	sp.Base.ID, sp.Base.Path = baseID, srcPath(baseID)
+	for _, g := range gids {
+		sp.Downloads = append(sp.Downloads, PlanDownload{GUID: g, Handle: real[g].Handle})
+	}
+	if sp.Downloads == nil {
+		sp.Downloads = []PlanDownload{}
+	}
+	return sp, false, nil
+}
+
+func (c *Ctx) syncer() *Syncer {
+	if c.Syncer != nil {
+		return c.Syncer
+	}
+	return NewSyncer()
+}
+
+// newTitle is the name the new file will get (so Radarr/Sonarr can rate it correctly).
+func (c *Ctx) newTitle(item Item, plan *planner.Combo) string {
+	tracks := make([]media.AudioTrack, len(plan.FinalAudio))
+	for i, a := range plan.FinalAudio {
+		tracks[i] = media.AudioTrack{Cls: a.Cls, Channels: a.Channels, Bitrate: a.Bitrate, Lang: a.Lang}
+	}
+	_, t := c.BestName(item, plan.BaseTitle, tracks)
+	if t != "" {
+		return t
+	}
+	tr := make([]titles.Track, len(plan.FinalAudio))
+	for i, a := range plan.FinalAudio {
+		tr[i] = titles.Track{Cls: a.Cls, Channels: a.Channels, Bitrate: a.Bitrate}
+	}
+	return titles.ComposeTitle(plan.BaseTitle, tr, 3)
+}
+
+// explainPlan gives the human-readable lines of a plan (what is kept, what is added, from which release).
+func explainPlan(plan *planner.Combo, baseID string, baseMI *media.Info, donors []PlanDonor, cands []*Cand, keep []int) []string {
+	v := baseMI.Video
+	vs := "None None None ~None"
+	if v != nil {
+		vs = fmt.Sprintf("%s %s %s ~%d", or(v.Codec, "None"), or(v.Res, "None"), or(v.HDR, "None"), v.Kbps)
+	}
+	out := []string{fmt.Sprintf("Video: %s kb/s from %s", vs, nameOf(baseID, cands))}
+	var kept []string
+	for _, o := range keep {
+		if o >= 0 && o < len(baseMI.Audio) {
+			kept = append(kept, baseMI.Audio[o].Label())
+		}
+	}
+	out = append(out, "Audio kept: "+or(strings.Join(kept, ", "), "none"))
+	for _, d := range donors {
+		var names []string
+		for _, t := range d.Tracks {
+			names = append(names, t.Name)
+		}
+		out = append(out, fmt.Sprintf("Audio added from %s: %s (delay %v ms)", nameOf(d.ID, cands), strings.Join(names, ", "), d.Sync.DelayMS))
+	}
+	if len(plan.Drop) > 0 {
+		var l []string
+		for _, o := range plan.Drop {
+			if o >= 0 && o < len(baseMI.Audio) {
+				l = append(l, baseMI.Audio[o].Label())
+			}
+		}
+		out = append(out, "Audio removed: "+strings.Join(l, ", "))
+	}
+	return out
+}
+
+func applyFull(v releases.View, mi *media.Info) releases.View {
+	return releases.ApplyProbe(v, mi, true)
+}

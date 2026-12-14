@@ -1,0 +1,520 @@
+// Package planner is the "restaurant menu": it scores every possible combination (the video of one version + the sound
+// of others) against the person's priorities, and refuses anything that would be a downgrade. It is a line-by-line
+// port of audiograft/prefs.py; golden_test.go replays thousands of random situations through the Python original and
+// demands the same decision, the same numbers and the same explanation.
+package planner
+
+import (
+	"sort"
+	"strconv"
+
+	"github.com/flipou83/audiograft/internal/media"
+)
+
+// ClassRank says how good a kind of audio is (used to choose between tracks that all satisfy a wish).
+var ClassRank = map[string]int{"truehd_atmos": 9, "dts_x": 8, "truehd": 7, "dtshd_ma": 7, "flac": 6, "pcm": 6, "ddp_atmos": 5,
+	"dtshd_hra": 4, "ddp": 3, "dts": 2, "ac3": 2, "aac": 1, "opus": 1, "mp3": 0}
+
+const (
+	AudioBitrateBonus = 3.0
+	VideoBitrateBonus = 2.0
+	DownloadPenalty   = 0.5
+	MinGain           = 1.0
+	MaxLanguages      = 6
+)
+
+// Weight of a level of importance.
+var Weight = map[string]float64{"required": 30, "important": 20, "nice": 5}
+
+func weightOr(level string, def float64) float64 {
+	if w, ok := Weight[level]; ok {
+		return w
+	}
+	return def
+}
+
+// RemuxRule is one "codec and/or HDR -> share of the Remux size" rule.
+type RemuxRule struct {
+	Codec   string   `json:"codec"`
+	HDR     string   `json:"hdr"`
+	Percent *float64 `json:"percent"`
+}
+
+// RemuxCap is the size cap, as a share of the Remux size.
+type RemuxCap struct {
+	Percent *float64    `json:"percent"`
+	Rules   []RemuxRule `json:"rules"`
+}
+
+// VideoPrefs are the video wishes.
+type VideoPrefs struct {
+	CodecOrder      []string `json:"codec_order"`
+	ResolutionOrder []string `json:"resolution_order"`
+	HDROrder        []string `json:"hdr_order"`
+	EditionOrder    []string `json:"edition_order"`
+	FormatOrder     []string `json:"format_order"`
+	CodecLevel      string   `json:"codec_level"`
+	ResolutionLevel string   `json:"resolution_level"`
+	HDRLevel        string   `json:"hdr_level"`
+	EditionLevel    string   `json:"edition_level"`
+	FormatLevel     string   `json:"format_level"`
+	KbpsLevel       string   `json:"kbps_level"`
+	CodecBan        []string `json:"codec_ban"`
+	ResolutionBan   []string `json:"resolution_ban"`
+	HDRBan          []string `json:"hdr_ban"`
+	EditionBan      []string `json:"edition_ban"`
+	FormatBan       []string `json:"format_ban"`
+	MinMbps         float64  `json:"min_mbps"`
+	MaxMbps         float64  `json:"max_mbps"`
+	MinKbps         int      `json:"min_kbps"`
+	MaxKbps         int      `json:"max_kbps"`
+	MaxGB           float64  `json:"max_gb"`
+	NeverDowngrade  *bool    `json:"never_downgrade"`
+	RemuxCap        RemuxCap `json:"remux_cap"`
+}
+
+// Wish is "in this language I want this feature".
+type Wish struct {
+	Language string `json:"language"`
+	Feature  string `json:"feature"`
+	Level    string `json:"level"` // "" = the level was not given
+}
+
+func (w Wish) req() media.Requirement {
+	return media.Requirement{Language: w.Language, Feature: w.Feature}
+}
+
+// AudioPrefs are the audio wishes.
+type AudioPrefs struct {
+	Languages        []string            `json:"languages"`
+	Kinds            map[string][]string `json:"kinds"`
+	PairLossless     bool                `json:"pair_lossless"`
+	Requirements     []Wish              `json:"requirements"`
+	RemoveCodecs     []string            `json:"remove_codecs"`
+	RemoveLanguages  []string            `json:"remove_languages"`
+	KeepOriginalLang *bool               `json:"keep_original_language"`
+}
+
+// Prefs is the whole menu.
+type Prefs struct {
+	Video    VideoPrefs `json:"video"`
+	Audio    AudioPrefs `json:"audio"`
+	Fallback string     `json:"fallback"`
+}
+
+func (p Prefs) keepOriginal() bool {
+	return p.Audio.KeepOriginalLang == nil || *p.Audio.KeepOriginalLang
+}
+
+// Vid is what the planner knows about a video.
+type Vid struct {
+	Codec     string `json:"codec"`
+	Res       string `json:"res"`
+	HDR       string `json:"hdr"`
+	Edition   string `json:"edition"`
+	KBPS      int    `json:"kbps"`
+	DV        bool   `json:"dv"`
+	HDR10Plus bool   `json:"hdr10plus"`
+}
+
+// Source is a version (the current file, or an online release) with its video and audio tracks.
+type Source struct {
+	ID           string
+	Kind         string
+	Title        string
+	Video        Vid
+	Tracks       []media.AudioTrack
+	SizeGB       float64
+	Penalty      float64
+	VideoBlocked []string
+	CFScore      *int // Radarr/Sonarr's own score of this release (raw customFormatScore)
+	Duration     float64
+}
+
+var KindWishes = map[string][]string{
+	"lossless_spatial": {"truehd_atmos", "dts_x"},
+	"lossless":         {"lossless", "dolby_lossless", "dts_lossless"},
+	"lossy_spatial":    {"lossy_spatial"},
+	"lossy":            {"lossy"},
+}
+var DefaultKinds = []string{"lossless_spatial", "lossless", "lossy_spatial"}
+
+// Wishes are the audio wishes: the ones implied by the language list plus the person's own extra requirements.
+func Wishes(p Prefs) []Wish {
+	a := p.Audio
+	var out []Wish
+	langs := a.Languages
+	if len(langs) > MaxLanguages {
+		langs = langs[:MaxLanguages]
+	}
+	for _, lg := range langs {
+		if len(a.Kinds) == 0 {
+			out = append(out, Wish{lg, "lossless", "important"})
+			if a.PairLossless {
+				out = append(out, Wish{lg, "dolby_lossless", "important"}, Wish{lg, "dts_lossless", "important"})
+			}
+			continue
+		}
+		ks, ok := a.Kinds[lg]
+		if !ok {
+			ks = DefaultKinds
+		}
+		for _, k := range ks {
+			for _, f := range KindWishes[k] {
+				out = append(out, Wish{lg, f, "important"})
+			}
+		}
+	}
+	seen := map[[2]string]bool{}
+	for _, w := range out {
+		seen[[2]string{w.Language, w.Feature}] = true
+	}
+	for _, r := range a.Requirements {
+		if !seen[[2]string{r.Language, r.Feature}] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Pair is a track and the version it comes from.
+type Pair struct {
+	Src *Source
+	T   *media.AudioTrack
+}
+
+// OrderTracks is the final order of the audio tracks: by language priority, then best quality first.
+func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
+	var langs []string
+	for i, lg := range p.Audio.Languages {
+		if i >= MaxLanguages {
+			break
+		}
+		if lg == "original" {
+			lg = orig
+		}
+		langs = append(langs, lg)
+	}
+	out := append([]Pair(nil), final...)
+	if len(langs) == 0 {
+		return out
+	}
+	idx := func(lg string) int {
+		for i, l := range langs {
+			if l == lg {
+				return i
+			}
+		}
+		return len(langs)
+	}
+	key := func(pr Pair) (int, int, int) {
+		lg := pr.T.Lang
+		if lg == "und" {
+			lg = orig
+		}
+		return idx(lg), -ClassRank[pr.T.Cls], -pr.T.Bitrate
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a1, a2, a3 := key(out[i])
+		b1, b2, b3 := key(out[j])
+		if a1 != b1 {
+			return a1 < b1
+		}
+		if a2 != b2 {
+			return a2 < b2
+		}
+		return a3 < b3
+	})
+	return out
+}
+
+func hdrTags(v Vid) map[string]bool {
+	tags := map[string]bool{}
+	if v.HDR != "" {
+		tags[v.HDR] = true
+	}
+	if v.HDR == "dv_hdr10plus" {
+		tags["dv"], tags["hdr10plus"] = true, true
+	}
+	if v.DV {
+		tags["dv"] = true
+	}
+	if v.HDR10Plus {
+		tags["hdr10plus"] = true
+	}
+	return tags
+}
+
+func hasNonSDR(v Vid) bool {
+	for t := range hdrTags(v) {
+		if t != "sdr" {
+			return true
+		}
+	}
+	return false
+}
+
+// Tier is resolution and HDR in one word: 2160p-hdr, 2160p-sdr, 1080p-hdr, 1080p-sdr, 720p, sd.
+func Tier(v Vid) string {
+	if v.Res == "2160p" || v.Res == "1080p" {
+		if hasNonSDR(v) {
+			return v.Res + "-hdr"
+		}
+		return v.Res + "-sdr"
+	}
+	return v.Res
+}
+
+func vfield(v Vid, f string) string {
+	switch f {
+	case "tier":
+		return Tier(v)
+	case "codec":
+		return v.Codec
+	case "res":
+		return v.Res
+	case "hdr":
+		return v.HDR
+	case "edition":
+		return v.Edition
+	}
+	return ""
+}
+
+func hdrFor(order []string, value string) string {
+	if value == "dv_hdr10plus" && !contains(order, value) {
+		if contains(order, "dv") {
+			return "dv"
+		}
+		return "hdr10plus"
+	}
+	return value
+}
+
+func contains(l []string, v string) bool { return indexOf(l, v) >= 0 }
+func indexOf(l []string, v string) int {
+	for i, x := range l {
+		if x == v {
+			return i
+		}
+	}
+	return -1
+}
+
+// CapPercent is the share of the Remux size allowed for this video: the first matching rule wins.
+func CapPercent(rc RemuxCap, v Vid) float64 {
+	hdrClass := "hdr"
+	h := v.HDR
+	if h == "" {
+		h = "sdr"
+	}
+	if h == "sdr" && !hasNonSDR(v) {
+		hdrClass = "sdr"
+	}
+	def := 50.0
+	if rc.Percent != nil {
+		def = *rc.Percent
+	}
+	for _, r := range rc.Rules {
+		codec, hdr := r.Codec, r.HDR
+		if codec == "" {
+			codec = "any"
+		}
+		if hdr == "" {
+			hdr = "any"
+		}
+		if (codec == "any" || codec == v.Codec) && (hdr == "any" || hdr == hdrClass) {
+			if r.Percent != nil {
+				return *r.Percent
+			}
+			return def
+		}
+	}
+	return def
+}
+
+// BannedReasons says why a video is refused by the "never" lists. Empty = allowed.
+func BannedReasons(cfg VideoPrefs, v Vid) []string {
+	var out []string
+	type fb struct {
+		field string
+		ban   []string
+	}
+	for _, x := range []fb{{"codec", cfg.CodecBan}, {"res", cfg.ResolutionBan}, {"hdr", cfg.HDRBan}, {"edition", cfg.EditionBan}, {"tier", cfg.FormatBan}} {
+		vals := map[string]bool{}
+		if x.field == "hdr" {
+			vals = hdrTags(v)
+		} else {
+			vals[vfield(v, x.field)] = true
+		}
+		var hit []string
+		for _, b := range x.ban {
+			if b != "" && vals[b] && !contains(hit, b) {
+				hit = append(hit, b)
+			}
+		}
+		sort.Strings(hit)
+		if len(hit) > 0 {
+			out = append(out, x.field+" "+join(hit, ", ")+" is on your banned list")
+		}
+	}
+	return out
+}
+
+func join(l []string, sep string) string {
+	s := ""
+	for i, x := range l {
+		if i > 0 {
+			s += sep
+		}
+		s += x
+	}
+	return s
+}
+
+// Window is the wanted video bitrate window in kb/s.
+func Window(cfg VideoPrefs) (int, int) {
+	mn := int(cfg.MinMbps * 1000)
+	if mn == 0 {
+		mn = cfg.MinKbps
+	}
+	mx := int(cfg.MaxMbps * 1000)
+	if mx == 0 {
+		mx = cfg.MaxKbps
+	}
+	return mn, mx
+}
+
+// Rank is the position of a value in the preference order (len(order) when not listed).
+func Rank(order []string, value string) int {
+	value = hdrFor(order, value)
+	if i := indexOf(order, value); i >= 0 {
+		return i
+	}
+	return len(order)
+}
+
+func rankPoints(order []string, value, level string, strict bool) (bool, float64) {
+	value = hdrFor(order, value)
+	w := weightOr(level, 5)
+	if i := indexOf(order, value); i >= 0 {
+		return true, w * float64(len(order)-i) / float64(len(order))
+	}
+	return !(level == "required" && strict), 0
+}
+
+// VideoOKForRelease is the hard filter applied to online versions before they can even be candidates.
+func VideoOKForRelease(p Prefs, sizeGB float64) (bool, string) {
+	if p.Video.MaxGB != 0 && sizeGB != 0 && sizeGB > p.Video.MaxGB {
+		return false, strconv.FormatFloat(sizeGB, 'f', 1, 64) + " GB > limit"
+	}
+	return true, ""
+}
+
+func lvl(s string) string {
+	if s == "" {
+		return "important"
+	}
+	return s
+}
+
+// Score returns (valid, score, explanations).
+func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) (bool, float64, []string) {
+	cfg, okAll, total := p.Video, true, 0.0
+	var why []string
+	type row struct {
+		order []string
+		field string
+		level string
+	}
+	for _, r := range []row{{cfg.CodecOrder, "codec", cfg.CodecLevel}, {cfg.ResolutionOrder, "res", cfg.ResolutionLevel},
+		{cfg.HDROrder, "hdr", cfg.HDRLevel}, {cfg.EditionOrder, "edition", cfg.EditionLevel}, {cfg.FormatOrder, "tier", cfg.FormatLevel}} {
+		ok, pts := true, 0.0
+		if len(r.order) > 0 {
+			ok, pts = rankPoints(r.order, vfield(v, r.field), lvl(r.level), strict)
+		}
+		total += pts
+		if !ok {
+			okAll = false
+			why = append(why, r.field+" '"+noneIfEmpty(vfield(v, r.field))+"' not accepted")
+		}
+	}
+	if bad := BannedReasons(cfg, v); len(bad) > 0 {
+		okAll = false
+		total -= 100
+		why = append(why, bad...)
+	}
+	mn, mx := Window(cfg)
+	if v.KBPS != 0 {
+		d := float64(mx)
+		if mx == 0 {
+			d = 40000
+		}
+		total += VideoBitrateBonus * minF(1.0, float64(v.KBPS)/d)
+	}
+	if (mn != 0 || mx != 0) && v.KBPS != 0 {
+		inside := (mn == 0 || v.KBPS >= mn) && (mx == 0 || v.KBPS <= mx)
+		l := cfg.KbpsLevel
+		if l == "" {
+			l = "nice"
+		}
+		if inside {
+			total += weightOr(l, 5)
+		} else if l == "required" && strict {
+			okAll = false
+			hi := "any"
+			if mx != 0 {
+				hi = strconv.Itoa(mx)
+			}
+			why = append(why, "video bitrate "+strconv.Itoa(v.KBPS)+" kb/s outside "+strconv.Itoa(mn)+"-"+hi)
+		}
+	}
+	reqs := Wishes(p)
+	for n, r := range reqs {
+		maxBr, matched := 0, false
+		for _, t := range tracks {
+			if media.Satisfies(t, r.req(), orig) {
+				if !matched || t.Bitrate > maxBr {
+					maxBr = t.Bitrate
+				}
+				matched = true
+			}
+		}
+		lv := r.Level
+		w := 20.0
+		if lv != "" {
+			w = weightOr(lv, 20)
+		}
+		w += 0.01 * float64(len(reqs)-n)
+		if matched {
+			total += w + AudioBitrateBonus*minF(1.0, float64(maxBr)/6_000_000)
+		} else if r.Level == "required" && strict {
+			okAll = false
+			why = append(why, "missing "+r.Language+" "+r.Feature)
+		}
+	}
+	return okAll, total, why
+}
+
+func minF(a, b float64) float64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func noDowngrade(p Prefs, cur, nw Vid) bool {
+	if p.Video.NeverDowngrade != nil && !*p.Video.NeverDowngrade {
+		return true
+	}
+	cfg := p.Video
+	for _, x := range []struct {
+		order []string
+		f     string
+	}{{cfg.CodecOrder, "codec"}, {cfg.ResolutionOrder, "res"}, {cfg.HDROrder, "hdr"}, {cfg.EditionOrder, "edition"}, {cfg.FormatOrder, "tier"}} {
+		if len(x.order) > 0 && Rank(x.order, vfield(nw, x.f)) > Rank(x.order, vfield(cur, x.f)) {
+			return false
+		}
+	}
+	return true
+}

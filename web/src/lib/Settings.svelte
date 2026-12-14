@@ -1,0 +1,92 @@
+<script>
+  import { api } from './api.js';
+  import { t } from './i18n.svelte.js';
+  import ScoringPanel from './ScoringPanel.svelte';
+
+  let form = $state(null);
+  let message = $state('');
+  let tests = $state({ radarr: '', sonarr: '' });
+  let busy = $state({ radarr: false, sonarr: false });
+
+  $effect(() => {
+    api('/api/settings').then((s) => (form = s)).catch((e) => (message = String(e)));
+  });
+
+  async function save() {
+    message = '';
+    try {
+      // only what this page edits is sent: the server keeps everything else as it is
+      await api('/api/settings', 'POST', {
+        radarr: form.radarr,
+        sonarr: form.sonarr,
+        search: {
+          avoid_penalized_video: form.search.avoid_penalized_video,
+          penalty_block_at: Number(form.search.penalty_block_at),
+          avoid_fake_4k: form.search.avoid_fake_4k,
+        },
+        scoring: { use_local: form.scoring.use_local, refresh_hours: Number(form.scoring.refresh_hours) },
+      });
+      message = t('Saved');
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  async function test(svc) {
+    busy[svc] = true;
+    tests[svc] = t('Testing...');
+    try {
+      const r = await api(`/api/test/${svc}`, 'POST', { url: form[svc].url, api_key: form[svc].api_key }, 60000);
+      tests[svc] = (r.ok ? '✓ ' : '✗ ') + r.message;
+    } catch (e) {
+      tests[svc] = '✗ ' + e.message;
+    }
+    busy[svc] = false;
+  }
+</script>
+
+{#if !form}
+  <p class="hint">{message || '...'}</p>
+{:else}
+  <div class="grid">
+    {#each ['radarr', 'sonarr'] as svc}
+      <div class="card">
+        <h3>{svc === 'radarr' ? 'Radarr' : 'Sonarr'} — {t('Connection')}</h3>
+        <label class="check"><input type="checkbox" bind:checked={form[svc].enabled} /> {t('Enabled')}</label>
+        <label class="field"><span>{t('Address')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
+        <label class="field"><span>{t('API key')}</span><input type="password" bind:value={form[svc].api_key} /></label>
+        <div class="row">
+          <button onclick={() => test(svc)} disabled={busy[svc]}>{t('Test')}</button>
+          <span class:ok={tests[svc].startsWith('✓')} class:bad={tests[svc].startsWith('✗')}>{tests[svc]}</span>
+        </div>
+      </div>
+    {/each}
+  </div>
+
+  <div class="card">
+    <h3>{t('Copy of the Radarr/Sonarr scoring system')}</h3>
+    <p class="hint">{t('Audiograft keeps a local copy of the custom formats and profile scores of Radarr and Sonarr. It reads them again at every start-up, then every day, and tells you what changed.')}</p>
+    <label class="check"><input type="checkbox" bind:checked={form.scoring.use_local} />
+      {t('Work out scores here instead of asking Radarr/Sonarr every time (only when the copy matches their scores)')}</label>
+    <label class="field"><span>{t('Check for changes every N hours (0 = only when Audiograft starts)')}</span>
+      <input type="number" min="0" bind:value={form.scoring.refresh_hours} /></label>
+    <ScoringPanel />
+  </div>
+
+  <div class="card">
+    <h3>{t('Penalised versions')}</h3>
+    <p class="hint">{t('A version rated very low in your profile (a fake 4K upscale at -10000, for example) is never used as the video of a file. Its sound can still be used.')}</p>
+    <label class="check"><input type="checkbox" bind:checked={form.search.avoid_penalized_video} /> {t('Never take the video of a version that my profile penalises')}</label>
+    <label class="field"><span>{t('Penalised means a score at or below')}</span><input type="number" bind:value={form.search.penalty_block_at} /></label>
+    <label class="check"><input type="checkbox" bind:checked={form.search.avoid_fake_4k} /> {t('Also refuse fake 4K (upscale in the name, or 2160p without HDR)')}</label>
+  </div>
+
+  <div class="row">
+    <button class="primary" onclick={save}>{t('Save')}</button>
+    <span class="hint">{message}</span>
+  </div>
+{/if}
+
+<style>
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1em; }
+</style>
