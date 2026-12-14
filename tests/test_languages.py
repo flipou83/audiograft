@@ -26,11 +26,11 @@ class Languages(unittest.TestCase):
         if "eng-atmos" in seq and "other" in seq:
             self.assertLess(seq.index("eng-atmos"), seq.index("other"))
 
-    def test_max_four_languages(self):
+    def test_max_six_languages(self):
         p = prefs_cfg()
         p["audio"]["requirements"] = []
-        p["audio"]["languages"] = ["eng", "fra", "deu", "spa", "ita"]
-        self.assertEqual(len({r["language"] for r in prefs.wishes(p)}), 4)
+        p["audio"]["languages"] = ["eng", "fra", "deu", "spa", "ita", "por", "jpn"]
+        self.assertEqual(len({r["language"] for r in prefs.wishes(p)}), 6)
 
     def test_one_language_only(self):
         p = prefs_cfg()

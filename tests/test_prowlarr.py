@@ -259,12 +259,14 @@ class NeverLower(unittest.TestCase):
         d = tempfile.mkdtemp(dir=TMP)
         ctx = pipeline.Ctx(config.Settings(os.path.join(d, "s.json")), dbmod.DB(os.path.join(d, "t.db")))
         ctx.profile_summary = lambda app, pid: {"cutoff_score": 1000, "upgrade_allowed": True}
+        cfg = ctx.cfg()
+        cfg["after"]["protect"] = "auto"                # the default is "never" (the file stays monitored); "auto" is still available
         calls = []
 
         class A:
             def min_format_score(self, pid): return 0
             def protect(self, item): calls.append("protect")
-        pipeline.protect_after_swap(ctx, "radarr-1", {"app": "radarr", "profile_id": 1}, ctx.cfg(), A(),
+        pipeline.protect_after_swap(ctx, "radarr-1", {"app": "radarr", "profile_id": 1}, cfg, A(),
                                     {"score": 50}, after={"score": 60, "cutoff_not_met": False})
         self.assertEqual(calls, ["protect"])            # 60 < 1000: Radarr would keep searching and could replace the file
 

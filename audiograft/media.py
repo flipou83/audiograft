@@ -54,6 +54,12 @@ def features_of(cls):
         f.add("lossless")
     if cls in ("truehd_atmos", "ddp_atmos"):
         f.add("atmos")
+    if cls in ("truehd_atmos", "dts_x"):
+        f.add("lossless_spatial")      # lossless AND carries the 3D (object) sound: Dolby Atmos in TrueHD, or DTS:X
+    if cls == "ddp_atmos":
+        f.add("lossy_spatial")         # the compressed Atmos
+    if cls not in LOSSLESS:
+        f.add("lossy")
     if cls == "dts_x":
         f.add("dts_x")
     if cls.startswith("truehd"):

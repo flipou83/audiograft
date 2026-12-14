@@ -1,4 +1,5 @@
 """Version ah: resume after a restart, the download overview, and the "To fix" buttons."""
+import copy
 import json
 import os
 import queue
@@ -8,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from audiograft import config, downloads, fixes, process, web
+from audiograft import config, downloads, fixes, media, prefs, process, web
 from audiograft import db as dbmod
 from audiograft.context import Ctx
 from audiograft.media import AudioTrack
@@ -587,3 +588,56 @@ class StoryAndMemory(unittest.TestCase):
         self.assertEqual(args.args[1], "g")
         self.assertEqual(args.kwargs["probed"], 2)
         self.assertEqual(json.loads(json.dumps(args.args[2]))["video"]["hdr"], "dv")
+
+
+class ScoreIgnoredByDefault(unittest.TestCase):
+    def test_new_install_ignores_the_score_and_keeps_the_file_monitored(self):
+        cfg = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")).get()
+        self.assertFalse(cfg["preferences"]["optimize_arr_score"])
+        self.assertEqual(cfg["preferences"]["arr_score_weight"], 0)
+        self.assertFalse(cfg["after"]["require_score_not_lower"])
+        self.assertEqual(cfg["after"]["protect"], "never")
+
+    def test_an_older_settings_file_is_upgraded(self):
+        d = tempfile.mkdtemp(); p = os.path.join(d, "s.json")
+        json.dump({"search": {"_defaults_v": 5}, "preferences": {"optimize_arr_score": True, "arr_score_weight": 1.0},
+                   "after": {"require_score_not_lower": True, "protect": "auto"}}, open(p, "w"))
+        cfg = config.Settings(p).get()
+        self.assertEqual(cfg["preferences"]["arr_score_weight"], 0)
+        self.assertFalse(cfg["after"]["require_score_not_lower"])
+        self.assertEqual(cfg["after"]["protect"], "never")
+        self.assertEqual(cfg["search"]["_defaults_v"], 7)
+
+
+class AudioKinds(unittest.TestCase):
+    """The four tick boxes per language: lossless spatial, lossless, lossy spatial, lossy."""
+    def _p(self, kinds, langs=("eng",)):
+        p = copy.deepcopy(config.DEFAULTS["preferences"])
+        p["audio"].update(languages=list(langs), kinds=kinds, requirements=[])
+        return p
+
+    def test_features_of_the_classes(self):
+        f = media.features_of
+        self.assertIn("lossless_spatial", f("truehd_atmos")); self.assertIn("lossless_spatial", f("dts_x"))
+        self.assertIn("lossless", f("dts_x")); self.assertNotIn("lossless_spatial", f("truehd"))
+        self.assertIn("lossy_spatial", f("ddp_atmos")); self.assertIn("lossy", f("ddp_atmos"))
+        self.assertIn("lossy", f("ac3")); self.assertNotIn("lossy", f("truehd"))
+
+    def test_wishes_follow_the_ticks(self):
+        feats = {r["feature"] for r in prefs.wishes(self._p({"eng": ["lossy_spatial"]}))}
+        self.assertEqual(feats, {"ddp_atmos"})
+        feats = {r["feature"] for r in prefs.wishes(self._p({"eng": ["lossless_spatial", "lossless"]}))}
+        self.assertEqual(feats, {"truehd_atmos", "dts_x", "lossless", "dolby_lossless", "dts_lossless"})
+
+    def test_a_language_without_ticks_gets_the_default(self):
+        feats = {r["feature"] for r in prefs.wishes(self._p({"fra": ["lossy"]}, ("eng", "fra")))}
+        self.assertIn("truehd_atmos", feats)            # eng: default kinds
+        self.assertIn("lossy", feats)                   # fra: its own tick
+
+    def test_migration_gives_the_three_boxes_and_clears_old_wishes(self):
+        d = tempfile.mkdtemp(); p = os.path.join(d, "s.json")
+        json.dump({"search": {"_defaults_v": 6}, "preferences": {"audio": {"languages": ["eng", "original"],
+                   "requirements": [{"language": "eng", "feature": "atmos", "level": "important"}], "pair_lossless": True}}}, open(p, "w"))
+        a = config.Settings(p).get()["preferences"]["audio"]
+        self.assertEqual(a["kinds"]["eng"], ["lossless_spatial", "lossless", "lossy_spatial"])
+        self.assertEqual(a["requirements"], [])

@@ -15,20 +15,36 @@ DOWNLOAD_PENALTY = 0.5     # prefer solutions that need fewer downloads
 MIN_GAIN = 1.0             # a change must improve the score by at least this much
 
 
-MAX_LANGUAGES = 4
+MAX_LANGUAGES = 6
+
+# The four kinds of sound you tick for each language (spatial = Dolby Atmos or DTS:X, the sound with 3D position data).
+# Each kind turns into wishes; when Dolby AND DTS versions both exist, both are kept (a track that satisfies several
+# wishes is of course kept only once). "lossless" is also satisfied by a lossless spatial track (it is a superset).
+KINDS = ("lossless_spatial", "lossless", "lossy_spatial", "lossy")
+DEFAULT_KINDS = ["lossless_spatial", "lossless", "lossy_spatial"]
+KIND_WISHES = {"lossless_spatial": ["truehd_atmos", "dts_x"],
+               "lossless": ["lossless", "dolby_lossless", "dts_lossless"],
+               "lossy_spatial": ["ddp_atmos"],
+               "lossy": ["lossy"]}
 
 
 def wishes(prefs):
-    """Your own audio wishes plus the ones implied by the language list (priority order) and the 'pair' option:
-    each listed language is wanted, in its best lossless form; with 'pair_lossless' also one Dolby (TrueHD /
-    Atmos) and one DTS (DTS-HD MA / DTS:X) lossless track."""
+    """The audio wishes: the ones implied by your language list (each language with the kinds of sound ticked for it:
+    lossless spatial, lossless, lossy spatial, lossy) plus your own extra requirements (old settings).
+    Without the 'kinds' setting the old behaviour applies (best lossless; 'pair_lossless' = Dolby AND DTS)."""
     a = prefs["audio"]
     out = []
+    kinds = a.get("kinds")
     for lg in (a.get("languages") or [])[:MAX_LANGUAGES]:
-        out.append({"language": lg, "feature": "lossless", "level": "important"})
-        if a.get("pair_lossless"):
-            out.append({"language": lg, "feature": "dolby_lossless", "level": "important"})
-            out.append({"language": lg, "feature": "dts_lossless", "level": "important"})
+        if not kinds:                                               # settings from before the tick boxes
+            out.append({"language": lg, "feature": "lossless", "level": "important"})
+            if a.get("pair_lossless"):
+                out.append({"language": lg, "feature": "dolby_lossless", "level": "important"})
+                out.append({"language": lg, "feature": "dts_lossless", "level": "important"})
+            continue
+        for k in (kinds.get(lg) if lg in kinds else DEFAULT_KINDS) or []:
+            for f in KIND_WISHES.get(k, []):
+                out.append({"language": lg, "feature": f, "level": "nice" if k == "lossy" else "important"})
     seen = {(r["language"], r["feature"]) for r in out}
     return out + [r for r in a["requirements"] if (r["language"], r["feature"]) not in seen]
 

@@ -48,7 +48,8 @@ DEFAULTS = {
         },
         "audio": {
             "languages": [],                            # up to 4, in priority order: ISO codes or "original"
-            "pair_lossless": False,                     # per listed language: a Dolby lossless AND a DTS lossless track
+            "kinds": {},                                # language -> kinds of sound ticked: lossless_spatial, lossless, lossy_spatial, lossy
+            "pair_lossless": False,                     # (old setting, replaced by "kinds")
             "requirements": [],                         # [{language, feature, level}] - the tracks you want
             "remove_codecs": [],                        # dropped when a better track of the same language exists
             "remove_languages": [],                     # ISO codes, e.g. ["rus"]; the original language is never removed...
@@ -57,8 +58,8 @@ DEFAULTS = {
         "fallback": "keep_current",                     # keep_current | best_available
         # How much the Radarr/Sonarr custom-format score of the FINAL combined file counts (points per 100 score).
         # 0 = ignore those scores. Needs the file to be renamed to describe its content (after.rename_to_match).
-        "optimize_arr_score": True,                     # build files so that Radarr/Sonarr rate them as high as possible
-        "arr_score_weight": 1.0,
+        "optimize_arr_score": False,                     # build files so that Radarr/Sonarr rate them as high as possible
+        "arr_score_weight": 0.0,
         "follow_arr_profile": True,                     # use each movie's/series' own Radarr/Sonarr quality profile (resolutions, size limits)
     },
     # Prowlarr: searches all your indexers and hands downloads to the download clients configured IN PROWLARR
@@ -67,7 +68,7 @@ DEFAULTS = {
                "grab_via": "direct",                      # direct (Audiograft sends it to the client, own category) | auto | prowlarr
                "prowlarr_max_results": 1000,            # results read per search (0 = all)
                "indexer_timeout": 40,                   # seconds an indexer may take before it is skipped
-               "max_candidates": 5, "min_seeders": 1, "respect_profile_min_score": True,
+               "max_candidates": 5, "min_seeders": 1, "respect_profile_min_score": False,
                # probe_mode: "none" = trust release names, exactly like Radarr/Sonarr (default, fast) |
                #             "header" = read the first MB of torrents |
                #             "full" = download each version completely and check that it matches its name (thorough, slow)
@@ -79,9 +80,9 @@ DEFAULTS = {
                "protocol_priority": "arr"},
     "checks": {"duration_tolerance_s": 15, "sync_tolerance_ms": 60, "max_shift_s": 60,
                "verify_video_hash": True},
-    "after": {"require_score_not_lower": True,           # never swap in a file rated lower than the one it replaces
+    "after": {"require_score_not_lower": False,           # never swap in a file rated lower than the one it replaces
               "rename_to_match": True,                    # name the new file after what it really contains (see README)
-              "protect": "auto",                          # auto | always | never (see README: keeping Radarr/Sonarr from replacing the new file)
+              "protect": "never",                         # auto | always | never (see README: keeping Radarr/Sonarr from replacing the new file)
               "keep_unused_versions": False, "delete_donor": True,
               # The original file is only needed during the swap (it is put back if anything goes wrong) and is
               # deleted once the new file is verified. Turn keep_backup on to keep it for backup_days.
@@ -146,6 +147,18 @@ class Settings:
                 if self.data["search"]["_defaults_v"] < 5:            # v5: downloads go straight to the client, own category:
                     self.data["search"]["grab_via"] = "direct"        # Radarr/Sonarr never see them in their queue
                     self.data["search"]["_defaults_v"] = 5
+                if self.data["search"]["_defaults_v"] < 6:            # v6: the Radarr/Sonarr score is no longer Audiograft's business:
+                    self.data["preferences"]["optimize_arr_score"] = False     # the current file is taken as the best one by their
+                    self.data["preferences"]["arr_score_weight"] = 0.0         # score; Audiograft only completes it (audio, better
+                    self.data["after"]["require_score_not_lower"] = False      # video by YOUR menu) and never un-monitors it
+                    self.data["after"]["protect"] = "never"
+                    self.data["search"]["respect_profile_min_score"] = False
+                    self.data["search"]["_defaults_v"] = 6
+                if self.data["search"]["_defaults_v"] < 7:            # v7: audio = tick boxes per language (lossless/lossy, spatial or not)
+                    a = self.data["preferences"]["audio"]
+                    a["kinds"] = {lg: ["lossless_spatial", "lossless", "lossy_spatial"] for lg in (a.get("languages") or [])}
+                    a["requirements"], a["pair_lossless"] = [], False
+                    self.data["search"]["_defaults_v"] = 7
             except (OSError, ValueError):
                 pass
 
