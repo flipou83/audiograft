@@ -347,6 +347,60 @@ def _explain(current, candidates, info, plan_, why):
     return out
 
 
+def _extra(t):
+    """A commentary / audio-description track is a different thing, never a duplicate."""
+    ti = (t.title or "").lower()
+    return "comment" in ti or "descript" in ti
+
+
+def family(t):
+    """Tracks of one family are the same sound in a different size: only the best one is kept per language."""
+    return "dolby_lossy" if t.cls in ("ac3", "ddp") else t.cls
+
+
+def _best_key(t):
+    return (t.channels or 0, CLASS_RANK.get(t.cls, 0), t.bitrate or 0)
+
+
+def widest_per_language(final, donors, current_tracks=()):
+    """final: [(source, track)]. Two steps, so that each language ends with ONE track per kind, with the most channels:
+    (1) when a donor has a lossy (or lossless) track with MORE channels than the file would get, add it;
+    (2) of tracks of the same family in the same language (DD 2.0 next to DD+ 5.1), keep only the best.
+    Returns (new_final, ids of the donors used, tracks removed)."""
+    final, used = list(final), set()
+    lossless = lambda t: t.cls in media.LOSSLESS          # noqa: E731
+    for lg in sorted({t.lang for _, t in final}):
+        for lossy in (True, False):
+            have = [t for _, t in final if t.lang == lg and not _extra(t) and lossless(t) != lossy]
+            if not have:
+                continue
+            top = max(t.channels or 0 for t in have)
+            best = None
+            for d in donors:
+                for t in d["tracks"]:
+                    if t.lang == lg and not _extra(t) and lossless(t) != lossy and (t.channels or 0) > top:
+                        if best is None or _best_key(t) > _best_key(best[1]):
+                            best = (d, t)
+            if best:
+                final.append((best[0], best[1]))
+                used.add(best[0]["id"])
+    out, removed, seen = [], [], {}
+    for src, t in sorted(final, key=lambda x: _best_key(x[1]), reverse=True):
+        if _extra(t):
+            out.append((src, t))
+            continue
+        k = (t.lang, family(t))
+        if k in seen:
+            removed.append(t)
+            continue
+        seen[k] = t
+        out.append((src, t))
+    order = {id(t): i for i, (_, t) in enumerate(final)}
+    out.sort(key=lambda x: order[id(x[1])])                   # back to the order they were chosen
+    still = {src["id"] for src, _ in out}
+    return out, {u for u in used if u in still}, removed
+
+
 POOL_ABOVE = 14          # with more versions than this, only the most useful ones are tried as donors
 POOL_PER_WISH = 3        # ...the best few for each wish (the number of combinations grows with the CUBE of the versions)
 
@@ -425,6 +479,8 @@ def _plan(prefs, orig, current, candidates, scorer, arr_weight, min_score, no_lo
                     if pick:
                         final.append((pick[1], pick[2]))
                         used.add(pick[1]["id"])
+            final, more, _gone = widest_per_language(final, donors)
+            used |= more
             if donors and not used:
                 continue                      # donor brought nothing: same as the no-donor combo
             tracks = [t for _, t in final]

@@ -72,7 +72,14 @@ def finalize(ctx, key):
                     order.append((0, bids[o["ordinal"]]))
                 elif o["src"] in dpos:
                     order.append((dpos[o["src"]] + 1, dtr[o["src"]][o["ordinal"]]))
-        cmd = mux.build_command(tmp, base_path, keep, donors, order)
+        names = {}
+        try:
+            for t in media.probe(base_path).audio:
+                if not (t.title or "").strip():
+                    names[t.ordinal] = t.label()
+        except Exception as e:  # noqa: BLE001
+            ctx.log(key, f"could not name the unnamed tracks: {e}", "warning")
+        cmd = mux.build_command(tmp, base_path, keep, donors, order, base_names=names)
         code, warns = mux.run(cmd, progress=lambda p: ctx.step(key, "Assembling the new file", p))
         for w in warns:
             ctx.log(key, "mkvmerge: " + w, "warning")

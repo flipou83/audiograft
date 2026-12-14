@@ -734,3 +734,53 @@ class FinishedFolderMessage(unittest.TestCase):
         with self.assertRaises(downloads.DownloadError) as c:
             downloads.pick_file([{"name": "a/movie.iso", "size": 5}, {"name": "a/x.nfo", "size": 1}], {"app": "radarr"})
         self.assertIn(".iso", str(c.exception)); self.assertIn("files seen: 2", str(c.exception))
+
+
+class OneTrackPerCodecMostChannels(unittest.TestCase):
+    def _t(self, cls, ch, lang="eng", title=""):
+        return media.AudioTrack(cls=cls, channels=ch, lang=lang, title=title, codec=cls)
+
+    def test_no_stereo_next_to_5_1_of_the_same_codec(self):
+        v = {"id": "V", "tracks": [self._t("dtshd_ma", 6), self._t("ac3", 2)]}
+        cur = {"id": "C", "tracks": [self._t("ddp", 6)]}
+        final = [(v, t) for t in v["tracks"]]
+        out, used, gone = prefs.widest_per_language(final, [cur])
+        got = sorted((t.cls, t.channels) for _, t in out)
+        self.assertEqual(got, [("ddp", 6), ("dtshd_ma", 6)])       # DD+ 5.1 + DTS-HD MA 5.1, no DD 2.0
+        self.assertEqual(used, {"C"})
+
+    def test_two_sizes_of_the_same_lossless_codec_keep_the_widest(self):
+        v = {"id": "V", "tracks": [self._t("truehd", 2), self._t("truehd", 8), self._t("truehd", 6)]}
+        out, _, _ = prefs.widest_per_language([(v, t) for t in v["tracks"]], [])
+        self.assertEqual([(t.cls, t.channels) for _, t in out], [("truehd", 8)])
+
+    def test_each_language_and_commentary_are_left_alone(self):
+        v = {"id": "V", "tracks": [self._t("ddp", 6), self._t("ddp", 6, "fra"), self._t("ac3", 2, title="Director's Commentary")]}
+        out, _, _ = prefs.widest_per_language([(v, t) for t in v["tracks"]], [])
+        self.assertEqual(len(out), 3)
+
+    def test_planner_end_to_end_ten_things(self):
+        from helpers_fb import src
+        cur = src("existing", "existing", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "ddp", 6)])
+        flux = src("flux", "release", {"codec": "hevc", "res": "2160p", "hdr": "dv"}, [("eng", "dtshd_ma", 6), ("eng", "ac3", 2)])
+        p = copy.deepcopy(config.DEFAULTS["preferences"])
+        p["audio"].update(languages=["eng"], kinds={"eng": ["lossless_spatial", "lossless", "lossy_spatial", "lossy"]}, requirements=[])
+        plan, why = prefs.plan(p, "eng", cur, [flux])
+        self.assertIsNotNone(plan, why)
+        got = sorted((a["cls"], a["channels"]) for a in plan["final_audio"])
+        self.assertNotIn(("ac3", 2), got)
+        self.assertEqual(got, [("ddp", 6), ("dtshd_ma", 6)])
+
+
+class NameTheUnnamedTracks(unittest.TestCase):
+    def test_unnamed_base_tracks_get_a_readable_name(self):
+        from audiograft import mux
+        with mock.patch.object(mux, "audio_ids", return_value=[1, 2, 3]), mock.patch.object(mux.tools, "exe", return_value="mkvmerge"):
+            cmd = mux.build_command("out.mkv", "in.mkv", None, [], None, base_names={0: "English TrueHD Atmos 7.1", 2: "French DD 5.1"})
+        self.assertIn("1:English TrueHD Atmos 7.1", cmd)
+        self.assertIn("3:French DD 5.1", cmd)
+        self.assertLess(cmd.index("1:English TrueHD Atmos 7.1"), cmd.index("in.mkv"))   # an option for the base file comes before it
+
+    def test_label_has_language_codec_and_channels(self):
+        t = media.AudioTrack(cls="truehd_atmos", channels=8, lang="eng")
+        self.assertEqual(t.label(), "English TrueHD Atmos 7.1")

@@ -28,13 +28,18 @@ def video_ids(path):
     return [t["id"] for t in json.loads(p.stdout)["tracks"] if t["type"] == "video"]
 
 
-def build_command(out, base, base_keep, donors, order=None):
+def build_command(out, base, base_keep, donors, order=None, base_names=None):
     """base_keep: list of audio ordinals of the base file to keep (None = all).
     donors: [{'path', 'ids':[mkvmerge ids], 'delay_ms':[..], 'scale':(n,d)|None, 'lang':[..], 'name':[..]}]"""
     cmd = [tools.exe("mkvmerge"), "--gui-mode", "-o", out]
     if base_keep is not None:
         ids = audio_ids(base)
         cmd += ["--audio-tracks", ",".join(str(ids[o]) for o in base_keep)]
+    if base_names:                                    # tracks of the base file that have no name get one ("English TrueHD Atmos 7.1")
+        bids = audio_ids(base)
+        for o, nm in sorted(base_names.items()):
+            if nm and o < len(bids) and (base_keep is None or o in base_keep):
+                cmd += ["--track-name", f"{bids[o]}:{nm}"]
     cmd.append(base)
     for d in donors:
         cmd += ["--no-video", "--no-subtitles", "--no-buttons", "--no-attachments", "--no-chapters",
