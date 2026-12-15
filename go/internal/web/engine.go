@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
 )
 
@@ -139,6 +140,33 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		total, rows := e.DB.Changes(out, q.Get("q"), lim, off)
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
+	})
+	// Everything the Activity page shows in one call: the engine's state and the files being worked on, with their titles.
+	mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {
+		type row struct {
+			Key      string  `json:"key"`
+			Title    string  `json:"title"`
+			Status   string  `json:"status"`
+			Step     string  `json:"step"`
+			Progress float64 `json:"progress"`
+			Note     string  `json:"note"`
+		}
+		rows := []row{}
+		for _, it := range e.DB.ItemsWithStatus("running", "queued", "awaiting_approval") {
+			rows = append(rows, row{it.Key, it.Title, it.Status, it.Step, it.Progress, it.Note})
+		}
+		next := []row{}
+		for _, k := range e.Worker.Status()["next"].([]string) {
+			if it := e.DB.GetItem(k); it != nil {
+				next = append(next, row{it.Key, it.Title, it.Status, "", 0, ""})
+			}
+		}
+		st := e.Worker.Status()
+		st["preflight"] = e.Preflight
+		cfg := s.Cfg.Get()
+		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next,
+			"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
+			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order")})
 	})
 	mux.HandleFunc("GET /api/engine/logs", func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))

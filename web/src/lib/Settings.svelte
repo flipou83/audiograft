@@ -2,6 +2,7 @@
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
   import ScoringPanel from './ScoringPanel.svelte';
+  import SettingsMore from './SettingsMore.svelte';
 
   let form = $state(null);
   let message = $state('');
@@ -98,6 +99,9 @@
     <button class="primary" onclick={save}>{t('Save')}</button>
     <span class="hint">{message}</span>
   </div>
+
+  <h2 style="margin-top:1.6em">{t('All other settings')}</h2>
+  <SettingsMore />
 {/if}
 
 <style>
