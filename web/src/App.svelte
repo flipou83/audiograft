@@ -5,6 +5,7 @@
   import Settings from './lib/Settings.svelte';
   import Activity from './lib/Activity.svelte';
   import History from './lib/History.svelte';
+  import Tools from './lib/Tools.svelte';
 
   let tab = $state('library');
   let snap = $state(null);
@@ -67,6 +68,7 @@
     ['settings', 'Settings'],
     ['activity', 'Activity'],
     ['history', 'History'],
+    ['tools', 'Tools'],
   ];
 </script>
 
@@ -99,6 +101,8 @@
     <Settings />
   {:else if tab === 'history'}
     <History />
+  {:else if tab === 'tools'}
+    <Tools />
   {:else}
     <Activity />
   {/if}

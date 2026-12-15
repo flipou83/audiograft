@@ -1,6 +1,7 @@
 <script>
   import { t } from './i18n.svelte.js';
   import ScoreExplain from './ScoreExplain.svelte';
+  import FileTools from './FileTools.svelte';
 
   let { item } = $props();
   let showNames = $state(false);
@@ -13,6 +14,7 @@
 </script>
 
 <div class="det">
+  <FileTools {item} />
   {#if item.arr_score != null}
     <button class="link scorebtn" onclick={() => (showScore = !showScore)}>{t('Radarr score')}: <b>{item.arr_score}</b> ▾</button>
     {#if showScore}<ScoreExplain {item} />{/if}

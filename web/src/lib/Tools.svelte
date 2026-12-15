@@ -1,0 +1,216 @@
+<script>
+  // The toolbox: everything that helps to understand or repair, each in its own folded card that loads when opened.
+  import { api } from './api.js';
+  import { t } from './i18n.svelte.js';
+
+  let open = $state({});
+  let res = $state({});
+  let busy = $state({});
+  let appSel = $state('');
+
+  const KINDS = {
+    path: 'A file cannot be found', space: 'Not enough disk space', changed: 'The file changed during the work', score: 'The Radarr/Sonarr score would drop',
+    network: 'A service does not answer', clients: 'The downloader had a problem', unsupported: 'Format not handled', nothing: 'Nothing better found', error: 'Another error',
+  };
+  const ACTIONS = {
+    rescan: 'Look for the file again', remove: 'Forget this file', free_space: 'Free some space and retry', retry: 'Try another version', ignore: 'Leave as it is',
+    test: 'Test the services', fresh: 'Start again from zero', scan: 'Scan the libraries again',
+  };
+
+  async function run(name, path, method = 'GET', body) {
+    busy[name] = true;
+    try {
+      res[name] = await api(path, method, body, 120000);
+    } catch (e) {
+      res[name] = { error: String(e.message ?? e) };
+    }
+    busy[name] = false;
+  }
+  const LOADERS = {
+    tofix: () => run('tofix', '/api/tofix'),
+    advice: () => loadAdvice(false),
+    selfcheck: () => run('selfcheck', '/api/selfcheck', 'POST'),
+    penalties: () => run('penalties', '/api/penalties'),
+    testsearch: () => run('testsearch', '/api/test-search', 'POST'),
+    paths: () => run('paths', '/api/check-paths', 'POST'),
+    tools: () => run('tools', '/api/tools'),
+  };
+  function toggle(name) {
+    open[name] = !open[name];
+    if (open[name] && LOADERS[name] && res[name] === undefined) LOADERS[name]();
+  }
+
+  let adviceTimer;
+  async function loadAdvice(refresh) {
+    busy.advice = true;
+    try {
+      res.advice = await api('/api/advice' + (refresh ? '?refresh=1' : ''), 'GET', undefined, 60000);
+    } catch (e) {
+      res.advice = { error: String(e.message ?? e) };
+    }
+    busy.advice = false;
+    clearTimeout(adviceTimer);
+    if (res.advice?.pending && open.advice) adviceTimer = setTimeout(() => loadAdvice(false), 3000);
+  }
+
+  async function fix(action, kind) {
+    if (action === 'check_paths') { open.paths = true; LOADERS.paths(); return; }
+    if (action === 'logs') return;
+    if (action === 'remove' && !confirm(t('Forget all these files? They come back at the next scan if they still exist.'))) return;
+    await run('fixed', '/api/fix', 'POST', { action, kind });
+    LOADERS.tofix();
+  }
+  async function bulk(action) {
+    if (!confirm(t('Do this for every matching file?'))) return;
+    await run('bulk', '/api/bulk', 'POST', { action, app: appSel });
+  }
+  const say = (r) => (r == null ? '' : r.message ?? r.error ?? JSON.stringify(r));
+  const sign = (n) => (n > 0 ? '+' + n : String(n));
+</script>
+
+{#snippet head(name, title, sum)}
+  <button class="head" onclick={() => toggle(name)}>
+    <span class="ttl">{t(title)}</span><span class="sum">{sum}</span><span class="caret">{open[name] ? '▾' : '▸'}</span>
+  </button>
+{/snippet}
+
+<div class="grid">
+  <div class="card sc">
+    {@render head('tofix', 'Files to fix', t('Files that need a hand, with the right button'))}
+    {#if open.tofix}
+      {#if busy.tofix && !res.tofix}<p class="hint">…</p>{/if}
+      {#if res.tofix?.error}<p class="hint bad">{res.tofix.error}</p>{/if}
+      {#if res.tofix?.length === 0}<p class="hint ok">{t('Nothing to fix.')}</p>{/if}
+      {#each res.tofix?.error ? [] : (res.tofix ?? []) as g}
+        <div class="grp">
+          <b>{t(KINDS[g.kind] ?? g.kind)}</b> <span class="pill">{g.count}</span>
+          {#if g.auto}<span class="hint">{t('Audiograft tries again by itself.')}</span>{/if}
+          <div class="row">
+            {#each g.actions.filter((a) => a !== 'logs') as a}
+              <button class="small" onclick={() => fix(a, g.kind)}>{t(ACTIONS[a] ?? (a === 'check_paths' ? 'Check the folders' : a))}</button>
+            {/each}
+          </div>
+          <details><summary class="hint">{t('See the files')}</summary>
+            {#each g.items as f}<div class="hint">• {f.title} — {f.note}</div>{/each}
+          </details>
+        </div>
+      {/each}
+      {#if res.fixed}<p class="hint">{say(res.fixed)}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('advice', 'Advice', t('What to change in your Radarr/Sonarr profile to get better results'))}
+    {#if open.advice}
+      <button class="small" onclick={() => loadAdvice(true)}>{t('Analyse again')}</button>
+      {#if res.advice?.pending}<p class="hint">{t('Analysing your library… this can take a minute.')}</p>{/if}
+      {#if res.advice?.error}<p class="hint bad">{res.advice.error}</p>{/if}
+      {#each res.advice?.profiles ?? [] as p}
+        <div class="grp">
+          <b>{p.app} · {p.profile}</b> <span class="hint">{p.items ?? ''} {t('files')}</span>
+          {#if p.error}<div class="hint bad">{p.error}</div>{/if}
+          {#each p.advice ?? [] as a}<div class="adv {a.level}">• {a.text}</div>{/each}
+          {#if p.best_menu}<div class="hint">{t('Best score with what indexers offer')}: <b>{p.best_menu.score}</b></div>{/if}
+          {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('selfcheck', 'Full diagnostic', t('Every service, folder, tool and cleanup checked in one go'))}
+    {#if open.selfcheck}
+      <button class="small" onclick={LOADERS.selfcheck} disabled={busy.selfcheck}>{busy.selfcheck ? t('Checking…') : t('Check again')}</button>
+      {#if res.selfcheck?.error}<p class="hint bad">{res.selfcheck.error}</p>{/if}
+      {#each Array.isArray(res.selfcheck) ? res.selfcheck : [] as r}
+        <div class="ln"><span class:ok={r.ok} class:bad={!r.ok}>{r.ok ? '✓' : '✗'}</span> <b>{r.what}</b> <span class="hint">{r.message}</span></div>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('penalties', 'Penalised versions', t('What your profile punishes, and by how much'))}
+    {#if open.penalties}
+      <p class="hint">{t('A version carrying one of these custom formats is never used as the video of a file; its sound can still be used.')}</p>
+      {#each res.penalties?.error ? [] : (res.penalties ?? []) as p}
+        <div class="grp">
+          <b>{p.app} · {p.name}</b> <span class="hint">min {p.min} · cutoff {p.cutoff}</span>
+          {#each p.formats as f}<div class="ln"><span>{f[0]}</span><b class:bad={f[1] < 0} class:ok={f[1] > 0}>{sign(f[1])}</b></div>{/each}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('testsearch', 'Test the search', t('Searches a known title to see that Prowlarr and Radarr answer'))}
+    {#if open.testsearch}
+      <button class="small" onclick={LOADERS.testsearch} disabled={busy.testsearch}>{busy.testsearch ? t('Searching…') : t('Run the test')}</button>
+      {#each res.testsearch?.steps ?? [] as s}
+        <div class="ln"><span class:ok={s.ok} class:bad={!s.ok}>{s.ok ? '✓' : '✗'}</span> {s.what} <span class="hint">({s.seconds} s) {s.message}</span></div>
+      {/each}
+      {#if res.testsearch?.error}<p class="hint bad">{res.testsearch.error}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('paths', 'Check the folders', t('Are the movie, series and download folders visible from here?'))}
+    {#if open.paths}
+      <button class="small" onclick={LOADERS.paths} disabled={busy.paths}>{t('Check again')}</button>
+      {#each Array.isArray(res.paths) ? res.paths : [] as p}
+        <div class="ln"><span class:ok={p.ok} class:bad={!p.ok}>{p.ok ? '✓' : '✗'}</span> <b>{p.what}</b> <span class="hint">{p.path}{p.error ? ' — ' + p.error : ''}</span></div>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('bulk', 'Group actions', t('Act on many files at once'))}
+    {#if open.bulk}
+      <label class="field"><span>{t('For')}</span>
+        <select bind:value={appSel}><option value="">{t('Movies and TV shows')}</option><option value="radarr">{t('Movies')}</option><option value="sonarr">{t('TV shows')}</option></select></label>
+      <div class="row">
+        <button class="small" onclick={() => bulk('search')}>{t('Search every waiting file')}</button>
+        <button class="small" onclick={() => bulk('approve')}>{t('Approve every file waiting for approval')}</button>
+        <button class="small" onclick={() => bulk('retry')}>{t('Try again the files without a source or in error')}</button>
+        <button class="small" onclick={() => bulk('recheck')}>{t('Look again at the finished files')}</button>
+      </div>
+      {#if res.bulk}<p class="hint">{res.bulk.queued ?? 0} {t('files put in line')}{res.bulk.error ? ' — ' + res.bulk.error : ''}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('import', 'Import settings', t('Copy settings from Radarr, Sonarr and Prowlarr'))}
+    {#if open.import}
+      <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Prowlarr.')}</p>
+      <div class="row">
+        <button class="small" onclick={() => run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
+        <button class="small" onclick={() => run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
+        <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Downloaders from Prowlarr')}</button>
+      </div>
+      {#if res.imp}<p class="hint">{say(res.imp)}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('tools', 'Software tools', t('ffmpeg, mkvmerge and the others: versions and update'))}
+    {#if open.tools}
+      {#each Object.entries(res.tools && !res.tools.error ? res.tools : {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{v}</span></div>{/each}
+      <button class="small" onclick={() => run('toolsUp', '/api/tools/update', 'POST')}>{t('Update the tools now')}</button>
+      {#if res.toolsUp}<p class="hint">{say(res.toolsUp)}</p>{/if}
+    {/if}
+  </div>
+</div>
+
+<style>
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1em; align-items: start; }
+  .sc { padding: .2em 1.1em; }
+  .head { display: grid; grid-template-columns: 1fr auto; gap: .1em .8em; width: 100%; text-align: left; background: transparent; border: 0; padding: .8em 0; }
+  .head:hover:not(:disabled) { border: 0; }
+  .ttl { font-weight: 600; font-size: 1.05em; }
+  .sum { grid-column: 1; color: var(--dim); font-size: .85em; }
+  .caret { grid-row: 1; grid-column: 2; color: var(--gold2); }
+  .small { padding: .3em .7em; font-size: .85em; }
+  .grp { padding: .6em 0; border-top: 1px solid var(--line); }
+  .ln { display: flex; flex-wrap: wrap; gap: .5em; justify-content: flex-start; padding: .2em 0; }
+  .adv { font-size: .9em; margin: .3em 0; } .adv.warning { color: var(--warn); } .adv.error, .adv.bad { color: var(--bad); }
+  .pill { font-size: .78em; padding: .05em .6em; border-radius: 99px; border: 1px solid var(--gold); color: var(--gold2); }
+</style>

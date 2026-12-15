@@ -192,6 +192,45 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
 			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order")})
 	})
+	// The files that need a hand, grouped by the kind of problem, with the buttons that fit each kind.
+	mux.HandleFunc("GET /api/tofix", func(w http.ResponseWriter, r *http.Request) {
+		type fx struct {
+			Key   string `json:"key"`
+			Title string `json:"title"`
+			Note  string `json:"note"`
+			Tries int    `json:"tries"`
+		}
+		type group struct {
+			Kind    string   `json:"kind"`
+			Actions []string `json:"actions"`
+			Auto    bool     `json:"auto"`
+			Count   int      `json:"count"`
+			Items   []fx     `json:"items"`
+		}
+		by := map[string]*group{}
+		order := []string{}
+		for _, it := range e.DB.ListItems() {
+			f := engine.Classify(it.Status, it.Note)
+			if f == nil {
+				continue
+			}
+			g := by[f.Kind]
+			if g == nil {
+				g = &group{Kind: f.Kind, Actions: f.Actions, Auto: f.Auto, Items: []fx{}}
+				by[f.Kind] = g
+				order = append(order, f.Kind)
+			}
+			g.Count++
+			if len(g.Items) < 30 {
+				g.Items = append(g.Items, fx{it.Key, it.Title, it.Note, it.FailCount})
+			}
+		}
+		out := []*group{}
+		for _, k := range order {
+			out = append(out, by[k])
+		}
+		writeJSON(w, 200, out)
+	})
 	mux.HandleFunc("GET /api/engine/logs", func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 		writeJSON(w, 200, e.DB.Logs("", after, 300))
