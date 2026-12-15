@@ -141,24 +141,48 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		total, rows := e.DB.Changes(out, q.Get("q"), lim, off)
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
 	})
-	// Everything the Activity page shows in one call: the engine's state and the files being worked on, with their titles.
+	// Everything the Activity page shows in one call: the engine's state, and for each file being worked on what it is
+	// doing, how far it is, how long is left, what it is fetching and what that changes in the final file.
 	mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
-			Key      string  `json:"key"`
-			Title    string  `json:"title"`
-			Status   string  `json:"status"`
-			Step     string  `json:"step"`
-			Progress float64 `json:"progress"`
-			Note     string  `json:"note"`
+			Key      string          `json:"key"`
+			Title    string          `json:"title"`
+			Status   string          `json:"status"`
+			Step     string          `json:"step"`
+			Progress float64         `json:"progress"`
+			Note     string          `json:"note"`
+			Size     int64           `json:"size"`
+			Current  json.RawMessage `json:"current,omitempty"`
+			Job      *engine.JobView `json:"job,omitempty"`
+			Plan     map[string]any  `json:"plan,omitempty"`
+		}
+		mk := func(it engine.Item, full bool) row {
+			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size}
+			if !full {
+				return x
+			}
+			if json.Valid([]byte(it.Current)) && it.Current != "" {
+				x.Current = json.RawMessage(it.Current)
+			}
+			jv := e.JobOf(it)
+			x.Job = &jv
+			if it.Plan != "" {
+				var p engine.StoredPlan
+				if json.Unmarshal([]byte(it.Plan), &p) == nil {
+					x.Plan = map[string]any{"explain": p.Explain, "score_new": p.ScoreNew, "score_cur": p.ScoreCur,
+						"arr_score": p.ArrScore, "arr_score_cur": p.ArrScoreCur, "target_size": p.TargetSize, "new_title": p.NewTitle}
+				}
+			}
+			return x
 		}
 		rows := []row{}
 		for _, it := range e.DB.ItemsWithStatus("running", "queued", "awaiting_approval") {
-			rows = append(rows, row{it.Key, it.Title, it.Status, it.Step, it.Progress, it.Note})
+			rows = append(rows, mk(it, it.Status != "queued"))
 		}
 		next := []row{}
 		for _, k := range e.Worker.Status()["next"].([]string) {
 			if it := e.DB.GetItem(k); it != nil {
-				next = append(next, row{it.Key, it.Title, it.Status, "", 0, ""})
+				next = append(next, mk(*it, false))
 			}
 		}
 		st := e.Worker.Status()

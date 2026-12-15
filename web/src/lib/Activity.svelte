@@ -31,9 +31,40 @@
   }
   const setWorkers = (n) => post('/api/queue/settings', { concurrency: Number(n) });
   const when = (ts) => new Date(ts * 1000).toLocaleTimeString();
-  const pct = (p) => Math.round((p ?? 0) * 100);
+  // the engine reports progress as 0 to 100
+  const pct = (p) => Math.max(0, Math.min(100, Math.round(p ?? 0)));
   const enc = encodeURIComponent;
   let feeder = $derived(act?.worker?.feeder);
+  let openJob = $state({});
+  let allLog = $state(false);
+  let onlyProblems = $state(false);
+  const LAYOUT = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' };
+  const NAMES = { truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA', dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus' };
+  // what a downloaded version brings to the final file
+  function gives(g) {
+    if (g.video) return t('Video') + ' ' + [g.video.codec, g.video.res].filter(Boolean).join(' ').toUpperCase();
+    if (g.audio) return t('Audio') + ' ' + (NAMES[g.audio.cls] ?? g.audio.cls) + ' ' + (LAYOUT[g.audio.ch] ?? '') + (g.audio.lang ? ' (' + g.audio.lang + ')' : '');
+    return '';
+  }
+  function dur(sec) {
+    if (sec == null) return '';
+    const m = Math.round(sec / 60);
+    if (m < 1) return t('under a minute');
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
+  }
+  const gb = (n) => (n ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : '?');
+  const cur = (j) => {
+    const v = j.current?.video;
+    return v ? [v.codec, v.res].filter(Boolean).join(' ').toUpperCase() : '';
+  };
+  const running = (j) => j.job?.downloads?.items?.find((i) => i.state === 'run');
+  const quiet = (l) => !l.msg.startsWith('decision') && !l.msg.startsWith('Best combination');
+  let shownLog = $derived(
+    lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
+  );
+  let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
+  let nWait = $derived((act?.jobs ?? []).filter((j) => j.status === 'queued').length);
 </script>
 
 {#if act}
@@ -41,6 +72,7 @@
     <h2>{t('Engine')}</h2>
     <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>
       {#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
+    <p class="hint">{nRun} {t('working')} · {nWait} {t('waiting for a free worker')} · {act.worker.concurrency} {t('workers allowed')}</p>
     <div class="row">
       {#if !act.confirmed || !act.auto_search}
         <select bind:value={order}>{#each ORDERS as o}<option value={o}>{o}</option>{/each}</select>
@@ -65,30 +97,67 @@
     {/if}
   </div>
 
-  <div class="card">
-    <h2>{t('In progress')} ({act.jobs.length})</h2>
-    {#if act.jobs.length === 0}<p class="hint">{t('Nothing is being processed right now.')}</p>{/if}
-    {#each act.jobs as j (j.key)}
-      <div class="job">
-        <div class="row"><b>{j.title}</b><span class="pill">{j.status}</span></div>
-        <div class="hint">{j.step ? t(j.step) : ''} {j.progress ? '· ' + pct(j.progress) + ' %' : ''} {j.note}</div>
-        {#if j.progress > 0}<div class="bar"><i style="width:{pct(j.progress)}%"></i></div>{/if}
-        <div class="row">
-          {#if j.status === 'awaiting_approval'}
-            <button class="primary" onclick={() => post(`/api/items/${enc(j.key)}/approve`)}>{t('Approve')}</button>
-            <button onclick={() => post(`/api/items/${enc(j.key)}/reject`)}>{t('Reject')}</button>
-          {:else}
-            <button onclick={() => post(`/api/items/${enc(j.key)}/cancel`)}>{t('Cancel')}</button>
-          {/if}
+  <h2 class="sec">{t('In progress')} ({act.jobs.length})</h2>
+  {#if act.jobs.length === 0}<div class="card"><p class="hint">{t('Nothing is being processed right now.')}</p></div>{/if}
+  {#each act.jobs as j (j.key)}
+    {@const run = running(j)}
+    {@const dl = j.job?.downloads}
+    <div class="card job">
+      <div class="row top"><b class="name">{j.title}</b><span class="pill">{j.status}</span></div>
+      <div class="now">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
+        {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}</div>
+      {#if run || j.progress > 0}
+        <div class="bar"><i style="width:{pct(run ? run.pct : j.progress)}%"></i></div>
+        <div class="hint">{pct(run ? run.pct : j.progress)} %
+          {#if run?.eta != null} · {t('about')} {dur(run.eta)} {t('left')}{/if}
+          {#if run?.speed} · {run.speed.toFixed(1)} MB/s{/if}</div>
+      {/if}
+
+      {#if dl?.items?.length}
+        <div class="lab">{t('Fetching')}</div>
+        {#each dl.items as d}
+          <div class="fetch" class:done={d.state === 'done'}>
+            <span class="mark">{d.state === 'done' ? '✓' : d.state === 'run' ? '⟳' : '…'}</span>
+            {#each d.gives as g}<span class="chip">{gives(g)}</span>{/each}
+            <span class="hint">{d.gb} Go</span>
+          </div>
+        {/each}
+      {/if}
+
+      {#if j.plan}
+        <div class="lab">{t('Effect on the final file')}</div>
+        <div class="hint">
+          {#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
+          {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}
         </div>
+        {#each (j.plan.explain ?? []).slice(0, openJob[j.key] ? 99 : 2) as line}<div class="hint">• {line}</div>{/each}
+      {/if}
+
+      <div class="row">
+        <button class="small" onclick={() => (openJob[j.key] = !openJob[j.key])}>{openJob[j.key] ? t('Fewer details') : t('Details')}</button>
+        {#if j.status === 'awaiting_approval'}
+          <button class="primary small" onclick={() => post(`/api/items/${enc(j.key)}/approve`)}>{t('Approve')}</button>
+          <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/reject`)}>{t('Reject')}</button>
+        {:else}
+          <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/cancel`)}>{t('Cancel')}</button>
+        {/if}
       </div>
-    {/each}
-  </div>
+      {#if openJob[j.key]}
+        <div class="more">
+          {#each j.job?.stages ?? [] as st}
+            <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
+          {/each}
+          {#each dl?.items ?? [] as d}<div class="hint">{d.title} · {d.proto} · {d.state} {d.state === 'run' ? pct(d.pct) + ' %' : ''}</div>{/each}
+          {#if j.note}<div class="hint">{j.note}</div>{/if}
+        </div>
+      {/if}
+    </div>
+  {/each}
 
   {#if act.next.length}
     <div class="card">
       <h2>{t('Next in line')} ({act.worker.next_total ?? act.next.length})</h2>
-      {#each act.next as n}<div class="hint">{n.title}</div>{/each}
+      {#each act.next.slice(0, 5) as n}<div class="hint">{n.title}</div>{/each}
     </div>
   {/if}
 {:else}
@@ -96,11 +165,15 @@
 {/if}
 
 <div class="card">
-  <h2>{t('Activity')}</h2>
+  <h2>{t('Journal')}</h2>
   {#if lines.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
-  {#each lines as l}
-    <div class="line {l.level}"><span class="hint">{when(l.ts)}</span> {l.msg}</div>
+  {#each shownLog as l}
+    <div class="line {l.level}"><span class="hint">{when(l.ts)}</span> {l.msg.length > 140 && !allLog ? l.msg.slice(0, 140) + '…' : l.msg}</div>
   {/each}
+  <div class="row">
+    <button class="small" onclick={() => (allLog = !allLog)}>{allLog ? t('Summary') : t('Full journal')}</button>
+    <label class="inline"><input type="checkbox" bind:checked={onlyProblems} /> {t('Only problems')}</label>
+  </div>
 </div>
 
 <style>
@@ -108,10 +181,20 @@
   .inline { display: inline-flex; align-items: center; gap: .5em; }
   .inline select { width: auto; }
   select { width: auto; }
-  .job { padding: .6em 0; border-bottom: 1px solid var(--line); }
-  .bar { height: 6px; background: #1e1b13; border-radius: 3px; margin: .4em 0; }
+  .sec { margin: 1em 0 .5em; }
+  .job .top { justify-content: space-between; flex-wrap: nowrap; }
+  .name { overflow-wrap: anywhere; }
+  .now { font-size: 1.05em; margin: .4em 0 .3em; }
+  .lab { font-size: .75em; color: var(--dim); margin: .8em 0 .25em; text-transform: uppercase; letter-spacing: .04em; }
+  .fetch { display: flex; flex-wrap: wrap; gap: .3em .4em; align-items: center; margin: .2em 0; }
+  .fetch.done { opacity: .6; }
+  .mark { color: var(--gold2); width: 1.2em; }
+  .chip { font-size: .8em; padding: .1em .6em; border-radius: 99px; border: 1px solid #4a4533; background: #1e1b13; }
+  .small { padding: .3em .7em; font-size: .88em; }
+  .more { margin-top: .5em; padding-top: .5em; border-top: 1px solid var(--line); }
+  .bar { height: 6px; background: #1e1b13; border-radius: 3px; margin: .4em 0; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
-  .line { padding: .25em 0; border-bottom: 1px solid var(--line); }
+  .line { padding: .25em 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .line.warning { color: var(--warn); }
   .line.error { color: var(--bad); }
 </style>

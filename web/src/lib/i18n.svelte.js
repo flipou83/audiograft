@@ -128,6 +128,11 @@ const FR = {
   'Leave both empty to open the page without a password.': 'Laisse les deux vides pour ouvrir la page sans mot de passe.',
   'A list of folders is not valid JSON': 'La liste de dossiers n\'est pas du JSON valide',
   'More options': 'Plus d\'options', 'Fewer options': 'Moins d\'options',
+  History: 'Historique', Changed: 'Modifiés', 'Nothing to change': 'Rien à changer', Failed: 'Échecs', Score: 'Score', 'Audio before': 'Audio avant', 'Audio after': 'Audio après', Why: 'Pourquoi',
+  Journal: 'Journal', 'Full journal': 'Journal complet', Summary: 'Résumé', 'Only problems': 'Seulement les problèmes', Details: 'Détails', 'Fewer details': 'Moins de détails',
+  Fetching: 'Ce qu\'il va chercher', 'Effect on the final file': 'Effet sur le fichier final', 'Video now': 'Vidéo actuelle', 'version': 'version', about: 'environ', left: 'restant',
+  'under a minute': 'moins d\'une minute', working: 'au travail', 'waiting for a free worker': 'en attente d\'un worker libre', 'workers allowed': 'workers permis',
+  Downloading: 'Téléchargement', 'Starting…': 'Démarrage…', 'Waiting in line': 'En file d\'attente', Searching: 'Recherche',
 };
 
 function firstLang() {

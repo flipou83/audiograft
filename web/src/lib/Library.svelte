@@ -119,7 +119,7 @@
               </div>
             </div>
           </div>
-          {#if e.job?.step}<div class="step">{t(e.job.step)}{e.job.progress != null ? ', ' + Math.round(e.job.progress * 100) + ' %' : ''}</div>{/if}
+          {#if e.job?.step}<div class="step">{t(e.job.step)}{e.job.progress != null ? ', ' + Math.max(0, Math.min(100, Math.round(e.job.progress))) + ' %' : ''}</div>{/if}
         </button>
         {#if selected?.key === e.key}
           <div transition:slide={{ duration: 200 }}><Details item={e} /></div>

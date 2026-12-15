@@ -25,3 +25,16 @@ h2, h3 { margin: 0 0 .6em; font-weight: 600; }
 .pill { display: inline-block; font-size: .78em; padding: .1em .55em; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); }
 .pill.gold { color: var(--gold2); border-color: var(--gold); }
 a { color: var(--gold2); }
+
+/* phone: nothing may push the page wider than the screen */
+html, body { overflow-x: hidden; max-width: 100vw; }
+.card { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  :root { font-size: 14px; }
+  main { padding: .6em !important; }
+  header { padding: .5em .7em !important; gap: .5em !important; }
+  nav { order: 3; width: 100%; flex: none !important; overflow-x: auto; }
+  .right { width: 100%; justify-content: space-between; }
+  .card { padding: .8em .9em; }
+  h2 { font-size: 1.1em; }
+}
