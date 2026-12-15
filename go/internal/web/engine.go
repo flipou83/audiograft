@@ -139,6 +139,14 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			out = "applied"
 		}
 		total, rows := e.DB.Changes(out, q.Get("q"), lim, off)
+		for i := range rows {
+			// a failure line often has no text of its own: show what the file itself says now
+			if rows[i].Note == "" && out == "failed" {
+				if it := e.DB.GetItem(rows[i].Key); it != nil {
+					rows[i].Note = it.Note
+				}
+			}
+		}
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
 	})
 	// Everything the Activity page shows in one call: the engine's state, and for each file being worked on what it is

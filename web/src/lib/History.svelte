@@ -36,6 +36,28 @@
     return () => clearTimeout(id);
   });
 
+  let msg = $state('');
+  let showScore = $state(false);
+  async function again(keys, action) {
+    // one file: same call as the "Search now" button; all of them: the group action
+    try {
+      if (keys) {
+        for (const k of keys) await api(`/api/items/${encodeURIComponent(k)}/search`, 'POST', {});
+        msg = t('Search started');
+      } else {
+        const r = await api('/api/bulk', 'POST', { action });
+        msg = `${r.queued ?? 0} ${t('files put back in line')}`;
+      }
+    } catch (e) {
+      msg = String(e?.message ?? e);
+    }
+  }
+  // "no improvement (best possible 23.66 vs current 23.66)" in plain French
+  function plain(line) {
+    const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
+    if (!m) return line;
+    return `${t('Best combination found')} : ${m[1]} · ${t('your file today')} : ${m[2]}. ${t('Gain needed to change anything')} : +1.`;
+  }
   const gb = (n) => (n == null ? '?' : (n / 1e9).toFixed(1).replace('.', ',') + ' Go');
   const when = (ts) => new Date(ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const diff = (a, b) => (a != null && b != null ? (b > a ? '+' : '') + (b - a) : '');
@@ -45,6 +67,20 @@
   {#each OUTCOMES as [k, label]}
     <button class:active={outcome === k} onclick={() => (outcome = k)}>{t(label)} <span class="pill">{counts[k] ?? 0}</span></button>
   {/each}
+</div>
+<div class="card bar">
+  {#if outcome === 'failed'}
+    <button class="small primary" onclick={() => again(null, 'retry')}>{t('Retry all the failures')}</button>
+    <span class="hint">{t('Puts every failed file back in line, from zero.')}</span>
+  {:else if outcome === 'nothing'}
+    <button class="small primary" onclick={() => again(null, 'recheck')}>{t('Check them all again')}</button>
+    <span class="hint">{t('Useful after you changed your wishes or when new releases may exist.')}</span>
+  {/if}
+  <button class="small" onclick={() => (showScore = !showScore)}>{t('What is this score?')}</button>
+  {#if msg}<span class="hint">{msg}</span>{/if}
+  {#if showScore}
+    <p class="hint">{t('The score is Audiograft\'s own grade of a file, in points with no unit: it adds up your video wishes (codec, resolution, size) and your audio wishes (languages, Atmos, channels), plus a share of the Radarr/Sonarr score. Audiograft grades your current file, then the best file it could build from every version found, and compares the two. It only changes a file if the new one gains at least 1 point. Same number on both sides means no version found is better than what you already have: neither a better video nor a better audio.')}</p>
+  {/if}
 </div>
 <input class="find" placeholder={t('Search')} bind:value={query} />
 
@@ -70,8 +106,9 @@
         {/if}
         {#if r.note}
           <div class="lab">{t('Why')}</div>
-          {#each r.note.split('\n') as line}{#if line.trim()}<div class="hint">{line}</div>{/if}{/each}
+          {#each r.note.split('\n') as line}{#if line.trim()}<div class="hint">{plain(line)}</div>{/if}{/each}
         {/if}
+        <div class="act"><button class="small primary" onclick={() => again([r.item_key])}>{t('Search again')}</button></div>
       </div>
     {/if}
   </div>
@@ -80,6 +117,8 @@
 
 <style>
   .seg { margin-bottom: .6em; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; margin-bottom: .6em; }
+  .act { margin-top: .8em; }
   .seg button.active { border-color: var(--gold); color: var(--gold2); }
   .find { margin-bottom: .8em; }
   .h { padding: .2em 1em; margin-bottom: .5em; }
