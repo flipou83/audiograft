@@ -175,9 +175,17 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 			return x
 		}
+		// files that are really being worked on come first; the ones only waiting in line are counted, not listed
 		rows := []row{}
-		for _, it := range e.DB.ItemsWithStatus("running", "queued", "awaiting_approval") {
-			rows = append(rows, mk(it, it.Status != "queued"))
+		waiting := 0
+		for _, st := range []string{"running", "awaiting_approval", "queued"} {
+			for _, it := range e.DB.ItemsWithStatus(st) {
+				if st == "queued" {
+					waiting++
+					continue
+				}
+				rows = append(rows, mk(it, true))
+			}
 		}
 		next := []row{}
 		for _, k := range e.Worker.Status()["next"].([]string) {
@@ -190,7 +198,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		cfg := s.Cfg.Get()
 		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next,
 			"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
-			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order")})
+			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order"), "waiting": waiting})
 	})
 	// The files that need a hand, grouped by the kind of problem, with the buttons that fit each kind.
 	mux.HandleFunc("GET /api/tofix", func(w http.ResponseWriter, r *http.Request) {

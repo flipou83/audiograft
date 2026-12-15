@@ -211,6 +211,7 @@ const FR = {
   'Best with what is on your indexers': 'Meilleur avec ce que proposent tes indexeurs',
   'Best that could exist': 'Meilleur qui puisse exister',
   'Radarr/Sonarr score of this file now, and the best score a version could reach with your profile.': 'Score Radarr/Sonarr du fichier actuel, et meilleur score qu\'une version pourrait atteindre avec ton profil.',
+  'files are waiting in line for a free worker': 'fichiers attendent dans la file qu\'un worker se libère', 'to approve': 'à approuver',
 };
 
 function firstLang() {

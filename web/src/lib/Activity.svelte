@@ -64,7 +64,7 @@
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
   let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
-  let nWait = $derived((act?.jobs ?? []).filter((j) => j.status === 'queued').length);
+  let nWait = $derived(act?.waiting ?? 0);
 </script>
 
 {#if act}
@@ -99,11 +99,12 @@
 
   <h2 class="sec">{t('In progress')} ({act.jobs.length})</h2>
   {#if act.jobs.length === 0}<div class="card"><p class="hint">{t('Nothing is being processed right now.')}</p></div>{/if}
+  {#if act.waiting > 0}<p class="hint">{act.waiting} {t('files are waiting in line for a free worker')}</p>{/if}
   {#each act.jobs as j (j.key)}
     {@const run = running(j)}
     {@const dl = j.job?.downloads}
     <div class="card job">
-      <div class="row top"><b class="name">{j.title}</b><span class="pill">{j.status}</span></div>
+      <div class="row top"><b class="name">{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
       <div class="now">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
         {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}</div>
       {#if run || j.progress > 0}

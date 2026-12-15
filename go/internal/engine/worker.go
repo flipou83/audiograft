@@ -344,6 +344,12 @@ func (w *Worker) resume() {
 			continue
 		}
 		was, pct := it.Step, it.Progress
+		if j.Kind == "process" && j.State != "running" && nP >= 2*w.concurrency() {
+			// a file that was only waiting in line goes back to the pool: the feeder fills the line again, in the chosen order
+			c.DB.JobDone(j.Kind, j.Key)
+			c.DB.UpdateItem(j.Key, F{"status": "wanted", "step": "", "progress": 0})
+			continue
+		}
 		if w.Submit(j.Kind, j.Key) {
 			if j.Kind == "process" {
 				nP++
@@ -602,12 +608,47 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		}
 		return Feeder{Why: "done", Text: fmt.Sprintf("Nothing left to check: every file was checked in the last %d days", days)}
 	}
-	for _, i := range due[:min(free, len(due))] {
+	// Two episodes of one season search one after the other (they share the season's search), so a second worker on the
+	// same season would only wait: the free workers take files of other series or movies instead.
+	type sk struct{ series, season int }
+	busySeason := map[sk]bool{}
+	w.mu.Lock()
+	var inLine []string
+	for t := range w.running {
+		if t.Kind == "process" {
+			inLine = append(inLine, t.Key)
+		}
+	}
+	for t := range w.queued {
+		if t.Kind == "process" {
+			inLine = append(inLine, t.Key)
+		}
+	}
+	w.mu.Unlock()
+	for _, k := range inLine {
+		if it := w.c.DB.GetItem(k); it != nil && it.App == "sonarr" && it.Season != nil {
+			busySeason[sk{it.SeriesID, *it.Season}] = true
+		}
+	}
+	started := 0
+	for _, i := range due {
+		if started >= free {
+			break
+		}
+		if i.App == "sonarr" && i.Season != nil {
+			k := sk{i.SeriesID, *i.Season}
+			if busySeason[k] {
+				continue
+			}
+			busySeason[k] = true
+		}
 		if w.CycleTotal < 1 {
 			w.CycleTotal = 1
 		}
 		w.c.Logf("", "Automatic search: next file is %s", i.Title)
-		w.Submit("process", i.Key)
+		if w.Submit("process", i.Key) {
+			started++
+		}
 	}
 	return Feeder{Why: "started", Text: "Searching", Due: len(due)}
 }
