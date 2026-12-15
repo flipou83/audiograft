@@ -127,6 +127,7 @@ const FR = {
   'Access': 'Accès',
   'Leave both empty to open the page without a password.': 'Laisse les deux vides pour ouvrir la page sans mot de passe.',
   'A list of folders is not valid JSON': 'La liste de dossiers n\'est pas du JSON valide',
+  'More options': 'Plus d\'options', 'Fewer options': 'Moins d\'options',
 };
 
 function firstLang() {
