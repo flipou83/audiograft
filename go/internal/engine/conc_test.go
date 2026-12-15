@@ -55,3 +55,17 @@ func TestFeederSpreadsWorkersOverDifferentSeasons(t *testing.T) {
 		t.Fatalf("queued %d, episodes %d (want 4 and 1)", len(w.queued), eps)
 	}
 }
+
+// A running file keeps its worker box number; a freed number is reused.
+func TestSlotsAreStable(t *testing.T) {
+	c, _ := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	w.mu.Lock()
+	w.slots = map[string]int{"a": 1, "b": 2, "c": 3}
+	delete(w.slots, "b")
+	w.mu.Unlock()
+	s := w.Status()["slots"].(map[string]int)
+	if s["a"] != 1 || s["c"] != 3 || len(s) != 2 {
+		t.Fatalf("slots %v", s)
+	}
+}

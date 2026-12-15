@@ -63,6 +63,15 @@
   let shownLog = $derived(
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
+  // one fixed box per worker: a file keeps the same box until it is finished, so nothing jumps around
+  let boxes = $derived.by(() => {
+    const jobs = act?.jobs ?? [];
+    const n = act?.worker?.concurrency ?? 1;
+    const out = [];
+    for (let i = 1; i <= n; i++) out.push({ n: i, job: jobs.find((j) => j.slot === i) ?? null });
+    for (const j of jobs) if (!j.slot || j.slot > n) out.push({ n: 100 + out.length, job: j, extra: true });
+    return out;
+  });
   let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
   let nWait = $derived(act?.waiting ?? 0);
 </script>
@@ -98,13 +107,14 @@
   </div>
 
   <h2 class="sec">{t('In progress')} ({act.jobs.length})</h2>
-  {#if act.jobs.length === 0}<div class="card"><p class="hint">{t('Nothing is being processed right now.')}</p></div>{/if}
   {#if act.waiting > 0}<p class="hint">{act.waiting} {t('files are waiting in line for a free worker')}</p>{/if}
-  {#each act.jobs as j (j.key)}
+  {#each boxes as b (b.n)}
+   {#if b.job}
+    {@const j = b.job}
     {@const run = running(j)}
     {@const dl = j.job?.downloads}
     <div class="card job">
-      <div class="row top"><b class="name">{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
+      <div class="row top"><b class="name">{#if !b.extra}<span class="wn">Worker {b.n}</span> · {/if}{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
       <div class="now">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
         {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}</div>
       {#if run || j.progress > 0}
@@ -153,6 +163,9 @@
         </div>
       {/if}
     </div>
+   {:else}
+    <div class="card job idle"><div class="row top"><b class="name"><span class="wn">Worker {b.n}</span></b><span class="pill">{t('free')}</span></div><p class="hint">{t('Waiting for a file')}</p></div>
+   {/if}
   {/each}
 
   {#if act.next.length}
@@ -178,6 +191,8 @@
 </div>
 
 <style>
+  .wn { color: var(--gold2); }
+  .idle { opacity: .55; }
   .status { font-size: 1.1em; margin: .2em 0 .8em; }
   .inline { display: inline-flex; align-items: center; gap: .5em; }
   .inline select { width: auto; }

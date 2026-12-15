@@ -43,6 +43,7 @@ type Worker struct {
 	q, q2    chan tag
 	queued   map[tag]bool
 	running  map[tag]bool
+	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
 	heavy    sync.Mutex
 	pinned   []string
 	paused   bool
@@ -152,6 +153,10 @@ func (w *Worker) Status() map[string]any {
 	}
 	sort.Slice(run, func(i, j int) bool { return run[i][0]+run[i][1] < run[j][0]+run[j][1] })
 	queued := len(w.queued)
+	slots := map[string]int{}
+	for k, n := range w.slots {
+		slots[k] = n
+	}
 	paused, pinned, next := w.paused, append([]string(nil), w.pinned...), append([]string(nil), w.NextKeys...)
 	w.mu.Unlock()
 	var cur any
@@ -159,7 +164,7 @@ func (w *Worker) Status() map[string]any {
 		cur = run[0]
 	}
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": w.CycleTotal,
-		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned}
+		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned, "slots": slots}
 }
 
 func (w *Worker) concurrency() int {
@@ -214,6 +219,20 @@ func (w *Worker) run(t tag) {
 	w.mu.Lock()
 	delete(w.queued, t)
 	w.running[t] = true
+	if t.Kind == "process" {
+		if w.slots == nil {
+			w.slots = map[string]int{}
+		}
+		used := map[int]bool{}
+		for _, n := range w.slots {
+			used[n] = true
+		}
+		n := 1
+		for used[n] {
+			n++
+		}
+		w.slots[t.Key] = n
+	}
 	w.mu.Unlock()
 	if journal {
 		c.DB.JobState(t.Kind, t.Key, "running")
@@ -224,6 +243,9 @@ func (w *Worker) run(t tag) {
 		}
 		w.mu.Lock()
 		delete(w.running, t)
+		if t.Kind == "process" {
+			delete(w.slots, t.Key)
+		}
 		w.mu.Unlock()
 		if journal {
 			c.DB.JobDone(t.Kind, t.Key)

@@ -163,9 +163,11 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			Current  json.RawMessage `json:"current,omitempty"`
 			Job      *engine.JobView `json:"job,omitempty"`
 			Plan     map[string]any  `json:"plan,omitempty"`
+			Slot     int             `json:"slot"`
 		}
+		slots, _ := e.Worker.Status()["slots"].(map[string]int)
 		mk := func(it engine.Item, full bool) row {
-			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size}
+			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Slot: slots[it.Key]}
 			if !full {
 				return x
 			}
