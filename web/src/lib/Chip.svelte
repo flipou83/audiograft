@@ -1,11 +1,11 @@
 <script>
   // One small pill. state: have (present now) | add (to be added) | wait (queued) | run (in progress: fills like a glass
   // of water, the text turns dark once the fill passes the middle) | ok (done) | bad (refused or failed)
-  let { label, state = 'have', progress = 0 } = $props();
+  let { label, kind = 'have', progress = 0 } = $props();
   let pct = $derived(Math.max(0, Math.min(100, Math.round((progress ?? 0) * 100))));
 </script>
 
-<span class="chip {state}" class:dark={state === 'run' && pct > 45} style="--p:{pct}%">{label}</span>
+<span class="chip {kind}" class:dark={kind === 'run' && pct > 45} style="--p:{pct}%">{label}</span>
 
 <style>
   .chip { display: inline-block; font-size: .78em; padding: .1em .6em; border-radius: 99px; border: 1px solid var(--line);

@@ -7,7 +7,7 @@
   import Details from './Details.svelte';
   import Dashboard from './Dashboard.svelte';
 
-  let { state } = $props();
+  let { snap } = $props();
 
   const PAGE = 60;
   let items = $state([]);
@@ -51,8 +51,8 @@
   }
 
   // deriveds only signal a change when the number itself changes (the whole `state` object is new at every poll)
-  let fileCount = $derived(state?.items ?? 0);
-  let scanning = $derived(!!state?.scan?.running);
+  let fileCount = $derived(snap?.items ?? 0);
+  let scanning = $derived(!!snap?.scan?.running);
 
   // Reload when the choice changes (after a short pause while typing) or when the server's file count changes.
   $effect(() => {
@@ -106,7 +106,7 @@
             <div>
               <div class="lab">{t('Current')}</div>
               <div class="chips">
-                {#each haveChips(e) as c}<Chip label={c} state="have" />{/each}
+                {#each haveChips(e) as c}<Chip label={c} kind="have" />{/each}
               </div>
             </div>
             <div class="arrow">›</div>
@@ -114,7 +114,7 @@
               <div class="lab">{t('Target')}</div>
               <div class="chips">
                 {#each e.job?.target ?? [] as c}
-                  <Chip label={c.label} state={c.state} progress={c.progress} />
+                  <Chip label={c.label} kind={c.state} progress={c.progress} />
                 {/each}
               </div>
             </div>

@@ -6,7 +6,7 @@
   import Activity from './lib/Activity.svelte';
 
   let tab = $state('library');
-  let state = $state(null);
+  let snap = $state(null);
   let offline = $state(false);
   let upd = $state(null);
   let updMsg = $state('');
@@ -27,7 +27,7 @@
 
   async function refresh() {
     try {
-      state = await api('/api/state');
+      snap = await api('/api/state');
       offline = false;
     } catch {
       offline = true;
@@ -47,7 +47,7 @@
     try {
       es = new EventSource('/api/events');
       es.addEventListener('state', (e) => {
-        state = JSON.parse(e.data);
+        snap = JSON.parse(e.data);
         offline = false;
       });
       es.onerror = () => (offline = true);
@@ -72,7 +72,7 @@
   <div class="brand">
     <img src="/logo.svg" alt="" width="30" height="30" />
     <strong>Audiograft</strong>
-    {#if state}<span class="pill">{state.engine} {state.version}</span>{/if}
+    {#if snap}<span class="pill">{snap.engine} {snap.version}</span>{/if}
   </div>
   <nav>
     {#each tabs as [id, label]}
@@ -84,15 +84,15 @@
     {#if updMsg}<span class="pill gold">{updMsg}</span>
     {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
     {:else if upd && !upd.error}<span class="pill">{t('Up to date')}</span>{/if}
-    {#if state?.scan?.running}<span class="pill gold">{state.scan.note}</span>{/if}
-    <button class="primary" onclick={scan} disabled={state?.scan?.running}>{t('Scan library')}</button>
+    {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
+    <button class="primary" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
     <button onclick={() => (i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr')}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
   </div>
 </header>
 
 <main>
   {#if tab === 'library'}
-    <Library {state} />
+    <Library {snap} />
   {:else if tab === 'settings'}
     <Settings />
   {:else}
