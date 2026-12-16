@@ -5,7 +5,7 @@
   import { t } from './i18n.svelte.js';
   import Capsule from './Capsule.svelte';
 
-  const PAGE = 60;
+  const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', "Aujourd'hui"], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
   let period = $state('day');
@@ -20,6 +20,28 @@
   let counts = $state({});
   let loading = $state(false);
   let sel = $state(null);
+  let showEp = $state(false);
+  let selG = $state(''); // the season group shown on the right ('' = a single file)
+  const EP = /^(.*?)\s+S(\d{1,2})E(\d{1,3})$/;
+  // Episodes of the same season are shown as one line: "Show S01 (12 episodes)"
+  let groups = $derived.by(() => {
+    const out = [], idx = new Map();
+    for (const r of view === 'repair' ? [] : rows) {
+      const m = EP.exec(r.title);
+      if (!m) { out.push({ id: 'f' + r.id, title: r.title, rows: [r], group: false }); continue; }
+      const id = `${m[1]}|${+m[2]}`;
+      let g = idx.get(id);
+      if (!g) { g = { id, title: `${m[1]} S${String(+m[2]).padStart(2, '0')}`, rows: [], group: true }; idx.set(id, g); out.push(g); }
+      g.rows.push(r);
+    }
+    return out;
+  });
+  const sizeOf = (r) => r.size_after ?? r.size_before ?? null;
+  const sumSize = (rs) => rs.reduce((a, r) => a + (sizeOf(r) ?? 0), 0);
+  const sumDelta = (rs) => rs.reduce((a, r) => a + (delta(r) ?? 0), 0);
+  let curG = $derived(selG ? groups.find((g) => g.id === selG) ?? null : null);
+  function pickGroup(g) { showEp = false; if (g.group) { selG = g.id; sel = g.rows[0]; } else { selG = ''; sel = g.rows[0]; } }
+  function count(rs, f) { const m = {}; for (const r of rs) { const k = f(r); if (k) m[k] = (m[k] ?? 0) + 1; } return Object.entries(m); }
   let msg = $state('');
   let ticket = 0;
 
@@ -42,7 +64,7 @@
       rows = append ? rows.concat(r.rows ?? []) : (r.rows ?? []);
       total = r.total ?? 0;
       counts = r.counts ?? {};
-      if (!append) sel = rows[0] ?? null;
+      if (!append) { sel = rows[0] ?? null; selG = ''; }
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
   $effect(() => { void [view, query]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
@@ -143,17 +165,26 @@
   <div class="list">
     <input class="find" placeholder={t('Search')} bind:value={query} />
     {#if shown.length === 0 && !loading}<p class="hint">{t('Nothing here yet.')}</p>{/if}
-    {#each shown as r (r.id ?? r.key)}
-      {@const d = r.cause ? null : delta(r)}
-      <button class="r" class:sel={(r.cause ? selRepair?.key === r.key : sel?.id === r.id)}
-        style="--c:{view === 'repair' ? 'var(--c-ready)' : view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}"
-        onclick={() => (sel = r)}>
-        <span class="t">{r.title}</span>
-        {#if r.cause}<span class="chip" style="--cc:var(--c-ready)">{r.gave_up ? t('gave up') : `${t('try')} ${r.tries + 1}/${r.max}`}</span>
-        {:else if d != null}<span class="chip" style="--cc:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(d)}</span>
-        {:else}<span class="hint">{when(r.ts)}</span>{/if}
-      </button>
-    {/each}
+    {#if view === 'repair'}
+      {#each shown as r (r.key)}
+        <button class="r" class:sel={selRepair?.key === r.key} style="--c:var(--c-ready)" onclick={() => (sel = r)}>
+          <span class="t">{r.title}</span>
+          <span class="chip" style="--cc:var(--c-ready)">{r.gave_up ? t('gave up') : `${t('try')} ${r.tries + 1}/${r.max}`}</span>
+        </button>
+      {/each}
+    {:else}
+      {#each groups as g (g.id)}
+        {@const gs = g.rows.length > 1 || g.group ? sumSize(g.rows) : sizeOf(g.rows[0])}
+        <button class="r" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
+          style="--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
+          <span class="t">{g.title}{#if g.group} <span class="hint">({g.rows.length} {g.rows.length > 1 ? t('episodes') : t('episode')})</span>{/if}</span>
+          <span class="sz">
+            {#if gs}{gb(gs)}{#if g.group && g.rows.length > 1} <span class="hint">({gb(gs / g.rows.length)} {t('per episode')})</span>{/if}{:else}<span class="hint">{when(g.rows[0].ts)}</span>{/if}
+            {#if g.rows.length === 1 && delta(g.rows[0]) != null}<span class="chip" style="--cc:{delta(g.rows[0]) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(delta(g.rows[0]))}</span>{/if}
+          </span>
+        </button>
+      {/each}
+    {/if}
     {#if view !== 'repair' && total > rows.length}<button onclick={() => load(true)} disabled={loading}>{t('Show more')} ({total - rows.length})</button>{/if}
   </div>
 
@@ -168,8 +199,34 @@
         <div class="hint">{selRepair.note}</div>
         <button class="small primary" onclick={() => again([selRepair.key])}>{t('Try again now')}</button>
       </div>
+    {:else if curG && sel && curG.rows.includes(sel) && !showEp}
+      {@const rs = curG.rows}
+      <div class="box" style="--c:{view === 'failed' ? 'var(--c-err)' : 'var(--c-done)'}">
+        <h3><span>{curG.title}</span><span class="hint">{rs.length} {t('episodes')}</span></h3>
+        <table>
+          <thead><tr><th></th><th>{t('Before')}</th><th>{t('After')}</th></tr></thead>
+          <tbody>
+            <tr><td>{t('Video')}</td>
+              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td>
+              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td></tr>
+            <tr><td>{t('Added')}</td><td></td>
+              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td></tr>
+            <tr><td>{t('Size')}</td><td>{gb(rs.reduce((a, r) => a + (r.size_before ?? 0), 0))}</td>
+              <td style="color:{sumDelta(rs) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(sumSize(rs))} · {dtxt(sumDelta(rs))} <span class="hint">({gb(sumSize(rs) / rs.length)} {t('per episode')})</span></td></tr>
+          </tbody>
+        </table>
+        <div class="lab">{t('Episodes')}</div>
+        {#each rs as r (r.id)}
+          <button class="ep" onclick={() => { sel = r; showEp = true; }}>
+            <span>{EP.exec(r.title)?.[0].replace(/^.*?\s+(S\d+E\d+)$/, '$1')}</span>
+            <span class="hint">{gb(sizeOf(r))}</span>
+            <span class="chip" style="--cc:{(delta(r) ?? 0) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(delta(r))}</span>
+          </button>
+        {/each}
+      </div>
     {:else if selRow}
       {@const d = delta(selRow)}
+      {#if curG}<button class="link" onclick={() => (showEp = false)}>← {curG.title}</button>{/if}
       <div class="box" style="--c:{view === 'failed' ? 'var(--c-err)' : 'var(--c-done)'}">
         <h3><span>{selRow.title}</span><span class="hint">{when(selRow.ts)}</span></h3>
         <table>
@@ -239,4 +296,7 @@
   .row2 { display: flex; gap: .8em; align-items: center; margin: .5em 0; }
   .dots { display: inline-flex; gap: 4px; } .dots i { width: 11px; height: 11px; border-radius: 50%; background: #2a2a2a; } .dots i.bad { background: var(--c-err); }
   .act { margin-top: .8em; }
+  .sz { display: inline-flex; gap: .5em; align-items: center; white-space: nowrap; }
+  .ep { display: grid; grid-template-columns: 5em 1fr auto; gap: .6em; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid #111; border-radius: 0; padding: .25em .2em; }
+  .link { background: transparent; border: 0; color: var(--accent, var(--c-dl)); padding: 0 0 .5em; }
 </style>

@@ -338,6 +338,11 @@ const FR = {
   'Comprendre': 'Comprendre',
   'Copy a short report for Claude': 'Copier un court rapport pour Claude',
   'One click: the state of Audiograft in a few lines, to paste in the chat instead of explaining.': 'Un clic : l\'état d\'Audiograft en quelques lignes, à coller dans le chat au lieu d\'expliquer.',
+  'episodes': 'épisodes',
+  'episode': 'épisode',
+  'per episode': 'par épisode',
+  'Episodes': 'Épisodes',
+  'Added': 'Ajouté',
   'Download cleanup': 'Ménage des téléchargements', 'Leftovers of Audiograft in SABnzbd and in its download folder': 'Restes d\'Audiograft dans SABnzbd et dans son dossier de téléchargement', 'Audiograft removes by itself, every 5 minutes, what it downloaded and no longer needs (only its own category, never what Radarr/Sonarr download). Here you can see what is left and clean at once.': 'Audiograft supprime tout seul, toutes les 5 minutes, ce qu\'il a téléchargé et dont il n\'a plus besoin (seulement sa propre catégorie, jamais ce que Radarr/Sonarr téléchargent). Ici tu vois ce qui reste et tu peux nettoyer tout de suite.', 'Nothing to clean: all is tidy.': 'Rien à nettoyer : tout est en ordre.', 'leftovers removed': 'restes supprimés', 'Look again': 'Regarder à nouveau', 'Clean now': 'Nettoyer maintenant',
   'Over time': 'Dans le temps', 'Per hour': 'Par heure', 'Per day': 'Par jour', 'Per week': 'Par semaine', 'Week of': 'Semaine du', 'audio': 'audio',
 };
