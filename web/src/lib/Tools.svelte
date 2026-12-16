@@ -68,6 +68,15 @@
     if (!confirm(t('Do this for every matching file?'))) return;
     await run('bulk', '/api/bulk', 'POST', { action, app: appSel });
   }
+  // a short text report to paste into a chat with Claude (saves a lot of exploring, so fewer credits)
+  let report = $state('');
+  async function makeReport() {
+    try {
+      const r = await fetch('/api/report');
+      report = await r.text();
+      try { await navigator.clipboard.writeText(report); } catch { /* the text stays on screen */ }
+    } catch (e) { report = String(e); }
+  }
   const say = (r) => (r == null ? '' : r.message ?? r.error ?? JSON.stringify(r));
   const sign = (n) => (n > 0 ? '+' + n : String(n));
 </script>
@@ -78,6 +87,11 @@
   </button>
 {/snippet}
 
+<div class="card" style="margin-bottom:1em">
+  <button class="primary" onclick={makeReport}>{t('Copy a short report for Claude')}</button>
+  <span class="hint">{t('One click: the state of Audiograft in a few lines, to paste in the chat instead of explaining.')}</span>
+  {#if report}<pre class="rep">{report}</pre>{/if}
+</div>
 <div class="zones">
   <div class="zone" style="--z:var(--c-err)">
     <h2>{t('À corriger')}</h2>
@@ -247,6 +261,7 @@
 </div>
 
 <style>
+  .rep { white-space: pre-wrap; font-size: .8em; color: var(--dim); max-height: 14em; overflow: auto; }
   .zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1em; align-items: start; }
   .zone { border: 1px solid var(--z); border-radius: 14px; padding: .6em .9em; }
   .zone h2 { color: var(--z); margin: .2em 0 .6em; font-size: 1.1em; }

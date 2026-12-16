@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -183,6 +184,33 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/retry-verifications", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"queued": e.RetryVerifications()})
+	})
+	// A short plain-text report to paste into a chat: it replaces long back-and-forth when something must be diagnosed.
+	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
+		var b strings.Builder
+		fmt.Fprintf(&b, "AUDIOGRAFT REPORT %s\n", time.Now().Format("2006-01-02 15:04"))
+		by := map[string]int{}
+		for _, it := range e.DB.ListItems() {
+			by[it.Status]++
+		}
+		fmt.Fprintf(&b, "files by status: %v\nresults: %v\n", by, e.DB.ChangeCounts())
+		causes := map[string]int{}
+		for _, x := range e.VerifyRepairs() {
+			causes[x.Cause]++
+		}
+		fmt.Fprintf(&b, "repairing after failed checks: %v\n", causes)
+		_, fails := e.DB.Changes("failed", "", 25, 0)
+		b.WriteString("last failures (title | kind | note):\n")
+		for _, c := range fails {
+			kind := "?"
+			if fx := engine.Classify("failed", c.Note); fx != nil {
+				kind = fx.Kind
+			}
+			fmt.Fprintf(&b, "- %s | %s | %.160s\n", c.Title, kind, strings.ReplaceAll(c.Note, "\n", " "))
+		}
+		fmt.Fprintf(&b, "time per step: %v\n", e.DB.Timings())
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(b.String()))
 	})
 	// Where the time goes: total and average duration of each step, measured since the beginning.
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {

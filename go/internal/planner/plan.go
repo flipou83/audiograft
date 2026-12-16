@@ -101,6 +101,63 @@ func (a bk) gt(b bk) bool {
 	return false
 }
 
+// AddMissingCores adds a lossy track (a DTS core, else DD+/DD) for every language whose DTS-HD MA / DTS:X track has no
+// core of its own and has no other lossy track: a lossless-only DTS has no fallback inside, unlike what its name says.
+func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
+	final = append([]Pair(nil), final...)
+	used := map[string]bool{}
+	langs := map[string]bool{}
+	haveLossy := map[string]bool{}
+	for _, p := range final {
+		t := p.T
+		if extra(t) {
+			continue
+		}
+		if t.NoCore && (t.Cls == "dtshd_ma" || t.Cls == "dts_x") {
+			langs[t.Lang] = true
+		} else if !media.Lossless[t.Cls] || ((t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore) {
+			haveLossy[t.Lang] = true
+		}
+	}
+	var order []string
+	for l := range langs {
+		order = append(order, l)
+	}
+	sort.Strings(order)
+	for _, lg := range order {
+		if haveLossy[lg] {
+			continue
+		}
+		var bd *Source
+		var bt *media.AudioTrack
+		pref := func(t *media.AudioTrack) int { // DTS core first (same family), then Dolby
+			switch t.Cls {
+			case "dts":
+				return 3
+			case "ddp", "ac3":
+				return 2
+			}
+			return 1
+		}
+		for _, d := range donors {
+			for i := range d.Tracks {
+				t := &d.Tracks[i]
+				if t.Lang != lg || extra(t) || media.Lossless[t.Cls] || (t.NoCore && t.Cls != "ac3") {
+					continue
+				}
+				if bt == nil || pref(t) > pref(bt) || (pref(t) == pref(bt) && bestKey(t).gt(bestKey(bt))) {
+					bd, bt = d, t
+				}
+			}
+		}
+		if bt != nil {
+			final = append(final, Pair{bd, bt})
+			used[bd.ID] = true
+		}
+	}
+	return final, used
+}
+
 // WidestPerLanguage gives each language ONE track per kind, with the most channels. Returns the new list, the ids of
 // the donors used and the tracks removed.
 func WidestPerLanguage(final []Pair, donors []*Source) ([]Pair, map[string]bool, []*media.AudioTrack) {
@@ -713,6 +770,10 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			}
 			final, more, _ := WidestPerLanguage(final, donors)
 			for u := range more {
+				used[u] = true
+			}
+			final, cores := AddMissingCores(final, donors)
+			for u := range cores {
 				used[u] = true
 			}
 			if len(donors) > 0 && len(used) == 0 {

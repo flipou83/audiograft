@@ -157,6 +157,7 @@ type AudioTrack struct {
 	Bitrate   int      `json:"bitrate"`
 	Confirmed bool     `json:"confirmed"` // false = guessed from a release name only
 	Features  []string `json:"features"`
+	NoCore    bool     `json:"no_core,omitempty"` // DTS-HD MA / DTS:X without its DTS core: no lossy fallback inside
 }
 
 // Label is the readable name of the track ("English TrueHD Atmos 7.1").
@@ -178,6 +179,9 @@ func (t AudioTrack) Label() string {
 
 // HasFeature reports whether the track carries a feature.
 func (t AudioTrack) HasFeature(f string) bool {
+	if t.NoCore && (f == "lossy" || f == "lossy_spatial") && (t.Cls == "dtshd_ma" || t.Cls == "dts_x") {
+		return false // its DTS core is missing, so it is no fallback of its own
+	}
 	for _, x := range t.Features {
 		if x == f {
 			return true

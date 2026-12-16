@@ -170,7 +170,11 @@ func Probe(path string, o Options) (*Info, error) {
 			if br == 0 {
 				br = atoi(tags["bps"])
 			}
-			info.Audio = append(info.Audio, AudioTrack{Ordinal: ordinal, Index: s.Index, Codec: s.CodecName, Cls: cls,
+			noCore := false
+			if cls == "dtshd_ma" || cls == "dts_x" {
+				noCore = !dtsHasCore(path, s.Index)
+			}
+			info.Audio = append(info.Audio, AudioTrack{NoCore: noCore, Ordinal: ordinal, Index: s.Index, Codec: s.CodecName, Cls: cls,
 				Channels: s.Channels, Lang: langs.Norm(tags["language"]), Title: tags["title"],
 				Default: s.Disposition["default"] != 0, Bitrate: br, Confirmed: true, Features: FeaturesOf(cls)})
 			ordinal++
@@ -351,4 +355,49 @@ func StreamMD5(path, kind string, ordinal int, timeout time.Duration) (string, e
 		return "", fmt.Errorf("%w: hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
 	}
 	return m[1], nil
+}
+
+// dtsHasCore tells whether a DTS-HD track still carries its DTS core. A packet that starts with the core's sync word
+// (7FFE8001) has it; one that starts with the extension's own sync word (64582025) is lossless only. When the file
+// cannot be read, the answer is "yes": nothing is added on a doubt.
+func dtsHasCore(path string, stream int) bool {
+	out, _, err := run(60*time.Second, "ffprobe", "-v", "error", "-select_streams", strconv.Itoa(stream), "-show_packets",
+		"-read_intervals", "%+#1", "-show_data", "-print_format", "json", path)
+	if err != nil {
+		return true
+	}
+	return coreFromPacketDump(out)
+}
+
+// coreFromPacketDump reads the first bytes of the first packet from ffprobe's JSON (-show_data hex dump).
+func coreFromPacketDump(js string) bool {
+	var j struct {
+		Packets []struct {
+			Data string `json:"data"`
+		} `json:"packets"`
+	}
+	if json.Unmarshal([]byte(js), &j) != nil || len(j.Packets) == 0 {
+		return true
+	}
+	var hex strings.Builder
+	for _, line := range strings.Split(j.Packets[0].Data, "\n") {
+		if i := strings.Index(line, ":"); i >= 0 {
+			line = line[i+1:]
+		}
+		for _, f := range strings.Fields(line) {
+			if len(f) == 4 || len(f) == 2 {
+				hex.WriteString(strings.ToLower(f))
+			} else {
+				break // the text part of the dump
+			}
+		}
+		if hex.Len() >= 8 {
+			break
+		}
+	}
+	h := hex.String()
+	if len(h) < 8 {
+		return true
+	}
+	return h[:8] != "64582025"
 }
