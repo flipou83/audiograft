@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -389,48 +390,91 @@ func (c *Ctx) ProcessItem(key string) (err error) {
 				need = append(need, s)
 			}
 		}
-		running := ""
-		if len(need) > 0 {
-			running = need[0]
+		// Everything the plan needs is downloaded AT THE SAME TIME (up to 'download.parallel', default 4): each version is
+		// inspected the moment it is finished, while the others keep downloading.
+		par := config.Int(cfg, "download.parallel")
+		if par <= 0 {
+			par = 4
 		}
-		c.publishDl(key, plan, cands, real, running)
-		if len(need) > 0 {
-			g := need[0]
-			cd := findCand(cands, g)
-			if cd == nil {
-				return skipf("a version the plan needs is no longer in the list")
+		batch := need
+		if len(batch) > par {
+			batch = batch[:par]
+		}
+		c.publishDl(key, plan, cands, real, strings.Join(batch, "\x00"))
+		if len(batch) > 0 {
+			type dres struct {
+				g   string
+				cd  *Cand
+				rl  *Real
+				err error
+				pnc any
 			}
-			nTry++
-			c.Tell(key, "try", nTry, short(cd.S.Title, 70), roundTo(cd.S.SizeGB, 1), givesText(plan, cands, g))
-			rl, derr := c.downloadSource(key, item, cd, cur, func(pct float64, txt, phase string, eta *int, speed *float64) {
-				c.dlPct(key, g, pct, txt, phase, eta, speed)
-			})
-			if derr == nil {
-				real[g] = rl
-				realOrder = append(realOrder, g)
-				var lb []string
-				for _, t := range rl.MI.Audio {
-					lb = append(lb, t.Label())
+			results := make([]*dres, len(batch))
+			for i, g := range batch {
+				cd := findCand(cands, g)
+				if cd == nil {
+					return skipf("a version the plan needs is no longer in the list")
 				}
-				c.Tell(key, "got", or(strings.Join(lb, ", "), "-"))
-				continue
+				nTry++
+				c.Tell(key, "try", nTry, short(cd.S.Title, 70), roundTo(cd.S.SizeGB, 1), givesText(plan, cands, g))
+				results[i] = &dres{g: g, cd: cd}
 			}
-			sk, isSkip := derr.(*Skip)
-			if !isSkip {
-				return derr
+			var wg sync.WaitGroup
+			for _, r := range results {
+				wg.Add(1)
+				go func(r *dres) {
+					defer wg.Done()
+					defer func() {
+						if p := recover(); p != nil {
+							r.pnc = p // a cancel is passed on to the file's own goroutine below
+						}
+					}()
+					r.rl, r.err = c.downloadSource(key, item, r.cd, cur, func(pct float64, txt, phase string, eta *int, speed *float64) {
+						c.dlPct(key, r.g, pct, txt, phase, eta, speed)
+					})
+				}(r)
 			}
-			if sk.Space {
-				return sk // not this version's fault: the disk is full, try again later
+			wg.Wait()
+			for _, r := range results {
+				if r.pnc != nil {
+					panic(r.pnc)
+				}
 			}
-			c.Warn(key, "Skipping '%s': %v", short(cd.S.Title, 60), sk)
-			c.Tell(key, "fail", short(sk.Msg, 100))
-			c.DB.AddAttempt(key, g, cd.S.Title, "failed", sk.Msg)
-			c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))
-			c.DB.MarkRelease(key, g, "failed")
-			failed[g] = true
-			dlFailures++
-			if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
-				return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", dlFailures)
+			var hard error
+			for _, r := range results {
+				g, cd, rl, derr := r.g, r.cd, r.rl, r.err
+				if derr == nil {
+					real[g] = rl
+					realOrder = append(realOrder, g)
+					var lb []string
+					for _, t := range rl.MI.Audio {
+						lb = append(lb, t.Label())
+					}
+					c.Tell(key, "got", or(strings.Join(lb, ", "), "-"))
+					continue
+				}
+				sk, isSkip := derr.(*Skip)
+				if !isSkip {
+					hard = derr
+					continue
+				}
+				if sk.Space {
+					hard = sk // not this version's fault: the disk is full, try again later
+					continue
+				}
+				c.Warn(key, "Skipping '%s': %v", short(cd.S.Title, 60), sk)
+				c.Tell(key, "fail", short(sk.Msg, 100))
+				c.DB.AddAttempt(key, g, cd.S.Title, "failed", sk.Msg)
+				c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))
+				c.DB.MarkRelease(key, g, "failed")
+				failed[g] = true
+				dlFailures++
+				if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
+					return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", dlFailures)
+				}
+			}
+			if hard != nil {
+				return hard
 			}
 			continue
 		}
@@ -529,7 +573,7 @@ func dlOverview(plan *planner.Combo, cands []*Cand, real map[string]*Real, runni
 		it := &DlItem{GUID: g, Title: short(cd.S.Title, 90), GB: roundTo(cd.S.SizeGB, 1), Proto: cd.Raw.Protocol, Gives: gives, State: "wait"}
 		if real[g] != nil {
 			it.State, it.Pct = "done", 100
-		} else if g == running {
+		} else if strings.Contains("\x00"+running+"\x00", "\x00"+g+"\x00") {
 			it.State = "run"
 		}
 		out = append(out, it)
@@ -643,6 +687,8 @@ func (p *Pace) Speed(sizeGB float64) *float64 {
 	return &v
 }
 
+var probeSem = make(chan struct{}, 2)
+
 func (c *Ctx) remember(key string, cd *Cand, mi *media.Info) {
 	for _, r := range c.DB.ListReleases(key) {
 		if r.Guid == cd.S.ID {
@@ -737,8 +783,15 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}
 		p, handle = path, h
 	}
+	// SABnzbd says "completed" while it may still be moving the file: wait until the file stops growing
+	if e := waitStable(p, func(t string) { c.Step(key, t, 100) }); e != nil {
+		c.DeleteDownloads([]Handle{handle}, e.Error())
+		return nil, skipf("%v", e)
+	}
 	c.Step(key, "Analysing the download", 0)
+	probeSem <- struct{}{} // two inspections at a time at most: they use the processor heavily
 	mi, e := media.Probe(p, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
+	<-probeSem
 	if e != nil {
 		c.DeleteDownloads([]Handle{handle}, "the download could not be read: "+e.Error())
 		return nil, skipf("the download could not be read: %v", e)
@@ -974,4 +1027,29 @@ func explainPlan(plan *planner.Combo, baseID string, baseMI *media.Info, donors 
 
 func applyFull(v releases.View, mi *media.Info) releases.View {
 	return releases.ApplyProbe(v, mi, true)
+}
+
+// waitStable waits (at most 6 minutes) until the file exists and its size has not changed for 9 seconds.
+func waitStable(p string, say func(string)) error {
+	var last int64 = -1
+	same := 0
+	for i := 0; i < 120; i++ {
+		fi, err := os.Stat(p)
+		switch {
+		case err != nil:
+			last, same = -1, 0
+		case fi.Size() > 0 && fi.Size() == last:
+			same++
+		default:
+			last, same = fi.Size(), 0
+		}
+		if same >= 3 {
+			return nil
+		}
+		if i == 2 {
+			say("Waiting for the finished file")
+		}
+		time.Sleep(3 * time.Second)
+	}
+	return fmt.Errorf("no video file found in the finished folder (%s)", filepath.Base(p))
 }

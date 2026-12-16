@@ -1,6 +1,6 @@
 :root {
   --bg: #0e0d0b; --panel: #17150f; --panel2: #1e1b13; --line: #2c281c;
-  --text: #ece6d6; --dim: #9a937f; --gold: #d9b45b; --gold2: #f0d58a;
+  --text: #ece6d6; --dim: #9a937f; --gold: #2dd4bf; --gold2: #7ee8d8;
   --ok: #6fbf73; --bad: #e0675a; --warn: #e0a84a;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px;
 }
@@ -9,7 +9,7 @@ html, body { margin: 0; background: var(--bg); color: var(--text); }
 button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
   padding: .45em .9em; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--gold); }
-button.primary { background: var(--gold); color: #1a1608; border-color: var(--gold); font-weight: 600; }
+button.primary { background: var(--gold); color: #04201c; border-color: var(--gold); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
 input, select { font: inherit; color: var(--text); background: #0c0b08; border: 1px solid var(--line); border-radius: 8px;
   padding: .45em .6em; width: 100%; }

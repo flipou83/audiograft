@@ -372,6 +372,22 @@ type Options struct {
 
 var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
 
+// discName is an untouched disc copy that does not say "remux" in its name.
+var discName = regexp.MustCompile(`(?i)\b(bd[ .-]?remux|complete[ .](u?hd[ .])?blu-?ray|blu-?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu-?ray[ .](hevc|h[ .]?265)|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
+
+var encodedName = regexp.MustCompile(`(?i)\\b(x26[45]|h[ .]?26[45]-|av1|svt|encode)`)
+
+// IsUntouchedDisc is true for a video that is a Remux or a raw disc copy: by its name, or by a bit rate no encode reaches
+// (over 22 Mb/s in 1080p, over 45 Mb/s in 2160p, over 12 Mb/s in 720p).
+func IsUntouchedDisc(title string, v Vid) bool {
+	t := strings.ReplaceAll(title, "_", ".")
+	if remuxName.MatchString(t) || (discName.MatchString(t) && !encodedName.MatchString(t)) {
+		return true
+	}
+	limit := map[string]int{"720p": 12000, "1080p": 22000, "2160p": 45000}[v.Res]
+	return limit > 0 && v.KBPS > limit
+}
+
 type poolEntry struct {
 	v    string
 	arr  *int
@@ -741,7 +757,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				tracks[i] = *pr.T
 			}
 			est := EstSizeGB(V, final, current.Duration)
-			if o.NoRemux && V != current && remuxName.MatchString(strings.ReplaceAll(V.Title, "_", ".")) {
+			if o.NoRemux && V != current && IsUntouchedDisc(V.Title, V.Video) {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = "is an untouched Remux video (you want a compressed one)"
 				}

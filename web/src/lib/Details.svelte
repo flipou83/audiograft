@@ -61,5 +61,5 @@
   .pill.bad { color: var(--bad); border-color: #7a2f28; background: #2a1411; }
   .pill.ok { color: #9be0a0; border-color: #2e5a31; background: #12200f; }
   .pill.add { color: var(--gold2); border-color: var(--gold); background: #241d0c; }
-  .link { all: unset; cursor: pointer; font-size: .78em; color: #a89a6a; text-decoration: underline; margin-top: .5em; display: inline-block; }
+  .link { all: unset; cursor: pointer; font-size: .78em; color: #7fb9b0; text-decoration: underline; margin-top: .5em; display: inline-block; }
 </style>

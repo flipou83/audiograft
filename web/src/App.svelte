@@ -6,6 +6,7 @@
   import Activity from './lib/Activity.svelte';
   import History from './lib/History.svelte';
   import Tools from './lib/Tools.svelte';
+  import Bilan from './lib/Bilan.svelte';
 
   let tab = $state('library');
   let snap = $state(null);
@@ -84,6 +85,7 @@
     {/each}
   </nav>
   <div class="right">
+    <Bilan compact onopen={() => (tab = 'activity')} />
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
     {#if updMsg}<span class="pill gold">{updMsg}</span>
     {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>

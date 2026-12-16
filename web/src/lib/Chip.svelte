@@ -12,12 +12,12 @@
     color: #6b6656; background: #13110c; white-space: nowrap; }
   .have { color: var(--text); border-color: #4a4533; background: #1e1b13; }
   .add { color: var(--gold2); border: 1px dashed var(--gold); }
-  .wait { color: #a89a6a; border: 1px dashed #6b5a2a; }
+  .wait { color: #7fb9b0; border: 1px dashed #2f6b64; }
   .run { color: var(--text); border: 1px solid var(--gold); background: linear-gradient(to right, var(--gold) var(--p), #1e1b13 var(--p));
     animation: pulse 1.4s ease-in-out infinite; }
-  .run.dark { color: #1a1608; }
+  .run.dark { color: #04201c; }
   .ok { color: #9be0a0; border-color: #2e5a31; background: #12200f; }
   .bad { color: var(--bad); border-color: #7a2f28; background: #2a1411; text-decoration: line-through; }
-  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(217, 180, 91, 0); } 50% { box-shadow: 0 0 0 3px rgba(217, 180, 91, .35); } }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0); } 50% { box-shadow: 0 0 0 3px rgba(45, 212, 191, .35); } }
   @media (prefers-reduced-motion: reduce) { .run { animation: none; } }
 </style>

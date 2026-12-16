@@ -498,7 +498,24 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		for _, p := range problems {
 			c.Err(key, "VERIFICATION FAILED: %s", p)
 		}
-		return skipf("verification failed - your original file was NOT touched")
+		// the sources that caused it are not used again for this file, so the next try builds another combination
+		blame := map[string]bool{}
+		for _, p := range problems {
+			if strings.Contains(p, "video data") || strings.HasPrefix(p, "expected") {
+				if plan.Base.ID != "" && plan.Base.ID != "existing" {
+					blame[plan.Base.ID] = true
+				}
+			} else {
+				for _, d := range plan.Donors {
+					blame[d.ID] = true
+				}
+			}
+		}
+		for g := range blame {
+			c.DB.MarkRelease(key, g, "failed")
+			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
+		}
+		return skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
 	return nil

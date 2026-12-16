@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -148,6 +149,131 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 		}
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
+	})
+	// The disk cleanup by hand: what Audiograft left in its own download folders (dry = only list it).
+	mux.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		dry := b["dry"] != false
+		list := e.Sweep(false, true, dry)
+		if list == nil {
+			list = []string{}
+		}
+		writeJSON(w, 200, map[string]any{"dry": dry, "items": list})
+	})
+	// What has been done so far, in totals: files treated, space won or lost, what changed per codec, what was added.
+	mux.HandleFunc("GET /api/summary", func(w http.ResponseWriter, r *http.Request) {
+		counts := e.DB.ChangeCounts()
+		_, rows := e.DB.Changes("applied", "", 100000, 0)
+		var before, after, won, lost int64
+		var sc, scN int
+		vFrom, vTo := map[string]int{}, map[string]int{}
+		moved := map[string]int{}
+		audioAdded := map[string]int{}
+		audioRemoved := 0
+		first := func(s string) string {
+			if f := strings.Fields(s); len(f) > 0 {
+				return strings.ToUpper(f[0])
+			}
+			return "?"
+		}
+		kinds := []string{"Atmos", "TrueHD", "DTS-HD", "DTS:X", "DD+", "DTS", "FLAC", "AAC", "AC3"}
+		// the same totals per hour, day or week (the page asks with ?period= and its own time zone ?tz= in minutes)
+		period := r.URL.Query().Get("period")
+		tzMin, _ := strconv.Atoi(r.URL.Query().Get("tz"))
+		off := int64(-tzMin * 60)
+		step, keepN := int64(86400), 14
+		switch period {
+		case "hour":
+			step, keepN = 3600, 24
+		case "week":
+			step, keepN = 7*86400, 12
+		}
+		type bucket struct {
+			T     int64 `json:"t"`
+			N     int   `json:"n"`
+			Net   int64 `json:"net"`
+			Audio int   `json:"audio"`
+		}
+		bk := map[int64]*bucket{}
+		for _, c := range rows {
+			t := int64(c.TS) + off
+			start := t - t%step
+			if period == "week" {
+				start = t - (t+3*86400)%step
+			}
+			b := bk[start]
+			if b == nil {
+				b = &bucket{T: start - off}
+				bk[start] = b
+			}
+			b.N++
+			b.Audio += len(c.Added)
+			if c.SizeBefore != nil && c.SizeAfter != nil {
+				b.Net += *c.SizeAfter - *c.SizeBefore
+			}
+		}
+		var series []*bucket
+		for _, b := range bk {
+			series = append(series, b)
+		}
+		sort.Slice(series, func(i, j int) bool { return series[i].T > series[j].T })
+		if len(series) > keepN {
+			series = series[:keepN]
+		}
+		for _, c := range rows {
+			if c.SizeBefore != nil && c.SizeAfter != nil {
+				before += *c.SizeBefore
+				after += *c.SizeAfter
+				if d := *c.SizeAfter - *c.SizeBefore; d < 0 {
+					won -= d
+				} else {
+					lost += d
+				}
+			}
+			if c.ScoreBefore != nil && c.ScoreAfter != nil {
+				sc += *c.ScoreAfter - *c.ScoreBefore
+				scN++
+			}
+			if c.VideoBefore != "" && c.VideoAfter != "" {
+				a, b := first(c.VideoBefore), first(c.VideoAfter)
+				vFrom[a]++
+				vTo[b]++
+				if a != b {
+					moved[a+" → "+b]++
+				}
+			}
+			for _, a := range c.Added {
+				u, hit := strings.ToUpper(a), false
+				for _, k := range kinds {
+					if strings.Contains(u, strings.ToUpper(k)) {
+						audioAdded[k]++
+						hit = true
+						break
+					}
+				}
+				if !hit {
+					audioAdded["other"]++
+				}
+			}
+			audioRemoved += len(c.Removed)
+		}
+		lib := map[string]int{}
+		var libSize int64
+		for _, it := range e.DB.ListItems() {
+			libSize += it.Size
+			var cur struct {
+				Video struct {
+					Codec string `json:"codec"`
+				} `json:"video"`
+			}
+			if json.Unmarshal([]byte(it.Current), &cur) == nil && cur.Video.Codec != "" {
+				lib[strings.ToUpper(cur.Video.Codec)]++
+			}
+		}
+		writeJSON(w, 200, map[string]any{"changed": counts["applied"], "nothing": counts["nothing"], "failed": counts["failed"],
+			"size_before": before, "size_after": after, "gained": won, "lost": lost, "score_gain": sc, "score_n": scN,
+			"video_from": vFrom, "video_to": vTo, "moved": moved, "audio_added": audioAdded, "audio_removed": audioRemoved,
+			"library": lib, "library_size": libSize, "series": series, "period": period})
 	})
 	// Everything the Activity page shows in one call: the engine's state, and for each file being worked on what it is
 	// doing, how far it is, how long is left, what it is fetching and what that changes in the final file.

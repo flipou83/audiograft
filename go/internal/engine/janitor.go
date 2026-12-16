@@ -225,6 +225,69 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			c.DB.DlForget(r.Ref)
 		}
 	}
+	// 2b) leftovers in Audiograft's OWN download folder (the folder named like its category) that no job needs any more,
+	// even when the database no longer knows them (an old run, a failed unpack, a duplicate folder). Never anything else.
+	cats := map[string]bool{}
+	for _, k := range []string{"sabnzbd.category", "qbittorrent.category"} {
+		if cat := ownCategory(config.Str(cfg, k)); cat != "" {
+			cats[strings.ToLower(cat)] = true
+		}
+	}
+	dirs := map[string]bool{}
+	if old, ok := config.At(cfg, "after.cleanup_dirs").([]any); ok {
+		for _, d := range old {
+			if str, ok := d.(string); ok && str != "" {
+				dirs[str] = true
+			}
+		}
+	}
+	known := len(dirs)
+	keep := map[string]bool{}
+	for _, r := range c.DB.DlRows() {
+		if r.Root == "" {
+			continue
+		}
+		if d := filepath.Dir(filepath.Clean(r.Root)); cats[strings.ToLower(filepath.Base(d))] {
+			dirs[d] = true
+		}
+		if protected(r.Client, r.ID) {
+			keep[filepath.Clean(r.Root)] = true
+		}
+	}
+	if len(dirs) != known && !dry {
+		var l []any
+		for d := range dirs {
+			l = append(l, d)
+		}
+		_ = c.Cfg.Update(config.Map{"after": config.Map{"cleanup_dirs": l}})
+	}
+	for dir := range dirs {
+		ents, err := os.ReadDir(dir)
+		if err != nil || len(cats) == 0 || !cats[strings.ToLower(filepath.Base(dir))] {
+			continue
+		}
+		for _, e := range ents {
+			p := filepath.Join(dir, e.Name())
+			fi, err := e.Info()
+			if err != nil || keep[p] || now-float64(fi.ModTime().UnixNano())/1e9 < 1800 {
+				continue
+			}
+			if !libOK {
+				lib, libOK = c.libraryPaths(cfg), true
+			}
+			if !safeRoot(p, lib) {
+				continue
+			}
+			if dry {
+				done = append(done, "[would remove] leftover: "+short(e.Name(), 70))
+				continue
+			}
+			if os.RemoveAll(p) == nil {
+				c.DB.AddHistory("", "download_removed", fmt.Sprintf("%s | leftover folder removed by the disk cleanup (janitor) | by janitor", short(e.Name(), 90)))
+				done = append(done, "leftover: "+short(e.Name(), 70))
+			}
+		}
+	}
 	// 3) half-assembled files in the work folder
 	if work := strings.TrimSpace(config.Str(cfg, "after.work_dir")); work != "" && len(busy) == 0 {
 		if ents, err := os.ReadDir(work); err == nil {

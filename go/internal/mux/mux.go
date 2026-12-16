@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/media"
 )
@@ -30,14 +31,36 @@ func trunc(s string, n int) string {
 }
 
 func trackIDs(path, kind string) ([]int, error) {
-	cmd := exec.Command(media.Exe("mkvmerge"), "-J", path)
+	// A file that is still being moved or flushed by the download client can answer nothing at all: wait and ask again.
 	var out, errb strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
-	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 2 {
-		return nil, fmt.Errorf("%w cannot read %s: %s%s", ErrMux, path, trunc(out.String(), 200), trunc(errb.String(), 200))
-	} else if err != nil && !ok {
-		return nil, fmt.Errorf("%w: %v", ErrMux, err)
+	var last error
+	for try := 0; try < 4; try++ {
+		if try > 0 {
+			if _, e := os.Stat(path); e != nil {
+				break // nothing to wait for: the file is not there
+			}
+			time.Sleep(time.Duration(5*try) * time.Second)
+		}
+		out.Reset()
+		errb.Reset()
+		cmd := exec.Command(media.Exe("mkvmerge"), "-J", path)
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 2 {
+			last = fmt.Errorf("%w cannot read %s: %s%s", ErrMux, path, trunc(out.String(), 200), trunc(errb.String(), 200))
+			continue
+		} else if err != nil && !ok {
+			return nil, fmt.Errorf("%w: %v", ErrMux, err)
+		}
+		if strings.TrimSpace(out.String()) == "" {
+			last = fmt.Errorf("%w: mkvmerge gave no answer for %s (%v) %s", ErrMux, path, err, trunc(errb.String(), 200))
+			continue
+		}
+		last = nil
+		break
+	}
+	if last != nil {
+		return nil, last
 	}
 	var j struct {
 		Tracks []struct {

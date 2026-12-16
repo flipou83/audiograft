@@ -34,6 +34,7 @@
     testsearch: () => run('testsearch', '/api/test-search', 'POST'),
     paths: () => run('paths', '/api/check-paths', 'POST'),
     tools: () => run('tools', '/api/tools'),
+    cleanup: () => run('cleanup', '/api/cleanup', 'POST', { dry: true }),
   };
   function toggle(name) {
     open[name] = !open[name];
@@ -114,6 +115,27 @@
           {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
         </div>
       {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('cleanup', 'Download cleanup', t('Leftovers of Audiograft in SABnzbd and in its download folder'))}
+    {#if open.cleanup}
+      <p class="hint">{t('Audiograft removes by itself, every 5 minutes, what it downloaded and no longer needs (only its own category, never what Radarr/Sonarr download). Here you can see what is left and clean at once.')}</p>
+      {#if res.cleanup?.error}<p class="hint bad">{res.cleanup.error}</p>{/if}
+      {#if res.cleanup && !res.cleanup.error}
+        {#if res.cleanup.dry}
+          {#each res.cleanup.items as x}<div class="ln hint">{x}</div>{/each}
+          {#if !res.cleanup.items.length}<p class="hint ok">{t('Nothing to clean: all is tidy.')}</p>{/if}
+        {:else}
+          <p class="hint ok">{res.cleanup.items.length} {t('leftovers removed')}</p>
+          {#each res.cleanup.items as x}<div class="ln hint">{x}</div>{/each}
+        {/if}
+      {/if}
+      <div class="row">
+        <button class="small" onclick={LOADERS.cleanup} disabled={busy.cleanup}>{t('Look again')}</button>
+        <button class="small primary" onclick={() => run('cleanup', '/api/cleanup', 'POST', { dry: false })} disabled={busy.cleanup}>{t('Clean now')}</button>
+      </div>
     {/if}
   </div>
 

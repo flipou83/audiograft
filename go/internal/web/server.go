@@ -17,6 +17,8 @@ import (
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
 	"github.com/flipou83/audiograft/internal/jobs"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/scoring"
 	"github.com/flipou83/audiograft/internal/store"
 )
@@ -260,7 +262,68 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
 		return
 	}
-	writeJSON(w, 200, page)
+	writeJSON(w, 200, s.withJobs(page))
+}
+
+// withJobs adds to every library line what Audiograft aims for ("Target"): the versions being downloaded for it, or what
+// the last search found better, plus the state of the work and how many times it was tried.
+func (s *Server) withJobs(page any) any {
+	if s.Engine == nil {
+		return page
+	}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		return page
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return page
+	}
+	items, _ := m["items"].([]any)
+	for _, x := range items {
+		row, _ := x.(map[string]any)
+		key, _ := row["key"].(string)
+		it := s.Engine.DB.GetItem(key)
+		if row == nil || it == nil {
+			continue
+		}
+		job := map[string]any{"step": it.Step, "progress": it.Progress, "status": it.Status, "attempts": len(s.Engine.DB.Attempts(key))}
+		var target []map[string]any
+		active := it.Status == "queued" || it.Status == "running" || it.Status == "awaiting_approval"
+		if dl := s.Engine.DlPlan(key); active && dl != nil {
+			for _, d := range dl.Items {
+				for _, g := range d.Gives {
+					label := ""
+					if v, ok := g["video"].(planner.Vid); ok {
+						label = strings.ToUpper(strings.TrimSpace(v.Codec + " " + v.Res))
+					} else if a, ok := g["audio"].(map[string]any); ok {
+						cls, _ := a["cls"].(string)
+						if p, ok := media.Pretty[cls]; ok {
+							cls = p
+						}
+						lang, _ := a["lang"].(string)
+						label = strings.TrimSpace(cls + " " + lang)
+					}
+					if label == "" {
+						continue
+					}
+					st := map[string]string{"done": "ok", "run": "run", "wait": "wait"}[d.State]
+					target = append(target, map[string]any{"label": label, "state": st, "progress": d.Pct / 100})
+				}
+			}
+		}
+		if len(target) == 0 && it.Available != "" {
+			var av engine.Available
+			if json.Unmarshal([]byte(it.Available), &av) == nil {
+				for _, g := range av.Gains {
+					target = append(target, map[string]any{"label": strings.TrimPrefix(g.T, "+ "), "state": "add"})
+				}
+			}
+		}
+		job["target"] = target
+		row["job"] = job
+	}
+	return m
 }
 
 func (s *Server) blockAt() int {

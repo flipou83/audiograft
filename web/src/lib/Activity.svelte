@@ -1,6 +1,7 @@
 <script>
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
+  import Bilan from './Bilan.svelte';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest'];
   let act = $state(null);
@@ -75,6 +76,8 @@
   let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
   let nWait = $derived(act?.waiting ?? 0);
 </script>
+
+<Bilan />
 
 {#if act}
   <div class="card">
