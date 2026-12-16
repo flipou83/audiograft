@@ -894,10 +894,30 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		c.DB.AddHistory(key, "prepared", short(e.Msg, 200))
 	case *Skip:
 		status := "no_source"
-		if strings.Contains(e.Msg, "verification failed") {
-			status = "wanted"
+		verify := strings.Contains(e.Msg, "verification failed")
+		fields := F{"note": e.Msg, "step": "", "progress": 0, "checked": Now()}
+		if verify {
+			// A failed verification is dealt with by itself: the sources that caused it are set aside, the downloads are
+			// removed (so the next try starts from fresh files) and the file is built again with another combination.
+			// After VerifyQuick tries it waits (6 h, then longer) and tries again, so nothing needs a click.
+			tries := 1
+			if it := c.DB.GetItem(key); it != nil {
+				tries = it.FailCount + 1
+			}
+			cause := VerifyCause(e.Msg)
+			fields["fail_count"] = tries
+			c.DB.AddHistory(key, "verify_retry", fmt.Sprintf("try %d, cause: %s", tries, cause))
+			if tries < VerifyQuick {
+				status = "wanted"
+				fields["checked"] = 0 // due at once
+				c.Logf(key, "Verification failed (%s): building the file again with another combination (try %d of %d)", cause, tries+1, VerifyQuick)
+			} else {
+				status = "failed"
+				c.Logf(key, "Verification failed %d times (%s): waiting before trying again", tries, cause)
+			}
 		}
-		c.DB.UpdateItem(key, F{"status": status, "note": e.Msg, "step": "", "progress": 0, "checked": Now()})
+		fields["status"] = status
+		c.DB.UpdateItem(key, fields)
 		c.DB.AddHistory(key, "checked_detail", short(e.Msg, 200))
 		c.Warn(key, "%s", e.Msg)
 		c.Tell(key, "stop", short(e.Msg, 120))
@@ -914,6 +934,9 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		}
 		c.PurgeCache(key, nil)
 		c.discardPlan(key)
+		if verify && status == "wanted" && c.Worker != nil {
+			c.Worker.Submit("prepare", key)
+		}
 	default:
 		c.onFailure(key, err)
 	}

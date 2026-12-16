@@ -102,3 +102,44 @@ func TestStageTimesAreKeptPerFile(t *testing.T) {
 		t.Fatal("clear must only touch one file")
 	}
 }
+
+func TestFailedVerificationIsRetriedAtOnceThenWaits(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running"})
+	skip := func(string) error {
+		return &Skip{Msg: "verification failed (video data differs) - your original file was NOT touched"}
+	}
+	for try := 1; try < VerifyQuick; try++ {
+		c.RunGuarded("radarr:1", skip)
+		it := c.DB.GetItem("radarr:1")
+		if it.Status != "wanted" || it.Checked != 0 || it.FailCount != try {
+			t.Fatalf("try %d: status %s checked %v fails %d", try, it.Status, it.Checked, it.FailCount)
+		}
+	}
+	c.RunGuarded("radarr:1", skip)
+	if it := c.DB.GetItem("radarr:1"); it.Status != "failed" || it.FailCount != VerifyQuick {
+		t.Fatalf("after the quick tries: %s %d", it.Status, it.FailCount)
+	}
+}
+
+func TestBilanAndRepairs(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running"})
+	b, a := int64(7e9), int64(5e9)
+	c.DB.AddChange("radarr:1", "applied", Change{SizeBefore: &b, SizeAfter: &a, VideoBefore: "H264 1080p", VideoAfter: "AV1 1080p", Added: []string{"DD+ fr"}})
+	bl := c.DB.Bilan(0)
+	if bl.Files != 1 || bl.Gained != 2e9 || bl.VideoTo["AV1"] != 1 || bl.AudioKinds["DD+"] != 1 || bl.Languages["fr"] != 1 {
+		t.Fatalf("%+v", bl)
+	}
+	if c.DB.Bilan(Now()+100).Files != 0 {
+		t.Fatal("period")
+	}
+	c.RunGuarded("radarr:1", func(string) error { return &Skip{Msg: "verification failed (video data differs) - x"} })
+	r := c.VerifyRepairs()
+	if len(r) != 1 || r[0].Cause != "video" || r[0].Tries != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if c.RetryVerifications() != 1 || c.DB.GetItem("radarr:1").FailCount != 0 {
+		t.Fatal("retry")
+	}
+}

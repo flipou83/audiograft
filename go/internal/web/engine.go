@@ -151,6 +151,39 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
 	})
+	// The Historique page: totals over a period (hour, day, week, month, all), the files being repaired, and the retry button.
+	mux.HandleFunc("GET /api/history-bilan", func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now()
+		tzMin, _ := strconv.Atoi(r.URL.Query().Get("tz"))
+		period := r.URL.Query().Get("period")
+		since := 0.0
+		switch period {
+		case "hour":
+			since = float64(now.Add(-time.Hour).Unix())
+		case "day":
+			t := now.UTC().Add(time.Duration(-tzMin) * time.Minute)
+			start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+			since = float64(start.Add(time.Duration(tzMin) * time.Minute).Unix())
+		case "week":
+			since = float64(now.AddDate(0, 0, -7).Unix())
+		case "month":
+			since = float64(now.AddDate(0, 0, -30).Unix())
+		default:
+			period = "all"
+		}
+		rep := e.VerifyRepairs()
+		if rep == nil {
+			rep = []engine.RepairRow{}
+		}
+		causes := map[string]int{}
+		for _, x := range rep {
+			causes[x.Cause]++
+		}
+		writeJSON(w, 200, map[string]any{"period": period, "bilan": e.DB.Bilan(since), "repair": rep, "causes": causes})
+	})
+	mux.HandleFunc("POST /api/retry-verifications", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"queued": e.RetryVerifications()})
+	})
 	// Where the time goes: total and average duration of each step, measured since the beginning.
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, e.DB.Timings())

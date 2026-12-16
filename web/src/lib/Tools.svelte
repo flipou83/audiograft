@@ -12,7 +12,7 @@
 
   const KINDS = {
     path: 'A file cannot be found', space: 'Not enough disk space', changed: 'The file changed during the work', score: 'The Radarr/Sonarr score would drop',
-    network: 'A service does not answer', clients: 'The downloader had a problem', unsupported: 'Format not handled', nothing: 'Nothing better found', error: 'Another error',
+    verify: 'The new file did not pass the checks (retried by itself)', network: 'A service does not answer', clients: 'The downloader had a problem', unsupported: 'Format not handled', nothing: 'Nothing better found', error: 'Another error',
   };
   const ACTIONS = {
     rescan: 'Look for the file again', remove: 'Forget this file', free_space: 'Free some space and retry', retry: 'Try another version', ignore: 'Leave as it is',
