@@ -888,6 +888,9 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		c.Tell(key, "nothing")
 		c.recordChange(key, "nothing", e.Msg)
 		c.discardPlan(key)
+	case *Prepared:
+		c.DB.UpdateItem(key, F{"status": "ready", "note": short(e.Msg, 200), "step": "Prepared: waiting for a download slot", "progress": 0})
+		c.DB.AddHistory(key, "prepared", short(e.Msg, 200))
 	case *Skip:
 		status := "no_source"
 		if strings.Contains(e.Msg, "verification failed") {

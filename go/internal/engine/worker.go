@@ -41,10 +41,14 @@ type Worker struct {
 
 	mu       sync.Mutex
 	q, q2    chan tag
+	qP       chan tag // preparation (search + plan) has its own line; the assembly has none (one thread per file)
 	queued   map[tag]bool
 	running  map[tag]bool
 	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
-	heavy    sync.Mutex
+	heavy    sync.RWMutex
+	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
+	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
+	warned   map[string]bool
 	pinned   []string
 	paused   bool
 	lastScan time.Time
@@ -74,7 +78,7 @@ type Feeder struct {
 
 // NewWorker builds the worker and starts its threads.
 func NewWorker(c *Ctx, h Hooks) *Worker {
-	w := &Worker{c: c, Hooks: h, q: make(chan tag, 100000), q2: make(chan tag, 100000), queued: map[tag]bool{}, running: map[tag]bool{},
+	w := &Worker{c: c, Hooks: h, q: make(chan tag, 100000), q2: make(chan tag, 100000), qP: make(chan tag, 100000), queued: map[tag]bool{}, running: map[tag]bool{},
 		startupSwept: make(chan struct{}), stop: make(chan struct{}), tick: 4 * time.Second}
 	w.resumeJobs = c.DB.JobsOpen()
 	w.resumed = len(w.resumeJobs) == 0
@@ -86,10 +90,13 @@ func NewWorker(c *Ctx, h Hooks) *Worker {
 
 // Start launches the threads.
 func (w *Worker) Start() {
-	for n := 0; n < 8; n++ {
-		go w.loop(n)
+	for n := 0; n < 24; n++ { // threads beyond the allowed number sleep; files being unpacked free their place
+		go w.loop(n, w.q, w.downloadLimit)
 	}
-	go w.loop(-1)
+	for n := 0; n < 6; n++ {
+		go w.loop(n, w.qP, w.prepareWorkers)
+	}
+	go w.loop(-1, w.q2, nil)
 	go w.scheduler()
 }
 
@@ -128,6 +135,9 @@ func (w *Worker) Submit(kind, key string) bool {
 	}
 	w.queued[t] = true
 	w.mu.Unlock()
+	if kind == "prepare" && key != "" {
+		w.c.DB.UpdateItem(key, F{"status": "queued", "step": "Waiting to be prepared", "progress": 0})
+	}
 	if key != "" && (kind == "process" || kind == "finalize") {
 		w.c.DB.JobAdd(kind, key)
 		step := "Starting…"
@@ -136,9 +146,14 @@ func (w *Worker) Submit(kind, key string) bool {
 		}
 		w.c.DB.UpdateItem(key, F{"status": "queued", "step": step, "progress": 0})
 	}
-	if kind == "process" {
+	switch kind {
+	case "process":
 		w.q <- t
-	} else {
+	case "prepare":
+		w.qP <- t
+	case "finalize":
+		go w.run(t) // no line: every file to assemble gets its own worker at once
+	default:
 		w.q2 <- t
 	}
 	return true
@@ -153,6 +168,17 @@ func (w *Worker) Status() map[string]any {
 	}
 	sort.Slice(run, func(i, j int) bool { return run[i][0]+run[i][1] < run[j][0]+run[j][1] })
 	queued := len(w.queued)
+	lanes := map[string]map[string]int{"prepare": {}, "process": {}, "finalize": {}}
+	for t := range w.running {
+		if l := lanes[t.Kind]; l != nil {
+			l["running"]++
+		}
+	}
+	for t := range w.queued {
+		if l := lanes[t.Kind]; l != nil {
+			l["queued"]++
+		}
+	}
 	slots := map[string]int{}
 	for k, n := range w.slots {
 		slots[k] = n
@@ -164,12 +190,72 @@ func (w *Worker) Status() map[string]any {
 		cur = run[0]
 	}
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": w.CycleTotal,
-		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned, "slots": slots}
+		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned, "slots": slots,
+		"lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
+		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead()}
 }
 
 func (w *Worker) concurrency() int {
 	n := config.Int(w.c.Config(), "concurrency")
 	return max(1, min(8, n))
+}
+
+// SetPost says that a file's download is now being repaired/unpacked by the downloader (or is not any more):
+// such a file only waits for the downloader, so another download takes its place at once.
+func (w *Worker) SetPost(key string, on bool) {
+	w.mu.Lock()
+	if on {
+		if w.post == nil {
+			w.post = map[string]bool{}
+		}
+		w.post[key] = true
+	} else {
+		delete(w.post, key)
+	}
+	w.mu.Unlock()
+}
+
+// postCount is how many running downloads are only being repaired/unpacked.
+func (w *Worker) postCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for t := range w.running {
+		if t.Kind == "process" && w.post[t.Key] {
+			n++
+		}
+	}
+	return n
+}
+
+// downloadLimit is the number of downloads that run at once: the allowed workers, plus one for each file
+// that is only being repaired/unpacked, so that new files are always being downloaded.
+func (w *Worker) downloadLimit() int {
+	return min(24, w.concurrency()+w.postCount())
+}
+
+// prepareWorkers is how many files are searched and planned at the same time (default 4).
+func (w *Worker) prepareWorkers() int {
+	n := config.Int(w.c.Config(), "prepare_workers")
+	if n == 0 {
+		n = 4
+	}
+	return max(1, min(6, n))
+}
+
+// finalizeLimit is how many new files may be assembled at the same time: 0 (the default) = as many as there are files
+// to assemble, there is no waiting line: freeing the downloaded copies is the priority.
+func (w *Worker) finalizeLimit() int {
+	return max(0, config.Int(w.c.Config(), "finalize_workers"))
+}
+
+// readyAhead is how many prepared files wait for a download slot at most (default 24): old searches go stale.
+func (w *Worker) readyAhead() int {
+	n := config.Int(w.c.Config(), "search.ready_ahead")
+	if n == 0 {
+		n = 24
+	}
+	return max(1, n)
 }
 
 func (w *Worker) sleep(d time.Duration) {
@@ -179,14 +265,12 @@ func (w *Worker) sleep(d time.Duration) {
 	}
 }
 
-func (w *Worker) loop(n int) {
-	main := n < 0
-	q := w.q
-	if main {
-		q = w.q2
-	}
+// loop is one thread of a line: thread n only works while n is below the number of workers the line is allowed
+// (limit == nil: the main line, always on).
+func (w *Worker) loop(n int, q chan tag, limit func() int) {
+	main := limit == nil
 	for {
-		for !main && (n >= w.concurrency() || w.Paused()) {
+		for !main && (n >= limit() || w.Paused()) {
 			select {
 			case <-w.stop:
 				return
@@ -199,10 +283,10 @@ func (w *Worker) loop(n int) {
 			return
 		case t = <-q:
 		}
-		for !main && (w.Paused() || n >= w.concurrency()) {
+		for !main && (w.Paused() || n >= limit()) {
 			time.Sleep(time.Second)
 		}
-		for t.Kind == "process" && w.scanPending() { // inventory first: read both libraries completely
+		for (t.Kind == "process" || t.Kind == "prepare") && w.scanPending() { // inventory first: read both libraries completely
 			time.Sleep(2 * time.Second)
 		}
 		w.run(t)
@@ -212,26 +296,52 @@ func (w *Worker) loop(n int) {
 func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
-	if t.Kind != "process" {
+	switch t.Kind {
+	case "process", "prepare":
+	case "finalize": // several files may be assembled together, but never while the inventory runs
+		if n := w.finalizeLimit(); n > 0 {
+			for {
+				w.mu.Lock()
+				run := 0
+				for x := range w.running {
+					if x.Kind == "finalize" {
+						run++
+					}
+				}
+				w.mu.Unlock()
+				if run < n {
+					break
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+		w.heavy.RLock()
+		defer w.heavy.RUnlock()
+	default:
 		w.heavy.Lock()
 		defer w.heavy.Unlock()
 	}
+	lane := t.Kind == "process" || t.Kind == "prepare" || t.Kind == "finalize"
+	skey := t.Kind + "|" + t.Key
+	t0 := time.Now()
 	w.mu.Lock()
 	delete(w.queued, t)
 	w.running[t] = true
-	if t.Kind == "process" {
+	if lane {
 		if w.slots == nil {
 			w.slots = map[string]int{}
 		}
 		used := map[int]bool{}
-		for _, n := range w.slots {
-			used[n] = true
+		for k, n := range w.slots {
+			if strings.HasPrefix(k, t.Kind+"|") {
+				used[n] = true
+			}
 		}
 		n := 1
 		for used[n] {
 			n++
 		}
-		w.slots[t.Key] = n
+		w.slots[skey] = n
 	}
 	w.mu.Unlock()
 	if journal {
@@ -243,10 +353,13 @@ func (w *Worker) run(t tag) {
 		}
 		w.mu.Lock()
 		delete(w.running, t)
-		if t.Kind == "process" {
-			delete(w.slots, t.Key)
+		if lane {
+			delete(w.slots, skey)
 		}
 		w.mu.Unlock()
+		if lane {
+			c.DB.AddTiming("job:"+t.Kind, time.Since(t0).Seconds())
+		}
 		if journal {
 			c.DB.JobDone(t.Kind, t.Key)
 		}
@@ -273,6 +386,8 @@ func (w *Worker) run(t tag) {
 		w.afterScan()
 	case "process":
 		c.RunGuarded(t.Key, c.ProcessItem)
+	case "prepare":
+		c.RunGuarded(t.Key, c.PrepareItem)
 	case "finalize":
 		c.RunGuarded(t.Key, c.Finalize)
 	case "house":
@@ -436,9 +551,9 @@ func (w *Worker) autoRetry(cfg config.Map) {
 		w.c.DB.UpdateItem(it.Key, F{"fail_count": tries})
 		w.c.DB.AddHistory(it.Key, "auto_retry", fmt.Sprintf("try %d of %d, by itself", tries, MaxAuto))
 		w.c.Logf(it.Key, "Trying again by itself (try %d of %d): %s", tries, MaxAuto, short(it.Note, 120))
-		w.Submit("process", it.Key)
+		w.Submit("prepare", it.Key)
 		started++
-		if started >= w.concurrency() { // never flood the queue
+		if started >= w.prepareWorkers() { // never flood the queue
 			break
 		}
 	}
@@ -484,6 +599,16 @@ func orderKey(mode string, it Item) [2]float64 {
 		return [2]float64{float64(len(s)), 0}
 	case "biggest":
 		return [2]float64{-float64(it.Size), 0}
+	case "smallest":
+		return [2]float64{float64(it.Size), 0}
+	case "bitrate_high", "bitrate_low":
+		if cur.Video == nil {
+			return [2]float64{0, 0}
+		}
+		if mode == "bitrate_high" {
+			return [2]float64{-float64(cur.Video.Kbps), 0}
+		}
+		return [2]float64{float64(cur.Video.Kbps), 0}
 	}
 	return [2]float64{0, 0}
 }
@@ -495,17 +620,31 @@ func (w *Worker) DueItems() []Item {
 	if days == 0 {
 		days = 30
 	}
-	todo := w.c.DB.DueItems(Now() - days*86400)
+	return w.order(w.c.DB.DueItems(Now()-days*86400), true)
+}
+
+// order sorts files in the chosen order (search_order), movies or series first if wished (search_priority); "search this
+// one first" always wins; cluster keeps the episodes of one season together.
+func (w *Worker) order(todo []Item, cluster bool) []Item {
+	cfg := w.c.Config()
 	mode := or(config.Str(cfg, "search_order"), "oldest")
 	sort.SliceStable(todo, func(i, j int) bool {
+		if mode == "alphabetical" {
+			return strings.ToLower(todo[i].Title) < strings.ToLower(todo[j].Title)
+		}
 		a, b := orderKey(mode, todo[i]), orderKey(mode, todo[j])
 		if a != b {
 			return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])
 		}
 		return todo[i].Checked < todo[j].Checked
 	})
-	todo = clusterSeasons(todo)
-	if pin := w.Pinned(); len(pin) > 0 { // "search this one first" always wins over the chosen order
+	if first := map[string]string{"movies": "radarr", "series": "sonarr"}[config.Str(cfg, "search_priority")]; first != "" {
+		sort.SliceStable(todo, func(i, j int) bool { return (todo[i].App == first) && (todo[j].App != first) })
+	}
+	if cluster {
+		todo = clusterSeasons(todo)
+	}
+	if pin := w.Pinned(); len(pin) > 0 {
 		rank := map[string]int{}
 		for n, k := range pin {
 			rank[k] = n
@@ -591,25 +730,40 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 	case w.scanPending():
 		return Feeder{Why: "scan", Text: "The inventory is running: searches start right after it"}
 	}
+	// how busy each line is
+	lane := func(kind string) (n int) {
+		for t := range w.running {
+			if t.Kind == kind {
+				n++
+			}
+		}
+		for t := range w.queued {
+			if t.Kind == kind {
+				n++
+			}
+		}
+		return
+	}
 	w.mu.Lock()
-	pending := 0
+	nPrep, nDown, nFin := lane("prepare"), lane("process"), lane("finalize")
+	var prepLine []string
 	for t := range w.running {
-		if t.Kind == "process" || t.Kind == "finalize" || t.Kind == "scan" {
-			pending++
+		if t.Kind == "prepare" {
+			prepLine = append(prepLine, t.Key)
 		}
 	}
 	for t := range w.queued {
-		if t.Kind == "process" || t.Kind == "finalize" || t.Kind == "scan" {
-			pending++
+		if t.Kind == "prepare" {
+			prepLine = append(prepLine, t.Key)
 		}
 	}
 	w.mu.Unlock()
-	free := w.concurrency() - pending
 	due := w.DueItems()
+	ready := w.order(w.c.DB.ReadyItems(), false)
 	if pin := w.Pinned(); len(pin) > 0 {
 		var keep []string
 		for _, k := range pin {
-			for _, i := range due {
+			for _, i := range append(append([]Item{}, due...), ready...) {
 				if i.Key == k {
 					keep = append(keep, k)
 					break
@@ -620,41 +774,44 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 			w.SetPinned(keep)
 		}
 	}
-	if free <= 0 {
-		return Feeder{Why: "busy", Text: "Searching", Due: len(due)}
+	started := 0
+	// DOWNLOAD line: only files whose preparation is finished; their downloads start at once (no new search).
+	freeD := w.downloadLimit() - nDown
+	for _, i := range ready {
+		if freeD <= 0 {
+			break
+		}
+		if w.CycleTotal < 1 {
+			w.CycleTotal = 1
+		}
+		w.c.Logf("", "Download line: next file is %s", i.Title)
+		if w.Submit("process", i.Key) {
+			freeD--
+			started++
+		}
 	}
-	if len(due) == 0 {
+	// PREPARATION line: searches ahead of time, as long as fewer than 'ready ahead' prepared files wait.
+	// Two episodes of one season share one search: one at a time per season, the others are other series or movies.
+	type sk struct{ series, season int }
+	busySeason := map[sk]bool{}
+	for _, k := range prepLine {
+		if it := w.c.DB.GetItem(k); it != nil && it.App == "sonarr" && it.Season != nil {
+			busySeason[sk{it.SeriesID, *it.Season}] = true
+		}
+	}
+	freeP := 2*w.prepareWorkers() - nPrep
+	if len(ready)+nPrep >= w.readyAhead() {
+		freeP = 0
+	}
+	if len(due) == 0 && len(ready) == 0 && nPrep+nDown+nFin == 0 {
 		days := config.Int(cfg, "recheck_days")
 		if days == 0 {
 			days = 30
 		}
 		return Feeder{Why: "done", Text: fmt.Sprintf("Nothing left to check: every file was checked in the last %d days", days)}
 	}
-	// Two episodes of one season search one after the other (they share the season's search), so a second worker on the
-	// same season would only wait: the free workers take files of other series or movies instead.
-	type sk struct{ series, season int }
-	busySeason := map[sk]bool{}
-	w.mu.Lock()
-	var inLine []string
-	for t := range w.running {
-		if t.Kind == "process" {
-			inLine = append(inLine, t.Key)
-		}
-	}
-	for t := range w.queued {
-		if t.Kind == "process" {
-			inLine = append(inLine, t.Key)
-		}
-	}
-	w.mu.Unlock()
-	for _, k := range inLine {
-		if it := w.c.DB.GetItem(k); it != nil && it.App == "sonarr" && it.Season != nil {
-			busySeason[sk{it.SeriesID, *it.Season}] = true
-		}
-	}
-	started := 0
 	for _, i := range due {
-		if started >= free {
+		if freeP <= 0 {
 			break
 		}
 		if i.App == "sonarr" && i.Season != nil {
@@ -667,12 +824,16 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		if w.CycleTotal < 1 {
 			w.CycleTotal = 1
 		}
-		w.c.Logf("", "Automatic search: next file is %s", i.Title)
-		if w.Submit("process", i.Key) {
+		if w.Submit("prepare", i.Key) {
+			freeP--
 			started++
 		}
 	}
-	return Feeder{Why: "started", Text: "Searching", Due: len(due)}
+	why := "busy"
+	if started > 0 {
+		why = "started"
+	}
+	return Feeder{Why: why, Text: "Searching", Due: len(due)}
 }
 
 func (w *Worker) scheduler() {
@@ -722,6 +883,7 @@ func (w *Worker) schedule() {
 		w.resume()
 	}
 	w.autoRetry(cfg)
+	w.watchdog()
 	w.Feeder = w.feed(cfg)
 	if now.Sub(w.lastJanitor) > 300*time.Second && !w.janitorBusy {
 		w.lastJanitor = now
@@ -958,4 +1120,69 @@ func (c *Ctx) RunPreflight() bool {
 		c.Err("", "Start-up checks: FAILED - %s", strings.Join(bad, "; "))
 	}
 	return ok
+}
+
+// stuckAfter is how long a file may stay in one step without any sign of life before it is reported (minutes).
+func (w *Worker) stuckAfter(kind string) time.Duration {
+	m := config.Float(w.c.Config(), "watchdog_minutes")
+	if m <= 0 {
+		m = 30
+	}
+	if kind == "prepare" {
+		m = min(m, 10)
+	}
+	return time.Duration(m * float64(time.Minute))
+}
+
+// StuckFor is how long a running file has shown no sign of life, when that is longer than the limit (0 = fine).
+func (w *Worker) StuckFor(kind, key string) time.Duration {
+	_, moved, ok := w.c.StepClock(key)
+	if !ok {
+		return 0
+	}
+	if d := time.Since(moved); d > w.stuckAfter(kind) {
+		return d
+	}
+	return 0
+}
+
+// watchdog looks at every running file: one that has shown nothing for too long is reported once, with a first
+// diagnosis (is a media tool still working on it, or is everything silent?).
+func (w *Worker) watchdog() {
+	w.mu.Lock()
+	var tags []tag
+	for t := range w.running {
+		if t.Kind == "prepare" || t.Kind == "process" || t.Kind == "finalize" {
+			tags = append(tags, t)
+		}
+	}
+	if w.warned == nil {
+		w.warned = map[string]bool{}
+	}
+	w.mu.Unlock()
+	for _, t := range tags {
+		d := w.StuckFor(t.Kind, t.Key)
+		w.mu.Lock()
+		was := w.warned[t.Kind+"|"+t.Key]
+		if d == 0 {
+			delete(w.warned, t.Kind+"|"+t.Key)
+		} else {
+			w.warned[t.Kind+"|"+t.Key] = true
+		}
+		w.mu.Unlock()
+		if d == 0 || was {
+			continue
+		}
+		it := w.c.DB.GetItem(t.Key)
+		step := ""
+		if it != nil {
+			step = it.Step
+		}
+		diag := "no media tool is running: it looks jammed (the button Cancel starts it again from zero)"
+		if out, err := exec.Command("pgrep", "-l", "-f", "mkvmerge|ffmpeg|ffprobe|mediainfo").Output(); err == nil && len(out) > 0 {
+			diag = "a media tool is still working (a slow disk or a very large file?)"
+		}
+		w.c.Warn(t.Key, "No progress for %d min in the %s step '%s': %s", int(d.Minutes()), t.Kind, short(step, 60), diag)
+		w.c.DB.AddHistory(t.Key, "stuck", fmt.Sprintf("%d min without progress at '%s': %s", int(d.Minutes()), short(step, 60), diag))
+	}
 }

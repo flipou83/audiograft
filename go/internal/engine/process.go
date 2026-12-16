@@ -164,14 +164,50 @@ func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, ca
 //     approval or build it at once (automatic mode).
 //
 // Any exit (done, nothing better, error) removes what was downloaded.
-func (c *Ctx) ProcessItem(key string) (err error) {
+func (c *Ctx) ProcessItem(key string) error { return c.processItem(key, false) }
+
+// PrepareItem is the first part of ProcessItem on its own: read the release names, work out whether something better
+// exists, and write it all down. Nothing is downloaded. A file with an upgrade becomes 'ready' and waits for a download
+// slot; the others are finished here ("nothing better").
+func (c *Ctx) PrepareItem(key string) error { return c.processItem(key, true) }
+
+// loadStoredReleases puts the releases written down by an earlier search back in the short-term memory.
+func (c *Ctx) loadStoredReleases(key string) bool {
+	var rels []Rel
+	for _, r := range c.DB.ListReleases(key) {
+		var x Rel
+		if json.Unmarshal([]byte(r.Raw), &x) == nil && x.GUID != "" {
+			rels = append(rels, x)
+		}
+	}
+	if len(rels) == 0 {
+		return false
+	}
+	c.RelCache.Set(key, rels)
+	return true
+}
+
+func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	cfg := c.Config()
 	it := c.DB.GetItem(key)
 	if it == nil {
 		return nil
 	}
 	item := *it
-	c.RelCache.Delete(key)
+	if prepareOnly && config.At(cfg, "search.precheck_names") == false {
+		c.DB.UpdateItem(key, F{"last_names": 0})
+		return &Prepared{Msg: "ready"} // no name check wanted: the download step does the whole search
+	}
+	// a search made a little while ago (by the preparation) is reused: the download starts right away
+	hours := config.Float(cfg, "search.reuse_hours")
+	if hours == 0 {
+		hours = 48
+	}
+	if prepareOnly || item.Available == "" || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
+		c.RelCache.Delete(key)
+	} else {
+		c.Logf(key, "Using the search prepared earlier (%d min ago): no new search", int((Now()-item.LastNames)/60))
+	}
 	c.ResetStages(key)
 	c.Tell(key, "start")
 	P := c.EffectivePrefs(item)
@@ -258,6 +294,9 @@ func (c *Ctx) ProcessItem(key string) (err error) {
 			c.DB.AddHistory(key, "upgrade_possible", fmt.Sprintf("%s (from names; %d versions seen)", av.Text, nRel))
 			c.Log(key, "By the names, an upgrade looks possible ("+av.Text+"): looking at the versions in detail")
 			c.Tell(key, "goal", av.Text)
+			if prepareOnly {
+				return &Prepared{Msg: av.Text}
+			}
 			if pm := config.Str(cfg, "search.probe_mode"); pm != "none" && pm != "" {
 				cands, err = c.CandidatesFor(key, item, cur, orig, failed, realSet(), P, false)
 				if err != nil {
@@ -510,6 +549,11 @@ func (c *Ctx) ProcessItem(key string) (err error) {
 			c.PurgeCache(key, keep)
 		}
 		if config.Str(cfg, "mode") == "auto" {
+			if c.Worker != nil { // the assembly has its own line of workers: this download slot is free for the next file
+				c.Log(key, "Automatic mode: everything is downloaded, the assembly starts in its own line")
+				c.Worker.Submit("finalize", key)
+				return nil
+			}
 			c.Log(key, "Automatic mode: applying now")
 			return c.Finalize(key)
 		}
@@ -717,8 +761,27 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}
 	}
 	pace := &Pace{}
+	// where the time goes: each phase of the download (queued, download, unpacking) is timed
+	var tPhase string
+	var tStart time.Time
+	tick := func(ph string) {
+		if ph != tPhase {
+			if tPhase != "" {
+				c.DB.AddTiming("dl:"+tPhase, time.Since(tStart).Seconds())
+			}
+			tPhase, tStart = ph, time.Now()
+		}
+	}
+	defer tick("")
+	if c.Worker != nil {
+		defer c.Worker.SetPost(key, false)
+	}
 	progress := func(pct float64, txt string) {
 		phase := PhaseOf(txt)
+		tick(phase)
+		if c.Worker != nil {
+			c.Worker.SetPost(key, phase == "post")
+		}
 		var eta *int
 		var speed *float64
 		if phase == "download" {
@@ -788,10 +851,16 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		c.DeleteDownloads([]Handle{handle}, e.Error())
 		return nil, skipf("%v", e)
 	}
+	tick("")
+	if c.Worker != nil {
+		c.Worker.SetPost(key, false)
+	}
 	c.Step(key, "Analysing the download", 0)
 	probeSem <- struct{}{} // two inspections at a time at most: they use the processor heavily
+	tProbe := time.Now()
 	mi, e := media.Probe(p, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
 	<-probeSem
+	c.DB.AddTiming("dl:analyse", time.Since(tProbe).Seconds())
 	if e != nil {
 		c.DeleteDownloads([]Handle{handle}, "the download could not be read: "+e.Error())
 		return nil, skipf("the download could not be read: %v", e)

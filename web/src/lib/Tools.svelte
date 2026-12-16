@@ -7,6 +7,8 @@
   let res = $state({});
   let busy = $state({});
   let appSel = $state('');
+  const PHASES = { 'job:prepare': 'Preparation', 'job:process': 'Download job', 'job:finalize': 'Assembly', 'dl:queued': 'Waiting in the downloader queue', 'dl:download': 'Downloading', 'dl:post': 'Unpacking by the downloader', 'dl:analyse': 'Analysing the download' };
+  const fmt = (s) => (s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
 
   const KINDS = {
     path: 'A file cannot be found', space: 'Not enough disk space', changed: 'The file changed during the work', score: 'The Radarr/Sonarr score would drop',
@@ -28,6 +30,7 @@
   }
   const LOADERS = {
     tofix: () => run('tofix', '/api/tofix'),
+    timings: () => run('timings', '/api/timings'),
     advice: () => loadAdvice(false),
     selfcheck: () => run('selfcheck', '/api/selfcheck', 'POST'),
     penalties: () => run('penalties', '/api/penalties'),
@@ -115,6 +118,18 @@
           {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
         </div>
       {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('timings', 'Where the time goes', t('Average time of every step, to spot what slows things down'))}
+    {#if open.timings}
+      {#if res.timings?.error}<p class="hint bad">{res.timings.error}</p>{/if}
+      {#each (Array.isArray(res.timings) ? res.timings : []) as x}
+        <div class="ln hint"><b>{t(PHASES[x.phase] ?? x.phase)}</b> · {x.n}× · {t('average')} {fmt(x.total / Math.max(1, x.n))} · {t('longest')} {fmt(x.max)}</div>
+      {/each}
+      {#if Array.isArray(res.timings) && !res.timings.length}<p class="hint">{t('Nothing measured yet.')}</p>{/if}
+      <div class="row"><button onclick={() => run('timings', '/api/timings')}>{t('Look again')}</button></div>
     {/if}
   </div>
 

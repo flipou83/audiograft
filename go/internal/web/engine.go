@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
@@ -150,6 +151,10 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"total": total, "rows": rows, "counts": e.DB.ChangeCounts()})
 	})
+	// Where the time goes: total and average duration of each step, measured since the beginning.
+	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, e.DB.Timings())
+	})
 	// The disk cleanup by hand: what Audiograft left in its own download folders (dry = only list it).
 	mux.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
@@ -290,10 +295,25 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			Job      *engine.JobView `json:"job,omitempty"`
 			Plan     map[string]any  `json:"plan,omitempty"`
 			Slot     int             `json:"slot"`
+			Stage    string          `json:"stage"` // prepare | process | finalize
+			Since    float64         `json:"since"` // seconds in the current step
+			Stuck    int             `json:"stuck"` // minutes without any sign of life (only when over the limit)
 		}
-		slots, _ := e.Worker.Status()["slots"].(map[string]int)
+		st0 := e.Worker.Status()
+		slots, _ := st0["slots"].(map[string]int)
+		stageOf := map[string]string{}
+		runs, _ := st0["running"].([][2]string)
+		for _, r := range runs {
+			if r[0] == "prepare" || r[0] == "process" || r[0] == "finalize" {
+				stageOf[r[1]] = r[0]
+			}
+		}
 		mk := func(it engine.Item, full bool) row {
-			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Slot: slots[it.Key]}
+			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Stage: stageOf[it.Key], Slot: slots[stageOf[it.Key]+"|"+it.Key]}
+			if since, _, ok := e.StepClock(it.Key); ok {
+				x.Since = time.Since(since).Seconds()
+			}
+			x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
 			if !full {
 				return x
 			}
@@ -332,9 +352,15 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		st := e.Worker.Status()
 		st["preflight"] = e.Preflight
 		cfg := s.Cfg.Get()
-		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next,
+		ready := []row{}
+		for _, it := range e.DB.ReadyItems() {
+			if len(ready) < 8 {
+				ready = append(ready, mk(it, false))
+			}
+		}
+		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next, "ready": ready,
 			"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
-			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order"), "waiting": waiting})
+			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order"), "priority": config.Str(cfg, "search_priority"), "waiting": waiting})
 	})
 	// The files that need a hand, grouped by the kind of problem, with the buttons that fit each kind.
 	mux.HandleFunc("GET /api/tofix", func(w http.ResponseWriter, r *http.Request) {

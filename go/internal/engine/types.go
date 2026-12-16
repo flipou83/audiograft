@@ -41,6 +41,12 @@ func (s *Skip) Error() string { return s.Msg }
 
 func skipf(format string, a ...any) *Skip { return &Skip{Msg: fmt.Sprintf(format, a...)} }
 
+// Prepared means the preparation found something better and everything needed is written down: the file waits in the
+// 'ready' pool for a free download slot.
+type Prepared struct{ Msg string }
+
+func (p *Prepared) Error() string { return p.Msg }
+
 // UpToDate means the name-level check found nothing better (nothing was downloaded).
 type UpToDate struct{ Msg string }
 

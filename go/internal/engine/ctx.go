@@ -80,6 +80,7 @@ type Ctx struct {
 	parsed     *BoundedMap[string, *arr.ParseResult]
 	profiles   map[string]profHit
 	RelCache   *BoundedMap[string, []Rel]
+	steps      map[string]*stepInfo
 	seasonC    *BoundedMap[string, seasonHit]
 	seasonLock map[string]*sync.Mutex
 	stages     map[string][]*Stage
@@ -275,6 +276,49 @@ func (c *Ctx) Step(key, step string, pct float64) {
 		panic(Cancelled{})
 	}
 	c.DB.UpdateItem(key, F{"step": step, "progress": pct})
+	now := time.Now()
+	c.mu.Lock()
+	si := c.steps[key]
+	if si == nil {
+		si = &stepInfo{since: now, moved: now}
+		if c.steps == nil {
+			c.steps = map[string]*stepInfo{}
+		}
+		c.steps[key] = si
+	}
+	if si.text != step {
+		si.text, si.since, si.moved = step, now, now
+	} else if pct > si.pct+0.05 || pct < si.pct-0.05 {
+		si.moved = now
+	}
+	si.pct = pct
+	c.mu.Unlock()
+}
+
+// stepInfo is when the current step of a file began and when it last moved (a different text or progress).
+type stepInfo struct {
+	text         string
+	pct          float64
+	since, moved time.Time
+}
+
+// StepClock says since when the file is in its current step and since when nothing has moved.
+func (c *Ctx) StepClock(key string) (since, moved time.Time, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if si := c.steps[key]; si != nil {
+		return si.since, si.moved, true
+	}
+	return time.Time{}, time.Time{}, false
+}
+
+// TouchStep tells the watchdog that something is still alive for this file (a long wait that reports no progress).
+func (c *Ctx) TouchStep(key string) {
+	c.mu.Lock()
+	if si := c.steps[key]; si != nil {
+		si.moved = time.Now()
+	}
+	c.mu.Unlock()
 }
 
 // Cancel asks a file's work to stop at its next step.

@@ -3,14 +3,21 @@
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
 
-  const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest'];
+  const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const LEVELS = ['nice', 'important', 'required'];
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
   const CARDS = [
     { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? 'automatique' : 'avec ton approbation') + ' · ' + v['concurrency'] + ' worker(s) · ' + (v['auto_search'] ? 'recherche auto' : 'recherche manuelle'), hint: 'How Audiograft works through your library.', fields: [
       { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'semi = you approve each change; auto = Audiograft applies it by itself' },
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
-      { k: 'concurrency', kind: 'int', label: 'Simultaneous workers (1 to 8)' },
+      { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
+      { k: 'prepare_workers', kind: 'int', label: 'Preparation workers (1 to 6)', hint: 'They search and plan ahead, so downloads can start at once.' },
+      { k: 'finalize_workers', adv: true, kind: 'int', label: 'Most assemblies at the same time (0 = as many as files)' },
+      { k: 'search_priority', kind: 'sel', label: 'Prepare first', opts: ['any', 'movies', 'series'] },
+      { k: 'search.ready_ahead', adv: true, kind: 'int', label: 'Prepared files kept ready in advance' },
+      { k: 'search.reuse_hours', adv: true, kind: 'int', label: 'Reuse a search made less than N hours ago' },
+      { k: 'download.parallel', adv: true, kind: 'int', label: 'Versions downloaded at once for one film' },
+      { k: 'watchdog_minutes', adv: true, kind: 'int', label: 'Warn when a step has not moved for N minutes' },
       { k: 'search_order', kind: 'sel', label: 'Order of the files', opts: ORDERS },
       { k: 'scan_interval_minutes', adv: true, kind: 'int', label: 'Scan the libraries every N minutes (0 = never by itself)' },
       { k: 'max_items_per_run', adv: true, kind: 'int', label: 'Most files per round (0 = no limit)' },

@@ -3,7 +3,13 @@
   import { t } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
 
-  const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest'];
+  const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
+  const ORDER_NAMES = {
+    worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio only first',
+    one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first',
+    bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
+  };
+  const PRIORITIES = { any: 'Movies and series mixed', movies: 'Movies first', series: 'TV shows first' };
   let act = $state(null);
   let lines = $state([]);
   let order = $state('worst_video');
@@ -31,6 +37,9 @@
     load();
   }
   const setWorkers = (n) => post('/api/queue/settings', { concurrency: Number(n) });
+  const setPrep = (n) => post('/api/queue/settings', { prepare_workers: Number(n) });
+  const setOrder = (o) => post('/api/queue/settings', { order: o });
+  const setPriority = (p) => post('/api/queue/settings', { priority: p });
   const when = (ts) => new Date(ts * 1000).toLocaleTimeString();
   // the engine reports progress as 0 to 100
   const pct = (p) => Math.max(0, Math.min(100, Math.round(p ?? 0)));
@@ -64,15 +73,19 @@
   let shownLog = $derived(
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
-  // one fixed box per worker: a file keeps the same box until it is finished, so nothing jumps around
+  // one fixed box per download worker, then the assemblies (one per file, no waiting line), then files to approve
   let boxes = $derived.by(() => {
     const jobs = act?.jobs ?? [];
     const n = act?.worker?.concurrency ?? 1;
     const out = [];
-    for (let i = 1; i <= n; i++) out.push({ n: i, job: jobs.find((j) => j.slot === i) ?? null });
-    for (const j of jobs) if (!j.slot || j.slot > n) out.push({ n: 100 + out.length, job: j, extra: true });
+    for (let i = 1; i <= n; i++) out.push({ n: i, label: 'Worker ' + i, job: jobs.find((j) => j.stage === 'process' && j.slot === i) ?? null, head: i === 1 ? t('Downloads') : '' });
+    jobs.filter((j) => j.stage === 'process' && (!j.slot || j.slot > n)).forEach((j, i) => out.push({ n: 100 + i, label: t('Download'), job: j }));
+    jobs.filter((j) => j.stage === 'finalize').forEach((j, i) => out.push({ n: 200 + i, label: t('Assembly'), job: j, head: i === 0 ? t('Assembly (no waiting line)') : '' }));
+    jobs.filter((j) => !j.stage && j.status !== 'queued').forEach((j, i) => out.push({ n: 300 + i, label: '', job: j, head: i === 0 ? t('To approve') : '' }));
     return out;
   });
+  let preps = $derived((act?.jobs ?? []).filter((j) => j.stage === 'prepare'));
+  const lane = (k) => act?.worker?.lanes?.[k] ?? {};
   let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
   let nWait = $derived(act?.waiting ?? 0);
 </script>
@@ -84,20 +97,38 @@
     <h2>{t('Engine')}</h2>
     <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>
       {#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
-    <p class="hint">{nRun} {t('working')} · {nWait} {t('waiting for a free worker')} · {act.worker.concurrency} {t('workers allowed')}</p>
+    <div class="lanes">
+      <div class="lane"><b>{t('Preparation')}</b><span>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</span><small>{t('search and plan, done ahead')}</small></div>
+      <div class="lane"><b>{t('Ready')}</b><span>{act.worker.ready} / {act.worker.ready_ahead}</span><small>{t('prepared, waiting to download')}</small></div>
+      <div class="lane"><b>{t('Downloads')}</b><span>{lane('process').running ?? 0} / {act.worker.workers.process}</span><small>{t('only from prepared files')}</small></div>
+      <div class="lane"><b>{t('Assembly')}</b><span>{lane('finalize').running ?? 0}</span><small>{t('one worker per file, no waiting line')}</small></div>
+    </div>
     <div class="row">
       {#if !act.confirmed || !act.auto_search}
-        <select bind:value={order}>{#each ORDERS as o}<option value={o}>{o}</option>{/each}</select>
-        <button class="primary" onclick={() => post('/api/start-search', { order })}>{t('Start searching')}</button>
+        <button class="primary" onclick={() => post('/api/start-search', { order: act.order || order })}>{t('Start searching')}</button>
       {/if}
       <button onclick={() => post('/api/pause', { paused: !act.worker.paused })}>{act.worker.paused ? t('Resume') : t('Pause')}</button>
-      <label class="inline">{t('Simultaneous workers')}
+      <label class="inline">{t('Preparation workers')}
+        <select value={act.worker.workers.prepare} onchange={(e) => setPrep(e.currentTarget.value)}>
+          {#each [1, 2, 3, 4, 5, 6] as n}<option value={n}>{n}</option>{/each}
+        </select></label>
+      <label class="inline">{t('Download workers')}
         <select value={act.worker.concurrency} onchange={(e) => setWorkers(e.currentTarget.value)}>
           {#each [1, 2, 3, 4, 5, 6, 7, 8] as n}<option value={n}>{n}</option>{/each}
         </select></label>
+    </div>
+    <div class="row">
+      <label class="inline">{t('Prepare first')}
+        <select value={act.priority ?? 'any'} onchange={(e) => setPriority(e.currentTarget.value)}>
+          {#each Object.entries(PRIORITIES) as [k, l]}<option value={k}>{t(l)}</option>{/each}
+        </select></label>
+      <label class="inline">{t('Order')}
+        <select value={act.order} onchange={(e) => setOrder(e.currentTarget.value)}>
+          {#each ORDERS as o}<option value={o}>{t(ORDER_NAMES[o])}</option>{/each}
+        </select></label>
       <label class="inline"><input type="checkbox" checked={act.auto_search} onchange={(e) => post('/api/queue/settings', { auto_search: e.currentTarget.checked })} /> {t('Search automatically')}</label>
     </div>
-    <p class="hint">{t('After the download')}: <b>{act.mode === 'auto' ? t('applied automatically') : t('you approve each change')}</b> · {t('Order of the files')}: {act.order}</p>
+    <p class="hint">{t('After the download')}: <b>{act.mode === 'auto' ? t('applied automatically') : t('you approve each change')}</b></p>
     {#if act.worker.preflight}
       <details>
         <summary>{t('Start-up checks')}: <b class:ok={act.worker.preflight.state === 'ok'} class:bad={act.worker.preflight.state === 'failed'}>{act.worker.preflight.state}</b></summary>
@@ -109,17 +140,18 @@
     {/if}
   </div>
 
-  <h2 class="sec">{t('In progress')} ({act.jobs.length})</h2>
-  {#if act.waiting > 0}<p class="hint">{act.waiting} {t('files are waiting in line for a free worker')}</p>{/if}
   {#each boxes as b (b.n)}
+   {#if b.head}<h2 class="sec">{b.head}</h2>{/if}
    {#if b.job}
     {@const j = b.job}
     {@const run = running(j)}
     {@const dl = j.job?.downloads}
     <div class="card job">
-      <div class="row top"><b class="name">{#if !b.extra}<span class="wn">Worker {b.n}</span> · {/if}{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
+      <div class="row top"><b class="name">{#if b.label}<span class="wn">{b.label}</span> · {/if}{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
       <div class="now">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
-        {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}</div>
+        {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}
+        {#if j.since > 30}<span class="hint"> · {t('in this step for')} {dur(j.since)}</span>{/if}</div>
+      {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min — {t('the journal says why; Cancel starts it again from zero')}</div>{/if}
       {#if run || j.progress > 0}
         <div class="bar"><i style="width:{pct(run ? run.pct : j.progress)}%"></i></div>
         <div class="hint">{pct(run ? run.pct : j.progress)} %
@@ -167,9 +199,25 @@
       {/if}
     </div>
    {:else}
-    <div class="card job idle"><div class="row top"><b class="name"><span class="wn">Worker {b.n}</span></b><span class="pill">{t('free')}</span></div><p class="hint">{t('Waiting for a file')}</p></div>
+    <div class="card job idle"><div class="row top"><b class="name"><span class="wn">{b.label}</span></b><span class="pill">{t('free')}</span></div><p class="hint">{t('Waiting for a file')}</p></div>
    {/if}
   {/each}
+
+  <h2 class="sec">{t('Preparation')} ({lane('prepare').running ?? 0})</h2>
+  <div class="card">
+    {#each preps as j (j.key)}
+      <div class="prep"><span class="wn">#{j.slot}</span> <b>{j.title}</b> <span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span>
+        {#if j.stuck}<span class="warn"> ⚠ {j.stuck} min</span>{/if}</div>
+    {/each}
+    {#if preps.length === 0}<p class="hint">{t('Nothing is being prepared right now.')}</p>{/if}
+    {#if lane('prepare').queued}<p class="hint">{lane('prepare').queued} {t('waiting for a preparation worker')}</p>{/if}
+  </div>
+  {#if act.worker.ready > 0}
+    <div class="card">
+      <h2>{t('Ready to download')} ({act.worker.ready})</h2>
+      {#each act.ready ?? [] as n}<div class="hint">{n.title}</div>{/each}
+    </div>
+  {/if}
 
   {#if act.next.length}
     <div class="card">
@@ -194,6 +242,11 @@
 </div>
 
 <style>
+  .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .5em; margin: .5em 0 .8em; }
+  .lane { display: grid; gap: .1em; padding: .5em .7em; border: 1px solid var(--line); border-radius: 10px; background: #14120d; }
+  .lane span { font-size: 1.3em; font-weight: 600; color: var(--gold2); } .lane small { color: var(--dim); font-size: .72em; }
+  .prep { padding: .25em 0; border-bottom: 1px solid var(--line); }
+  .warn { color: var(--bad); font-size: .9em; margin: .3em 0; }
   .wn { color: var(--gold2); }
   .idle { opacity: .55; }
   .status { font-size: 1.1em; margin: .2em 0 .8em; }

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS downloads(
 CREATE TABLE IF NOT EXISTS jobs(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_key TEXT, state TEXT DEFAULT 'queued', ts REAL, UNIQUE(kind, item_key));
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS timings(phase TEXT PRIMARY KEY, n INTEGER, total REAL, max REAL);
 CREATE TABLE IF NOT EXISTS sources_used(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT, title TEXT, ts REAL, release TEXT, indexer TEXT, protocol TEXT,
   size_gb REAL, gives TEXT, outcome TEXT, note TEXT);
@@ -250,8 +251,39 @@ func (d *DB) ItemsWithStatus(statuses ...string) []Item {
 
 // DueItems are the files to look at: not busy/skipped/failed, never checked or checked before recheckBefore.
 func (d *DB) DueItems(recheckBefore float64) []Item {
-	return d.items("SELECT "+itemSel+" FROM items WHERE status NOT IN ('queued','running','awaiting_approval','skipped','failed') "+
+	return d.items("SELECT "+itemSel+" FROM items WHERE status NOT IN ('queued','running','awaiting_approval','skipped','failed','ready') "+
 		"AND COALESCE(checked,0) < ?", recheckBefore)
+}
+
+// ReadyItems are the files whose preparation is done and that wait for a download slot.
+func (d *DB) ReadyItems() []Item {
+	return d.items("SELECT " + itemSel + " FROM items WHERE status='ready'")
+}
+
+// AddTiming adds one measured duration (seconds) to a phase: where the time goes.
+func (d *DB) AddTiming(phase string, secs float64) {
+	if secs < 0.05 {
+		return
+	}
+	_ = d.x("INSERT INTO timings(phase,n,total,max) VALUES(?,1,?,?) ON CONFLICT(phase) DO UPDATE SET n=n+1, total=total+?, max=MAX(max,?)",
+		phase, secs, secs, secs, secs)
+}
+
+// Timing is the total of one phase.
+type Timing struct {
+	Phase string  `json:"phase"`
+	N     int     `json:"n"`
+	Total float64 `json:"total"`
+	Max   float64 `json:"max"`
+}
+
+// Timings lists every phase, the most time-consuming first.
+func (d *DB) Timings() []Timing {
+	out := []Timing{}
+	for _, r := range d.q("SELECT phase,n,total,max FROM timings ORDER BY total DESC") {
+		out = append(out, Timing{r.Str(0), int(r.Int(1)), r.Float(2), r.Float(3)})
+	}
+	return out
 }
 
 // Counts is the number of items per status.

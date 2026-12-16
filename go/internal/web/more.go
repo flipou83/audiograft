@@ -19,7 +19,7 @@ import (
 	"github.com/flipou83/audiograft/internal/tools"
 )
 
-var orders = map[string]bool{"worst_video": true, "lowest_score": true, "oldest": true, "lossy_only": true, "one_language": true, "biggest": true}
+var orders = map[string]bool{"worst_video": true, "lowest_score": true, "oldest": true, "lossy_only": true, "one_language": true, "biggest": true, "alphabetical": true, "smallest": true, "bitrate_high": true, "bitrate_low": true}
 
 func body(r *http.Request) config.Map {
 	var b config.Map
@@ -504,6 +504,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		if c, ok := d["concurrency"]; ok {
 			upd["concurrency"] = max(1, min(8, toInt(c)))
+		}
+		if c, ok := d["prepare_workers"]; ok {
+			upd["prepare_workers"] = max(1, min(6, toInt(c)))
+		}
+		if c, ok := d["priority"]; ok {
+			if p := str(c); p == "any" || p == "movies" || p == "series" {
+				upd["search_priority"] = p
+			}
 		}
 		if a, ok := d["auto_search"]; ok {
 			upd["auto_search"] = a == true

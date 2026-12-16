@@ -312,7 +312,7 @@ func TestFeederSaysWhyNothingStarts(t *testing.T) {
 	w.lastScan = time.Now()
 	c.Preflight.State = "ok"
 	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "wanted"})
-	if f := w.feed(cfg); f.Why != "started" || !w.queued[tag{"process", "radarr:1"}] {
+	if f := w.feed(cfg); f.Why != "started" || !w.queued[tag{"prepare", "radarr:1"}] {
 		t.Fatalf("%+v %v", f, w.queued)
 	}
 	w.SetPaused(true)
