@@ -120,5 +120,5 @@
   nav button { background: transparent; border-color: transparent; }
   nav button.active { border-color: var(--gold); color: var(--gold2); }
   .right { display: flex; align-items: center; gap: .6em; }
-  main { padding: 1.2em; max-width: 1500px; margin: 0 auto; }
+  main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>

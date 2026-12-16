@@ -336,8 +336,20 @@ func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, 
 	}
 	like := "%" + likeEscape(strings.ToLower(query)) + "%"
 	res := PageResult{Counts: map[string]int{}, Items: []Entry{}}
+	// app "all" = films and series together; the "?" is then compared with itself so the query keeps the same shape
+	appCond, appArg := "app=?", app
+	if app == "all" {
+		appCond, appArg = "(app='radarr' OR app='sonarr') AND ?=?", "all"
+	}
+	args := func(more ...any) []any {
+		a := []any{appArg}
+		if app == "all" {
+			a = append(a, appArg)
+		}
+		return append(a, more...)
+	}
 	for name, c := range filterSQL {
-		n, err := s.count("SELECT COUNT(*) FROM entries WHERE app=? AND "+c+" AND lower(title) LIKE ? ESCAPE '\\'", app, like)
+		n, err := s.count("SELECT COUNT(*) FROM entries WHERE "+appCond+" AND "+c+" AND lower(title) LIKE ? ESCAPE '\\'", args(like)...)
 		if err != nil {
 			return res, err
 		}
@@ -347,8 +359,8 @@ func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, 
 	if !ok {
 		res.Total = res.Counts["all"]
 	}
-	rows, err := s.db.Query(`SELECT data FROM entries WHERE app=? AND `+cond+` AND lower(title) LIKE ? ESCAPE '\'
-		ORDER BY COALESCE(arr_score,0), title, key LIMIT ? OFFSET ?`, app, like, limit, offset)
+	rows, err := s.db.Query(`SELECT data FROM entries WHERE `+appCond+` AND `+cond+` AND lower(title) LIKE ? ESCAPE '\'
+		ORDER BY COALESCE(arr_score,0), title, key LIMIT ? OFFSET ?`, args(like, limit, offset)...)
 	if err != nil {
 		return res, err
 	}

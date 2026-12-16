@@ -78,7 +78,9 @@
   </button>
 {/snippet}
 
-<div class="grid">
+<div class="zones">
+  <div class="zone" style="--z:var(--c-err)">
+    <h2>{t('À corriger')}</h2>
   <div class="card sc">
     {@render head('tofix', 'Files to fix', t('Files that need a hand, with the right button'))}
     {#if open.tofix}
@@ -104,35 +106,40 @@
   </div>
 
   <div class="card sc">
-    {@render head('advice', 'Advice', t('What to change in your Radarr/Sonarr profile to get better results'))}
-    {#if open.advice}
-      <button class="small" onclick={() => loadAdvice(true)}>{t('Analyse again')}</button>
-      {#if res.advice?.pending}<p class="hint">{t('Analysing your library… this can take a minute.')}</p>{/if}
-      {#if res.advice?.error}<p class="hint bad">{res.advice.error}</p>{/if}
-      {#each res.advice?.profiles ?? [] as p}
-        <div class="grp">
-          <b>{p.app} · {p.profile}</b> <span class="hint">{p.items ?? ''} {t('files')}</span>
-          {#if p.error}<div class="hint bad">{p.error}</div>{/if}
-          {#each p.advice ?? [] as a}<div class="adv {a.level}">• {a.text}</div>{/each}
-          {#if p.best_menu}<div class="hint">{t('Best score with what indexers offer')}: <b>{p.best_menu.score}</b></div>{/if}
-          {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
-        </div>
+    {@render head('selfcheck', 'Full diagnostic', t('Every service, folder, tool and cleanup checked in one go'))}
+    {#if open.selfcheck}
+      <button class="small" onclick={LOADERS.selfcheck} disabled={busy.selfcheck}>{busy.selfcheck ? t('Checking…') : t('Check again')}</button>
+      {#if res.selfcheck?.error}<p class="hint bad">{res.selfcheck.error}</p>{/if}
+      {#each Array.isArray(res.selfcheck) ? res.selfcheck : [] as r}
+        <div class="ln"><span class:ok={r.ok} class:bad={!r.ok}>{r.ok ? '✓' : '✗'}</span> <b>{r.what}</b> <span class="hint">{r.message}</span></div>
       {/each}
     {/if}
   </div>
 
   <div class="card sc">
-    {@render head('timings', 'Where the time goes', t('Average time of every step, to spot what slows things down'))}
-    {#if open.timings}
-      {#if res.timings?.error}<p class="hint bad">{res.timings.error}</p>{/if}
-      {#each (Array.isArray(res.timings) ? res.timings : []) as x}
-        <div class="ln hint"><b>{t(PHASES[x.phase] ?? x.phase)}</b> · {x.n}× · {t('average')} {fmt(x.total / Math.max(1, x.n))} · {t('longest')} {fmt(x.max)}</div>
+    {@render head('paths', 'Check the folders', t('Are the movie, series and download folders visible from here?'))}
+    {#if open.paths}
+      <button class="small" onclick={LOADERS.paths} disabled={busy.paths}>{t('Check again')}</button>
+      {#each Array.isArray(res.paths) ? res.paths : [] as p}
+        <div class="ln"><span class:ok={p.ok} class:bad={!p.ok}>{p.ok ? '✓' : '✗'}</span> <b>{p.what}</b> <span class="hint">{p.path}{p.error ? ' — ' + p.error : ''}</span></div>
       {/each}
-      {#if Array.isArray(res.timings) && !res.timings.length}<p class="hint">{t('Nothing measured yet.')}</p>{/if}
-      <div class="row"><button onclick={() => run('timings', '/api/timings')}>{t('Look again')}</button></div>
     {/if}
   </div>
 
+  <div class="card sc">
+    {@render head('testsearch', 'Test the search', t('Searches a known title to see that Prowlarr and Radarr answer'))}
+    {#if open.testsearch}
+      <button class="small" onclick={LOADERS.testsearch} disabled={busy.testsearch}>{busy.testsearch ? t('Searching…') : t('Run the test')}</button>
+      {#each res.testsearch?.steps ?? [] as s}
+        <div class="ln"><span class:ok={s.ok} class:bad={!s.ok}>{s.ok ? '✓' : '✗'}</span> {s.what} <span class="hint">({s.seconds} s) {s.message}</span></div>
+      {/each}
+      {#if res.testsearch?.error}<p class="hint bad">{res.testsearch.error}</p>{/if}
+    {/if}
+  </div>
+
+  </div>
+  <div class="zone" style="--z:var(--c-ready)">
+    <h2>{t('Entretien')}</h2>
   <div class="card sc">
     {@render head('cleanup', 'Download cleanup', t('Leftovers of Audiograft in SABnzbd and in its download folder'))}
     {#if open.cleanup}
@@ -151,51 +158,6 @@
         <button class="small" onclick={LOADERS.cleanup} disabled={busy.cleanup}>{t('Look again')}</button>
         <button class="small primary" onclick={() => run('cleanup', '/api/cleanup', 'POST', { dry: false })} disabled={busy.cleanup}>{t('Clean now')}</button>
       </div>
-    {/if}
-  </div>
-
-  <div class="card sc">
-    {@render head('selfcheck', 'Full diagnostic', t('Every service, folder, tool and cleanup checked in one go'))}
-    {#if open.selfcheck}
-      <button class="small" onclick={LOADERS.selfcheck} disabled={busy.selfcheck}>{busy.selfcheck ? t('Checking…') : t('Check again')}</button>
-      {#if res.selfcheck?.error}<p class="hint bad">{res.selfcheck.error}</p>{/if}
-      {#each Array.isArray(res.selfcheck) ? res.selfcheck : [] as r}
-        <div class="ln"><span class:ok={r.ok} class:bad={!r.ok}>{r.ok ? '✓' : '✗'}</span> <b>{r.what}</b> <span class="hint">{r.message}</span></div>
-      {/each}
-    {/if}
-  </div>
-
-  <div class="card sc">
-    {@render head('penalties', 'Penalised versions', t('What your profile punishes, and by how much'))}
-    {#if open.penalties}
-      <p class="hint">{t('A version carrying one of these custom formats is never used as the video of a file; its sound can still be used.')}</p>
-      {#each res.penalties?.error ? [] : (res.penalties ?? []) as p}
-        <div class="grp">
-          <b>{p.app} · {p.name}</b> <span class="hint">min {p.min} · cutoff {p.cutoff}</span>
-          {#each p.formats as f}<div class="ln"><span>{f[0]}</span><b class:bad={f[1] < 0} class:ok={f[1] > 0}>{sign(f[1])}</b></div>{/each}
-        </div>
-      {/each}
-    {/if}
-  </div>
-
-  <div class="card sc">
-    {@render head('testsearch', 'Test the search', t('Searches a known title to see that Prowlarr and Radarr answer'))}
-    {#if open.testsearch}
-      <button class="small" onclick={LOADERS.testsearch} disabled={busy.testsearch}>{busy.testsearch ? t('Searching…') : t('Run the test')}</button>
-      {#each res.testsearch?.steps ?? [] as s}
-        <div class="ln"><span class:ok={s.ok} class:bad={!s.ok}>{s.ok ? '✓' : '✗'}</span> {s.what} <span class="hint">({s.seconds} s) {s.message}</span></div>
-      {/each}
-      {#if res.testsearch?.error}<p class="hint bad">{res.testsearch.error}</p>{/if}
-    {/if}
-  </div>
-
-  <div class="card sc">
-    {@render head('paths', 'Check the folders', t('Are the movie, series and download folders visible from here?'))}
-    {#if open.paths}
-      <button class="small" onclick={LOADERS.paths} disabled={busy.paths}>{t('Check again')}</button>
-      {#each Array.isArray(res.paths) ? res.paths : [] as p}
-        <div class="ln"><span class:ok={p.ok} class:bad={!p.ok}>{p.ok ? '✓' : '✗'}</span> <b>{p.what}</b> <span class="hint">{p.path}{p.error ? ' — ' + p.error : ''}</span></div>
-      {/each}
     {/if}
   </div>
 
@@ -235,9 +197,60 @@
       {#if res.toolsUp}<p class="hint">{say(res.toolsUp)}</p>{/if}
     {/if}
   </div>
+  <div class="card sc">
+    {@render head('penalties', 'Penalised versions', t('What your profile punishes, and by how much'))}
+    {#if open.penalties}
+      <p class="hint">{t('A version carrying one of these custom formats is never used as the video of a file; its sound can still be used.')}</p>
+      {#each res.penalties?.error ? [] : (res.penalties ?? []) as p}
+        <div class="grp">
+          <b>{p.app} · {p.name}</b> <span class="hint">min {p.min} · cutoff {p.cutoff}</span>
+          {#each p.formats as f}<div class="ln"><span>{f[0]}</span><b class:bad={f[1] < 0} class:ok={f[1] > 0}>{sign(f[1])}</b></div>{/each}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
+  </div>
+  <div class="zone" style="--z:var(--c-prep)">
+    <h2>{t('Comprendre')}</h2>
+  <div class="card sc">
+    {@render head('advice', 'Advice', t('What to change in your Radarr/Sonarr profile to get better results'))}
+    {#if open.advice}
+      <button class="small" onclick={() => loadAdvice(true)}>{t('Analyse again')}</button>
+      {#if res.advice?.pending}<p class="hint">{t('Analysing your library… this can take a minute.')}</p>{/if}
+      {#if res.advice?.error}<p class="hint bad">{res.advice.error}</p>{/if}
+      {#each res.advice?.profiles ?? [] as p}
+        <div class="grp">
+          <b>{p.app} · {p.profile}</b> <span class="hint">{p.items ?? ''} {t('files')}</span>
+          {#if p.error}<div class="hint bad">{p.error}</div>{/if}
+          {#each p.advice ?? [] as a}<div class="adv {a.level}">• {a.text}</div>{/each}
+          {#if p.best_menu}<div class="hint">{t('Best score with what indexers offer')}: <b>{p.best_menu.score}</b></div>{/if}
+          {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('timings', 'Where the time goes', t('Average time of every step, to spot what slows things down'))}
+    {#if open.timings}
+      {#if res.timings?.error}<p class="hint bad">{res.timings.error}</p>{/if}
+      {#each (Array.isArray(res.timings) ? res.timings : []) as x}
+        <div class="ln hint"><b>{t(PHASES[x.phase] ?? x.phase)}</b> · {x.n}× · {t('average')} {fmt(x.total / Math.max(1, x.n))} · {t('longest')} {fmt(x.max)}</div>
+      {/each}
+      {#if Array.isArray(res.timings) && !res.timings.length}<p class="hint">{t('Nothing measured yet.')}</p>{/if}
+      <div class="row"><button onclick={() => run('timings', '/api/timings')}>{t('Look again')}</button></div>
+    {/if}
+  </div>
+
+  </div>
 </div>
 
 <style>
+  .zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1em; align-items: start; }
+  .zone { border: 1px solid var(--z); border-radius: 14px; padding: .6em .9em; }
+  .zone h2 { color: var(--z); margin: .2em 0 .6em; font-size: 1.1em; }
+  @media (max-width: 1100px) { .zones { grid-template-columns: 1fr; } }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1em; align-items: start; }
   .sc { padding: .2em 1.1em; }
   .head { display: grid; grid-template-columns: 1fr auto; gap: .1em .8em; width: 100%; text-align: left; background: transparent; border: 0; padding: .8em 0; }

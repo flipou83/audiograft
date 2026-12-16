@@ -251,8 +251,8 @@ func friendly(err error, url string) string {
 func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	app := q.Get("app")
-	if app != "radarr" && app != "sonarr" {
-		writeJSON(w, 400, map[string]any{"ok": false, "message": "app must be radarr or sonarr"})
+	if app != "radarr" && app != "sonarr" && app != "all" {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": "app must be radarr, sonarr or all"})
 		return
 	}
 	off, _ := strconv.Atoi(q.Get("offset"))

@@ -3,6 +3,9 @@
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
 
+  // only: show just these cards (by title); flat: cards are always open, without the folding header
+  let { only = null, flat = false } = $props();
+
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const LEVELS = ['nice', 'important', 'required'];
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
@@ -205,14 +208,18 @@
 
 {#if vals}
   <div class="grid">
-    {#each CARDS as c}
-      <div class="card sc" class:opened={open[c.title]}>
+    {#each CARDS.filter((c) => !only || only.includes(c.title)) as c}
+      <div class="card sc" class:opened={flat || open[c.title]}>
+        {#if flat}
+          <h3 class="ttl flat">{t(c.title)}</h3>
+        {:else}
         <button class="head" onclick={() => (open[c.title] = !open[c.title])}>
           <span class="ttl">{t(c.title)}</span>
           <span class="sum">{c.sum ? c.sum(vals) : ''}</span>
           <span class="caret">{open[c.title] ? '▾' : '▸'}</span>
         </button>
-        {#if open[c.title]}
+        {/if}
+        {#if flat || open[c.title]}
           {#if c.hint}<p class="hint">{t(c.hint)}</p>{/if}
           {#each c.fields.filter((f) => !f.adv) as f}{@render field(f)}{/each}
           {#if c.fields.some((f) => f.adv)}
@@ -243,5 +250,6 @@
   .sum { grid-column: 1; color: var(--dim); font-size: .85em; }
   .caret { grid-row: 1; grid-column: 2; color: var(--gold2); }
   .opened { padding-bottom: .9em; }
+  .flat { margin: .8em 0 .3em; color: var(--accent, var(--c-dl)); }
   .link { background: transparent; border: 0; color: var(--gold2); padding: .4em 0; text-decoration: underline; }
 </style>

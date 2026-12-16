@@ -5,6 +5,13 @@
   import SettingsMore from './SettingsMore.svelte';
   import Colors from './Colors.svelte';
 
+  // Two columns: the sections on the left, the settings of the chosen section on the right
+  const SECTIONS = [
+    ['conn', 'Connections'], ['engine', 'Engine'], ['search', 'Search and wishes'], ['after', 'After the download'],
+    ['score', 'Scoring'], ['colors', 'Colors'], ['other', 'Folders and access'],
+  ];
+  let section = $state('conn');
+  let filter = $state('');
   let form = $state(null);
   let message = $state('');
   let tests = $state({ radarr: '', sonarr: '' });
@@ -55,58 +62,95 @@
 {#if !form}
   <p class="hint">{message || '...'}</p>
 {:else}
-  <div class="grid">
-    {#each ['radarr', 'sonarr'] as svc}
-      <div class="card">
-        <h3>{svc === 'radarr' ? 'Radarr' : 'Sonarr'} — {t('Connection')}</h3>
-        <label class="check"><input type="checkbox" bind:checked={form[svc].enabled} /> {t('Enabled')}</label>
-        <label class="field"><span>{t('Address')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
-        <label class="field"><span>{t('API key')}</span><input type="password" bind:value={form[svc].api_key} /></label>
-        <div class="row">
-          <button onclick={() => test(svc)} disabled={busy[svc]}>{t('Test')}</button>
-          <span class:ok={tests[svc].startsWith('✓')} class:bad={tests[svc].startsWith('✗')}>{tests[svc]}</span>
+  <div class="layout">
+    <nav class="nav">
+      <input placeholder={t('Search')} bind:value={filter} />
+      {#each SECTIONS.filter(([, l]) => !filter || t(l).toLowerCase().includes(filter.toLowerCase())) as [k, label]}
+        <button class:on={section === k} onclick={() => (section = k)}>{t(label)}</button>
+      {/each}
+    </nav>
+
+    <div class="pane">
+      <div class="sec" class:hide={section !== 'conn'}>
+        <div class="grid">
+          {#each ['radarr', 'sonarr'] as svc}
+            <div class="card">
+              <h3>{svc === 'radarr' ? 'Radarr' : 'Sonarr'} — {t('Connection')}</h3>
+              <label class="check"><input type="checkbox" bind:checked={form[svc].enabled} /> {t('Enabled')}</label>
+              <label class="field"><span>{t('Address')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
+              <label class="field"><span>{t('API key')}</span><input type="password" bind:value={form[svc].api_key} /></label>
+              <div class="row">
+                <button onclick={() => test(svc)} disabled={busy[svc]}>{t('Test')}</button>
+                <span class:ok={tests[svc].startsWith('✓')} class:bad={tests[svc].startsWith('✗')}>{tests[svc]}</span>
+              </div>
+            </div>
+          {/each}
+        </div>
+        <SettingsMore flat only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'Tdarr']} />
+      </div>
+
+      <div class="sec" class:hide={section !== 'engine'}>
+        <SettingsMore flat only={['Engine', 'Download']} />
+      </div>
+
+      <div class="sec" class:hide={section !== 'search'}>
+        <SettingsMore flat only={['Search', 'Video wishes', 'Audio wishes']} />
+        <div class="card">
+          <h3>{t('Penalised versions')}</h3>
+          <p class="hint">{t('A version rated very low in your profile (a fake 4K upscale at -10000, for example) is never used as the video of a file. Its sound can still be used.')}</p>
+          <label class="check"><input type="checkbox" bind:checked={form.search.avoid_penalized_video} /> {t('Never take the video of a version that my profile penalises')}</label>
+          <label class="field"><span>{t('Penalised means a score at or below')}</span><input type="number" bind:value={form.search.penalty_block_at} /></label>
+          <label class="check"><input type="checkbox" bind:checked={form.search.avoid_fake_4k} /> {t('Also refuse fake 4K (upscale in the name, or 2160p without HDR)')}</label>
         </div>
       </div>
-    {/each}
+
+      <div class="sec" class:hide={section !== 'after'}>
+        <SettingsMore flat only={['After the merge', 'Checks']} />
+        <div class="card">
+          <h3>{t('Audiograft tag')}</h3>
+          <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
+          <label class="field"><span>{t('Tag in the file name (off = none)')}</span><input bind:value={form.after.name_tag} placeholder="AudioGraft" /></label>
+          <label class="field"><span>{t('Points given to the tag (a real, better release can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
+          <label class="check"><input type="checkbox" checked={form.after.tag_manage !== false} onchange={(e) => (form.after.tag_manage = e.currentTarget.checked)} /> {t('Let Audiograft create and maintain the custom format in Radarr/Sonarr')}</label>
+        </div>
+      </div>
+
+      <div class="sec" class:hide={section !== 'score'}>
+        <div class="card">
+          <h3>{t('Copy of the Radarr/Sonarr scoring system')}</h3>
+          <p class="hint">{t('Audiograft keeps a local copy of the custom formats and profile scores of Radarr and Sonarr. It reads them again at every start-up, then every day, and tells you what changed.')}</p>
+          <label class="check"><input type="checkbox" bind:checked={form.scoring.use_local} />
+            {t('Work out scores here instead of asking Radarr/Sonarr every time (only when the copy matches their scores)')}</label>
+          <label class="field"><span>{t('Check for changes every N hours (0 = only when Audiograft starts)')}</span>
+            <input type="number" min="0" bind:value={form.scoring.refresh_hours} /></label>
+          <ScoringPanel />
+        </div>
+      </div>
+
+      <div class="sec" class:hide={section !== 'colors'}><Colors /></div>
+
+      <div class="sec" class:hide={section !== 'other'}>
+        <SettingsMore flat only={['Folders seen differently', 'Access']} />
+      </div>
+
+      {#if ['conn', 'search', 'after', 'score'].includes(section)}
+        <div class="row savebar">
+          <button class="primary" onclick={save}>{t('Save')}</button>
+          <span class="hint">{message}</span>
+        </div>
+      {/if}
+    </div>
   </div>
-
-  <div class="card">
-    <h3>{t('Copy of the Radarr/Sonarr scoring system')}</h3>
-    <p class="hint">{t('Audiograft keeps a local copy of the custom formats and profile scores of Radarr and Sonarr. It reads them again at every start-up, then every day, and tells you what changed.')}</p>
-    <label class="check"><input type="checkbox" bind:checked={form.scoring.use_local} />
-      {t('Work out scores here instead of asking Radarr/Sonarr every time (only when the copy matches their scores)')}</label>
-    <label class="field"><span>{t('Check for changes every N hours (0 = only when Audiograft starts)')}</span>
-      <input type="number" min="0" bind:value={form.scoring.refresh_hours} /></label>
-    <ScoringPanel />
-  </div>
-
-  <div class="card">
-    <h3>{t('Audiograft tag')}</h3>
-    <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
-    <label class="field"><span>{t('Tag in the file name (off = none)')}</span><input bind:value={form.after.name_tag} placeholder="AudioGraft" /></label>
-    <label class="field"><span>{t('Points given to the tag (a real, better release can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
-    <label class="check"><input type="checkbox" checked={form.after.tag_manage !== false} onchange={(e) => (form.after.tag_manage = e.currentTarget.checked)} /> {t('Let Audiograft create and maintain the custom format in Radarr/Sonarr')}</label>
-  </div>
-
-  <div class="card">
-    <h3>{t('Penalised versions')}</h3>
-    <p class="hint">{t('A version rated very low in your profile (a fake 4K upscale at -10000, for example) is never used as the video of a file. Its sound can still be used.')}</p>
-    <label class="check"><input type="checkbox" bind:checked={form.search.avoid_penalized_video} /> {t('Never take the video of a version that my profile penalises')}</label>
-    <label class="field"><span>{t('Penalised means a score at or below')}</span><input type="number" bind:value={form.search.penalty_block_at} /></label>
-    <label class="check"><input type="checkbox" bind:checked={form.search.avoid_fake_4k} /> {t('Also refuse fake 4K (upscale in the name, or 2160p without HDR)')}</label>
-  </div>
-
-  <div class="row">
-    <button class="primary" onclick={save}>{t('Save')}</button>
-    <span class="hint">{message}</span>
-  </div>
-
-  <Colors />
-
-  <h2 style="margin-top:1.6em">{t('All other settings')}</h2>
-  <SettingsMore />
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1em; }
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 1.2em; align-items: start; --accent: #5eead4; }
+  .nav { position: sticky; top: 4.5em; border: 1px solid #1e1e1e; border-radius: 12px; padding: 8px; display: grid; gap: 2px; }
+  .nav input { margin-bottom: .4em; }
+  .nav button { text-align: left; background: transparent; border: 1px solid transparent; border-radius: 99px; color: #8a928f; padding: 6px 12px; }
+  .nav button.on { color: var(--accent); border-color: var(--accent); }
+  .sec.hide { display: none; }
+  .grid, .pane :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1em; align-items: start; }
+  .savebar { margin-top: 1em; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .nav { position: static; } }
 </style>

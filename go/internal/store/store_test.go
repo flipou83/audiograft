@@ -235,3 +235,15 @@ func TestStats(t *testing.T) {
 		t.Fatalf("all apps: %+v", all)
 	}
 }
+
+func TestPageAllAppsTogether(t *testing.T) {
+	s, _ := open(t)
+	s.Sync("radarr", []arr.Item{item("radarr", 1)})
+	s.Sync("sonarr", []arr.Item{item("sonarr", 1), item("sonarr", 2)})
+	for app, want := range map[string]int{"all": 3, "radarr": 1, "sonarr": 2} {
+		p, err := s.Page(app, "all", "", 0, 10)
+		if err != nil || p.Total != want || len(p.Items) != want || p.Counts["all"] != want {
+			t.Fatalf("%s: %v %+v", app, err, p)
+		}
+	}
+}

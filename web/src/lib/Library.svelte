@@ -4,6 +4,7 @@
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import Chip from './Chip.svelte';
+  import Chips from './Chips.svelte';
   import Details from './Details.svelte';
   import Dashboard from './Dashboard.svelte';
 
@@ -13,21 +14,23 @@
   let items = $state([]);
   let total = $state(0);
   let counts = $state({});
-  let app = $state('radarr');
+  let app = $state('all');
   let filter = $state('all');
   let query = $state('');
   let selected = $state(null);
+  // the file shown on the right: the one clicked, else the first of the list
+  let sel = $derived(items.find((x) => x.key === selected?.key) ?? items[0] ?? null);
   let loading = $state(false);
 
   const LOSSLESS = new Set(['truehd', 'truehd_atmos', 'dtshd_ma', 'dts_x', 'flac', 'pcm']);
   const isLossless = (a) => LOSSLESS.has(a.cls);
   const filterNames = [
-    ['all', 'All'],
-    ['lossy', 'Lossy audio only'],
-    ['h264', 'H.264 video'],
-    ['sdr', 'SDR'],
-    ['error', 'Could not be read'],
-    ['new', 'Waiting to be analysed'],
+    ['all', 'All', '--text'],
+    ['lossy', 'Lossy audio only', '--a-ac3'],
+    ['h264', 'H.264 video', '--v-h264'],
+    ['sdr', 'SDR', '--v-hevc'],
+    ['error', 'Could not be read', '--c-err'],
+    ['new', 'Waiting to be analysed', '--c-prep'],
   ];
 
   // The server filters, sorts and cuts the list: the page never holds more than a few pages of it.
@@ -77,18 +80,19 @@
 
 <div class="layout">
   <aside class="rail">
-    <div class="row seg">
-      <button class:active={app === 'radarr'} onclick={() => (app = 'radarr')}>{t('Movies')}</button>
-      <button class:active={app === 'sonarr'} onclick={() => (app = 'sonarr')}>{t('TV shows')}</button>
-    </div>
     <input placeholder={t('Search')} bind:value={query} />
-    <Dashboard {app} />
-    <h3>{t('Filters')}</h3>
-    {#each filterNames as [k, label]}
-      <button class="f" class:active={filter === k} onclick={() => (filter = k)}>
-        <span>{t(label)}</span><span class="pill">{counts[k] ?? 0}</span>
+    <div class="grp">
+      {#each [['all', 'All', '--text'], ['radarr', 'Movies', '--c-dl'], ['sonarr', 'TV shows', '--c-prep']] as [k, label, c]}
+        <button class="f" class:on={app === k} style="--c:{c === '--text' ? 'var(--text)' : 'var(' + c + ')'}" onclick={() => (app = k)}><span>{t(label)}</span></button>
+      {/each}
+    </div>
+    <div class="lab2">{t('Filters')}</div>
+    {#each filterNames as [k, label, c]}
+      <button class="f" class:on={filter === k} style="--c:{c === '--text' ? 'var(--text)' : 'var(' + c + ')'}" onclick={() => (filter = k)}>
+        <span><i class="dot"></i>{t(label)}</span><b>{counts[k] ?? 0}</b>
       </button>
     {/each}
+    {#if app !== 'all'}<Dashboard {app} />{/if}
   </aside>
 
   <section class="cards">
@@ -96,60 +100,57 @@
       <p class="hint">{t('Nothing here yet.')}</p>
     {/if}
     {#each items as e (e.key)}
-      <div class="card item" class:sel={selected?.key === e.key} animate:flip={{ duration: 250 }} in:fade={{ duration: 150 }}>
-        <button class="rowbtn" onclick={() => (selected = selected?.key === e.key ? null : e)}>
-          <div class="title">
-            <span>{e.title}</span>
-            {#if e.job?.attempts > 1}<span class="x">x{e.job.attempts}</span>{/if}
-          </div>
-          <div class="cols">
-            <div>
-              <div class="lab">{t('Current')}</div>
-              <div class="chips">
-                {#each haveChips(e) as c}<Chip label={c} kind="have" />{/each}
-              </div>
-            </div>
-            <div class="arrow">›</div>
-            <div>
-              <div class="lab">{t('Target')}</div>
-              <div class="chips">
-                {#each e.job?.target ?? [] as c}
-                  <Chip label={c.label} kind={c.state} progress={c.progress} />
-                {/each}
-              </div>
-            </div>
-          </div>
-          {#if e.job?.step}<div class="step">{t(e.job.step)}{e.job.progress != null ? ', ' + Math.max(0, Math.min(100, Math.round(e.job.progress))) + ' %' : ''}</div>{/if}
-        </button>
-        {#if selected?.key === e.key}
-          <div transition:slide={{ duration: 200 }}><Details item={e} /></div>
-        {/if}
-      </div>
+      <button class="r" class:sel={sel?.key === e.key} style="--c:{e.job?.status === 'running' || e.job?.status === 'queued' ? 'var(--c-dl)' : e.status === 'error' ? 'var(--c-err)' : 'var(--c-done)'}" onclick={() => (selected = e)}>
+        <span class="t">{e.title}</span>
+        {#if e.job?.attempts > 1}<span class="x">x{e.job.attempts}</span>{/if}
+        <span class="chips"><Chips cur={e} /></span>
+      </button>
     {/each}
     {#if total > items.length}
       <button onclick={() => load(true)} disabled={loading}>{t('Show more')} ({total - items.length})</button>
     {/if}
   </section>
 
+  <section class="mid">
+    {#if sel}
+      <div class="box">
+        <h3>{sel.title}</h3>
+        <div class="lab">{t('Current')}</div>
+        <div class="chips"><Chips cur={sel} /></div>
+        <div class="lab">{t('Target')}</div>
+        <div class="chips">
+          {#each sel.job?.target ?? [] as c}<Chip label={c.label} kind={c.state} progress={c.progress} />{:else}<span class="hint">{t('Already the best found')}</span>{/each}
+        </div>
+        {#if sel.job?.step}<div class="step">{t(sel.job.step)}{sel.job.progress != null ? ', ' + Math.max(0, Math.min(100, Math.round(sel.job.progress))) + ' %' : ''}</div>{/if}
+      </div>
+    {/if}
+  </section>
+
+  <section class="det">
+    {#if sel}{#key sel.key}<Details item={sel} />{/key}{/if}
+  </section>
 </div>
 
 <style>
-  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.2em; align-items: start; }
-  .rail { position: sticky; top: 4.5em; }
-  .rail input { margin: .8em 0; }
-  .seg button { flex: 1; } .seg button.active, .f.active { border-color: var(--gold); color: var(--gold2); }
-  .f { width: 100%; display: flex; justify-content: space-between; margin-bottom: .3em; text-align: left; }
-  .cards { display: grid; grid-template-columns: 1fr; gap: .6em; }
-  .item { padding: 0; margin: 0; }
-  .rowbtn { all: unset; display: block; width: 100%; box-sizing: border-box; padding: .7em .9em; cursor: pointer; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 1.2em minmax(0, 1fr); gap: .3em; align-items: start; }
-  .lab { font-size: .72em; color: var(--dim); margin-bottom: .25em; }
-  .chips { display: flex; flex-wrap: wrap; gap: .3em; }
-  .arrow { color: var(--dim); text-align: center; padding-top: 1.1em; }
-  .step { font-size: .78em; color: var(--dim); margin-top: .5em; }
-  .item.sel { border-color: var(--gold); }
-  .title { font-weight: 600; margin-bottom: .6em; display: flex; justify-content: space-between; gap: .5em; }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1.5fr) minmax(300px, 1fr) minmax(320px, 1.1fr); gap: 1em; align-items: start; }
+  .rail, .mid, .det { position: sticky; top: 4.5em; max-height: calc(100vh - 5.5em); overflow: auto; }
+  .rail input { margin-bottom: .6em; }
+  .grp { display: grid; gap: 2px; margin-bottom: .4em; }
+  .f { width: 100%; display: flex; justify-content: space-between; margin-bottom: 2px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 99px; color: #8a928f; padding: 5px 10px; }
+  .f.on { color: var(--c); border-color: var(--c); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: .5em; }
+  .lab2 { font-size: .72em; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin: .8em .4em .3em; }
+  .cards { display: block; }
+  .r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2em .8em; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid #111; border-radius: 0; box-shadow: inset 3px 0 var(--c); padding: .45em .8em; }
+  .r.sel { background: #0b0b0b; }
+  .r .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .r .chips { grid-column: 1 / -1; }
+  .box { border: 1px solid var(--c-prep); border-radius: 14px; padding: .8em 1em; }
+  .box h3 { margin: 0 0 .5em; color: var(--c-prep); }
+  .lab { font-size: .72em; color: var(--dim); margin: .7em 0 .25em; text-transform: uppercase; letter-spacing: .04em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .step { font-size: .85em; color: var(--dim); margin-top: .6em; }
   .x { font-size: .78em; color: var(--bad); border: 1px solid #7a2f28; background: #2a1411; border-radius: 99px; padding: 0 .5em; }
-  .meta { gap: .35em; }
-  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } .rail { position: static; } }
+  @media (max-width: 1300px) { .layout { grid-template-columns: 220px minmax(0, 1fr) minmax(300px, 1fr); } .mid { display: none; } }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .rail, .mid, .det { position: static; max-height: none; } }
 </style>
