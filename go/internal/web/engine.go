@@ -155,6 +155,10 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, e.DB.Timings())
 	})
+	// Looks again, with the new language search, for every file that still lacks a wanted language.
+	mux.HandleFunc("POST /api/retry-language", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"queued": e.RetryForLanguages()})
+	})
 	// The disk cleanup by hand: what Audiograft left in its own download folders (dry = only list it).
 	mux.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
@@ -284,20 +288,22 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	// doing, how far it is, how long is left, what it is fetching and what that changes in the final file.
 	mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
-			Key      string          `json:"key"`
-			Title    string          `json:"title"`
-			Status   string          `json:"status"`
-			Step     string          `json:"step"`
-			Progress float64         `json:"progress"`
-			Note     string          `json:"note"`
-			Size     int64           `json:"size"`
-			Current  json.RawMessage `json:"current,omitempty"`
-			Job      *engine.JobView `json:"job,omitempty"`
-			Plan     map[string]any  `json:"plan,omitempty"`
-			Slot     int             `json:"slot"`
-			Stage    string          `json:"stage"` // prepare | process | finalize
-			Since    float64         `json:"since"` // seconds in the current step
-			Stuck    int             `json:"stuck"` // minutes without any sign of life (only when over the limit)
+			Key      string             `json:"key"`
+			Title    string             `json:"title"`
+			Status   string             `json:"status"`
+			Step     string             `json:"step"`
+			Progress float64            `json:"progress"`
+			Note     string             `json:"note"`
+			Size     int64              `json:"size"`
+			Current  json.RawMessage    `json:"current,omitempty"`
+			Job      *engine.JobView    `json:"job,omitempty"`
+			Plan     map[string]any     `json:"plan,omitempty"`
+			Slot     int                `json:"slot"`
+			Stage    string             `json:"stage"`           // prepare | process | finalize
+			Since    float64            `json:"since"`           // seconds in the current step
+			Stuck    int                `json:"stuck"`           // minutes without any sign of life (only when over the limit)
+			Times    map[string]float64 `json:"times,omitempty"` // seconds each step took (prepare, ready, download, assemble)
+			Chips    map[string]any     `json:"chips,omitempty"`
 		}
 		st0 := e.Worker.Status()
 		slots, _ := st0["slots"].(map[string]int)
@@ -314,6 +320,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 				x.Since = time.Since(since).Seconds()
 			}
 			x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
+			x.Times = e.DB.StageTimes(it.Key)
 			if !full {
 				return x
 			}
@@ -344,7 +351,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 		}
 		next := []row{}
-		for _, k := range e.Worker.Status()["next"].([]string) {
+		for _, k := range e.Worker.Status()["next"].([]string) { // the preparation queue
 			if it := e.DB.GetItem(k); it != nil {
 				next = append(next, mk(*it, false))
 			}
@@ -354,11 +361,21 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		cfg := s.Cfg.Get()
 		ready := []row{}
 		for _, it := range e.DB.ReadyItems() {
-			if len(ready) < 8 {
+			if len(ready) < 14 {
 				ready = append(ready, mk(it, false))
 			}
 		}
-		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next, "ready": ready,
+		recent := []row{}
+		for _, oc := range []string{"applied", "failed"} {
+			_, chs := e.DB.Changes(oc, "", 4, 0)
+			for _, ch := range chs {
+				x := row{Key: ch.Key, Title: ch.Title, Status: oc, Times: e.DB.StageTimes(ch.Key)}
+				x.Chips = map[string]any{"ts": ch.TS, "video": ch.VideoAfter, "audio": ch.AudioAfter, "added": ch.Added, "before": ch.SizeBefore, "after": ch.SizeAfter, "note": ch.Note}
+				recent = append(recent, x)
+			}
+		}
+		sort.Slice(recent, func(i, j int) bool { return recent[i].Chips["ts"].(float64) > recent[j].Chips["ts"].(float64) })
+		writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next, "ready": ready, "recent": recent,
 			"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
 			"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order"), "priority": config.Str(cfg, "search_priority"), "waiting": waiting})
 	})

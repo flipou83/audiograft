@@ -347,6 +347,14 @@ func (w *Worker) run(t tag) {
 	if journal {
 		c.DB.JobState(t.Kind, t.Key, "running")
 	}
+	switch t.Kind {
+	case "prepare":
+		c.DB.ClearStages(t.Key) // a new round: the times of the last one are forgotten
+	case "process": // how long the prepared file waited for a download slot
+		if at := c.DB.StageTimes(t.Key)["ready_at"]; at > 0 {
+			c.DB.SetStage(t.Key, "ready", max(0, Now()-at))
+		}
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			c.Err(t.Key, "%s failed: %v", t.Kind, r)
@@ -359,6 +367,10 @@ func (w *Worker) run(t tag) {
 		w.mu.Unlock()
 		if lane {
 			c.DB.AddTiming("job:"+t.Kind, time.Since(t0).Seconds())
+			phase := map[string]string{"prepare": "prepare", "process": "download", "finalize": "assemble"}[t.Kind]
+			if t.Key != "" && phase != "" {
+				c.DB.SetStage(t.Key, phase, time.Since(t0).Seconds())
+			}
 		}
 		if journal {
 			c.DB.JobDone(t.Kind, t.Key)
@@ -693,6 +705,7 @@ func clusterSeasons(todo []Item) []Item {
 }
 
 func (w *Worker) afterScan() {
+	w.c.retryLanguagesOnce()
 	cfg := w.c.Config()
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()

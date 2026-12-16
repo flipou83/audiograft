@@ -128,8 +128,23 @@ func section(m Map, k string) Map {
 }
 
 func num(v any) float64 {
-	f, _ := v.(float64)
-	return f
+	// a value just set by the program is a Go int; one read from the file is a float64: both are numbers
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case float32:
+		return float64(x)
+	case json.Number:
+		f, _ := x.Float64()
+		return f
+	}
+	return 0
 }
 
 // migrate upgrades settings written by older versions (same steps as the Python version).

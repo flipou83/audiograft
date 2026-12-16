@@ -2,6 +2,9 @@
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
+  import Capsule from './Capsule.svelte';
+  import Chips from './Chips.svelte';
+  import Stepper from './Stepper.svelte';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -73,200 +76,213 @@
   let shownLog = $derived(
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
-  // one fixed box per download worker, then the assemblies (one per file, no waiting line), then files to approve
+  const lane = (k) => act?.worker?.lanes?.[k] ?? {};
+  let jobs = $derived(act?.jobs ?? []);
+  let preps = $derived(jobs.filter((j) => j.stage === 'prepare'));
+  let finals = $derived(jobs.filter((j) => j.stage === 'finalize' || j.status === 'awaiting_approval'));
+  let dls = $derived(jobs.filter((j) => j.stage === 'process'));
+  // one box per download worker; the files being unpacked, which no longer hold a worker, come after
   let boxes = $derived.by(() => {
-    const jobs = act?.jobs ?? [];
     const n = act?.worker?.concurrency ?? 1;
     const out = [];
-    for (let i = 1; i <= n; i++) out.push({ n: i, label: 'Worker ' + i, job: jobs.find((j) => j.stage === 'process' && j.slot === i) ?? null, head: i === 1 ? t('Downloads') : '' });
-    jobs.filter((j) => j.stage === 'process' && (!j.slot || j.slot > n)).forEach((j, i) => out.push({ n: 100 + i, label: t('Download'), job: j }));
-    jobs.filter((j) => j.stage === 'finalize').forEach((j, i) => out.push({ n: 200 + i, label: t('Assembly'), job: j, head: i === 0 ? t('Assembly (no waiting line)') : '' }));
-    jobs.filter((j) => !j.stage && j.status !== 'queued').forEach((j, i) => out.push({ n: 300 + i, label: '', job: j, head: i === 0 ? t('To approve') : '' }));
+    for (let i = 1; i <= n; i++) out.push({ n: i, job: dls.find((j) => j.slot === i) ?? null });
+    dls.filter((j) => !j.slot || j.slot > n).forEach((j, i) => out.push({ n: 100 + i, job: j, extra: true }));
     return out;
   });
-  let preps = $derived((act?.jobs ?? []).filter((j) => j.stage === 'prepare'));
-  const lane = (k) => act?.worker?.lanes?.[k] ?? {};
-  let nRun = $derived((act?.jobs ?? []).filter((j) => j.status === 'running').length);
-  let nWait = $derived(act?.waiting ?? 0);
+  const KEYS = ['prepare', 'ready', 'download', 'assemble'];
+  const firstMissing = (r) => { const i = KEYS.findIndex((k) => r.times?.[k] == null); return i < 0 ? 3 : i; };
+  const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
+  const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
+  async function retryLang() {
+    try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('files will be searched again for the missing language'); } catch (e) { msg = String(e); }
+    load();
+  }
 </script>
 
-<Bilan />
-
+<div class="page">
+ <div class="main">
 {#if act}
+  <!-- 1. PREPARATION -->
+  <section class="sect" style="--c: var(--c-prep)">
+    <h2><span>{t('Preparation')}</span><em>{lane('prepare').running ?? 0} / {act.worker.workers.prepare} workers</em></h2>
+    {#each preps as j (j.key)}
+      <div class="file" style="--c: var(--c-prep)">
+        <div class="top"><b><span class="wn">Worker {j.slot}</span> · {j.title}</b><span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span></div>
+        <Capsule row={j} phase={0} big names />
+        {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
+      </div>
+    {/each}
+    {#if preps.length === 0}<p class="hint">{t('Nothing is being prepared right now.')}</p>{/if}
+    <h3>{t('Queue')} · {act.worker.next_total ?? act.next.length}</h3>
+    <div class="queue">{#each act.next.slice(0, 8) as n, i}<span class="q"><i>{i + 1}</i>{n.title}</span>{/each}</div>
+    {#if (act.worker.next_total ?? 0) > 8}<p class="hint">+ {act.worker.next_total - 8} {t('others')}</p>{/if}
+  </section>
+
+  <!-- 2. DOWNLOAD -->
+  <section class="sect" style="--c: var(--c-dl)">
+    <h2><span>{t('Download')}</span><em>{lane('process').running ?? 0} / {act.worker.workers.process} workers</em></h2>
+    {#each boxes as b (b.n)}
+      {#if b.job}
+        {@const j = b.job}
+        {@const run = running(j)}
+        {@const dl = j.job?.downloads}
+        <div class="file" style="--c: var(--c-dl)">
+          <div class="top"><b><span class="wn">{b.extra ? t('Unpacking') : 'Worker ' + b.n}</span> · {j.title}</b>
+            <span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
+          <Capsule row={{ ...j, progress: run ? run.pct : j.progress }} phase={2} big names />
+          <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
+            {#if dl && dl.total > 1} · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}{/if}
+            {#if run?.eta != null} · {t('about')} {dur(run.eta)} {t('left')}{/if}
+            {#if run?.speed} · {run.speed.toFixed(1)} MB/s{/if}
+            {#if j.since > 30} · {t('in this step for')} {dur(j.since)}{/if}</div>
+          {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min — {t('the journal says why; Cancel starts it again from zero')}</div>{/if}
+          {@render more(j, dl)}
+        </div>
+      {:else}
+        <div class="file idle"><b class="wn">Worker {b.n}</b> <span class="hint">· {t('free')}</span></div>
+      {/if}
+    {/each}
+    <h3>{t('Queue')} · {act.worker.ready} {t('prepared')} (≤ {act.worker.ready_ahead})</h3>
+    {#each (act.ready ?? []).slice(0, 8) as n}
+      <div class="qrow"><span class="t">{n.title}</span><span></span><Capsule row={n} phase={1} mini /></div>
+    {/each}
+    {#if act.worker.ready > 8}<p class="hint">+ {act.worker.ready - 8} {t('others')}</p>{/if}
+  </section>
+
+  <!-- 3. ASSEMBLY -->
+  <section class="sect" style="--c: var(--c-asm)">
+    <h2><span>{t('Assembly')}</span><em>{finals.length} {t('at the same time, no waiting line')}</em></h2>
+    {#each finals as j (j.key)}
+      <div class="file" style="--c: var(--c-asm)">
+        <div class="top"><b>{j.title}</b><span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
+        <Capsule row={j} phase={3} approve={j.status === 'awaiting_approval'} big names />
+        <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</div>
+        {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
+        {@render more(j, j.job?.downloads)}
+      </div>
+    {/each}
+    {#if finals.length === 0}<p class="hint">{t('No file is being assembled.')}</p>{/if}
+    <h3>{t('Finished recently')}</h3>
+    {#each act.recent ?? [] as r (r.key + r.chips?.ts)}
+      <div class="qrow" class:bad={r.status === 'failed'}>
+        <span class="t">{r.title}</span>
+        <span class="chips"><Chips cur={{ video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }} delta={dsize(r)} /></span>
+        <Capsule row={r} phase={r.status === 'applied' ? 4 : firstMissing(r)} failed={r.status === 'failed'} mini />
+      </div>
+    {/each}
+  </section>
+{:else}
+  <p class="hint">{msg || '...'}</p>
+{/if}
+ </div>
+
+ <aside class="side">
+  <Bilan />
+  {#if act}
   <div class="card">
     <h2>{t('Engine')}</h2>
-    <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>
-      {#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
-    <div class="lanes">
-      <div class="lane"><b>{t('Preparation')}</b><span>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</span><small>{t('search and plan, done ahead')}</small></div>
-      <div class="lane"><b>{t('Ready')}</b><span>{act.worker.ready} / {act.worker.ready_ahead}</span><small>{t('prepared, waiting to download')}</small></div>
-      <div class="lane"><b>{t('Downloads')}</b><span>{lane('process').running ?? 0} / {act.worker.workers.process}</span><small>{t('only from prepared files')}</small></div>
-      <div class="lane"><b>{t('Assembly')}</b><span>{lane('finalize').running ?? 0}</span><small>{t('one worker per file, no waiting line')}</small></div>
-    </div>
+    <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>{#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
     <div class="row">
       {#if !act.confirmed || !act.auto_search}
         <button class="primary" onclick={() => post('/api/start-search', { order: act.order || order })}>{t('Start searching')}</button>
       {/if}
       <button onclick={() => post('/api/pause', { paused: !act.worker.paused })}>{act.worker.paused ? t('Resume') : t('Pause')}</button>
+      <label class="inline"><input type="checkbox" checked={act.auto_search} onchange={(e) => post('/api/queue/settings', { auto_search: e.currentTarget.checked })} /> {t('Search automatically')}</label>
+    </div>
+    <div class="row">
       <label class="inline">{t('Preparation workers')}
-        <select value={act.worker.workers.prepare} onchange={(e) => setPrep(e.currentTarget.value)}>
-          {#each [1, 2, 3, 4, 5, 6] as n}<option value={n}>{n}</option>{/each}
-        </select></label>
+        <Stepper value={act.worker.workers.prepare} min={1} max={6} onchange={setPrep} /></label>
       <label class="inline">{t('Download workers')}
-        <select value={act.worker.concurrency} onchange={(e) => setWorkers(e.currentTarget.value)}>
-          {#each [1, 2, 3, 4, 5, 6, 7, 8] as n}<option value={n}>{n}</option>{/each}
-        </select></label>
+        <Stepper value={act.worker.concurrency} min={1} max={8} onchange={setWorkers} /></label>
     </div>
     <div class="row">
       <label class="inline">{t('Prepare first')}
-        <select value={act.priority ?? 'any'} onchange={(e) => setPriority(e.currentTarget.value)}>
-          {#each Object.entries(PRIORITIES) as [k, l]}<option value={k}>{t(l)}</option>{/each}
-        </select></label>
+        <select value={act.priority ?? 'any'} onchange={(e) => setPriority(e.currentTarget.value)}>{#each Object.entries(PRIORITIES) as [k, l]}<option value={k}>{t(l)}</option>{/each}</select></label>
       <label class="inline">{t('Order')}
-        <select value={act.order} onchange={(e) => setOrder(e.currentTarget.value)}>
-          {#each ORDERS as o}<option value={o}>{t(ORDER_NAMES[o])}</option>{/each}
-        </select></label>
-      <label class="inline"><input type="checkbox" checked={act.auto_search} onchange={(e) => post('/api/queue/settings', { auto_search: e.currentTarget.checked })} /> {t('Search automatically')}</label>
+        <select value={act.order} onchange={(e) => setOrder(e.currentTarget.value)}>{#each ORDERS as o}<option value={o}>{t(ORDER_NAMES[o])}</option>{/each}</select></label>
     </div>
+    <div class="row"><button onclick={retryLang}>{t('Search again for missing languages')}</button></div>
+    {#if msg}<p class="hint">{msg}</p>{/if}
     <p class="hint">{t('After the download')}: <b>{act.mode === 'auto' ? t('applied automatically') : t('you approve each change')}</b></p>
     {#if act.worker.preflight}
       <details>
         <summary>{t('Start-up checks')}: <b class:ok={act.worker.preflight.state === 'ok'} class:bad={act.worker.preflight.state === 'failed'}>{act.worker.preflight.state}</b></summary>
-        {#each act.worker.preflight.checks ?? [] as c}
-          <div class:ok={c.ok} class:bad={!c.ok}>{c.ok ? '✓' : '✗'} {c.name}: <span class="hint">{c.detail}</span></div>
-        {/each}
+        {#each act.worker.preflight.checks ?? [] as c}<div class:ok={c.ok} class:bad={!c.ok}>{c.ok ? '✓' : '✗'} {c.name}: <span class="hint">{c.detail}</span></div>{/each}
         <button onclick={() => post('/api/preflight')}>{t('Run the checks again')}</button>
       </details>
     {/if}
   </div>
+  {/if}
+  <div class="card">
+    <h2>{t('Journal')}</h2>
+    {#if lines.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+    {#each shownLog as l}
+      <div class="line {l.level}"><span class="hint">{when(l.ts)}</span> {l.msg.length > 140 && !allLog ? l.msg.slice(0, 140) + '…' : l.msg}</div>
+    {/each}
+    <div class="row">
+      <button class="small" onclick={() => (allLog = !allLog)}>{allLog ? t('Summary') : t('Full journal')}</button>
+      <label class="inline"><input type="checkbox" bind:checked={onlyProblems} /> {t('Only problems')}</label>
+    </div>
+  </div>
+ </aside>
+</div>
 
-  {#each boxes as b (b.n)}
-   {#if b.head}<h2 class="sec">{b.head}</h2>{/if}
-   {#if b.job}
-    {@const j = b.job}
-    {@const run = running(j)}
-    {@const dl = j.job?.downloads}
-    <div class="card job">
-      <div class="row top"><b class="name">{#if b.label}<span class="wn">{b.label}</span> · {/if}{j.title}</b><span class="pill">{t(j.status === 'running' ? 'working' : j.status === 'awaiting_approval' ? 'to approve' : j.status)}</span></div>
-      <div class="now">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
-        {#if dl && dl.total > 1}<span class="hint"> · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}</span>{/if}
-        {#if j.since > 30}<span class="hint"> · {t('in this step for')} {dur(j.since)}</span>{/if}</div>
-      {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min — {t('the journal says why; Cancel starts it again from zero')}</div>{/if}
-      {#if run || j.progress > 0}
-        <div class="bar"><i style="width:{pct(run ? run.pct : j.progress)}%"></i></div>
-        <div class="hint">{pct(run ? run.pct : j.progress)} %
-          {#if run?.eta != null} · {t('about')} {dur(run.eta)} {t('left')}{/if}
-          {#if run?.speed} · {run.speed.toFixed(1)} MB/s{/if}</div>
-      {/if}
-
+{#snippet more(j, dl)}
+  <div class="row">
+    <button class="small" onclick={() => (openJob[j.key] = !openJob[j.key])}>{openJob[j.key] ? t('Fewer details') : t('Details')}</button>
+    {#if j.status === 'awaiting_approval'}
+      <button class="primary small" onclick={() => post(`/api/items/${enc(j.key)}/approve`)}>{t('Approve')}</button>
+      <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/reject`)}>{t('Reject')}</button>
+    {:else}
+      <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/cancel`)}>{t('Cancel')}</button>
+    {/if}
+  </div>
+  {#if openJob[j.key]}
+    <div class="more">
       {#if dl?.items?.length}
         <div class="lab">{t('Fetching')}</div>
         {#each dl.items as d}
-          <div class="fetch" class:done={d.state === 'done'}>
-            <span class="mark">{d.state === 'done' ? '✓' : d.state === 'run' ? '⟳' : '…'}</span>
-            {#each d.gives as g}<span class="chip">{gives(g)}</span>{/each}
-            <span class="hint">{d.gb} Go</span>
-          </div>
+          <div class="fetch"><span class="mark">{d.state === 'done' ? '✓' : d.state === 'run' ? '⟳' : '…'}</span>
+            {#each d.gives as g}<span class="gv">{gives(g)}</span>{/each} <span class="hint">{d.gb} Go</span></div>
         {/each}
       {/if}
-
       {#if j.plan}
         <div class="lab">{t('Effect on the final file')}</div>
-        <div class="hint">
-          {#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
-          {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}
-        </div>
-        {#each (j.plan.explain ?? []).slice(0, openJob[j.key] ? 99 : 2) as line}<div class="hint">• {line}</div>{/each}
+        <div class="hint">{#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
+          {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}</div>
+        {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
       {/if}
-
-      <div class="row">
-        <button class="small" onclick={() => (openJob[j.key] = !openJob[j.key])}>{openJob[j.key] ? t('Fewer details') : t('Details')}</button>
-        {#if j.status === 'awaiting_approval'}
-          <button class="primary small" onclick={() => post(`/api/items/${enc(j.key)}/approve`)}>{t('Approve')}</button>
-          <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/reject`)}>{t('Reject')}</button>
-        {:else}
-          <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/cancel`)}>{t('Cancel')}</button>
-        {/if}
-      </div>
-      {#if openJob[j.key]}
-        <div class="more">
-          {#each j.job?.stages ?? [] as st}
-            <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
-          {/each}
-          {#each dl?.items ?? [] as d}<div class="hint">{d.title} · {d.proto} · {d.state} {d.state === 'run' ? pct(d.pct) + ' %' : ''}</div>{/each}
-          {#if j.note}<div class="hint">{j.note}</div>{/if}
-        </div>
-      {/if}
-    </div>
-   {:else}
-    <div class="card job idle"><div class="row top"><b class="name"><span class="wn">{b.label}</span></b><span class="pill">{t('free')}</span></div><p class="hint">{t('Waiting for a file')}</p></div>
-   {/if}
-  {/each}
-
-  <h2 class="sec">{t('Preparation')} ({lane('prepare').running ?? 0})</h2>
-  <div class="card">
-    {#each preps as j (j.key)}
-      <div class="prep"><span class="wn">#{j.slot}</span> <b>{j.title}</b> <span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span>
-        {#if j.stuck}<span class="warn"> ⚠ {j.stuck} min</span>{/if}</div>
-    {/each}
-    {#if preps.length === 0}<p class="hint">{t('Nothing is being prepared right now.')}</p>{/if}
-    {#if lane('prepare').queued}<p class="hint">{lane('prepare').queued} {t('waiting for a preparation worker')}</p>{/if}
-  </div>
-  {#if act.worker.ready > 0}
-    <div class="card">
-      <h2>{t('Ready to download')} ({act.worker.ready})</h2>
-      {#each act.ready ?? [] as n}<div class="hint">{n.title}</div>{/each}
+      {#each j.job?.stages ?? [] as st}
+        <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
+      {/each}
+      {#if j.note}<div class="hint">{j.note}</div>{/if}
     </div>
   {/if}
-
-  {#if act.next.length}
-    <div class="card">
-      <h2>{t('Next in line')} ({act.worker.next_total ?? act.next.length})</h2>
-      {#each act.next.slice(0, 5) as n}<div class="hint">{n.title}</div>{/each}
-    </div>
-  {/if}
-{:else}
-  <p class="hint">{msg || '...'}</p>
-{/if}
-
-<div class="card">
-  <h2>{t('Journal')}</h2>
-  {#if lines.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
-  {#each shownLog as l}
-    <div class="line {l.level}"><span class="hint">{when(l.ts)}</span> {l.msg.length > 140 && !allLog ? l.msg.slice(0, 140) + '…' : l.msg}</div>
-  {/each}
-  <div class="row">
-    <button class="small" onclick={() => (allLog = !allLog)}>{allLog ? t('Summary') : t('Full journal')}</button>
-    <label class="inline"><input type="checkbox" bind:checked={onlyProblems} /> {t('Only problems')}</label>
-  </div>
-</div>
+{/snippet}
 
 <style>
-  .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .5em; margin: .5em 0 .8em; }
-  .lane { display: grid; gap: .1em; padding: .5em .7em; border: 1px solid var(--line); border-radius: 10px; background: #14120d; }
-  .lane span { font-size: 1.3em; font-weight: 600; color: var(--gold2); } .lane small { color: var(--dim); font-size: .72em; }
-  .prep { padding: .25em 0; border-bottom: 1px solid var(--line); }
+  .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1em; align-items: start; }
+  @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
+  .sect { border: 1px solid var(--c); border-radius: 14px; padding: .8em 1em; margin-bottom: 1em; }
+  .sect h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .6em; color: var(--c); }
+  .sect h2 em { font-style: normal; font-size: .6em; font-weight: 500; opacity: .85; }
+  .sect h3 { margin: 1em 0 .4em; font-size: .78em; color: var(--dim); font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+  .file { border: 1px solid color-mix(in srgb, var(--c) 55%, #000); border-radius: 12px; padding: .6em .8em; margin-bottom: .6em; }
+  .file.idle { opacity: .5; border-color: #1f1f1f; padding: .4em .8em; }
+  .file .top { display: flex; justify-content: space-between; gap: .6em; align-items: center; margin-bottom: .5em; flex-wrap: wrap; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .wn { color: var(--c); }
+  .queue { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: 4px 12px; }
+  .q { color: var(--dim); font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .q i { font-style: normal; color: var(--c); margin-right: .5em; }
+  .qrow { display: grid; grid-template-columns: minmax(8em, 1fr) auto minmax(14em, 1.6fr); gap: .8em; align-items: center; padding: .25em 0; border-bottom: 1px solid #111; }
+  .qrow .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qrow.bad .t { color: var(--c-err); }
   .warn { color: var(--bad); font-size: .9em; margin: .3em 0; }
-  .wn { color: var(--gold2); }
-  .idle { opacity: .55; }
-  .status { font-size: 1.1em; margin: .2em 0 .8em; }
+  .status { font-size: 1.05em; margin: .2em 0 .6em; }
   .inline { display: inline-flex; align-items: center; gap: .5em; }
-  .inline select { width: auto; }
   select { width: auto; }
-  .sec { margin: 1em 0 .5em; }
-  .job .top { justify-content: space-between; flex-wrap: nowrap; }
-  .name { overflow-wrap: anywhere; }
-  .now { font-size: 1.05em; margin: .4em 0 .3em; }
   .lab { font-size: .75em; color: var(--dim); margin: .8em 0 .25em; text-transform: uppercase; letter-spacing: .04em; }
-  .fetch { display: flex; flex-wrap: wrap; gap: .3em .4em; align-items: center; margin: .2em 0; }
-  .fetch.done { opacity: .6; }
-  .mark { color: var(--gold2); width: 1.2em; }
-  .chip { font-size: .8em; padding: .1em .6em; border-radius: 99px; border: 1px solid #4a4533; background: #1e1b13; }
-  .small { padding: .3em .7em; font-size: .88em; }
-  .more { margin-top: .5em; padding-top: .5em; border-top: 1px solid var(--line); }
-  .bar { height: 6px; background: #1e1b13; border-radius: 3px; margin: .4em 0; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
-  .line { padding: .25em 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-  .line.warning { color: var(--warn); }
-  .line.error { color: var(--bad); }
+  .more { margin-top: .4em; }
+  .gv { background: #0b0b0b; border-radius: 99px; padding: 0 .6em; margin-right: .3em; font-size: .85em; }
+  .line { font-size: .85em; padding: .15em 0; } .line.error { color: var(--bad); } .line.warning { color: var(--warn); }
 </style>

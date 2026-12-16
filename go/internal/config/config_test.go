@@ -81,3 +81,10 @@ func TestSecretsAreMaskedAndKept(t *testing.T) {
 		t.Error("saved settings must survive a restart")
 	}
 }
+
+func TestNumbersSetByTheProgramAreReadBack(t *testing.T) {
+	m := Map{"a": 4, "b": int64(3), "c": 2.0, "d": Map{"e": 7}}
+	if Int(m, "a") != 4 || Int(m, "b") != 3 || Int(m, "c") != 2 || Int(m, "d.e") != 7 {
+		t.Fatal("an int set in memory must be read as a number")
+	}
+}

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_key TEXT, state TEXT DEFAULT 'queued', ts REAL, UNIQUE(kind, item_key));
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS timings(phase TEXT PRIMARY KEY, n INTEGER, total REAL, max REAL);
+CREATE TABLE IF NOT EXISTS stagetimes(key TEXT, phase TEXT, secs REAL, PRIMARY KEY(key, phase));
 CREATE TABLE IF NOT EXISTS sources_used(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT, title TEXT, ts REAL, release TEXT, indexer TEXT, protocol TEXT,
   size_gb REAL, gives TEXT, outcome TEXT, note TEXT);
@@ -268,6 +269,23 @@ func (d *DB) AddTiming(phase string, secs float64) {
 	_ = d.x("INSERT INTO timings(phase,n,total,max) VALUES(?,1,?,?) ON CONFLICT(phase) DO UPDATE SET n=n+1, total=total+?, max=MAX(max,?)",
 		phase, secs, secs, secs, secs)
 }
+
+// SetStage keeps how long one step took for one file (prepare, ready, download, assemble; ready_at = when it became ready).
+func (d *DB) SetStage(key, phase string, secs float64) {
+	_ = d.x("INSERT INTO stagetimes(key,phase,secs) VALUES(?,?,?) ON CONFLICT(key,phase) DO UPDATE SET secs=?", key, phase, secs, secs)
+}
+
+// StageTimes are the durations kept for a file.
+func (d *DB) StageTimes(key string) map[string]float64 {
+	out := map[string]float64{}
+	for _, r := range d.q("SELECT phase,secs FROM stagetimes WHERE key=?", key) {
+		out[r.Str(0)] = r.Float(1)
+	}
+	return out
+}
+
+// ClearStages forgets the durations of a file (a new round begins).
+func (d *DB) ClearStages(key string) { _ = d.x("DELETE FROM stagetimes WHERE key=?", key) }
 
 // Timing is the total of one phase.
 type Timing struct {

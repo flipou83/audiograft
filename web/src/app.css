@@ -1,7 +1,12 @@
 :root {
-  --bg: #0e0d0b; --panel: #17150f; --panel2: #1e1b13; --line: #2c281c;
-  --text: #ece6d6; --dim: #9a937f; --gold: #2dd4bf; --gold2: #7ee8d8;
-  --ok: #6fbf73; --bad: #e0675a; --warn: #e0a84a;
+  --bg: #000; --panel: #000; --panel2: #0b0b0b; --line: #1f1f1f;
+  --text: #d6dbd9; --dim: #7d8582; --gold: #2dd4bf; --gold2: #7ee8d8;
+  --ok: #86efac; --bad: #fca5a5; --warn: #fcd34d;
+  /* legend of colours: one colour per step, codec, language and size change (editable in Settings > Colors) */
+  --c-prep: #a5b4fc; --c-ready: #fcd34d; --c-dl: #5eead4; --c-asm: #f9a8d4; --c-done: #86efac; --c-err: #fca5a5;
+  --v-av1: #c4b5fd; --v-hevc: #7dd3fc; --v-h264: #fdba74; --v-other: #d4d4d8;
+  --a-truehd: #f0abfc; --a-ddp: #bef264; --a-dtshd: #fde68a; --a-dtsx: #fda4af; --a-dts: #fdba74; --a-ac3: #cbd5e1; --a-aac: #94a3b8; --a-flac: #a7f3d0; --a-opus: #d9f99d; --a-other: #d4d4d8;
+  --l-fr: #93c5fd; --l-en: #fbcfe8; --l-other: #d4d4d8; --s-small: #86efac; --s-big: #fca5a5;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px;
 }
 * { box-sizing: border-box; }
@@ -11,7 +16,7 @@ button { font: inherit; color: var(--text); background: var(--panel2); border: 1
 button:hover:not(:disabled) { border-color: var(--gold); }
 button.primary { background: var(--gold); color: #04201c; border-color: var(--gold); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
-input, select { font: inherit; color: var(--text); background: #0c0b08; border: 1px solid var(--line); border-radius: 8px;
+input, select { font: inherit; color: var(--text); background: #000; border: 1px solid var(--line); border-radius: 8px;
   padding: .45em .6em; width: 100%; }
 input[type=checkbox] { width: auto; }
 label.field { display: block; margin: .7em 0; }

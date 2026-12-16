@@ -84,6 +84,12 @@ func TestProwlarr(t *testing.T) {
 	if _, err := p.SearchOne(5, "x", true, 10, time.Second); err != nil || !strings.Contains(gotQuery, "categories=5000") || !strings.Contains(gotQuery, "indexerIds=5") {
 		t.Fatalf("tv search: %v %q", err, gotQuery)
 	}
+	if _, err := p.SearchOne(5, "{TmdbId:603}", false, 10, time.Second); err != nil || !strings.Contains(gotQuery, "type=movie") {
+		t.Fatalf("search by identifier: %v %q", err, gotQuery)
+	}
+	if _, err := p.SearchOne(5, "{TvdbId:71663} {Season:2}", true, 10, time.Second); err != nil || !strings.Contains(gotQuery, "type=tvsearch") {
+		t.Fatalf("tv search by identifier: %v %q", err, gotQuery)
+	}
 	if err := p.Grab(rs[0]); err != nil {
 		t.Fatal(err)
 	}

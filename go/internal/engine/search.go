@@ -694,6 +694,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	} else if UsesProwlarr(cfg) {
 		c.Step(key, "Searching through Prowlarr", 0)
 		rels = c.ProwlarrReleases(key, item)
+		rels = c.WithLanguageTiers(key, item, rels, NeededLanguages(P, cur), orig)
 	} else {
 		label := "Asking indexers through " + capital(item.App)
 		c.Step(key, label, 0)
@@ -747,6 +748,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		view releases.View
 	}
 	var keep []kept
+	need := NeededLanguages(P, cur)
 	minSeeders := config.Int(cfg, "search.min_seeders")
 	for _, r := range rels {
 		g := r.GUID
@@ -763,7 +765,8 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		if r.Protocol == "torrent" && r.Seeders < minSeeders {
 			continue
 		}
-		if minScore != nil && r.CFScore < *minScore {
+		donor := HasNeededLanguage(r, orig, need) // only its sound is wanted: its picture and score matter less
+		if minScore != nil && r.CFScore < *minScore && !donor {
 			continue
 		}
 		if !r.FullSeason {
@@ -779,8 +782,8 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			view = releases.ParseTitle(r.Title, r.Languages, orig, r.CustomFormats)
 			c.DB.SetReleaseInfo(key, g, view, -1)
 		}
-		if len(planner.BannedReasons(P.Video, vidOfGuess(view.Video))) > 0 {
-			continue // uses something on your banned list
+		if len(planner.BannedReasons(P.Video, vidOfGuess(view.Video))) > 0 && !donor {
+			continue // uses something on your banned list (unless it is kept only for its language)
 		}
 		keep = append(keep, kept{r, row, view})
 	}

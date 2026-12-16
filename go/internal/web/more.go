@@ -503,10 +503,10 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			upd["search_order"] = o
 		}
 		if c, ok := d["concurrency"]; ok {
-			upd["concurrency"] = max(1, min(8, toInt(c)))
+			upd["concurrency"] = float64(max(1, min(8, toInt(c))))
 		}
 		if c, ok := d["prepare_workers"]; ok {
-			upd["prepare_workers"] = max(1, min(6, toInt(c)))
+			upd["prepare_workers"] = float64(max(1, min(6, toInt(c))))
 		}
 		if c, ok := d["priority"]; ok {
 			if p := str(c); p == "any" || p == "movies" || p == "series" {

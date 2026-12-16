@@ -1,0 +1,104 @@
+//go:build cgo
+
+package engine
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
+)
+
+func TestOtherTitlesPutFrenchFirstAndDropOtherAlphabets(t *testing.T) {
+	m := &arr.Meta{Title: "The Shawshank Redemption", OrigTitle: "The Shawshank Redemption",
+		Alt: []string{"the shawshank redemption", "Cadena perpetua", "Les Évadés", "ショーシャンクの空に", "Die Verurteilten", "Chain"}}
+	got := otherTitles(m, 3)
+	if len(got) != 3 || got[0] != "Les Évadés" {
+		t.Fatalf("%v", got)
+	}
+	for _, g := range got {
+		if g == "ショーシャンクの空に" {
+			t.Fatal("another alphabet kept")
+		}
+	}
+}
+
+func TestLanguageTiersOrder(t *testing.T) {
+	m := &arr.Meta{TmdbID: 278, ImdbID: "tt0111161", Year: 1994, Title: "The Shawshank Redemption", Alt: []string{"Les Évadés"}}
+	ts := languageTiers(Item{App: "radarr", Title: "The Shawshank Redemption (1994)"}, m)
+	if len(ts) != 3 || ts[0].queries[0] != "{TmdbId:278}" || ts[0].queries[1] != "{ImdbId:tt0111161}" {
+		t.Fatalf("by id: %v", ts[0].queries)
+	}
+	if ts[1].queries[0] != "Les Évadés 1994" {
+		t.Fatalf("by title: %v", ts[1].queries)
+	}
+	if !strings.HasSuffix(ts[2].queries[0], "1994 MULTI") || len(ts[2].queries) != 6 {
+		t.Fatalf("words: %v", ts[2].queries)
+	}
+	s := 2
+	tv := languageTiers(Item{App: "sonarr", Title: "Show S02E03", Season: &s}, &arr.Meta{TvdbID: 71663, Title: "Show"})
+	if tv[0].queries[0] != "{TvdbId:71663} {Season:2}" {
+		t.Fatalf("tv: %v", tv[0].queries)
+	}
+}
+
+func TestNeededLanguagesAndDonors(t *testing.T) {
+	P := planner.Prefs{Audio: planner.AudioPrefs{Languages: []string{"eng", "fra"}}}
+	cur := &media.Info{Audio: []media.AudioTrack{{Lang: "eng"}}}
+	need := NeededLanguages(P, cur)
+	if len(need) != 1 || need[0] != "fra" {
+		t.Fatalf("%v", need)
+	}
+	if !HasNeededLanguage(Rel{Title: "Les.Evades.1994.MULTi.1080p.BluRay.x264"}, "eng", need) {
+		t.Fatal("MULTI should count")
+	}
+	if !HasNeededLanguage(Rel{Title: "Film.2020.TRUEFRENCH.720p"}, "eng", need) {
+		t.Fatal("TRUEFRENCH should count")
+	}
+	if HasNeededLanguage(Rel{Title: "The.Shawshank.Redemption.1994.2160p.UHD.BluRay.x265-GRP"}, "eng", need) {
+		t.Fatal("an English-only release must not count")
+	}
+	if len(NeededLanguages(P, &media.Info{Audio: []media.AudioTrack{{Lang: "eng"}, {Lang: "fra"}}})) != 0 {
+		t.Fatal("nothing is missing")
+	}
+}
+
+func TestMergeRelsKeepsOneOfEach(t *testing.T) {
+	got := mergeRels([]Rel{{GUID: "a"}, {GUID: "b"}}, []Rel{{GUID: "b"}, {GUID: "c"}})
+	if len(got) != 3 {
+		t.Fatalf("%d", len(got))
+	}
+}
+
+func TestRetryForLanguagesRequeuesOnlyFilesLackingALanguage(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"preferences": config.Map{"audio": config.Map{"languages": []any{"eng", "fra"}}}})
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "No French", "path": "/x.mkv", "status": "no_source", "current": `{"audio":[{"lang":"eng"}]}`})
+	c.DB.UpsertItem("radarr:2", F{"app": "radarr", "title": "Has both", "path": "/x.mkv", "status": "up_to_date", "current": `{"audio":[{"lang":"eng"},{"lang":"fra"}]}`})
+	c.DB.UpsertItem("radarr:3", F{"app": "radarr", "title": "Failed", "path": "/x.mkv", "status": "failed", "current": `{"audio":[{"lang":"eng"}]}`})
+	if n := c.RetryForLanguages(); n != 2 {
+		t.Fatalf("%d put back, want 2", n)
+	}
+	if c.DB.GetItem("radarr:1").Status != "wanted" || c.DB.GetItem("radarr:3").Status != "wanted" || c.DB.GetItem("radarr:2").Status != "up_to_date" {
+		t.Fatal("wrong files put back")
+	}
+	c.retryLanguagesOnce()
+	c.retryLanguagesOnce() // the second time does nothing
+}
+
+func TestStageTimesAreKeptPerFile(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.SetStage("a", "prepare", 8)
+	c.DB.SetStage("a", "download", 120)
+	c.DB.SetStage("b", "prepare", 3)
+	if got := c.DB.StageTimes("a"); len(got) != 2 || got["download"] != 120 {
+		t.Fatalf("%v", got)
+	}
+	c.DB.ClearStages("a")
+	if len(c.DB.StageTimes("a")) != 0 || len(c.DB.StageTimes("b")) != 1 {
+		t.Fatal("clear must only touch one file")
+	}
+}

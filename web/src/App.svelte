@@ -7,8 +7,10 @@
   import History from './lib/History.svelte';
   import Tools from './lib/Tools.svelte';
   import Bilan from './lib/Bilan.svelte';
+  import { applyColors } from './lib/colors.js';
+  applyColors();
 
-  let tab = $state('library');
+  let tab = $state('activity');
   let snap = $state(null);
   let offline = $state(false);
   let upd = $state(null);
@@ -65,10 +67,10 @@
   });
 
   const tabs = [
-    ['library', 'Library'],
-    ['settings', 'Settings'],
     ['activity', 'Activity'],
+    ['library', 'Library'],
     ['history', 'History'],
+    ['settings', 'Settings'],
     ['tools', 'Tools'],
   ];
 </script>

@@ -107,7 +107,14 @@ func (p *Prowlarr) search(id int, query string, tv bool, limit int, timeout time
 	if tv {
 		cat = TVCats
 	}
-	q := url.Values{"query": {query}, "type": {"search"}, "indexerIds": {strconv.Itoa(id)}, "categories": {strconv.Itoa(cat)}, "limit": {strconv.Itoa(limit)}}
+	kind := "search"
+	if strings.Contains(query, "{ImdbId:") || strings.Contains(query, "{TmdbId:") || strings.Contains(query, "{TvdbId:") {
+		kind = "movie" // a search by identifier: Prowlarr wants the search type that matches
+		if tv {
+			kind = "tvsearch"
+		}
+	}
+	q := url.Values{"query": {query}, "type": {kind}, "indexerIds": {strconv.Itoa(id)}, "categories": {strconv.Itoa(cat)}, "limit": {strconv.Itoa(limit)}}
 	b, err := p.req("GET", "search", q, nil, timeout)
 	if err != nil || b == nil {
 		return nil, err
