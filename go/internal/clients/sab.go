@@ -139,7 +139,8 @@ func (s *SAB) FindByName(same func(string) bool, since float64, timeout time.Dur
 
 // JobStatus is the state of one job.
 type JobStatus struct {
-	State    string  `json:"state"` // queued|downloading|post|completed|failed|gone
+	State    string  `json:"state"` // queued|fetching|downloading|post|completed|failed|gone
+	Name     string  `json:"name,omitempty"`
 	Progress float64 `json:"progress"`
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
@@ -155,10 +156,14 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 		if str(sl["nzo_id"]) == nzo {
 			st := strings.ToLower(str(sl["status"]))
 			state := "queued"
-			if st == "downloading" || st == "fetching" {
+			if st == "downloading" {
 				state = "downloading"
 			}
-			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st}, nil
+			// SABnzbd has not got the NZB yet: it is still fetching it from the link (and waits when the site says "later")
+			if st == "fetching" || st == "grabbing" || (toFloat(sl["mb"]) == 0 && toFloat(sl["percentage"]) == 0 && st != "paused") {
+				state = "fetching"
+			}
+			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"])}, nil
 		}
 	}
 	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
@@ -282,4 +287,27 @@ func (s *SAB) FreeGB() (*float64, error) {
 		}
 	}
 	return best, nil
+}
+
+// FetchProblem returns the latest SABnzbd warning that talks about a job (why its NZB could not be fetched), or "".
+func (s *SAB) FetchProblem(name string) string {
+	j, err := s.get(map[string]string{"mode": "warnings"})
+	if err != nil || name == "" {
+		return ""
+	}
+	key := strings.ToLower(trunc(name, 25))
+	list, _ := j["warnings"].([]any)
+	for i := len(list) - 1; i >= 0; i-- {
+		txt := ""
+		switch v := list[i].(type) {
+		case string:
+			txt = v
+		case map[string]any:
+			txt = str(v["text"])
+		}
+		if strings.Contains(strings.ToLower(txt), key) || strings.Contains(strings.ToLower(txt), "retry") {
+			return trunc(txt, 200)
+		}
+	}
+	return ""
 }

@@ -453,6 +453,12 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 	if h.Client == "sab" {
 		s := c.sab()
 		var st clients.JobStatus
+		// a job SABnzbd cannot get the NZB of (the site says "wait", e.g. a grab limit) must not hold a download slot for hours
+		fetchMax := time.Duration(config.Float(cfg, "download.fetch_wait_minutes") * float64(time.Minute))
+		if fetchMax <= 0 {
+			fetchMax = 6 * time.Minute
+		}
+		var fetchSince time.Time
 		for {
 			var err error
 			st, err = s.Status(h.ID)
@@ -460,7 +466,24 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				return "", err
 			}
 			txt := st.State
+			if st.State == "fetching" {
+				if fetchSince.IsZero() {
+					fetchSince = time.Now()
+				}
+				if time.Since(fetchSince) > fetchMax {
+					why := s.FetchProblem(st.Name)
+					if why == "" {
+						why = "the site asked SABnzbd to wait (grab or API limit?)"
+					}
+					return "", dlErr("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)
+				}
+				lastMove = time.Now() // not a stalled download: the NZB has not even arrived
+			} else {
+				fetchSince = time.Time{}
+			}
 			switch st.State {
+			case "fetching":
+				txt = StepQueued
 			case "queued":
 				txt = StepQueued
 			case "downloading":
