@@ -7,6 +7,7 @@ package planner
 import (
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/flipou83/audiograft/internal/media"
 )
@@ -24,7 +25,15 @@ const (
 )
 
 // Weight of a level of importance.
-var Weight = map[string]float64{"required": 30, "important": 20, "nice": 5}
+var Weight = map[string]float64{"required": 30, "important": 20, "nice": 5, "critical": 50}
+
+// Points is what a level of importance is worth in this menu (your own numbers, else the built-in ones).
+func (p Prefs) Points(level string, def float64) float64 {
+	if w, ok := p.LevelPoints[level]; ok && w > 0 {
+		return w
+	}
+	return weightOr(level, def)
+}
 
 func weightOr(level string, def float64) float64 {
 	if w, ok := Weight[level]; ok {
@@ -59,18 +68,22 @@ type VideoPrefs struct {
 	EditionLevel    string   `json:"edition_level"`
 	FormatLevel     string   `json:"format_level"`
 	KbpsLevel       string   `json:"kbps_level"`
-	CodecBan        []string `json:"codec_ban"`
-	ResolutionBan   []string `json:"resolution_ban"`
-	HDRBan          []string `json:"hdr_ban"`
-	EditionBan      []string `json:"edition_ban"`
-	FormatBan       []string `json:"format_ban"`
-	MinMbps         float64  `json:"min_mbps"`
-	MaxMbps         float64  `json:"max_mbps"`
-	MinKbps         int      `json:"min_kbps"`
-	MaxKbps         int      `json:"max_kbps"`
-	MaxGB           float64  `json:"max_gb"`
-	NeverDowngrade  *bool    `json:"never_downgrade"`
-	RemuxCap        RemuxCap `json:"remux_cap"`
+	// KbpsPick says which video bit rate earns the bonus: highest (default), lowest or middle (of the wanted window)
+	KbpsPick string `json:"kbps_pick"`
+	// BitrateLevel is the importance of that bonus; empty = the small default bonus
+	BitrateLevel   string   `json:"bitrate_level"`
+	CodecBan       []string `json:"codec_ban"`
+	ResolutionBan  []string `json:"resolution_ban"`
+	HDRBan         []string `json:"hdr_ban"`
+	EditionBan     []string `json:"edition_ban"`
+	FormatBan      []string `json:"format_ban"`
+	MinMbps        float64  `json:"min_mbps"`
+	MaxMbps        float64  `json:"max_mbps"`
+	MinKbps        int      `json:"min_kbps"`
+	MaxKbps        int      `json:"max_kbps"`
+	MaxGB          float64  `json:"max_gb"`
+	NeverDowngrade *bool    `json:"never_downgrade"`
+	RemuxCap       RemuxCap `json:"remux_cap"`
 }
 
 // Wish is "in this language I want this feature".
@@ -97,9 +110,11 @@ type AudioPrefs struct {
 
 // Prefs is the whole menu.
 type Prefs struct {
-	Video    VideoPrefs `json:"video"`
-	Audio    AudioPrefs `json:"audio"`
-	Fallback string     `json:"fallback"`
+	// LevelPoints replaces the points of a level of importance (nice, important, required, critical) when set
+	LevelPoints map[string]float64 `json:"level_points"`
+	Video       VideoPrefs         `json:"video"`
+	Audio       AudioPrefs         `json:"audio"`
+	Fallback    string             `json:"fallback"`
 }
 
 func (p Prefs) keepOriginal() bool {
@@ -394,9 +409,9 @@ func Rank(order []string, value string) int {
 	return len(order)
 }
 
-func rankPoints(order []string, value, level string, strict bool) (bool, float64) {
+func rankPoints(p Prefs, order []string, value, level string, strict bool) (bool, float64) {
 	value = hdrFor(order, value)
-	w := weightOr(level, 5)
+	w := p.Points(level, 5)
 	if i := indexOf(order, value); i >= 0 {
 		return true, w * float64(len(order)-i) / float64(len(order))
 	}
@@ -418,22 +433,68 @@ func lvl(s string) string {
 	return s
 }
 
-// Score returns (valid, score, explanations).
-func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) (bool, float64, []string) {
-	cfg, okAll, total := p.Video, true, 0.0
+// PtRow is one line of the calculation of a video's points.
+type PtRow struct {
+	Label string  `json:"label"`
+	Value string  `json:"value"`
+	Pts   float64 `json:"pts"`
+	Max   float64 `json:"max"`
+	Note  string  `json:"note,omitempty"`
+}
+
+// bitrateBonus is the share (0 to 1) of the bit rate bonus a video earns, following the wish "highest / lowest / middle".
+func bitrateBonus(cfg VideoPrefs, kbps int) float64 {
+	mn, mx := Window(cfg)
+	d := float64(mx)
+	if mx == 0 {
+		d = 40000
+	}
+	hi := minF(1.0, float64(kbps)/d)
+	switch cfg.KbpsPick {
+	case "lowest":
+		return 1 - hi
+	case "middle":
+		lo := float64(mn)
+		mid := (lo + d) / 2
+		half := (d - lo) / 2
+		if half <= 0 {
+			return 0
+		}
+		x := 1 - absF(float64(kbps)-mid)/half
+		if x < 0 {
+			return 0
+		}
+		return x
+	}
+	return hi
+}
+
+func absF(a float64) float64 {
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
+// VideoRows is the calculation of the video part of a score, line by line (the same one Score uses).
+func VideoRows(p Prefs, orig string, v Vid, strict bool) (bool, []PtRow, []string) {
+	cfg, okAll := p.Video, true
+	var rows []PtRow
 	var why []string
 	type row struct {
 		order []string
 		field string
 		level string
+		label string
 	}
-	for _, r := range []row{{cfg.CodecOrder, "codec", cfg.CodecLevel}, {cfg.ResolutionOrder, "res", cfg.ResolutionLevel},
-		{cfg.HDROrder, "hdr", cfg.HDRLevel}, {cfg.EditionOrder, "edition", cfg.EditionLevel}, {cfg.FormatOrder, "tier", cfg.FormatLevel}} {
+	for _, r := range []row{{cfg.CodecOrder, "codec", cfg.CodecLevel, "Codec"}, {cfg.ResolutionOrder, "res", cfg.ResolutionLevel, "Resolution"},
+		{cfg.HDROrder, "hdr", cfg.HDRLevel, "HDR"}, {cfg.EditionOrder, "edition", cfg.EditionLevel, "Edition"}, {cfg.FormatOrder, "tier", cfg.FormatLevel, "Format"}} {
 		ok, pts := true, 0.0
 		if len(r.order) > 0 {
-			ok, pts = rankPoints(r.order, vfield(v, r.field), lvl(r.level), strict)
+			ok, pts = rankPoints(p, r.order, vfield(v, r.field), lvl(r.level), strict)
+			rows = append(rows, PtRow{Label: r.label, Value: noneIfEmpty(vfield(v, r.field)), Pts: pts, Max: p.Points(lvl(r.level), 5),
+				Note: "level " + lvl(r.level) + ", place " + strconv.Itoa(Rank(r.order, vfield(v, r.field))+1) + " of " + strconv.Itoa(len(r.order))})
 		}
-		total += pts
 		if !ok {
 			okAll = false
 			why = append(why, r.field+" '"+noneIfEmpty(vfield(v, r.field))+"' not accepted")
@@ -441,16 +502,20 @@ func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) 
 	}
 	if bad := BannedReasons(cfg, v); len(bad) > 0 {
 		okAll = false
-		total -= 100
+		rows = append(rows, PtRow{Label: "Never list", Value: strings.Join(bad, "; "), Pts: -100, Max: 0})
 		why = append(why, bad...)
 	}
 	mn, mx := Window(cfg)
 	if v.KBPS != 0 {
-		d := float64(mx)
-		if mx == 0 {
-			d = 40000
+		maxB := VideoBitrateBonus
+		if cfg.BitrateLevel != "" {
+			maxB = p.Points(cfg.BitrateLevel, VideoBitrateBonus)
 		}
-		total += VideoBitrateBonus * minF(1.0, float64(v.KBPS)/d)
+		pick := cfg.KbpsPick
+		if pick == "" {
+			pick = "highest"
+		}
+		rows = append(rows, PtRow{Label: "Bit rate", Value: strconv.Itoa(v.KBPS) + " kb/s", Pts: maxB * bitrateBonus(cfg, v.KBPS), Max: maxB, Note: "wish: " + pick})
 	}
 	if (mn != 0 || mx != 0) && v.KBPS != 0 {
 		inside := (mn == 0 || v.KBPS >= mn) && (mx == 0 || v.KBPS <= mx)
@@ -459,7 +524,7 @@ func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) 
 			l = "nice"
 		}
 		if inside {
-			total += weightOr(l, 5)
+			rows = append(rows, PtRow{Label: "Bit rate window", Value: "inside", Pts: p.Points(l, 5), Max: p.Points(l, 5)})
 		} else if l == "required" && strict {
 			okAll = false
 			hi := "any"
@@ -467,7 +532,19 @@ func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) 
 				hi = strconv.Itoa(mx)
 			}
 			why = append(why, "video bitrate "+strconv.Itoa(v.KBPS)+" kb/s outside "+strconv.Itoa(mn)+"-"+hi)
+		} else {
+			rows = append(rows, PtRow{Label: "Bit rate window", Value: "outside", Pts: 0, Max: p.Points(l, 5)})
 		}
+	}
+	return okAll, rows, why
+}
+
+// Score returns (valid, score, explanations).
+func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) (bool, float64, []string) {
+	okAll, rows, why := VideoRows(p, orig, v, strict)
+	total := 0.0
+	for _, r := range rows {
+		total += r.Pts
 	}
 	reqs := Wishes(p)
 	for n, r := range reqs {
@@ -483,7 +560,7 @@ func Score(p Prefs, orig string, v Vid, tracks []media.AudioTrack, strict bool) 
 		lv := r.Level
 		w := 20.0
 		if lv != "" {
-			w = weightOr(lv, 20)
+			w = p.Points(lv, 20)
 		}
 		w += 0.01 * float64(len(reqs)-n)
 		if matched {

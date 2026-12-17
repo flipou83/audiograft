@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
+	"github.com/flipou83/audiograft/internal/planner"
 )
 
 // Engine routes: searching a file, approving, cancelling, the worker, per-file details. They exist only when the engine
@@ -219,6 +221,30 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	// Looks again, with the new language search, for every file that still lacks a wanted language.
 	mux.HandleFunc("POST /api/retry-language", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"queued": e.RetryForLanguages()})
+	})
+	// The calculator of the settings page: how many points each version earns with the CURRENT wishes, line by line.
+	mux.HandleFunc("POST /api/score-preview", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		P := e.EffectivePrefs(engine.Item{})
+		out := []map[string]any{}
+		list, _ := b["versions"].([]any)
+		for _, x := range list {
+			m, _ := x.(map[string]any)
+			str := func(k string) string { s, _ := m[k].(string); return s }
+			v := planner.Vid{Codec: str("codec"), Res: str("res"), HDR: str("hdr"), Edition: str("edition"), KBPS: toInt(m["kbps"])}
+			ok, rows, why := planner.VideoRows(P, "", v, true)
+			total := 0.0
+			for _, r := range rows {
+				total += r.Pts
+			}
+			out = append(out, map[string]any{"name": str("name"), "ok": ok, "total": math.Round(total*100) / 100, "rows": rows, "why": why})
+		}
+		pts := map[string]float64{}
+		for _, l := range []string{"nice", "important", "required", "critical"} {
+			pts[l] = P.Points(l, 0)
+		}
+		writeJSON(w, 200, map[string]any{"points": pts, "versions": out, "bitrate_max": planner.VideoBitrateBonus,
+			"codec_order": P.Video.CodecOrder, "resolution_order": P.Video.ResolutionOrder, "hdr_order": P.Video.HDROrder, "edition_order": P.Video.EditionOrder})
 	})
 	// The disk cleanup by hand: what Audiograft left in its own download folders (dry = only list it).
 	mux.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {

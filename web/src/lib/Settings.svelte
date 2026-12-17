@@ -3,6 +3,7 @@
   import { t } from './i18n.svelte.js';
   import ScoringPanel from './ScoringPanel.svelte';
   import SettingsMore from './SettingsMore.svelte';
+  import PointsCalc from './PointsCalc.svelte';
   import Colors from './Colors.svelte';
 
   // Two columns: the sections on the left, the settings of the chosen section on the right
@@ -95,6 +96,7 @@
 
       <div class="sec" class:hide={section !== 'search'}>
         <SettingsMore flat only={['Search', 'Video wishes', 'Audio wishes']} />
+        <PointsCalc />
         <div class="card">
           <h3>{t('Penalised versions')}</h3>
           <p class="hint">{t('A version rated very low in your profile (a fake 4K upscale at -10000, for example) is never used as the video of a file. Its sound can still be used.')}</p>

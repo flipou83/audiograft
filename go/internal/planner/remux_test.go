@@ -50,3 +50,33 @@ func TestMissingDTSCoreGetsALossyCompanion(t *testing.T) {
 		t.Fatal("added without need")
 	}
 }
+
+// With the codec "critical", a better codec beats a better edition; and the bit rate wish can be the lowest one.
+func TestCodecCanOutweighEditionAndBitratePick(t *testing.T) {
+	P := Prefs{Video: VideoPrefs{CodecOrder: []string{"av1", "hevc", "h264"}, CodecLevel: "critical",
+		EditionOrder: []string{"theatrical", "special"}, EditionLevel: "nice"}}
+	score := func(p Prefs, v Vid) float64 {
+		_, rows, _ := VideoRows(p, "", v, true)
+		s := 0.0
+		for _, r := range rows {
+			s += r.Pts
+		}
+		return s
+	}
+	av1 := score(P, Vid{Codec: "av1", Edition: "special"})
+	hevc := score(P, Vid{Codec: "hevc", Edition: "theatrical"})
+	if av1 <= hevc {
+		t.Fatalf("av1 %v should beat hevc %v", av1, hevc)
+	}
+	P.Video.MaxMbps = 20
+	hi, lo := score(P, Vid{Codec: "hevc", KBPS: 18000}), score(P, Vid{Codec: "hevc", KBPS: 6000})
+	P.Video.KbpsPick = "lowest"
+	hi2, lo2 := score(P, Vid{Codec: "hevc", KBPS: 18000}), score(P, Vid{Codec: "hevc", KBPS: 6000})
+	if !(hi > lo) || !(lo2 > hi2) {
+		t.Fatalf("highest: %v %v / lowest: %v %v", hi, lo, hi2, lo2)
+	}
+	P.LevelPoints = map[string]float64{"critical": 80}
+	if score(P, Vid{Codec: "av1"}) < 79 {
+		t.Fatal("own points not used")
+	}
+}

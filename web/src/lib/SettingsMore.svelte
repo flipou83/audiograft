@@ -7,7 +7,7 @@
   let { only = null, flat = false } = $props();
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
-  const LEVELS = ['nice', 'important', 'required'];
+  const LEVELS = ['nice', 'important', 'required', 'critical'];
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
   const CARDS = [
     { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? 'automatique' : 'avec ton approbation') + ' · ' + v['concurrency'] + ' worker(s) · ' + (v['auto_search'] ? 'recherche auto' : 'recherche manuelle'), hint: 'How Audiograft works through your library.', fields: [
@@ -102,6 +102,14 @@
       { k: 'preferences.video.resolution_order', kind: 'list', label: 'Resolution order' },
       { k: 'preferences.video.resolution_level', adv: true, kind: 'sel', label: 'Importance of the resolution', opts: LEVELS },
       { k: 'preferences.video.hdr_order', adv: true, kind: 'list', label: 'HDR order' },
+      { k: 'preferences.video.edition_order', adv: true, kind: 'list', label: 'Edition order (theatrical, special, ...)' },
+      { k: 'preferences.video.edition_level', adv: true, kind: 'sel', label: 'Importance of the edition', opts: LEVELS },
+      { k: 'preferences.video.kbps_pick', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'highest = the highest bit rate earns the bonus; lowest = the lowest; middle = the middle of your bit rate window.' },
+      { k: 'preferences.video.bitrate_level', adv: true, kind: 'sel', label: 'Importance of the bit rate wish (empty = small bonus of 2 points)', opts: ['', ...LEVELS] },
+      { k: 'preferences.level_points.nice', adv: true, kind: 'num', label: 'Points of "nice" (0 = default 5)' },
+      { k: 'preferences.level_points.important', adv: true, kind: 'num', label: 'Points of "important" (0 = default 20)' },
+      { k: 'preferences.level_points.required', adv: true, kind: 'num', label: 'Points of "required" (0 = default 30)' },
+      { k: 'preferences.level_points.critical', adv: true, kind: 'num', label: 'Points of "critical" (0 = default 50)' },
       { k: 'preferences.video.hdr_level', adv: true, kind: 'sel', label: 'Importance of HDR', opts: LEVELS },
       { k: 'preferences.video.max_gb', adv: true, kind: 'num', label: 'Largest file in GB (0 = no limit)' },
       { k: 'preferences.video.min_mbps', adv: true, kind: 'num', label: 'Lowest video bit rate in Mb/s (0 = none)' },
