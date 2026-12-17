@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
@@ -475,7 +476,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 					if why == "" {
 						why = "the site asked SABnzbd to wait (grab or API limit?)"
 					}
-					return "", dlErr("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)
+					return "", &FetchWait{DownloadError{fmt.Sprintf("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)}}
 				}
 				lastMove = time.Now() // not a stalled download: the NZB has not even arrived
 			} else {
@@ -690,4 +691,36 @@ func resolveFolder(root string) string {
 		return filepath.Join(parent, hit[0])
 	}
 	return root
+}
+
+// An indexer that makes SABnzbd wait (grab / API limit) is set aside for a while: its versions are not chosen meanwhile,
+// so the files go on with the other indexers instead of waiting in the queue.
+var (
+	coolMu  sync.Mutex
+	cooling = map[string]float64{}
+)
+
+// CoolIndexer sets an indexer aside after a fetch wait (download.indexer_cooldown_minutes, 60 by default).
+func (c *Ctx) CoolIndexer(name string) {
+	if name == "" {
+		return
+	}
+	mins := config.Float(c.Config(), "download.indexer_cooldown_minutes")
+	if mins <= 0 {
+		mins = 60
+	}
+	coolMu.Lock()
+	defer coolMu.Unlock()
+	if cooling[name] < Now() {
+		c.Logf("", "Indexer %q made SABnzbd wait for the NZB: its versions are set aside for %d min", name, int(mins))
+		c.DB.AddHistory("", "indexer_cooling", fmt.Sprintf("%s set aside for %d min (it asked to wait)", name, int(mins)))
+	}
+	cooling[name] = Now() + mins*60
+}
+
+// IndexerCooling tells whether an indexer is set aside right now.
+func (c *Ctx) IndexerCooling(name string) bool {
+	coolMu.Lock()
+	defer coolMu.Unlock()
+	return name != "" && cooling[name] > Now()
 }

@@ -166,6 +166,9 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 		c.Step(key, fmt.Sprintf("%s (measuring %s)", txt, short(row.Title, 36)), pct)
 	}, time.Duration(config.Int(cfg, "download.stall_minutes"))*time.Minute, time.Duration(config.Float(cfg, "download.max_hours")*3600)*time.Second)
 	if err != nil {
+		if AsFetchWait(err) {
+			c.CoolIndexer(row.Indexer)
+		}
 		return releases.View{}, err
 	}
 	c.Step(key, "Measuring every track exactly", 0)
@@ -754,6 +757,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		g := r.GUID
 		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {
 			continue
+		}
+		if c.IndexerCooling(r.Indexer) {
+			continue // this indexer made SABnzbd wait a moment ago: its versions would only sit in the queue
 		}
 		if r.Protocol == "usenet" && r.FullSeason {
 			continue // an NZB cannot be limited to one episode

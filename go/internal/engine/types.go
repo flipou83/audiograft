@@ -68,12 +68,16 @@ func dlErr(format string, a ...any) error { return &DownloadError{fmt.Sprintf(fo
 // TooSlow: a torrent would take too long, it is dropped and not started again.
 type TooSlow struct{ DownloadError }
 
+// FetchWait: SABnzbd could not get the NZB (the indexer asked to wait: a grab or API limit, for example).
+type FetchWait struct{ DownloadError }
+
 // NoSpace: the download drive has no room (and waiting did not help).
 type NoSpace struct{ DownloadError }
 
 // AsTooSlow / AsNoSpace test the error kinds.
-func AsTooSlow(err error) bool { var t *TooSlow; return errors.As(err, &t) }
-func AsNoSpace(err error) bool { var t *NoSpace; return errors.As(err, &t) }
+func AsTooSlow(err error) bool   { var t *TooSlow; return errors.As(err, &t) }
+func AsNoSpace(err error) bool   { var t *NoSpace; return errors.As(err, &t) }
+func AsFetchWait(err error) bool { var t *FetchWait; return errors.As(err, &t) }
 
 // Handle points at a download in a client.
 type Handle struct {

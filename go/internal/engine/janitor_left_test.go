@@ -77,3 +77,20 @@ func TestSweepRemovesUnusedQueuedJobs(t *testing.T) {
 		t.Fatalf("removed: %q", got)
 	}
 }
+
+func TestAnIndexerThatMakesSabWaitIsSetAside(t *testing.T) {
+	c, _ := newTestCtx(t)
+	if c.IndexerCooling("NZBgeek") {
+		t.Fatal("cooling at the start")
+	}
+	c.CoolIndexer("NZBgeek")
+	if !c.IndexerCooling("NZBgeek") || c.IndexerCooling("Other") || c.IndexerCooling("") {
+		t.Fatal("only the indexer that made SABnzbd wait is set aside")
+	}
+	if !AsFetchWait(&FetchWait{DownloadError{"x"}}) || AsFetchWait(dlErr("y")) {
+		t.Fatal("error kind")
+	}
+	coolMu.Lock()
+	delete(cooling, "NZBgeek")
+	coolMu.Unlock()
+}

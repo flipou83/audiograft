@@ -841,6 +841,9 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}
 		path, e := wait(h, "")
 		if e != nil {
+			if AsFetchWait(e) {
+				c.CoolIndexer(cd.Raw.Indexer)
+			}
 			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
 			return nil, &Skip{Msg: e.Error()}
 		}
