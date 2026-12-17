@@ -116,16 +116,18 @@ func TestSweepKeepsDownloadsOfReadyFiles(t *testing.T) {
 	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
 	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Ready", "path": "/x.mkv", "status": "ready"})
 	c.DB.DlAdd("sab", "kept", "radarr:1", "Kept.Film", 1, "g")
-	_ = c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-5*3600, "sab:kept") // old: only "ready" protects it
+	_ = c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-5*3600, "sab:kept") // old: only the kept version of the file protects it
+	_ = c.DB.x("INSERT INTO releases(item_key,guid,title,indexer,protocol,size,seeders,cf_score,info,probed,status,raw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+		"radarr:1", "gk", "Kept.Film", "", "usenet", 1, 0, 0, `{"cache":{"path":"/nowhere","handle":{"client":"sab","id":"kept"}}}`, 2, "", "{}")
 	c.Sweep(false, false, false)
 	if len(deleted) != 0 {
 		t.Fatalf("a download kept for a ready file was removed: %v", deleted)
 	}
 }
 
-// A file that failed and tried again leaves one finished job per try: the older copies of the same release go,
-// the newest one (the one the file still uses) stays.
-func TestSweepRemovesOlderCopiesOfTheSameRelease(t *testing.T) {
+// A file that failed and tried again leaves one finished job per try: those finished more than 2 hours ago go,
+// unless a version kept for the file points at them; the one finished recently stays.
+func TestSweepRemovesOldFinishedJobsOfAFileBeingWorkedOn(t *testing.T) {
 	var deleted []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -134,26 +136,28 @@ func TestSweepRemovesOlderCopiesOfTheSameRelease(t *testing.T) {
 			deleted = append(deleted, q.Get("value"))
 			_, _ = w.Write([]byte(`{"status":true}`))
 		case q.Get("mode") == "queue":
-			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+			_, _ = w.Write([]byte(`{"queue":{"slots":[{"nzo_id":"running","cat":"audiograft","filename":"Film"}]}}`))
 		default:
-			d := Now() - 5*3600
 			_, _ = w.Write([]byte(fmt.Sprintf(`{"history":{"slots":[`+
-				`{"nzo_id":"old1","category":"audiograft","name":"Film","completed":%f},`+
-				`{"nzo_id":"old2","category":"audiograft","name":"Film","completed":%f},`+
-				`{"nzo_id":"new","category":"audiograft","name":"Film","completed":%f}]}}`, d, d, d)))
+				`{"nzo_id":"old1","category":"audiograft","name":"Film A","completed":%f},`+
+				`{"nzo_id":"kept","category":"audiograft","name":"Film B","completed":%f},`+
+				`{"nzo_id":"new","category":"audiograft","name":"Film C","completed":%f}]}}`, Now()-5*3600, Now()-8*3600, Now()-3600)))
 		}
 	}))
 	defer srv.Close()
 	c, _ := newTestCtx(t)
 	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
 	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running"})
-	for i, id := range []string{"old1", "old2", "new"} {
-		c.DB.DlAdd("sab", id, "radarr:1", "Film", 1, "same-guid")
-		c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-float64(6-i)*3600, "sab:"+id)
+	for i, id := range []string{"old1", "kept", "new", "running"} {
+		c.DB.DlAdd("sab", id, "radarr:1", "Film", 1, "g"+id)
+		c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-float64(10-i)*3600, "sab:"+id)
 	}
+	// a version of this file kept for its work, which lives in the finished job "kept"
+	c.DB.x("INSERT INTO releases(item_key,guid,title,indexer,protocol,size,seeders,cf_score,info,probed,status,raw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+		"radarr:1", "gkept", "Film B", "", "usenet", 1, 0, 0, `{"cache":{"path":"/nowhere","handle":{"client":"sab","id":"kept"}}}`, 2, "", "{}")
 	c.Sweep(false, false, false)
 	got := strings.Join(deleted, ",")
-	if !strings.Contains(got, "old1") || !strings.Contains(got, "old2") || strings.Contains(got, "new") {
+	if !strings.Contains(got, "old1") || strings.Contains(got, "kept") || strings.Contains(got, "new") || strings.Contains(got, "running") {
 		t.Fatalf("removed: %q", got)
 	}
 }

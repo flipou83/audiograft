@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -245,6 +246,25 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"points": pts, "versions": out, "bitrate_max": planner.VideoBitrateBonus,
 			"codec_order": P.Video.CodecOrder, "resolution_order": P.Video.ResolutionOrder, "hdr_order": P.Video.HDROrder, "edition_order": P.Video.EditionOrder})
+	})
+	// Files Audiograft cannot read: does Radarr/Sonarr read them? Those neither can read are offered for deletion.
+	mux.HandleFunc("GET /api/unreadable", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"items": s.unreadable(e, nil, false)})
+	})
+	mux.HandleFunc("POST /api/unreadable/delete", func(w http.ResponseWriter, r *http.Request) {
+		var keys []string
+		if l, ok := body(r)["keys"].([]any); ok {
+			for _, k := range l {
+				if str, ok := k.(string); ok {
+					keys = append(keys, str)
+				}
+			}
+		}
+		if len(keys) == 0 {
+			writeJSON(w, 200, map[string]any{"items": []any{}})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": s.unreadable(e, keys, true)})
 	})
 	// The disk cleanup by hand: what Audiograft left in its own download folders (dry = only list it).
 	mux.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
@@ -509,4 +529,61 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 		writeJSON(w, 200, e.DB.Logs("", after, 300))
 	})
+}
+
+// unreadable lists the files Audiograft could not read and what Radarr/Sonarr say about them:
+// missing (gone from the disk: the Radarr/Sonarr record is stale), arr_reads (Radarr/Sonarr read it: kept), both (neither
+// can read it), arr_unknown (Radarr/Sonarr could not be asked). With del, the entries of keys that are "missing" or
+// "both" are deleted in Radarr/Sonarr (which also removes a damaged file from the disk); nothing else is ever deleted.
+func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string]any {
+	cfg := e.Config()
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	page, err := s.Store.Page("all", "error", "", 0, 2000)
+	out := []map[string]any{}
+	if err != nil {
+		return out
+	}
+	for _, en := range page.Items {
+		if del && !want[en.Key] {
+			continue
+		}
+		local := engine.LocalPath(cfg, en.Path, "arr")
+		_, statErr := os.Stat(local)
+		status, fileID := "arr_unknown", 0
+		rec, aerr := e.Arr(en.App).FileRecordOf(en.Item)
+		switch {
+		case aerr != nil:
+		case !rec.Exists:
+			status = "gone_everywhere"
+		case statErr != nil:
+			status, fileID = "missing", rec.ID
+		case rec.ReadsIt:
+			status, fileID = "arr_reads", rec.ID
+		default:
+			status, fileID = "both", rec.ID
+		}
+		row := map[string]any{"key": en.Key, "title": en.Title, "path": en.Path, "error": en.Error, "status": status}
+		if del {
+			switch status {
+			case "gone_everywhere":
+				e.DB.DeleteItem(en.Key)
+				row["done"] = "forgotten"
+			case "missing", "both":
+				if err := e.Arr(en.App).DeleteFile(fileID); err != nil {
+					row["done"] = "failed: " + err.Error()
+				} else {
+					e.DB.DeleteItem(en.Key)
+					e.DB.AddHistory(en.Key, "unreadable_deleted", fmt.Sprintf("%s | file neither Audiograft nor %s could read: deleted in %s", en.Title, en.App, en.App))
+					row["done"] = "deleted"
+				}
+			default:
+				row["done"] = "kept"
+			}
+		}
+		out = append(out, row)
+	}
+	return out
 }

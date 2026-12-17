@@ -412,3 +412,56 @@ func (c *Client) WaitCommandFor(id int, limit time.Duration) string {
 	}
 	return ""
 }
+
+// FileRecord is what Radarr/Sonarr keep about the item's file: its id, and whether they could read it (media info).
+type FileRecord struct {
+	ID       int
+	Exists   bool
+	ReadsIt  bool
+	Resolved string
+}
+
+func fileRecordOf(m map[string]any) FileRecord {
+	r := FileRecord{Exists: true}
+	if f, ok := m["id"].(float64); ok {
+		r.ID = int(f)
+	}
+	if mi, ok := m["mediaInfo"].(map[string]any); ok {
+		if vc, _ := mi["videoCodec"].(string); vc != "" {
+			r.ReadsIt = true
+		}
+	}
+	return r
+}
+
+// FileRecordOf looks up the file Radarr/Sonarr have recorded for the item.
+func (c *Client) FileRecordOf(it Item) (FileRecord, error) {
+	if c.Kind == "radarr" {
+		var l []map[string]any
+		if err := c.Req("GET", "moviefile", url.Values{"movieId": {strconv.Itoa(it.ArrID)}}, nil, 0, &l); err != nil {
+			return FileRecord{}, err
+		}
+		if len(l) == 0 {
+			return FileRecord{}, nil
+		}
+		return fileRecordOf(l[0]), nil
+	}
+	var f map[string]any
+	err := c.Req("GET", "episodefile/"+strconv.Itoa(it.ArrID), nil, nil, 0, &f)
+	if err != nil && strings.Contains(err.Error(), "404") {
+		return FileRecord{}, nil
+	}
+	if err != nil || len(f) == 0 {
+		return FileRecord{}, err
+	}
+	return fileRecordOf(f), nil
+}
+
+// DeleteFile asks Radarr/Sonarr to delete the file (and forget it): it removes it from the disk when it is still there.
+func (c *Client) DeleteFile(id int) error {
+	kind := "moviefile/"
+	if c.Kind == "sonarr" {
+		kind = "episodefile/"
+	}
+	return c.Req("DELETE", kind+strconv.Itoa(id), nil, nil, 0, nil)
+}

@@ -17,8 +17,9 @@ import (
 // (table downloads). The janitor looks at what is really in SABnzbd / qBittorrent (only Audiograft's own category: never
 // what Radarr/Sonarr downloaded) and on disk, and removes whatever is no longer needed.
 const (
-	grace  = 30 * 60 // a download is left alone for its first 30 minutes, whatever happens (it was just added)
-	minAge = 15 * 60 // a finished job is left alone for 15 minutes (something may still be reading it)
+	grace    = 30 * 60  // a download is left alone for its first 30 minutes, whatever happens (it was just added)
+	busyKeep = 2 * 3600 // a finished job of a file being worked on is kept 2 hours, unless a kept version needs it
+	minAge   = 15 * 60  // a finished job is left alone for 15 minutes (something may still be reading it)
 )
 
 // firstSeen remembers when the janitor first saw a job it does not know (not in Audiograft's list): such a job is
@@ -39,17 +40,21 @@ func ownCategory(name string) string {
 	return c
 }
 
-// startTime is the start of the most recent download of one release for one file.
-type startTime float64
-
-func (t startTime) after(started float64) bool { return float64(t) > started }
-
 type clientID struct{ client, id string }
 
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 	need, busy = map[clientID]bool{}, map[string]bool{}
 	// "ready" files hold the versions their preparation downloaded and kept, until the download step uses them
 	for _, it := range c.DB.ItemsWithStatus("running", "queued", "ready", "awaiting_approval") {
+		// the versions this file downloaded and kept (to measure them) are written down with its releases
+		for _, r := range c.DB.ListReleases(it.Key) {
+			if cc := viewOf(r).Cache; cc != nil {
+				var h Handle
+				if json.Unmarshal(cc.Handle, &h) == nil && h.ID != "" {
+					need[clientID{h.Client, h.ID}] = true
+				}
+			}
+		}
 		if it.Status != "awaiting_approval" {
 			busy[it.Key] = true
 		} else if it.Plan != "" {
@@ -115,18 +120,13 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	}
 	need, busy := c.needed()
 	rows := map[clientID]Dl{}
-	newer := map[string]startTime{}
 	for _, r := range c.DB.DlRows() {
 		rows[clientID{r.Client, r.ID}] = r
-		if !r.IsReleased && r.GUID != "" {
-			if k := r.ItemKey + "|" + r.GUID; float64(newer[k]) < r.Started {
-				newer[k] = startTime(r.Started)
-			}
-		}
 	}
 	// A download is kept only while a worker needs it: its file is being prepared, downloaded or assembled, or it waits
 	// for your approval. Anything else, queued or finished, is a leftover and goes (after the grace time above).
-	protected := func(client, id string) bool {
+	// fin: when the job finished (0 = not yet); queued: it is still in the download client's queue
+	protected := func(client, id string, fin float64, queued bool) bool {
 		k := clientID{client, id}
 		if need[k] {
 			return true
@@ -139,9 +139,18 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			if now-r.Started < grace {
 				return true
 			}
-			// a file that keeps failing is downloaded again at each try: only the newest download of a given release
-			// is the one its file still uses, the older copies of the same release are leftovers
-			return busy[r.ItemKey] && !newer[r.ItemKey+"|"+r.GUID].after(r.Started)
+			if !busy[r.ItemKey] {
+				return false
+			}
+			// a file that keeps failing is downloaded again at each try and leaves a finished job each time: a finished
+			// job is kept for the file's work only for a few hours (what a file still needs is in `need`)
+			switch {
+			case queued:
+				return true
+			case fin > 0:
+				return now-fin < busyKeep
+			}
+			return now-r.Started < 6*3600
 		}
 		first, seen := firstSeen[k]
 		if !seen {
@@ -171,12 +180,12 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	if cat := ownCategory(config.Str(cfg, "sabnzbd.category")); config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && cat != "" {
 		if jobs, err := c.sab().Jobs(cat); err == nil {
 			for _, j := range jobs {
-				if protected("sab", j.ID) {
-					continue
-				}
 				fin := 0.0
 				if j.Done != nil {
 					fin = *j.Done
+				}
+				if protected("sab", j.ID, fin, j.Where == "queue") {
+					continue
 				}
 				if oldEnough("sab", j.ID, fin) {
 					name := j.Name
@@ -191,7 +200,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	if cat := ownCategory(config.Str(cfg, "qbittorrent.category")); config.Str(cfg, "qbittorrent.url") != "" && cat != "" {
 		if ts, err := c.qbit().Torrents(cat); err == nil {
 			for _, t := range ts {
-				if protected("qbit", t.Hash) {
+				if protected("qbit", t.Hash, t.CompletionOn, t.CompletionOn == 0) {
 					continue
 				}
 				fin := 0.0
@@ -212,7 +221,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	var lib []string
 	libOK := false
 	for _, r := range c.DB.DlRows() {
-		if protected(r.Client, r.ID) {
+		if protected(r.Client, r.ID, 0, false) {
 			continue
 		}
 		exists := false
@@ -276,7 +285,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if d := filepath.Dir(filepath.Clean(r.Root)); cats[strings.ToLower(filepath.Base(d))] {
 			dirs[d] = true
 		}
-		if protected(r.Client, r.ID) {
+		if protected(r.Client, r.ID, 0, false) {
 			keep[filepath.Clean(r.Root)] = true
 		}
 	}

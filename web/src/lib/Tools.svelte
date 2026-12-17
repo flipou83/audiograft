@@ -38,6 +38,7 @@
     paths: () => run('paths', '/api/check-paths', 'POST'),
     tools: () => run('tools', '/api/tools'),
     cleanup: () => run('cleanup', '/api/cleanup', 'POST', { dry: true }),
+    unreadable: () => run('unreadable', '/api/unreadable'),
   };
   function toggle(name) {
     open[name] = !open[name];
@@ -63,6 +64,13 @@
     if (action === 'remove' && !confirm(t('Forget all these files? They come back at the next scan if they still exist.'))) return;
     await run('fixed', '/api/fix', 'POST', { action, kind });
     LOADERS.tofix();
+  }
+  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'fichier absent du disque (Radarr/Sonarr le croient encore là)', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' };
+  async function deleteUnreadable() {
+    const keys = (res.unreadable?.items ?? []).filter((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere').map((x) => x.key);
+    if (!keys.length || !confirm('Supprimer ' + keys.length + ' fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.')) return;
+    await run('unreadable_done', '/api/unreadable/delete', 'POST', { keys });
+    LOADERS.unreadable();
   }
   async function bulk(action) {
     if (!confirm(t('Do this for every matching file?'))) return;
@@ -116,6 +124,22 @@
         </div>
       {/each}
       {#if res.fixed}<p class="hint">{say(res.fixed)}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('unreadable', 'Fichiers illisibles', 'Ceux qu\'Audiograft ne peut pas lire : Radarr/Sonarr les lisent-ils ?')}
+    {#if open.unreadable}
+      {#if busy.unreadable && !res.unreadable}<p class="hint">…</p>{/if}
+      {#if res.unreadable?.error}<p class="hint bad">{res.unreadable.error}</p>{/if}
+      {#if res.unreadable?.items?.length === 0}<p class="hint ok">Aucun fichier illisible.</p>{/if}
+      {#each res.unreadable?.items ?? [] as x}
+        <div class="hint">• {x.title} — {UNREAD[x.status] ?? x.status}{x.error ? ' (' + x.error + ')' : ''}</div>
+      {/each}
+      {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
+        <button class="small" onclick={deleteUnreadable}>Supprimer ceux que personne ne lit (via Radarr/Sonarr)</button>
+      {/if}
+      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten').length} traité(s)</p>{/if}
     {/if}
   </div>
 
