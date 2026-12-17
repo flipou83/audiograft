@@ -907,6 +907,12 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 			cause := VerifyCause(e.Msg)
 			fields["fail_count"] = tries
 			c.DB.AddHistory(key, "verify_retry", fmt.Sprintf("try %d, cause: %s", tries, cause))
+			if strings.Contains(e.Msg, "kept track") && tries < VerifyQuick {
+				// a track of YOUR file came out different: building it again the same way (and downloading again) cannot
+				// change that, so no quick tries: it waits, then tries again later
+				tries = VerifyQuick
+				fields["fail_count"] = tries
+			}
 			if tries < VerifyQuick {
 				status = "wanted"
 				fields["checked"] = 0 // due at once

@@ -43,7 +43,8 @@ type clientID struct{ client, id string }
 
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 	need, busy = map[clientID]bool{}, map[string]bool{}
-	for _, it := range c.DB.ItemsWithStatus("running", "queued", "awaiting_approval") {
+	// "ready" files hold the versions their preparation downloaded and kept, until the download step uses them
+	for _, it := range c.DB.ItemsWithStatus("running", "queued", "ready", "awaiting_approval") {
 		if it.Status != "awaiting_approval" {
 			busy[it.Key] = true
 		} else if it.Plan != "" {

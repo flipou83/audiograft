@@ -94,3 +94,30 @@ func TestAnIndexerThatMakesSabWaitIsSetAside(t *testing.T) {
 	delete(cooling, "NZBgeek")
 	coolMu.Unlock()
 }
+
+// The versions a file's preparation downloaded and kept stay while the file is "ready", however old they are.
+func TestSweepKeepsDownloadsOfReadyFiles(t *testing.T) {
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Get("name") == "delete":
+			deleted = append(deleted, q.Get("value"))
+			_, _ = w.Write([]byte(`{"status":true}`))
+		case q.Get("mode") == "history":
+			_, _ = w.Write([]byte(`{"history":{"slots":[{"nzo_id":"kept","category":"audiograft","name":"Kept.Film","completed":1}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Ready", "path": "/x.mkv", "status": "ready"})
+	c.DB.DlAdd("sab", "kept", "radarr:1", "Kept.Film", 1, "g")
+	_ = c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-5*3600, "sab:kept") // old: only "ready" protects it
+	c.Sweep(false, false, false)
+	if len(deleted) != 0 {
+		t.Fatalf("a download kept for a ready file was removed: %v", deleted)
+	}
+}
