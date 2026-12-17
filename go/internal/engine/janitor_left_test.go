@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,5 +120,40 @@ func TestSweepKeepsDownloadsOfReadyFiles(t *testing.T) {
 	c.Sweep(false, false, false)
 	if len(deleted) != 0 {
 		t.Fatalf("a download kept for a ready file was removed: %v", deleted)
+	}
+}
+
+// A file that failed and tried again leaves one finished job per try: the older copies of the same release go,
+// the newest one (the one the file still uses) stays.
+func TestSweepRemovesOlderCopiesOfTheSameRelease(t *testing.T) {
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Get("name") == "delete":
+			deleted = append(deleted, q.Get("value"))
+			_, _ = w.Write([]byte(`{"status":true}`))
+		case q.Get("mode") == "queue":
+			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+		default:
+			d := Now() - 5*3600
+			_, _ = w.Write([]byte(fmt.Sprintf(`{"history":{"slots":[`+
+				`{"nzo_id":"old1","category":"audiograft","name":"Film","completed":%f},`+
+				`{"nzo_id":"old2","category":"audiograft","name":"Film","completed":%f},`+
+				`{"nzo_id":"new","category":"audiograft","name":"Film","completed":%f}]}}`, d, d, d)))
+		}
+	}))
+	defer srv.Close()
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running"})
+	for i, id := range []string{"old1", "old2", "new"} {
+		c.DB.DlAdd("sab", id, "radarr:1", "Film", 1, "same-guid")
+		c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-float64(6-i)*3600, "sab:"+id)
+	}
+	c.Sweep(false, false, false)
+	got := strings.Join(deleted, ",")
+	if !strings.Contains(got, "old1") || !strings.Contains(got, "old2") || strings.Contains(got, "new") {
+		t.Fatalf("removed: %q", got)
 	}
 }

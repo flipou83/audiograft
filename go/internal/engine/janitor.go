@@ -39,6 +39,11 @@ func ownCategory(name string) string {
 	return c
 }
 
+// startTime is the start of the most recent download of one release for one file.
+type startTime float64
+
+func (t startTime) after(started float64) bool { return float64(t) > started }
+
 type clientID struct{ client, id string }
 
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
@@ -110,8 +115,14 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	}
 	need, busy := c.needed()
 	rows := map[clientID]Dl{}
+	newer := map[string]startTime{}
 	for _, r := range c.DB.DlRows() {
 		rows[clientID{r.Client, r.ID}] = r
+		if !r.IsReleased && r.GUID != "" {
+			if k := r.ItemKey + "|" + r.GUID; float64(newer[k]) < r.Started {
+				newer[k] = startTime(r.Started)
+			}
+		}
 	}
 	// A download is kept only while a worker needs it: its file is being prepared, downloaded or assembled, or it waits
 	// for your approval. Anything else, queued or finished, is a leftover and goes (after the grace time above).
@@ -122,7 +133,15 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 		r, ok := rows[k]
 		if ok {
-			return !r.IsReleased && (busy[r.ItemKey] || now-r.Started < grace)
+			if r.IsReleased {
+				return false
+			}
+			if now-r.Started < grace {
+				return true
+			}
+			// a file that keeps failing is downloaded again at each try: only the newest download of a given release
+			// is the one its file still uses, the older copies of the same release are leftovers
+			return busy[r.ItemKey] && !newer[r.ItemKey+"|"+r.GUID].after(r.Started)
 		}
 		first, seen := firstSeen[k]
 		if !seen {
