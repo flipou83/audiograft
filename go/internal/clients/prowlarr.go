@@ -151,6 +151,32 @@ type Indexer struct {
 }
 
 // Indexers are the enabled indexers.
+// DisabledTill lists the indexers Prowlarr has put aside itself (an indexer that asked to wait, or that fails) and until
+// when: its own accounting of the limits. Indexer id -> time it is available again.
+func (p *Prowlarr) DisabledTill() (map[int]time.Time, error) {
+	b, err := p.req("GET", "indexerstatus", nil, nil, 0)
+	if err != nil || b == nil {
+		return nil, err
+	}
+	var l []struct {
+		IndexerID    int     `json:"indexerId"`
+		DisabledTill *string `json:"disabledTill"`
+	}
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, fmt.Errorf("%w: unexpected indexer status answer", ErrProwlarr)
+	}
+	out := map[int]time.Time{}
+	for _, x := range l {
+		if x.DisabledTill == nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, *x.DisabledTill); err == nil && t.After(time.Now()) {
+			out[x.IndexerID] = t
+		}
+	}
+	return out, nil
+}
+
 func (p *Prowlarr) Indexers() ([]Indexer, error) {
 	b, err := p.req("GET", "indexer", nil, nil, 0)
 	if err != nil || b == nil {

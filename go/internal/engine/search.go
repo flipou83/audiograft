@@ -758,8 +758,8 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {
 			continue
 		}
-		if c.IndexerCooling(r.Indexer) {
-			continue // this indexer made SABnzbd wait a moment ago: its versions would only sit in the queue
+		if c.IndexerBlocked(r) {
+			continue // this indexer made SABnzbd wait a moment ago, or Prowlarr has put it aside: its versions would only sit in the queue
 		}
 		if r.Protocol == "usenet" && r.FullSeason {
 			continue // an NZB cannot be limited to one episode

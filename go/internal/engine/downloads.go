@@ -718,9 +718,42 @@ func (c *Ctx) CoolIndexer(name string) {
 	cooling[name] = Now() + mins*60
 }
 
-// IndexerCooling tells whether an indexer is set aside right now.
+// IndexerCooling tells whether an indexer is set aside right now: by Audiograft (it made SABnzbd wait) or by Prowlarr
+// itself (its own limits: the indexer is disabled until a given time).
 func (c *Ctx) IndexerCooling(name string) bool {
 	coolMu.Lock()
 	defer coolMu.Unlock()
 	return name != "" && cooling[name] > Now()
 }
+
+// IndexerBlocked is IndexerCooling plus what Prowlarr says (asked at most once a minute).
+func (c *Ctx) IndexerBlocked(r Rel) bool {
+	if c.IndexerCooling(r.Indexer) {
+		return true
+	}
+	if r.IndexerID == nil {
+		return false
+	}
+	cfg := c.Config()
+	if !(config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != "") {
+		return false
+	}
+	coolMu.Lock()
+	if Now()-prowlarrAsked > 60 {
+		prowlarrAsked = Now()
+		coolMu.Unlock()
+		off, err := c.Prowlarr().DisabledTill()
+		coolMu.Lock()
+		if err == nil {
+			prowlarrOff = off
+		}
+	}
+	t, off := prowlarrOff[*r.IndexerID]
+	coolMu.Unlock()
+	return off && t.After(time.Now())
+}
+
+var (
+	prowlarrAsked float64
+	prowlarrOff   = map[int]time.Time{}
+)

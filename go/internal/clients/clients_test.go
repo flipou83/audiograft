@@ -407,3 +407,15 @@ func TestFetchTorrent(t *testing.T) {
 		t.Fatalf("unreachable link must be handed to qBittorrent: %s %s", k, b)
 	}
 }
+
+func TestProwlarrDisabledIndexers(t *testing.T) {
+	later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"indexerId":3,"disabledTill":"` + later + `"},{"indexerId":4,"disabledTill":"2001-01-01T00:00:00Z"},{"indexerId":5}]`))
+	}))
+	defer srv.Close()
+	got, err := NewProwlarr(srv.URL, "k").DisabledTill()
+	if err != nil || len(got) != 1 || got[3].IsZero() {
+		t.Fatalf("%v %v", got, err)
+	}
+}
