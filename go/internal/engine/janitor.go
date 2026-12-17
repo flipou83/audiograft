@@ -17,9 +17,13 @@ import (
 // (table downloads). The janitor looks at what is really in SABnzbd / qBittorrent (only Audiograft's own category: never
 // what Radarr/Sonarr downloaded) and on disk, and removes whatever is no longer needed.
 const (
-	recent = 6 * 3600 // a download started less than 6 hours ago is never cleaned up, whatever the mode
-	minAge = 15 * 60  // a finished job is left alone for 15 minutes (something may still be reading it)
+	grace  = 30 * 60 // a download is left alone for its first 30 minutes, whatever happens (it was just added)
+	minAge = 15 * 60 // a finished job is left alone for 15 minutes (something may still be reading it)
 )
+
+// firstSeen remembers when the janitor first saw a job it does not know (not in Audiograft's list): such a job is
+// removed only if it is still there, still unknown, after the grace time. Used under sweepLock.
+var firstSeen = map[clientID]float64{}
 
 var sweepLock sync.Mutex
 
@@ -108,22 +112,29 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	for _, r := range c.DB.DlRows() {
 		rows[clientID{r.Client, r.ID}] = r
 	}
+	// A download is kept only while a worker needs it: its file is being prepared, downloaded or assembled, or it waits
+	// for your approval. Anything else, queued or finished, is a leftover and goes (after the grace time above).
 	protected := func(client, id string) bool {
-		r, ok := rows[clientID{client, id}]
-		if ok && !r.IsReleased && now-r.Started < recent {
+		k := clientID{client, id}
+		if need[k] {
 			return true
 		}
-		return need[clientID{client, id}] || (ok && !r.IsReleased && busy[r.ItemKey])
+		r, ok := rows[k]
+		if ok {
+			return !r.IsReleased && (busy[r.ItemKey] || now-r.Started < grace)
+		}
+		first, seen := firstSeen[k]
+		if !seen {
+			firstSeen[k] = now
+			return true
+		}
+		return now-first < grace
 	}
 	oldEnough := func(client, id string, finished float64) bool {
-		r, ok := rows[clientID{client, id}]
-		if ok && r.IsReleased {
+		if r, ok := rows[clientID{client, id}]; ok && r.IsReleased {
 			return true
 		}
-		if !ok && (startup || aggressive) {
-			return finished == 0 || now-finished > minAge // unknown to Audiograft: only when it is not brand new
-		}
-		return finished != 0 && now-finished > minAge
+		return finished == 0 || now-finished > minAge // still in the queue, or finished a while ago
 	}
 	drop := func(client, id, label string) {
 		if dry {
@@ -133,6 +144,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if len(c.DeleteDownloads([]Handle{{Client: client, ID: id}}, "disk cleanup (janitor): "+short(label, 60))) > 0 {
 			return
 		}
+		delete(firstSeen, clientID{client, id})
 		done = append(done, label)
 	}
 	// 1) what the download clients still hold in Audiograft's own category
@@ -140,9 +152,6 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if jobs, err := c.sab().Jobs(cat); err == nil {
 			for _, j := range jobs {
 				if protected("sab", j.ID) {
-					continue
-				}
-				if j.Where == "queue" && !(startup || aggressive || rows[clientID{"sab", j.ID}].IsReleased) {
 					continue
 				}
 				fin := 0.0
@@ -169,9 +178,6 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 				if t.CompletionOn > 0 {
 					fin = t.CompletionOn
 				}
-				if fin == 0 && !(startup || aggressive || rows[clientID{"qbit", t.Hash}].IsReleased) {
-					continue
-				}
 				if oldEnough("qbit", t.Hash, fin) {
 					name := t.Name
 					if name == "" {
@@ -195,7 +201,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			exists = err == nil
 		}
 		if exists {
-			if !r.IsReleased && !((startup || aggressive) && now-r.Started > recent) {
+			if !r.IsReleased && now-r.Started < grace {
 				continue
 			}
 			if !libOK {

@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,5 +39,41 @@ func TestSweepRemovesUnknownLeftovers(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(other, "k.mkv")); err != nil {
 		t.Fatal("a folder outside Audiograft's own directory must stay")
+	}
+}
+
+// A SABnzbd job of Audiograft's category that no worker uses is removed even while it sits in the queue, after the
+// grace time; one used by a running file, or one just added, stays.
+func TestSweepRemovesUnusedQueuedJobs(t *testing.T) {
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Get("name") == "delete":
+			deleted = append(deleted, q.Get("mode")+":"+q.Get("value"))
+			_, _ = w.Write([]byte(`{"status":true}`))
+		case q.Get("mode") == "queue":
+			_, _ = w.Write([]byte(`{"queue":{"slots":[` +
+				`{"nzo_id":"orphan","cat":"audiograft","filename":"Old.Film"},` +
+				`{"nzo_id":"used","cat":"audiograft","filename":"Busy.Film"},` +
+				`{"nzo_id":"other","cat":"movies","filename":"Radarr.Film"}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"history":{"slots":[]}}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Busy", "path": "/x.mkv", "status": "running"})
+	c.DB.DlAdd("sab", "used", "radarr:1", "Busy.Film", 1, "g")
+	c.Sweep(false, false, false) // first sight of the unknown job: it gets the grace time
+	if len(deleted) != 0 {
+		t.Fatalf("removed too early: %v", deleted)
+	}
+	firstSeen[clientID{"sab", "orphan"}] = Now() - 2*grace
+	c.Sweep(false, false, false)
+	got := strings.Join(deleted, ",")
+	if !strings.Contains(got, "orphan") || strings.Contains(got, "used") || strings.Contains(got, "other") {
+		t.Fatalf("removed: %q", got)
 	}
 }
