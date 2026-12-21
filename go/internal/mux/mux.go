@@ -56,10 +56,18 @@ func trackIDs(path, kind string) ([]int, error) {
 			last = fmt.Errorf("%w: mkvmerge gave no answer for %s (%v) %s", ErrMux, path, err, trunc(errb.String(), 200))
 			continue
 		}
+		if !json.Valid([]byte(out.String())) { // cut short (the program stopped half way): ask again
+			last = fmt.Errorf("%w: unreadable answer for %s: the answer was cut short (%v)", ErrMux, path, err)
+			continue
+		}
 		last = nil
 		break
 	}
 	if last != nil {
+		// mkvmerge does not answer: the file is read by ffprobe instead, which numbers the tracks the same way in a Matroska file
+		if ids, ok := trackIDsFromProbe(path, kind); ok {
+			return ids, nil
+		}
 		return nil, last
 	}
 	var j struct {
@@ -263,4 +271,27 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 		}
 	}
 	return code, warns, nil
+}
+
+// trackIDsFromProbe is the fallback when mkvmerge cannot describe a file: the stream numbers given by ffprobe.
+func trackIDsFromProbe(path, kind string) ([]int, bool) {
+	if !strings.HasSuffix(strings.ToLower(path), ".mkv") && !strings.HasSuffix(strings.ToLower(path), ".mka") {
+		return nil, false
+	}
+	mi, err := media.Probe(path, media.Options{})
+	if err != nil || mi == nil {
+		return nil, false
+	}
+	var ids []int
+	switch kind {
+	case "audio":
+		for _, a := range mi.Audio {
+			ids = append(ids, a.Index)
+		}
+	case "video":
+		if mi.Video != nil {
+			ids = append(ids, mi.Video.Index)
+		}
+	}
+	return ids, len(ids) > 0
 }

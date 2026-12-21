@@ -514,7 +514,11 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		a, e1 := media.StreamMD5(basePath, "v", 0, 0)
 		b, e2 := media.StreamMD5(tmp, "v", 0, 0)
 		if e1 != nil || e2 != nil || a != b {
-			problems = append(problems, "video data is not identical")
+			if strings.HasSuffix(strings.ToLower(basePath), ".mkv") {
+				problems = append(problems, "video data is not identical")
+			} else { // an avi / mp4 / ts is rewritten into Matroska: the packets can legitimately be cut differently
+				c.Warn(key, "the video data is not byte for byte the same (the file was not a Matroska file, usually harmless)")
+			}
 		}
 	}
 	if len(problems) == 0 {

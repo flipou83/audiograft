@@ -71,7 +71,7 @@ func audioToKeep(P planner.Prefs, orig string, tracks []media.AudioTrack) []int 
 
 // extractAudio replaces a downloaded version by its sound only. It returns the version unchanged when the setting is
 // off, when there is nothing to gain, or when anything goes wrong: the full download is then kept as before.
-func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig string) *Real {
+func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig string, need []int) *Real {
 	cfg := c.Config()
 	if !config.Bool(cfg, "download.extract_audio") || rl == nil || rl.MI == nil || rl.MI.Video == nil || len(rl.MI.Audio) == 0 {
 		return rl
@@ -81,7 +81,7 @@ func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig
 		c.Log(key, "The sound could be extracted from this version, but no work folder is set (Settings > After the download): the whole version is kept")
 		return rl
 	}
-	keep := audioToKeep(P, orig, rl.MI.Audio)
+	keep := mergeKeep(audioToKeep(P, orig, rl.MI.Audio), need, len(rl.MI.Audio))
 	if len(keep) == 0 {
 		return rl
 	}
@@ -124,7 +124,11 @@ func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig
 	before := float64(rl.MI.Size) / GB
 	c.DeleteDownloads([]Handle{rl.Handle}, "the sound was extracted, the big version is no longer needed")
 	c.Log(key, fmt.Sprintf("Kept only the sound of '%s': %d of %d tracks, %.1f GB instead of %.1f GB", short(cd.S.Title, 60), len(keep), len(rl.MI.Audio), float64(nmi.Size)/GB, before))
-	return &Real{Path: out, Handle: Handle{Client: stashClient, ID: out}, MI: nmi, Src: src}
+	om := map[int]int{}
+	for n, i := range keep {
+		om[i] = n
+	}
+	return &Real{Path: out, Handle: Handle{Client: stashClient, ID: out}, MI: nmi, Src: src, OrdMap: om}
 }
 
 // sweepStash removes extracted files that nothing has used for a long time (an abandoned file's leftovers).
@@ -148,4 +152,24 @@ func (c *Ctx) sweepStash(maxAge time.Duration) []string {
 		}
 	}
 	return done
+}
+
+// mergeKeep adds the tracks the plan really uses to the ones worth keeping (sorted, no duplicates, only real tracks).
+func mergeKeep(keep, need []int, n int) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, l := range [][]int{keep, need} {
+		for _, i := range l {
+			if i >= 0 && i < n && !seen[i] {
+				seen[i] = true
+				out = append(out, i)
+			}
+		}
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j] < out[j-1]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
 }

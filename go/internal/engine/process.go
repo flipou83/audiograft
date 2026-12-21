@@ -83,6 +83,8 @@ type Real struct {
 	Handle Handle
 	MI     *media.Info
 	Src    *planner.Source
+	// OrdMap: when only the sound of a version was kept, where each original audio track number went (old -> new)
+	OrdMap map[int]int
 }
 
 // EffectivePrefs is your menu adjusted for THIS movie/series: its own Radarr/Sonarr quality profile decides the allowed
@@ -545,7 +547,13 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				continue
 			}
 			if cd := findCand(cands, g); cd != nil {
-				real[g] = c.extractAudio(key, cd, real[g], P, orig)
+				var need []int
+				for _, d := range plan.Donors {
+					if d.Source == g {
+						need = append(need, d.Tracks...)
+					}
+				}
+				real[g] = c.extractAudio(key, cd, real[g], P, orig, need)
 			}
 		}
 		stored, retry, aerr := c.alignAndPlan(key, item, plan, cur, curSrc, cands, real, orig, path)
@@ -991,6 +999,7 @@ func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *media.Info, curSrc *planner.Source, cands []*Cand,
 	real map[string]*Real, orig, curPath string) (*StoredPlan, bool, error) {
 	cfg := c.Config()
+	plan = renumberForStash(plan, real)
 	srcPath := func(sid string) string {
 		if sid == "existing" {
 			return curPath
@@ -1274,4 +1283,41 @@ func sameRelease(a, b string) bool {
 		return string(o)
 	}
 	return a != "" && norm(a) == norm(b)
+}
+
+// renumberForStash gives the plan the track numbers of the files as they are now: a version reduced to its sound has
+// fewer tracks, so the numbers chosen when the whole version was measured no longer point at the same tracks.
+func renumberForStash(plan *planner.Combo, real map[string]*Real) *planner.Combo {
+	changed := false
+	for _, d := range plan.Donors {
+		if rl := real[d.Source]; rl != nil && rl.OrdMap != nil {
+			changed = true
+		}
+	}
+	if !changed {
+		return plan
+	}
+	np := *plan
+	np.Donors = nil
+	for _, d := range plan.Donors {
+		nd := planner.Donor{Source: d.Source, Tracks: append([]int{}, d.Tracks...)}
+		if rl := real[d.Source]; rl != nil && rl.OrdMap != nil {
+			for i, o := range nd.Tracks {
+				if n, ok := rl.OrdMap[o]; ok {
+					nd.Tracks[i] = n
+				}
+			}
+		}
+		np.Donors = append(np.Donors, nd)
+	}
+	np.Order = nil
+	for _, o := range plan.Order {
+		if rl := real[o.Src]; rl != nil && rl.OrdMap != nil {
+			if n, ok := rl.OrdMap[o.Ordinal]; ok {
+				o.Ordinal = n
+			}
+		}
+		np.Order = append(np.Order, o)
+	}
+	return &np
 }
