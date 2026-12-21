@@ -43,7 +43,7 @@ func ownCategory(name string) string {
 type clientID struct{ client, id string }
 
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
-	need, busy = map[clientID]bool{}, map[string]bool{}
+	need, busy = c.heldDownloads(), map[string]bool{} // what a running job holds is needed, however long its work takes
 	// "ready" files hold the versions their preparation downloaded and kept, until the download step uses them
 	for _, it := range c.DB.ItemsWithStatus("running", "queued", "ready", "awaiting_approval") {
 		// the versions this file downloaded and kept (to measure them) are written down with its releases
@@ -57,7 +57,8 @@ func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 		}
 		if it.Status != "awaiting_approval" {
 			busy[it.Key] = true
-		} else if it.Plan != "" {
+		}
+		if it.Plan != "" { // the plan lists the downloads the assembly will use: queued, running or waiting for approval
 			var p struct {
 				Downloads []struct {
 					Handle Handle `json:"handle"`

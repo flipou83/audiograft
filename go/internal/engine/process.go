@@ -165,12 +165,18 @@ func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, ca
 //     approval or build it at once (automatic mode).
 //
 // Any exit (done, nothing better, error) removes what was downloaded.
-func (c *Ctx) ProcessItem(key string) error { return c.processItem(key, false) }
+func (c *Ctx) ProcessItem(key string) error {
+	defer c.releaseDownloads(key)
+	return c.processItem(key, false)
+}
 
 // PrepareItem is the first part of ProcessItem on its own: read the release names, work out whether something better
 // exists, and write it all down. Nothing is downloaded. A file with an upgrade becomes 'ready' and waits for a download
 // slot; the others are finished here ("nothing better").
-func (c *Ctx) PrepareItem(key string) error { return c.processItem(key, true) }
+func (c *Ctx) PrepareItem(key string) error {
+	defer c.releaseDownloads(key)
+	return c.processItem(key, true)
+}
 
 // loadStoredReleases puts the releases written down by an earlier search back in the short-term memory.
 func (c *Ctx) loadStoredReleases(key string) bool {
@@ -790,6 +796,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
 			var h Handle
 			_ = json.Unmarshal(cd.Cache.Handle, &h)
+			c.holdDownload(key, h)
 			return &Real{Path: cd.Cache.Path, Handle: h, MI: mi, Src: src}, nil
 		}
 	}
@@ -852,6 +859,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		switch {
 		case e == nil:
 			p, handle, gotP = path, *old, true
+			c.holdDownload(key, *old)
 		case AsTooSlow(e): // not worth waiting for: drop it, the planner uses other versions
 			c.DeleteDownloads([]Handle{*old}, "too slow: "+e.Error())
 			return nil, &Skip{Msg: e.Error()}
@@ -874,6 +882,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			}
 			return nil, skipf("could not start the download: %v", e)
 		}
+		c.holdDownload(key, h)
 		path, e := wait(h, "")
 		if e != nil {
 			if AsFetchWait(e) {

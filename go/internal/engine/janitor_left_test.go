@@ -161,3 +161,41 @@ func TestSweepRemovesOldFinishedJobsOfAFileBeingWorkedOn(t *testing.T) {
 		t.Fatalf("removed: %q", got)
 	}
 }
+
+// While a file is being worked on, the versions its job already downloaded stay, however long the other downloads take.
+func TestSweepKeepsWhatARunningJobHolds(t *testing.T) {
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Get("name") == "delete":
+			deleted = append(deleted, q.Get("value"))
+			_, _ = w.Write([]byte(`{"status":true}`))
+		case q.Get("mode") == "queue":
+			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+		default:
+			_, _ = w.Write([]byte(fmt.Sprintf(`{"history":{"slots":[`+
+				`{"nzo_id":"held","category":"audiograft","name":"Dragon 1","completed":%f},`+
+				`{"nzo_id":"leftover","category":"audiograft","name":"Dragon 2","completed":%f}]}}`, Now()-9*3600, Now()-9*3600)))
+		}
+	}))
+	defer srv.Close()
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Dragon", "path": "/x.mkv", "status": "running"})
+	for _, id := range []string{"held", "leftover"} {
+		c.DB.DlAdd("sab", id, "radarr:1", "Dragon", 1, "g"+id)
+		c.DB.x("UPDATE downloads SET started=? WHERE ref=?", Now()-10*3600, "sab:"+id)
+	}
+	c.holdDownload("radarr:1", Handle{Client: "sab", ID: "held"})
+	c.Sweep(false, false, false)
+	got := strings.Join(deleted, ",")
+	if strings.Contains(got, "held") || !strings.Contains(got, "leftover") {
+		t.Fatalf("removed: %q", got)
+	}
+	c.releaseDownloads("radarr:1")
+	c.Sweep(false, false, false)
+	if !strings.Contains(strings.Join(deleted, ","), "held") {
+		t.Fatal("once the work is over, nothing holds it any more")
+	}
+}

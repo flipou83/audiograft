@@ -91,7 +91,8 @@ type Ctx struct {
 	stages     map[string][]*Stage
 	story      *BoundedMap[string, []StoryLine]
 	dlplan     map[string]*DlOverview
-	dlfail     map[string][]*DlItem // the versions that failed for a file: they stay on the page, in red
+	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
+	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
 	cancelled  map[string]bool
 	restart    map[string]bool
 	backups    map[string]string
@@ -438,4 +439,39 @@ func stepName(text string) string {
 		text = text[:i]
 	}
 	return strings.TrimSpace(text)
+}
+
+// holdDownload says that the work on this file is using a download: the janitor leaves it alone until the work ends.
+func (c *Ctx) holdDownload(key string, h Handle) {
+	if h.ID == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.inuse == nil {
+		c.inuse = map[string]map[clientID]bool{}
+	}
+	if c.inuse[key] == nil {
+		c.inuse[key] = map[clientID]bool{}
+	}
+	c.inuse[key][clientID{h.Client, h.ID}] = true
+	c.mu.Unlock()
+}
+
+// releaseDownloads ends the holds of a file (its work is over: what it still needs is written in its plan).
+func (c *Ctx) releaseDownloads(key string) {
+	c.mu.Lock()
+	delete(c.inuse, key)
+	c.mu.Unlock()
+}
+
+func (c *Ctx) heldDownloads() map[clientID]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[clientID]bool{}
+	for _, m := range c.inuse {
+		for k := range m {
+			out[k] = true
+		}
+	}
+	return out
 }
