@@ -820,16 +820,17 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		if _, e := os.Stat(cd.Cache.Path); e == nil {
 			c.Log(key, fmt.Sprintf("Using the copy already downloaded: '%s'", short(cd.S.Title, 70)))
 			mi, e := media.Probe(cd.Cache.Path, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
-			if e != nil {
-				return nil, e
+			if e == nil {
+				src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
+				src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
+				c.confirmDVFallback(key, cd, src, mi)
+				var h Handle
+				_ = json.Unmarshal(cd.Cache.Handle, &h)
+				c.holdDownload(key, h)
+				return &Real{Path: cd.Cache.Path, Handle: h, MI: mi, Src: src}, nil
 			}
-			src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
-			src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
-			c.confirmDVFallback(key, cd, src, mi)
-			var h Handle
-			_ = json.Unmarshal(cd.Cache.Handle, &h)
-			c.holdDownload(key, h)
-			return &Real{Path: cd.Cache.Path, Handle: h, MI: mi, Src: src}, nil
+			// the copy vanished or is damaged (cleaned by another job, a moved folder): it is simply downloaded again
+			c.Log(key, fmt.Sprintf("The copy already downloaded cannot be read any more (%s): downloading it again", short(e.Error(), 120)))
 		}
 	}
 	pace := &Pace{}
@@ -1029,6 +1030,9 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 			Every:    config.Float(cfg, "checks.sync_every_min") * 60,
 			Progress: func(p float64) { c.Step(key, "Checking that the sound lines up", p) }})
 		title := nameOf(d.Source, cands)
+		if sb, e := json.Marshal(res); e == nil {
+			c.DB.AddSync(key, title, res.OK, res.Reason, string(sb))
+		}
 		if !res.OK {
 			c.Warn(key, "'%s' does not match: %s -> trying another version", title, res.Reason)
 			victim := d.Source

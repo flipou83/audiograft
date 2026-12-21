@@ -39,6 +39,10 @@ type SyncPoint struct {
 	T      float64 `json:"t"`
 	Offset float64 `json:"offset"`
 	Conf   float64 `json:"conf"`
+	// Base and Donor are the shape of the sound (loudness over time, 0-100) of the compared window in each file, once
+	// the donor is placed where it was found: what the "Synchronisation" card draws.
+	Base  []uint8 `json:"base,omitempty"`
+	Donor []uint8 `json:"donor,omitempty"`
 }
 
 // SyncResult is the answer of Measure.
@@ -49,8 +53,40 @@ type SyncResult struct {
 	Scale      *[2]int     `json:"scale"`
 	Ratio      string      `json:"ratio,omitempty"`
 	Points     []SyncPoint `json:"points"`
+	Tried      []SyncPoint `json:"tried,omitempty"` // places where nothing reliable was found (shown in red)
 	MaxResidMS float64     `json:"max_resid_ms"`
 	Confidence float64     `json:"confidence"`
+	Dur        float64     `json:"dur,omitempty"` // length of the base file in seconds (for the card's time ruler)
+}
+
+const envBuckets = 80
+
+// envelope is the loudness of a window of sound over time, in `n` steps from 0 to 100 (each file on its own scale).
+func envelope(s []float32, n int) []uint8 {
+	if len(s) < n {
+		return nil
+	}
+	out := make([]float64, n)
+	mx := 0.0
+	for b := 0; b < n; b++ {
+		lo, hi := b*len(s)/n, (b+1)*len(s)/n
+		var e float64
+		for _, v := range s[lo:hi] {
+			e += float64(v) * float64(v)
+		}
+		out[b] = math.Sqrt(e / float64(hi-lo))
+		if out[b] > mx {
+			mx = out[b]
+		}
+	}
+	res := make([]uint8, n)
+	if mx <= 0 {
+		return res
+	}
+	for b, v := range out {
+		res[b] = uint8(math.Round(v / mx * 100))
+	}
+	return res
 }
 
 // Decoder reads mono 8 kHz samples of a window of one audio track.
@@ -316,6 +352,7 @@ func (s *Syncer) Measure(basePath string, baseOrd int, donorPath string, donorOr
 	var res SyncResult
 	for _, k := range cands {
 		res = s.measureWith(k, basePath, baseOrd, donorPath, donorOrd, baseDur, o)
+		res.Dur = baseDur
 		if res.OK {
 			return res
 		}
@@ -331,7 +368,7 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 	if o.Every != 0 {
 		limit = maxPoints
 	}
-	var points []SyncPoint
+	var points, tried []SyncPoint
 	var prevT, prevD float64
 	havePrev := false
 	for i, t := range times {
@@ -367,17 +404,28 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 			o.Progress(float64(i+1) / float64(len(times)) * 100)
 		}
 		if conf <= 0 {
+			if len(tried) < maxPoints {
+				tp := SyncPoint{T: pyRound(t, 1), Base: envelope(ref, envBuckets)}
+				if len(raw) >= len(ref) {
+					tp.Donor = envelope(raw[:len(ref)], envBuckets)
+				}
+				tried = append(tried, tp)
+			}
 			continue
 		}
 		donorT := s0 + float64(lag)*kf/SR // time in donor where base time t is found
-		points = append(points, SyncPoint{T: pyRound(t, 1), Offset: donorT - t, Conf: pyRound(conf, 2)})
+		sp := SyncPoint{T: pyRound(t, 1), Offset: donorT - t, Conf: pyRound(conf, 2), Base: envelope(ref, envBuckets)}
+		if lag >= 0 && lag+len(ref) <= len(raw) {
+			sp.Donor = envelope(raw[lag:lag+len(ref)], envBuckets)
+		}
+		points = append(points, sp)
 		prevT, prevD, havePrev = t, donorT, true
 		if len(points) >= limit {
 			break
 		}
 	}
 	if len(points) < 3 {
-		return SyncResult{Reason: fmt.Sprintf("could not align the sound (only %d reliable points)", len(points)), Points: points}
+		return SyncResult{Reason: fmt.Sprintf("could not align the sound (only %d reliable points)", len(points)), Points: points, Tried: tried}
 	}
 	// donor_time = base_time * k + a
 	avals := make([]float64, len(points))
@@ -392,7 +440,7 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		}
 	}
 	if maxResid > o.TolMS {
-		return SyncResult{Reason: fmt.Sprintf("sound drifts by up to %.0f ms: different cut or speed", maxResid), Points: points}
+		return SyncResult{Reason: fmt.Sprintf("sound drifts by up to %.0f ms: different cut or speed", maxResid), Points: points, Tried: tried}
 	}
 	var scale *[2]int
 	if !k.isOne() { // map donor timestamps onto the base timeline: base_time = (donor_time - a) / k

@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS releases(
   first_seen REAL, last_seen REAL, raw TEXT, PRIMARY KEY(item_key, guid));
 CREATE TABLE IF NOT EXISTS attempts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT, guid TEXT, title TEXT, result TEXT, reason TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS syncs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT, title TEXT, ok INTEGER, reason TEXT, data TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS syncs_item ON syncs(item_key);
 CREATE TABLE IF NOT EXISTS logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, item_key TEXT, level TEXT, msg TEXT);
 CREATE TABLE IF NOT EXISTS backups(path TEXT PRIMARY KEY, ts REAL);
@@ -387,6 +390,7 @@ func (d *DB) KVSet(k string, v any) {
 func (d *DB) Prune(logDays, keepLogs int) {
 	_ = d.x("DELETE FROM logs WHERE ts < ? OR id < (SELECT COALESCE(MAX(id),0) - ? FROM logs)", Now()-float64(logDays)*86400, keepLogs)
 	_ = d.x("DELETE FROM attempts WHERE item_key NOT IN (SELECT key FROM items)")
+	_ = d.x("DELETE FROM syncs WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")
@@ -727,6 +731,22 @@ func (d *DB) Attempts(key string) []map[string]any {
 	var out []map[string]any
 	for _, r := range d.q("SELECT guid,title,result,reason,ts FROM attempts WHERE item_key=? ORDER BY id DESC LIMIT 100", key) {
 		out = append(out, map[string]any{"guid": r.Str(0), "title": r.Str(1), "result": r.Str(2), "reason": r.Str(3), "ts": r.Float(4)})
+	}
+	return out
+}
+
+// AddSync keeps what was measured when a version's sound was compared with the file's (the last measure per version).
+func (d *DB) AddSync(key, title string, ok bool, reason, data string) {
+	_ = d.x("DELETE FROM syncs WHERE item_key=? AND title=?", key, title)
+	_ = d.x("INSERT INTO syncs(item_key,title,ok,reason,data,ts) VALUES(?,?,?,?,?,?)", key, title, ok, reason, data, Now())
+	_ = d.x("DELETE FROM syncs WHERE item_key=? AND id NOT IN (SELECT id FROM syncs WHERE item_key=? ORDER BY id DESC LIMIT 12)", key, key)
+}
+
+// Syncs returns the sound comparisons of an item, newest first; data is the stored measure (JSON).
+func (d *DB) Syncs(key string) []map[string]any {
+	out := []map[string]any{}
+	for _, r := range d.q("SELECT title,ok,reason,data,ts FROM syncs WHERE item_key=? ORDER BY id DESC", key) {
+		out = append(out, map[string]any{"title": r.Str(0), "ok": r.Int(1) != 0, "reason": r.Str(2), "data": json.RawMessage(r.Str(3)), "ts": r.Float(4)})
 	}
 	return out
 }

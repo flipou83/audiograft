@@ -171,3 +171,32 @@ func TestCheckAlignedAfterMuxing(t *testing.T) {
 		t.Fatalf("a track against itself is aligned: %s", msg)
 	}
 }
+
+func TestMeasureKeepsTheShapeOfTheSoundForTheCard(t *testing.T) {
+	base := track(300, 1)
+	sy := &Syncer{Decode: decodeFrom(map[string][]float32{"base": base, "donor": shifted(base, 2.5), "other": track(300, 99)})}
+	r := sy.Measure("base", 0, "donor", 0, 300, 300, MeasureOpts{MaxShift: 8})
+	if !r.OK || len(r.Points) == 0 {
+		t.Fatalf("%+v", r)
+	}
+	for _, p := range r.Points {
+		if len(p.Base) != envBuckets || len(p.Donor) != envBuckets {
+			t.Fatalf("a point must carry both shapes: %d %d", len(p.Base), len(p.Donor))
+		}
+		// placed where it was found, the two shapes must look alike
+		var d float64
+		for i := range p.Base {
+			d += math.Abs(float64(p.Base[i]) - float64(p.Donor[i]))
+		}
+		if d/float64(envBuckets) > 15 {
+			t.Fatalf("aligned shapes differ by %.1f on average", d/float64(envBuckets))
+		}
+	}
+	bad := sy.Measure("base", 0, "other", 0, 300, 300, MeasureOpts{MaxShift: 8})
+	if bad.OK || len(bad.Points)+len(bad.Tried) == 0 {
+		t.Fatalf("a refused version must still show where it was compared: %+v", bad)
+	}
+	if env := envelope(make([]float32, 10), envBuckets); env != nil {
+		t.Fatal("too short a sound has no shape")
+	}
+}

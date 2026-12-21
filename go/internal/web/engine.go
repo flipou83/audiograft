@@ -96,6 +96,9 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "said": said})
 	})
+	mux.HandleFunc("GET /api/items/{key}/syncs", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, e.DB.Syncs(r.PathValue("key")))
+	})
 	mux.HandleFunc("GET /api/items/{key}/detail", func(w http.ResponseWriter, r *http.Request) {
 		it := item(w, r)
 		if it == nil {
