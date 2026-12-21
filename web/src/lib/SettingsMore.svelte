@@ -89,6 +89,10 @@
       { k: 'after.keep_unused_versions', adv: true, kind: 'bool', label: 'Keep versions that were not used' },
       { k: 'after.backup_days', adv: true, kind: 'int', label: 'Keep copies for N days' },
     ] },
+    { title: 'Updates', sum: (v) => (v['update.auto'] === false ? 'manuelles' : 'automatiques'), hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
+      { k: 'update.auto', kind: 'bool', def: true, label: 'Update by itself when a new version is published' },
+      { k: 'update.check_minutes', adv: true, kind: 'int', label: 'Look for a new version every N minutes (at least 10)' },
+    ] },
     { title: 'Checks', sum: (v) => (v['checks.verify_video_hash'] ? 'vidéo vérifiée' : 'vidéo non vérifiée') + ' · synchro ±' + v['checks.sync_tolerance_ms'] + ' ms', fields: [
       { k: 'checks.verify_video_hash', kind: 'bool', label: 'Check that the video was not altered' },
       { k: 'checks.duration_tolerance_s', adv: true, kind: 'num', label: 'Duration difference allowed (seconds)' },

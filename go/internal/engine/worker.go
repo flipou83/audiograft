@@ -52,6 +52,7 @@ type Worker struct {
 	warned   map[string]bool
 	pinned   []string
 	paused   bool
+	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
 	lastScan time.Time
 
 	resumeJobs   []Job
@@ -117,7 +118,25 @@ func (w *Worker) SetPinned(v []string) {
 	w.c.DB.KVSet("pinned", v)
 }
 
-func (w *Worker) Paused() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.paused }
+func (w *Worker) Paused() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.paused || w.draining }
+
+// SetDraining stops anything new from starting (the running files finish); it is not saved, so a restart resumes the work.
+func (w *Worker) SetDraining(v bool) { w.mu.Lock(); w.draining = v; w.mu.Unlock() }
+
+// Draining tells whether an update is waiting for the running files.
+func (w *Worker) Draining() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.draining }
+
+// NothingRunning tells whether no file is being worked on right now (files waiting in line do not count).
+func (w *Worker) NothingRunning() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for t := range w.queued {
+		if t.Kind == "finalize" { // an assembly already in line is not stopped by the pause: wait for it too
+			return false
+		}
+	}
+	return len(w.running) == 0
+}
 
 func (w *Worker) SetPaused(v bool) {
 	w.mu.Lock()
@@ -735,6 +754,8 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		return Feeder{Why: "off", Text: "Automatic search is off"}
 	case !config.Bool(cfg, "search_confirmed"):
 		return Feeder{Why: "unconfirmed", Text: "Waiting for you to press Start searching"}
+	case w.Draining():
+		return Feeder{Why: "update", Text: "An update is waiting: the running files finish, then it installs by itself"}
 	case w.Paused():
 		return Feeder{Why: "paused", Text: "Paused"}
 	case noScan:

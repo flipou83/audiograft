@@ -57,7 +57,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "version": Version, "engine": "go"})
+		writeJSON(w, 200, map[string]any{"ok": true, "version": Version, "release": Release, "engine": "go"})
 	})
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Cfg.Masked()) })
@@ -130,7 +130,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 func (s *Server) stateData() map[string]any {
 	c := s.Cfg.Get()
 	total, counts := s.Store.Counts()
-	return map[string]any{"engine": "go", "version": Version, "mode": config.Str(c, "mode"),
+	return map[string]any{"engine": "go", "version": Version, "release": Release, "mode": config.Str(c, "mode"),
 		"scan": s.Jobs.ScanState(), "items": total, "by_status": counts,
 		"radarr": config.Bool(c, "radarr.enabled"), "sonarr": config.Bool(c, "sonarr.enabled")}
 }

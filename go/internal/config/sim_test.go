@@ -48,3 +48,16 @@ func TestProtectIsAutoByDefault(t *testing.T) {
 		t.Fatalf("user choice lost: %q", v)
 	}
 }
+
+func TestUpdateSwitchCanBeSaved(t *testing.T) {
+	s := Open(t.TempDir() + "/c.json")
+	if At(s.Get(), "update.auto") != nil {
+		t.Fatal("not in the defaults: the code treats a missing value as on")
+	}
+	if err := s.Update(Map{"update": Map{"auto": false, "check_minutes": 45}}); err != nil {
+		t.Fatal(err)
+	}
+	if At(s.Get(), "update.auto") != false || Int(s.Get(), "update.check_minutes") != 45 {
+		t.Fatalf("%v", s.Get()["update"])
+	}
+}

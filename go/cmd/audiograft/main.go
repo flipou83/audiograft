@@ -65,6 +65,10 @@ func main() {
 		selfupdate.HandOver(dir, builtIn)
 	}
 	web.ConfigDir, web.BuiltIn = dir, builtIn
+	go func() { // the program has run long enough: a bad update would have stopped by now
+		time.Sleep(3 * time.Minute)
+		selfupdate.MarkHealthy(dir)
+	}()
 	tools.Use(dir)
 	media.ToolDir = filepath.Join(dir, "bin")
 	cfg := config.Open("")
@@ -110,6 +114,7 @@ func main() {
 	defer worker.Stop()
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx
+	server.StartAutoUpdate(worker)
 	srv := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("Audiograft (Go) listening on %s, config in %s", *addr, dir)

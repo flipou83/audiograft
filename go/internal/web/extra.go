@@ -74,7 +74,12 @@ var updMu sync.Mutex
 // extraRoutes are the routes of the update, the tools, the advice and the import.
 func (s *Server) extraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update-check", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, selfupdate.Check(Version, ConfigDir))
+		writeJSON(w, 200, struct {
+			selfupdate.Info
+			Auto      bool   `json:"auto"`
+			AutoState string `json:"auto_state,omitempty"`
+			Refused   string `json:"refused,omitempty"`
+		}{selfupdate.Check(Version, ConfigDir), autoUpdateOn(s.Cfg.Get()), AutoState(), selfupdate.Refused(ConfigDir)})
 	})
 	mux.HandleFunc("POST /api/update/install", func(w http.ResponseWriter, r *http.Request) {
 		if s.Engine != nil && s.Engine.FinalizeRunning() {

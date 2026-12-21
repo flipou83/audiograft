@@ -186,6 +186,22 @@ func HandOver(configDir, builtIn string) {
 		Reset(configDir) // the image is newer than the copy: the image wins
 		return
 	}
+	// a downloaded program that keeps stopping before it has run a few minutes is put aside: the previous one (or the
+	// image's own) runs instead, so a bad update can never leave the software dead while nobody is there to fix it
+	if n := bootCount(configDir); n >= 3 {
+		bin := Bin(configDir)
+		bad, _ := exec.Command(bin, "-version").Output()
+		_ = os.WriteFile(filepath.Join(Dir(configDir), "REFUSED"), []byte(strings.TrimSpace(string(bad))), 0o644)
+		_ = os.Remove(bootFile(configDir))
+		if _, err := os.Stat(bin + ".old"); err == nil {
+			_ = os.Remove(bin)
+			_ = os.Rename(bin+".old", bin)
+		} else {
+			Reset(configDir)
+			return
+		}
+	}
+	_ = os.WriteFile(bootFile(configDir), []byte(fmt.Sprint(bootCount(configDir)+1)), 0o644)
 	self, err := os.Executable()
 	if err != nil {
 		return
@@ -217,3 +233,35 @@ func Restart(delay time.Duration) {
 
 // ErrBusy is for callers that refuse to update at a bad moment.
 var ErrBusy = errors.New("busy")
+
+func bootFile(configDir string) string { return filepath.Join(Dir(configDir), "BOOTS") }
+
+func bootCount(configDir string) int {
+	b, err := os.ReadFile(bootFile(configDir))
+	if err != nil {
+		return 0
+	}
+	var n int
+	_, _ = fmt.Sscan(strings.TrimSpace(string(b)), &n)
+	return n
+}
+
+// MarkHealthy says the downloaded program has run long enough to be trusted (called a few minutes after the start).
+func MarkHealthy(configDir string) { _ = os.Remove(bootFile(configDir)) }
+
+// Refused is the version that was put aside after it kept stopping ("" = none).
+func Refused(configDir string) string {
+	b, _ := os.ReadFile(filepath.Join(Dir(configDir), "REFUSED"))
+	return strings.TrimSpace(string(b))
+}
+
+// AutoTried is the published version the automatic update installed last, so it never installs the same one twice.
+func AutoTried(configDir string) string {
+	b, _ := os.ReadFile(filepath.Join(configDir, "auto-update-tried"))
+	return strings.TrimSpace(string(b))
+}
+
+// SetAutoTried remembers it.
+func SetAutoTried(configDir, v string) {
+	_ = os.WriteFile(filepath.Join(configDir, "auto-update-tried"), []byte(v), 0o644)
+}

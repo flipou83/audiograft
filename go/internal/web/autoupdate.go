@@ -1,0 +1,119 @@
+package web
+
+import (
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
+	"github.com/flipou83/audiograft/internal/selfupdate"
+)
+
+// Automatic update: when GitHub publishes a new build, nothing new is started, the files being worked on finish, then the
+// new program is installed, the software restarts by itself and picks its work up where it was (the queue is kept in the
+// database). The page is not needed: putting the new version on GitHub is enough.
+
+var autoState atomic.Value // string shown on the page while an update is waiting
+
+// AutoState is "" when nothing is happening, otherwise what the automatic update is doing.
+func AutoState() string {
+	if v, ok := autoState.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+func autoUpdateOn(cfg config.Map) bool { return config.At(cfg, "update.auto") != false }
+
+func autoEveryMinutes(cfg config.Map) int {
+	n := config.Int(cfg, "update.check_minutes")
+	if n < 10 {
+		n = 30
+	}
+	return n
+}
+
+const autoMaxWait = 12 * time.Hour
+
+// StartAutoUpdate starts the watcher. w can be nil (nothing to wait for).
+func (s *Server) StartAutoUpdate(w *engine.Worker) {
+	go func() {
+		time.Sleep(3 * time.Minute) // let the start-up finish first
+		for {
+			cfg := s.Cfg.Get()
+			wait := time.Duration(autoEveryMinutes(cfg)) * time.Minute
+			if autoUpdateOn(cfg) {
+				if s.autoUpdateOnce(w) {
+					return // restarting
+				}
+			}
+			time.Sleep(wait)
+		}
+	}()
+}
+
+func (s *Server) logUpdate(msg string, level ...string) {
+	if s.Engine != nil {
+		s.Engine.Log("update", msg, level...)
+	}
+}
+
+// autoUpdateOnce looks for a new build and, when there is one, installs it once the work is quiet. It returns true when
+// the program is about to restart.
+func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
+	info := selfupdate.Check(Version, ConfigDir)
+	if info.Error != "" || !info.Newer || info.Published == "" {
+		return false
+	}
+	if info.Published == selfupdate.AutoTried(ConfigDir) {
+		return false // already installed once by the automatic update: no loop if the version name does not match
+	}
+	s.logUpdate(fmt.Sprintf("A new version is published (%s, running %s): the running files finish, then it installs by itself", info.Published, Version))
+	autoState.Store("An update is waiting for the running files to finish")
+	defer autoState.Store("")
+	if w != nil {
+		w.SetDraining(true)
+	}
+	release := func() {
+		if w != nil {
+			w.SetDraining(false)
+		}
+	}
+	deadline := time.Now().Add(autoMaxWait)
+	calm := 0
+	for {
+		if !autoUpdateOn(s.Cfg.Get()) {
+			release()
+			return false
+		}
+		quiet := (w == nil || w.NothingRunning()) && (s.Engine == nil || !s.Engine.FinalizeRunning())
+		if quiet {
+			calm++
+		} else {
+			calm = 0
+		}
+		if calm >= 2 || time.Now().After(deadline) && (s.Engine == nil || !s.Engine.FinalizeRunning()) {
+			break // quiet twice in a row, 20 s apart: nothing slipped in between
+		}
+		time.Sleep(20 * time.Second)
+	}
+	if !updMu.TryLock() {
+		release()
+		return false
+	}
+	defer updMu.Unlock()
+	v, err := selfupdate.Install(ConfigDir, BuiltIn)
+	if err != nil {
+		s.logUpdate("The automatic update failed, nothing was changed: "+err.Error(), "error")
+		release()
+		time.Sleep(time.Hour)
+		return false
+	}
+	selfupdate.SetAutoTried(ConfigDir, info.Published)
+	s.logUpdate("Updated to " + v + ": restarting, the work resumes by itself")
+	autoState.Store("Restarting after the update")
+	selfupdate.Restart(2 * time.Second)
+	time.Sleep(time.Minute) // the restart replaces this process
+	return true
+}

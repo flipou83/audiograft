@@ -389,6 +389,17 @@ export const i18n = {
   'nothing reliable found here': 'rien de fiable trouvé ici',
   'Zoom on the chosen mark, the two sounds drawn over each other': 'Zoom sur le repère choisi, les deux sons superposés',
   'marks match': 'repères collent',
+  'Updates': 'Mises à jour',
+  'automatiques': 'automatiques',
+  'manuelles': 'manuelles',
+  'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.': 'Quand une nouvelle version est publiée sur GitHub, plus rien de nouveau ne démarre, les fichiers en cours se terminent, puis la mise à jour s\'installe toute seule et le travail reprend. La page n\'est pas nécessaire.',
+  'Update by itself when a new version is published': 'Se mettre à jour tout seul quand une nouvelle version est publiée',
+  'Look for a new version every N minutes (at least 10)': 'Chercher une nouvelle version toutes les N minutes (10 au minimum)',
+  'An update is waiting for the running files to finish': 'Une mise à jour attend la fin des fichiers en cours',
+  'Restarting after the update': 'Redémarrage après la mise à jour',
+  'A new version kept stopping and was put aside': 'Une nouvelle version s\'arrêtait sans cesse : elle a été mise de côté',
+  'An update is waiting: the running files finish, then it installs by itself': 'Une mise à jour attend : les fichiers en cours se terminent, puis elle s\'installe toute seule',
+  'Version': 'Version',
 };
 
 export function t(en) {

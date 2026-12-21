@@ -79,7 +79,7 @@
   <div class="brand">
     <img src="/logo.svg" alt="" width="30" height="30" />
     <strong>Audiograft</strong>
-    {#if snap}<span class="pill">{snap.engine} {snap.version}</span>{/if}
+    {#if snap}<span class="pill" title={snap.version}>{t('Version')} {snap.release ?? snap.version}</span>{/if}
   </div>
   <nav>
     {#each tabs as [id, label]}
@@ -90,8 +90,10 @@
     <Bilan compact onopen={() => (tab = 'activity')} />
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
     {#if updMsg}<span class="pill gold">{updMsg}</span>
+    {:else if upd?.auto_state}<span class="pill gold">{t(upd.auto_state)}</span>
     {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
     {:else if upd && !upd.error}<span class="pill">{t('Up to date')}</span>{/if}
+    {#if upd?.refused}<span class="bad" title={upd.refused}>{t('A new version kept stopping and was put aside')}</span>{/if}
     {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
     <button class="primary" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
     <button onclick={() => (i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr')}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
