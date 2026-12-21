@@ -787,6 +787,10 @@ func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string
 // one (or below your profile's minimum), they could search for an "upgrade" and replace it. We stop that by
 // un-monitoring the item and tagging it "audiograft". Modes: auto, always, never.
 func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *arr.FileScore, newArrPath string, after *arr.FileScore) {
+	if item.App == "radarr" {
+		c.guardMovieScore(key, item, before, newArrPath, after) // films are never un-monitored: the score does the protecting
+		return
+	}
 	mode := or(config.Str(cfg, "after.protect"), "auto")
 	if mode == "never" {
 		return
@@ -834,6 +838,68 @@ func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *ar
 	if reason != "" {
 		_ = a.Protect(item.Arr(), "audiograft")
 		c.Warn(key, "Protected from automatic replacement (%s): item un-monitored and tagged 'audiograft'", reason)
+	}
+}
+
+// guardMovieScore protects a film WITHOUT touching its monitored state (you search all your films, monitored or not, and
+// keep many un-monitored on purpose). Radarr replaces a file by a release it rates higher, so the tag of Audiograft is
+// given enough points to put the new file above the best release found online for this film (as Radarr rated them),
+// with a margin.
+func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newArrPath string, after *arr.FileScore) {
+	a := c.Arr(item.App)
+	if after == nil {
+		fs := a.FileScoreOf(item.Arr(), newArrPath)
+		after = &fs
+	}
+	show := func(p *int) string {
+		if p == nil {
+			return "None"
+		}
+		return fmt.Sprint(*p)
+	}
+	var bs *int
+	if before != nil {
+		bs = before.Score
+	}
+	c.Logf(key, "Rating in Radarr: before %s, after %s", show(bs), show(after.Score))
+	if after.Score == nil {
+		c.Warn(key, "Could not read the new rating from Radarr: cannot check that it beats the best release found online")
+		return
+	}
+	best, bestTitle, have := 0, "", false
+	for _, r := range c.DB.ListReleases(key) {
+		if !have || r.CFScore > best {
+			best, bestTitle, have = r.CFScore, r.Title, true
+		}
+	}
+	if !have || *after.Score > best {
+		if have {
+			c.Logf(key, "The new file (%d) is rated above the best release found online (%d): Radarr will not replace it", *after.Score, best)
+		}
+	} else if item.ProfileID != 0 && MarkManaged(c.Config()) {
+		pts, err := c.EnsureMark(item.App, item.ProfileID, 0)
+		if err == nil {
+			need := pts + (best - *after.Score) + 100
+			c.Logf(key, "The best release found online ('%s') is rated %d, the new file %d: the Audiograft tag goes from %+d to %+d points", short(bestTitle, 70), best, *after.Score, pts, need)
+			if _, err = c.EnsureMark(item.App, item.ProfileID, need); err == nil {
+				fs := a.FileScoreOf(item.Arr(), newArrPath)
+				if fs.Score != nil {
+					after = &fs
+					c.Logf(key, "Rating in Radarr now: %d", *fs.Score)
+				}
+			}
+		}
+		if err != nil {
+			c.Warn(key, "Could not raise the Audiograft tag: %v", err)
+		}
+	} else {
+		c.Warn(key, "A release found online is rated %d, as high as the new file (%d), and the Audiograft tag is not managed: Radarr could replace it", best, *after.Score)
+	}
+	if after.Score != nil && have && *after.Score <= best {
+		c.Warn(key, "Radarr could still replace this file by a release rated %d (the file is rated %d)", best, *after.Score)
+	}
+	if after.CutoffNotMet != nil && *after.CutoffNotMet {
+		c.Warn(key, "The quality cutoff of the profile is not reached: Radarr may still replace this file by a release of a better quality, whatever the points")
 	}
 }
 
