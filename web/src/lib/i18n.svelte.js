@@ -407,6 +407,11 @@ export const i18n = {
   Results: 'Résultats', Running: 'En marche', 'Update available': 'Mise à jour dispo', automatic: 'automatique', 'with approval': 'avec ton approbation',
   mode: 'mode', 'points to look at': 'points à regarder', Sections: 'Sections', 'Change the period': 'Changer la période',
   hour: 'heure', day: 'jour', week: 'semaine', Paused: 'En pause',
+  // activity: right now, ready, queue, finished
+  'Right now': 'En ce moment', 'Nothing is being downloaded or assembled right now.': 'Rien n\'est en téléchargement ni en assemblage en ce moment.',
+  Ready: 'Prêts', 'wait for a download worker': 'attendent un worker de téléchargement', 'to analyse, in order': 'à analyser, dans l\'ordre',
+  Finished: 'Terminés', succeeded: 'réussis', Changed: 'Modifiés', Rate: 'Rythme', 'per hour': 'par heure', track: 'piste', tracks: 'pistes',
+  'in the last hour': 'dans la dernière heure', 'in the last 24 hours': 'dans les dernières 24 h', 'in the last 7 days': 'dans les 7 derniers jours',
 };
 
 export function t(en) {

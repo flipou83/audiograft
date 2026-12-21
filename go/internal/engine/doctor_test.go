@@ -73,3 +73,23 @@ func TestArchitectFindsSettingMistakesAndAppliesAFix(t *testing.T) {
 		t.Fatal("a finding without a fix cannot be applied")
 	}
 }
+
+func TestCountSinceCountsByOutcomeAndTime(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "failed"})
+	c.DB.AddChange("radarr:1", "failed", Change{Note: "x"})
+	c.DB.AddChange("radarr:1", "failed", Change{Note: "y"})
+	c.DB.AddChange("radarr:1", "applied", Change{})
+	if n := c.DB.CountSince("failed", Now()-3600); n != 2 {
+		t.Fatal(n)
+	}
+	if n := c.DB.CountSince("applied", Now()-3600); n != 1 {
+		t.Fatal(n)
+	}
+	if n := c.DB.CountSince("failed", Now()+3600); n != 0 {
+		t.Fatal(n)
+	}
+	if n := c.DB.CountSince("nothing", 0); n != 0 {
+		t.Fatal(n)
+	}
+}

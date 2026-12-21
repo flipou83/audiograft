@@ -661,6 +661,14 @@ func (d *DB) ChangeCounts() map[string]int {
 	return out
 }
 
+// CountSince counts the lines of the History of one outcome written since a moment (seconds since 1970).
+func (d *DB) CountSince(outcome string, since float64) int {
+	if r := d.q("SELECT COUNT(*) FROM changes WHERE outcome=? AND ts>=?", outcome, since); len(r) > 0 {
+		return int(r[0].Int(0))
+	}
+	return 0
+}
+
 // ---- releases (the release database), attempts, backups
 
 // Release is a release seen online for an item.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,6 +60,40 @@ func TestHandlerWithEngineRegistersEveryRoute(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
 		if rec.Code == 0 {
 			t.Fatal(p)
+		}
+	}
+}
+
+// The summary gives the figures of the last hour, day and week (the finished banner of the Activity section reads them).
+func TestSummaryGivesTheRollingWindows(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Open(dir + "/settings.json")
+	db, err := engine.OpenDB(dir + "/e.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Server{Cfg: cfg, Engine: engine.NewCtx(cfg, db, nil)}
+	s.Engine.Worker = engine.NewWorker(s.Engine, engine.Hooks{})
+	before, after := int64(1000), int64(1600)
+	db.AddChange("radarr:1", "applied", engine.Change{SizeBefore: &before, SizeAfter: &after, Added: []string{"English TrueHD 7.1"}})
+	db.AddChange("radarr:2", "failed", engine.Change{Note: "x"})
+	db.AddChange("radarr:3", "nothing", engine.Change{})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/summary?period=day&tz=0", nil))
+	var out struct {
+		Windows map[string]struct {
+			Changed, Nothing, Failed, Audio int
+			Net                             int64
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err, rec.Body.String())
+	}
+	for _, k := range []string{"hour", "day", "week"} {
+		w, ok := out.Windows[k]
+		if !ok || w.Changed != 1 || w.Nothing != 1 || w.Failed != 1 || w.Audio != 1 || w.Net != 600 {
+			t.Fatalf("%s: %+v (%s)", k, w, rec.Body.String())
 		}
 	}
 }

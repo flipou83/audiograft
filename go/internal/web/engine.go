@@ -495,7 +495,32 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 				lib[strings.ToUpper(cur.Video.Codec)]++
 			}
 		}
-		writeJSON(w, 200, map[string]any{"changed": counts["applied"], "nothing": counts["nothing"], "failed": counts["failed"],
+		// the last hour, the last 24 hours and the last 7 days, counted from now (the same wherever the page is)
+		type win struct {
+			Changed int   `json:"changed"`
+			Nothing int   `json:"nothing"`
+			Failed  int   `json:"failed"`
+			Audio   int   `json:"audio"`
+			Net     int64 `json:"net"`
+		}
+		windows := map[string]*win{}
+		nowTS := float64(time.Now().Unix())
+		for name, secs := range map[string]float64{"hour": 3600, "day": 86400, "week": 7 * 86400} {
+			since := nowTS - secs
+			w := &win{Nothing: e.DB.CountSince("nothing", since), Failed: e.DB.CountSince("failed", since)}
+			for _, c := range rows { // newest first
+				if c.TS < since {
+					break
+				}
+				w.Changed++
+				w.Audio += len(c.Added)
+				if c.SizeBefore != nil && c.SizeAfter != nil {
+					w.Net += *c.SizeAfter - *c.SizeBefore
+				}
+			}
+			windows[name] = w
+		}
+		writeJSON(w, 200, map[string]any{"windows": windows, "changed": counts["applied"], "nothing": counts["nothing"], "failed": counts["failed"],
 			"size_before": before, "size_after": after, "gained": won, "lost": lost, "score_gain": sc, "score_n": scN,
 			"video_from": vFrom, "video_to": vTo, "moved": moved, "audio_added": audioAdded, "audio_removed": audioRemoved,
 			"library": lib, "library_size": libSize, "series": series, "period": period})

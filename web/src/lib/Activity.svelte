@@ -8,6 +8,7 @@
   import FileCard from './FileCard.svelte';
   import Fetches from './Fetches.svelte';
   import { slide } from 'svelte/transition';
+  import { live } from './live.svelte.js';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -106,12 +107,6 @@
 
   // ---- the single list -------------------------------------------------------------------------------------------
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const FILTERS = [['all', 'All'], ['prep', 'Preparation'], ['dl', 'Download'], ['asm', 'Assembly'], ['wait', 'Waiting'], ['done', 'Finished'], ['fail', 'Failures']];
-  const MATCH = {
-    all: () => true, prep: (r) => r.kind === 'prep', dl: (r) => r.kind === 'dl' || r.kind === 'free', asm: (r) => r.kind === 'asm',
-    wait: (r) => r.kind === 'ready' || r.kind === 'next' || r.kind === 'more', done: (r) => r.kind === 'done' || r.kind === 'fail', fail: (r) => r.kind === 'fail',
-  };
-  let filter = $state('all');
   const clock = (s) => {
     if (s == null) return '';
     s = Math.round(s);
@@ -176,8 +171,33 @@
     }
     return out;
   });
-  let shown = $derived(rows.filter((r) => MATCH[filter](r) && (r.kind !== 'free' || filter === 'dl')));
-  const count = (k) => rows.filter((r) => MATCH[k](r) && r.kind !== 'free' && r.kind !== 'more').length;
+  // ---- under "right now": three closed lines (ready, queue, finished) with their number; touch one to see the titles ----
+  let grp = $state({ ready: false, next: false, done: false });
+  let win = $state('day');
+  const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
+  const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
+  const n = (v) => (v ?? 0).toLocaleString();
+  let nowRows = $derived(rows.filter((r) => r.kind === 'asm' || r.kind === 'dl'));
+  let readyN = $derived(act?.worker?.ready ?? 0);
+  let nextN = $derived(act?.worker?.next_total ?? 0);
+  let readyList = $derived((act?.ready ?? []).slice(0, 8));
+  let nextList = $derived((act?.next ?? []).slice(0, 8));
+  // the figures of the finished banner: counted from now over the last hour, 24 hours or 7 days
+  let W = $derived((live.sum.day ?? live.sum.hour ?? live.sum.week)?.windows?.[win] ?? null);
+  let okN = $derived((W?.changed ?? 0) + (W?.nothing ?? 0));
+  let rate = $derived(W ? (W.changed / WINDOWS.find((w) => w[0] === win)[1]).toFixed(1).replace('.', ',') : '–');
+  const f = (v) => (W ? n(v) : '–');
+  const signed = (v) => {
+    if (!v) return '0 Go';
+    const x = Math.abs(v) / 1e9;
+    return (v < 0 ? '−' : '+') + (x >= 100 ? x.toFixed(0) : x.toFixed(1)).replace('.', ',') + ' Go';
+  };
+  const tracks = (r) => { const k = r.chips?.added?.length ?? 0; return k ? '+' + k + ' ' + t(k > 1 ? 'tracks' : 'track') : ''; };
+  const outcome = (r) => {
+    if (r.status === 'failed') { const x = r.chips?.note ?? ''; return x.length > 48 ? x.slice(0, 48) + '…' : x || t('Failed'); }
+    const d = dsize(r);
+    return [tracks(r), d ? signed(d) : ''].filter(Boolean).join(' · ') || t('Done');
+  };
   // a file waiting for your approval opens by itself
   const isOpen = (r) => openJob[r.id] ?? !!r.approve;
 </script>
@@ -194,14 +214,10 @@
     <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.length}</b></span>
     {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
   </div>
-  <div class="pills" role="group" aria-label={t('Filter')}>
-    {#each FILTERS as [k, name]}
-      <button class="pill" class:on={filter === k} class:err={k === 'fail'} onclick={() => (filter = k)}>{t(name)}<span>{count(k)}</span></button>
-    {/each}
-  </div>
-
+  <div class="now">
+    <div class="gtitle">{t('Right now')}</div>
   <div class="list">
-    {#each shown as r (r.id)}
+    {#each nowRows as r (r.id)}
       {#if r.kind === 'more'}
         <p class="hint rest">+ {r.n} {t('others')}</p>
       {:else if r.kind === 'free'}
@@ -239,7 +255,69 @@
         </div>
       {/if}
     {/each}
-    {#if shown.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+    {#if nowRows.length === 0}<p class="hint">{t('Nothing is being downloaded or assembled right now.')}</p>{/if}
+  </div>
+  </div>
+
+  <div class="grp" class:open={grp.ready} style="--c: var(--c-ready)">
+    <button class="gh" aria-expanded={grp.ready} onclick={() => (grp.ready = !grp.ready)}>
+      <span class="gt"><b>{t('Ready')}</b><span class="sub">{t('wait for a download worker')}</span></span>
+      <span class="cnt">{n(readyN)}</span><span class="chev" aria-hidden="true">▾</span>
+    </button>
+    {#if grp.ready}
+      <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
+        {#each readyList as r (r.key)}
+          <button class="li" onclick={() => (card = r.key)}><span class="lt">{r.title}</span><span class="lr">{gb(r.size)}</span></button>
+        {/each}
+        {#if readyN > readyList.length}<p class="hint rest">+ {n(readyN - readyList.length)} {t('others')}</p>{/if}
+        {#if readyN === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+      </div>
+    {/if}
+  </div>
+
+  <div class="grp" class:open={grp.next} style="--c: var(--c-prep)">
+    <button class="gh" aria-expanded={grp.next} onclick={() => (grp.next = !grp.next)}>
+      <span class="gt"><b>{t('Queue')}</b><span class="sub">{t('to analyse, in order')}</span></span>
+      <span class="cnt">{n(nextN)}</span><span class="chev" aria-hidden="true">▾</span>
+    </button>
+    {#if grp.next}
+      <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
+        {#each nextList as r (r.key)}
+          <button class="li" onclick={() => (card = r.key)}><span class="lt">{r.title}</span><span class="lr">{gb(r.size)}</span></button>
+        {/each}
+        {#if nextN > nextList.length}<p class="hint rest">+ {n(nextN - nextList.length)} {t('others')}</p>{/if}
+        {#if nextN === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+      </div>
+    {/if}
+  </div>
+
+  <div class="grp" class:open={grp.done} style="--c: var(--c-done)">
+    <button class="gh" aria-expanded={grp.done} onclick={() => (grp.done = !grp.done)}>
+      <span class="gt"><b>{t('Finished')}</b><span class="sub">{t(WSUB[win])}</span></span>
+      <span class="chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="big">
+      <div style="--c: var(--c-done)"><b>{f(okN)}</b><small>{t('succeeded')}</small></div>
+      <div style="--c: var(--c-err)"><b>{f(W?.failed)}</b><small>{t('failures')}</small></div>
+    </div>
+    <div class="st">
+      <span>{t('Rate')} <b>{rate} {t('per hour')}</b></span>
+      <span>{t('Changed')} <b>{f(W?.changed)}</b></span>
+      <span>{t('already at best')} <b>{f(W?.nothing)}</b></span>
+      <span>{t('tracks added')} <b>{f(W?.audio)}</b></span>
+      <span>{t('net space')} <b>{W ? signed(W.net) : '–'}</b></span>
+    </div>
+    <div class="per" role="group" aria-label={t('Change the period')}>
+      {#each WINDOWS as [k]}<button class="pb" class:on={win === k} aria-pressed={win === k} onclick={() => (win = k)}>{t(k)}</button>{/each}
+    </div>
+    {#if grp.done}
+      <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
+        {#each act.recent ?? [] as r (r.key + '|' + r.chips?.ts)}
+          <button class="li" onclick={() => (card = r.key)}><span class="lt">{r.title}</span><span class="lr" class:bad={r.status === 'failed'}>{outcome(r)}</span></button>
+        {/each}
+        {#if (act.recent ?? []).length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+      </div>
+    {/if}
   </div>
 {:else}
   <p class="hint">{msg || '...'}</p>
@@ -333,13 +411,29 @@
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
   .strip { display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: baseline; margin: 0 0 .9em; color: var(--dim); font-size: .92em; }
   .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }
-  .pills { display: flex; flex-wrap: wrap; gap: .5em; margin-bottom: 1em; }
-  .pill { all: unset; box-sizing: border-box; cursor: pointer; padding: .35em .95em; border-radius: 99px; border: 1px solid #262626; color: var(--text); font-size: .9em; display: inline-flex; gap: .5em; align-items: baseline; min-height: 2.2em; align-items: center; }
-  .pill span { color: var(--dim); font-size: .9em; }
-  .pill:hover { border-color: #444; }
-  .pill.on { background: var(--text); color: #000; border-color: var(--text); } .pill.on span { color: #333; }
-  .pill.err.on { background: var(--c-err); border-color: var(--c-err); }
-  .pill:focus-visible, .hd:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .hd:focus-visible, .gh:focus-visible, .li:focus-visible, .pb:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .gtitle { color: var(--dim); font-size: .8em; margin: 0 0 .2em .2em; letter-spacing: .03em; }
+  .grp { border: 1px solid var(--c); border-radius: 14px; padding: .4em .9em .6em; margin-top: .7em; background: #000; }
+  .gh { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: .8em; min-height: 3em; }
+  .gt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1em; }
+  .gt b { font-weight: 600; }
+  .cnt { border: 1px solid var(--c); color: var(--c); border-radius: 99px; padding: .1em .85em; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chev { color: var(--dim); transition: transform .15s; }
+  .open .chev { transform: rotate(180deg); }
+  .gl { border-top: 1px solid #1a1a1a; margin-top: .5em; padding-top: .3em; }
+  .li { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; justify-content: space-between; gap: 1em; padding: .45em .2em; font-size: .92em; }
+  .li:hover .lt { color: var(--c); }
+  .lt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lr { color: var(--dim); white-space: nowrap; font-size: .9em; } .lr.bad { color: var(--c-err); }
+  .big { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; margin-top: .3em; }
+  .big > div { border: 1px solid var(--c); border-radius: 12px; padding: .5em .8em; }
+  .big b { display: block; font-size: 1.7em; font-weight: 600; color: var(--c); font-variant-numeric: tabular-nums; }
+  .big small { color: var(--dim); }
+  .st { display: grid; grid-template-columns: 1fr 1fr; gap: .3em 1.2em; margin-top: .8em; color: var(--dim); font-size: .88em; }
+  .st b { color: var(--text); font-weight: 600; }
+  .per { display: flex; gap: .4em; margin-top: .8em; justify-content: center; }
+  .pb { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 2em; padding: 0 .95em; border: 1px solid #2a2a2a; border-radius: 99px; font-size: .85em; color: var(--dim); text-transform: capitalize; }
+  .pb.on { border-color: var(--c-done); color: var(--c-done); }
   .list { display: flex; flex-direction: column; }
   .item { border-top: 1px solid #151515; }
   .hd { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 14px minmax(0, 1.4fr) minmax(8em, 2fr) 4.2em 5.5em; gap: 1.1em; align-items: center; min-height: 3.6em; padding: .35em .2em; }
@@ -356,9 +450,7 @@
   .bar.pulse i { animation: pulse 1.3s ease-in-out infinite; }
   .pc { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tm { text-align: right; color: var(--dim); font-size: .85em; font-variant-numeric: tabular-nums; }
-  .item.wait .hd { opacity: .7; } .item.wait .bar i { opacity: .45; }
   .item.bad .who b { color: var(--c-err); }
-  .item.idle { display: grid; grid-template-columns: 14px 1fr; gap: 1.1em; align-items: center; padding: .5em .2em; opacity: .45; }
   .pane { margin: 0 0 .9em 2em; padding: .9em 1.1em; background: #0a0a0a; border: 1px solid #1a1a1a; border-radius: 14px; display: flex; flex-direction: column; gap: .7em; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; }
   .row-actions { display: flex; gap: .5em; flex-wrap: wrap; }
