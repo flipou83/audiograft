@@ -449,7 +449,9 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 	for _, h := range handles {
 		c.noteRemoval(h, why)
 		var err error
-		if h.Client == "sab" {
+		if h.Client == stashClient {
+			err = c.removeStash(h.ID)
+		} else if h.Client == "sab" {
 			err = c.sab().Delete(h.ID)
 		} else {
 			err = c.qbit().Delete(h.ID, true)

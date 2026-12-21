@@ -359,6 +359,14 @@ let lang = $state(firstLang());
 export const i18n = {
   get lang() { return lang; },
   set lang(v) { lang = v; try { localStorage.setItem('lang', v); } catch { /* private mode */ } },
+  Repair: 'Réparation', Filter: 'Filtre', 'waiting for a download worker': 'attend un worker de téléchargement', 'Full card of this file': 'Fiche complète du fichier',
+  Waiting: 'En attente', Finished: 'Terminés', Failures: 'Échecs', now: 'maintenant', 'chosen by the server': 'choisi par le serveur',
+  'Keep only the sound of a version taken for its sound (needs the work folder)': 'Garder seulement le son d\'une version prise pour son son (demande le dossier de travail)',
+  'Once downloaded, the wanted audio tracks are copied into a small file in the work folder and the big version is deleted, so the cleaner has nothing left to delete by mistake and the disk frees up at once. Nothing is deleted before the small file has been read back.': 'Une fois téléchargée, les pistes audio voulues sont copiées dans un petit fichier du dossier de travail et la grosse version est supprimée : le nettoyeur n\'a plus rien à supprimer par erreur et le disque se libère tout de suite. Rien n\'est supprimé avant que le petit fichier ait été relu.',
+  'Video first: resolution, then codec, then HDR, then bit rate decide before the sound': 'La vidéo d\'abord : la résolution, puis le codec, puis le HDR, puis le débit décident avant le son',
+  'A 4K HEVC beats a 1080p AV1; at the same resolution AV1 beats HEVC, which beats H.264; then Dolby Vision / HDR10+. The sound only breaks ties and is added afterwards from the other versions.': 'Un 4K HEVC passe avant un 1080p AV1 ; à résolution égale, AV1 passe avant HEVC, qui passe avant H.264 ; ensuite Dolby Vision / HDR10+. Le son ne sert qu\'à départager et s\'ajoute ensuite depuis les autres versions.',
+  'Analyse EVERYTHING again': 'Tout réanalyser depuis le début',
+  'Start ALL the analyses again, finished files included? Files being worked on right now are left alone.': 'Recommencer TOUTES les analyses, y compris les fichiers terminés ? Les fichiers en cours de traitement ne sont pas touchés.',
 };
 
 export function t(en) {

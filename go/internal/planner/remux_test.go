@@ -1,6 +1,9 @@
 package planner
 
 import (
+	"compress/gzip"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -161,5 +164,148 @@ func TestOwnUnwantedLanguagesAreRemoved(t *testing.T) {
 	combo, why := Plan(P, "eng", cur, nil, Options{})
 	if combo == nil || len(combo.Drop) != 2 {
 		t.Fatalf("want deu and ita dropped, got %+v (%s)", combo, why)
+	}
+}
+
+// A version that only keeps its sound is marked "video refused": it can still give its audio tracks to the file, in the
+// same way, but it can never be chosen as the video. Real cases where a donor's audio is used while the video stays.
+func TestSoundOnlySourceStillGivesItsAudio(t *testing.T) {
+	f, err := os.Open("testdata/golden_planner.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	zr, _ := gzip.NewReader(f)
+	var cases []goldenCase
+	if err := json.NewDecoder(zr).Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, c := range cases {
+		if c.Opts.Scorer || c.Opts.SizeCaps != nil {
+			continue
+		}
+		cur := c.Current.source()
+		var cands []*Source
+		for _, g := range c.Candidates {
+			cands = append(cands, g.source())
+		}
+		o := Options{}
+		plan, _ := Plan(c.Prefs, c.Orig, cur, cands, o)
+		if plan == nil || plan.VideoSource != cur.ID || len(plan.Donors) != 1 || len(plan.Donors[0].Tracks) == 0 {
+			continue
+		}
+		id := plan.Donors[0].Source
+		for _, x := range cands {
+			if x.ID == id {
+				x.VideoBlocked = []string{"only the sound of this version was kept"}
+			}
+		}
+		again, why := Plan(c.Prefs, c.Orig, cur, cands, o)
+		if again == nil || len(again.Donors) != 1 || again.Donors[0].Source != id || len(again.Donors[0].Tracks) != len(plan.Donors[0].Tracks) {
+			t.Fatalf("a sound-only donor was not used the same way: %+v (%s)", again, why)
+		}
+		if checked++; checked >= 40 {
+			break
+		}
+	}
+	if checked < 5 {
+		t.Fatalf("only %d usable cases", checked)
+	}
+}
+
+func TestVideoFirstOrder(t *testing.T) {
+	P := Prefs{}
+	v := func(res, codec string, dv, h10p bool, kbps int) Vid {
+		return Vid{Res: res, Codec: codec, DV: dv, HDR10Plus: h10p, KBPS: kbps}
+	}
+	cases := []struct {
+		name string
+		a, b Vid
+		want int
+	}{
+		{"4K HEVC beats 1080p AV1", v("2160p", "hevc", false, false, 0), v("1080p", "av1", false, false, 0), 1},
+		{"AV1 beats HEVC at the same resolution", v("2160p", "av1", false, false, 0), v("2160p", "hevc", false, false, 0), 1},
+		{"1080p HEVC beats 1080p H.264 even without HDR", v("1080p", "hevc", false, false, 0), v("1080p", "h264", false, false, 0), 1},
+		{"Dolby Vision + HDR10+ beats plain at the same codec", v("2160p", "av1", true, true, 0), v("2160p", "av1", false, false, 0), 1},
+		{"Dolby Vision beats HDR10+", v("2160p", "av1", true, false, 0), v("2160p", "av1", false, true, 0), 1},
+		{"a clearly higher bit rate wins", v("2160p", "av1", false, false, 20000), v("2160p", "av1", false, false, 12000), 1},
+		{"within 10 % is the same", v("2160p", "av1", false, false, 12500), v("2160p", "av1", false, false, 12000), 0},
+		{"codec beats HDR", v("2160p", "av1", false, false, 0), v("2160p", "hevc", true, true, 0), 1},
+	}
+	for _, c := range cases {
+		if got := compareVideo(P, c.a, c.b); got != c.want {
+			t.Errorf("%s: got %d want %d", c.name, got, c.want)
+		}
+		if got := compareVideo(P, c.b, c.a); got != -c.want {
+			t.Errorf("%s (reversed): got %d want %d", c.name, got, -c.want)
+		}
+	}
+}
+
+// With "video first", a better video is taken even when the sound that comes with it is worse.
+func TestVideoFirstTakesTheBetterVideoWhateverTheSound(t *testing.T) {
+	P := Prefs{Video: VideoPrefs{VideoFirst: true}, Audio: AudioPrefs{Languages: []string{"eng", "original"}}}
+	good := media.AudioTrack{Ordinal: 0, Cls: "truehd_atmos", Lang: "eng", Channels: 8, Codec: "truehd", Confirmed: true}
+	poor := media.AudioTrack{Ordinal: 0, Cls: "ac3", Lang: "eng", Channels: 6, Codec: "ac3", Confirmed: true}
+	cur := &Source{ID: "cur", Kind: "existing", Video: Vid{Res: "1080p", Codec: "h264"}, SizeGB: 30, Tracks: []media.AudioTrack{good}, Duration: 7200}
+	cand := &Source{ID: "web", Kind: "release", Title: "Movie.2020.2160p.WEB-DL.AV1", Video: Vid{Res: "2160p", Codec: "av1", HDR: "hdr10"}, SizeGB: 12,
+		Tracks: []media.AudioTrack{poor}, Duration: 7200}
+	combo, why := Plan(P, "eng", cur, []*Source{cand}, Options{})
+	if combo == nil || combo.VideoSource != "web" {
+		t.Fatalf("the 4K AV1 should be taken: %+v (%s)", combo, why)
+	}
+	P.Video.VideoFirst = false
+	if combo, _ := Plan(P, "eng", cur, []*Source{cand}, Options{}); combo != nil && combo.VideoSource == "web" {
+		t.Log("without video first the same video is also taken here")
+	}
+}
+
+// With "video first" a 720p version can still give its sound to a 1080p file (it can never become the video).
+func TestVideoFirstLetsALowResolutionVersionGiveItsSound(t *testing.T) {
+	f, err := os.Open("testdata/golden_planner.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	zr, _ := gzip.NewReader(f)
+	var cases []goldenCase
+	if err := json.NewDecoder(zr).Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, c := range cases {
+		if c.Opts.Scorer || c.Opts.SizeCaps != nil {
+			continue
+		}
+		cur := c.Current.source()
+		if resRank[cur.Video.Res] < 3 {
+			continue
+		}
+		for _, g := range c.Candidates {
+			d := g.source()
+			plan, _ := Plan(c.Prefs, c.Orig, cur, []*Source{d}, Options{})
+			if plan == nil || plan.VideoSource != cur.ID || len(plan.Donors) != 1 || len(plan.Donors[0].Tracks) == 0 {
+				continue
+			}
+			low := *d
+			low.Video.Res = "720p"
+			if again, _ := Plan(c.Prefs, c.Orig, cur, []*Source{&low}, Options{}); again != nil {
+				t.Fatal("without video first a 720p version must still be left out")
+			}
+			P := c.Prefs
+			P.Video.VideoFirst = true
+			again, why := Plan(P, c.Orig, cur, []*Source{&low}, Options{})
+			if again == nil || len(again.Donors) != 1 || again.Donors[0].Source != d.ID || again.VideoSource != cur.ID {
+				t.Fatalf("the 720p donor was not used with video first: %+v (%s)", again, why)
+			}
+			if checked++; checked >= 25 {
+				return
+			}
+			break
+		}
+	}
+	if checked < 3 {
+		t.Fatalf("only %d usable cases", checked)
 	}
 }

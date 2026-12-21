@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 )
@@ -343,6 +344,10 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 				}
 			}
 		}
+	}
+	// 4) extracted sound nobody has used for three weeks
+	if !dry && len(busy) == 0 {
+		done = append(done, c.sweepStash(21*24*time.Hour)...)
 	}
 	if len(done) > 0 && !dry {
 		more := ""

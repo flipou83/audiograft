@@ -91,6 +91,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	b, _ := json.Marshal(config.At(cfg, "preferences"))
 	_ = json.Unmarshal(b, &P)
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
+	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
 	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
 		return P
 	}
@@ -478,6 +479,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					r.rl, r.err = c.downloadSource(key, item, r.cd, cur, func(pct float64, txt, phase string, eta *int, speed *float64) {
 						c.dlPct(key, r.g, pct, txt, phase, eta, speed)
 					})
+					if r.err == nil && plan.VideoSource != r.g { // taken for its sound only: keep the sound, drop the big file
+						r.rl = c.extractAudio(key, r.cd, r.rl, P, orig)
+					}
 				}(r)
 			}
 			wg.Wait()

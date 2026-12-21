@@ -57,6 +57,7 @@ type RemuxCap struct {
 
 // VideoPrefs are the video wishes.
 type VideoPrefs struct {
+	VideoFirst      bool     `json:"video_first"` // the video decides first (resolution, codec, HDR, bit rate); the sound only breaks ties
 	CodecOrder      []string `json:"codec_order"`
 	ResolutionOrder []string `json:"resolution_order"`
 	HDROrder        []string `json:"hdr_order"`

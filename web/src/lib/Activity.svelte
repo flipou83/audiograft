@@ -7,6 +7,7 @@
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
   import Fetches from './Fetches.svelte';
+  import { slide } from 'svelte/transition';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -100,83 +101,143 @@
     try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('files will be searched again for the missing language'); } catch (e) { msg = String(e); }
     load();
   }
+
+  // ---- the single list -------------------------------------------------------------------------------------------
+  const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const FILTERS = [['all', 'All'], ['prep', 'Preparation'], ['dl', 'Download'], ['asm', 'Assembly'], ['wait', 'Waiting'], ['done', 'Finished'], ['fail', 'Failures']];
+  const MATCH = {
+    all: () => true, prep: (r) => r.kind === 'prep', dl: (r) => r.kind === 'dl' || r.kind === 'free', asm: (r) => r.kind === 'asm',
+    wait: (r) => r.kind === 'ready' || r.kind === 'next' || r.kind === 'more', done: (r) => r.kind === 'done' || r.kind === 'fail', fail: (r) => r.kind === 'fail',
+  };
+  let filter = $state('all');
+  const clock = (s) => {
+    if (s == null) return '';
+    s = Math.round(s);
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.floor(s / 60) + ' min';
+    return Math.floor(s / 3600) + ' h ' + String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  };
+  const stepText = (j) => (j.step ? t(j.step.replace(/\s*\(.*$/, '')) : '');
+  const REPAIR = '#e0a030';
+  const UNPACK = '#9b6be0';
+  // which stage the downloads of one file are in, for the colour and the name of its row
+  function dlStage(dl) {
+    const live = (dl?.items ?? []).filter((i) => i.state === 'run');
+    if (live.some((i) => i.phase !== 'queued' && i.phase !== 'post')) return { name: t('Download'), color: 'var(--c-dl)', bar: 'sweep' };
+    const post = live.find((i) => i.phase === 'post');
+    if (post) return post.sub === 'repair' || post.sub === 'verify' ? { name: t('Repair'), color: REPAIR, bar: 'pulse' } : { name: t('Unpacking'), color: UNPACK, bar: 'pulse' };
+    return { name: t('Queue'), color: '#8a8a8a', bar: 'pulse' };
+  }
+  function dlMean(dl) {
+    const it = dl?.items ?? [];
+    if (!it.length) return null;
+    return Math.round(it.reduce((s, i) => s + (i.state === 'done' ? 100 : Math.max(0, Math.min(100, i.pct ?? 0))), 0) / it.length);
+  }
+  const sumTimes = (r) => KEYS.reduce((s, k) => s + (r.times?.[k] ?? 0), 0);
+  const warnOf = (j) => (j.stuck ? t('No sign of life for') + ' ' + j.stuck + ' min' : '');
+  let rows = $derived.by(() => {
+    if (!act) return [];
+    const out = [];
+    for (const j of finals) {
+      const ap = j.status === 'awaiting_approval';
+      out.push({ id: j.key, kind: 'asm', key: j.key, title: j.title, color: 'var(--c-asm)', stage: ap ? t('to approve') : t('Assembly'), sub: stepText(j), pct: pct(j.progress), time: clock(j.since),
+        live: !ap, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: j, phase: 3, failed: false } });
+    }
+    for (const b of boxes) {
+      if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
+      const j = b.job;
+      const dl = j.job?.downloads;
+      const st = dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)', bar: 'sweep' };
+      const run = running(j);
+      const p = dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
+      const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
+      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : 'Worker ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
+        live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: { ...j, progress: run ? run.pct : j.progress }, phase: 2, failed: false } });
+    }
+    for (const j of preps) {
+      out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: ['Worker ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
+        live: true, bar: 'sweep', warn: warnOf(j), job: j, cap: { row: j, phase: 0, failed: false } });
+    }
+    const rd = act.ready ?? [];
+    rd.slice(0, 8).forEach((n) => out.push({ id: 'r' + n.key, kind: 'ready', key: n.key, title: n.title, color: 'var(--c-ready)', stage: t('Prepared'), sub: t('waiting for a download worker'), pct: 100,
+      time: n.times?.ready_at ? clock(Date.now() / 1000 - n.times.ready_at) : '', cap: { row: n, phase: 1, failed: false } }));
+    if ((act.worker.ready ?? 0) > 8) out.push({ id: 'rmore', kind: 'more', n: act.worker.ready - 8 });
+    (act.next ?? []).slice(0, 8).forEach((n, i) => out.push({ id: 'n' + n.key, kind: 'next', key: n.key, title: n.title, color: 'var(--c-prep)', stage: t('Queue') + ' n° ' + (i + 1), sub: '', pct: 0, time: '',
+      cap: { row: n, phase: 0, failed: false } }));
+    if ((act.worker.next_total ?? 0) > 8) out.push({ id: 'nmore', kind: 'more', n: act.worker.next_total - 8 });
+    for (const [i, r] of (act.recent ?? []).entries()) {
+      const bad = r.status === 'failed';
+      const d = dsize(r);
+      out.push({ id: 'd' + i + r.key, kind: bad ? 'fail' : 'done', key: r.key, title: r.title, color: bad ? 'var(--c-err)' : 'var(--c-done)', stage: bad ? t('Failed') : t('Done'),
+        sub: d != null && d !== 0 ? (d < 0 ? '−' : '+') + (Math.abs(d) / 1e9).toFixed(1).replace('.', ',') + ' Go' : '', pct: 100, time: clock(sumTimes(r)),
+        chips: { cur: { video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }, delta: d }, cap: { row: r, phase: r.status === 'applied' ? 4 : firstMissing(r), failed: bad } });
+    }
+    return out;
+  });
+  let shown = $derived(rows.filter((r) => MATCH[filter](r) && (r.kind !== 'free' || filter === 'dl')));
+  const count = (k) => rows.filter((r) => MATCH[k](r) && r.kind !== 'free' && r.kind !== 'more').length;
+  // a file waiting for your approval opens by itself
+  const isOpen = (r) => openJob[r.id] ?? !!r.approve;
 </script>
 
 {#if card}<FileCard fkey={card} onclose={() => (card = null)} onchange={load} />{/if}
 <div class="page">
  <div class="main">
 {#if act}
-  <!-- 1. PREPARATION -->
-  <section class="sect" style="--c: var(--c-prep)">
-    <h2><span>{t('Preparation')}</span><em>{lane('prepare').running ?? 0} / {act.worker.workers.prepare} workers{#if act.worker.queues?.auto} · {t('chosen by the server')}{/if}</em></h2>
-    {#each preps as j (j.key)}
-      <div class="file" style="--c: var(--c-prep)">
-        <div class="top"><b><span class="wn">Worker {j.slot}</span> · {@render ttl(j.key, j.title)}</b><span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span></div>
-        <Capsule row={j} phase={0} big names />
-        {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
-      </div>
+  <!-- one list for everything: what is running, what waits, what just finished -->
+  <div class="strip">
+    <span style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
+    <span style="--c: var(--c-dl)">{t('Download')} <b>{lane('process').running ?? 0} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
+    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.length}</b></span>
+    {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
+  </div>
+  <div class="pills" role="group" aria-label={t('Filter')}>
+    {#each FILTERS as [k, name]}
+      <button class="pill" class:on={filter === k} class:err={k === 'fail'} onclick={() => (filter = k)}>{t(name)}<span>{count(k)}</span></button>
     {/each}
-    {#if preps.length === 0}<p class="hint">{t('Nothing is being prepared right now.')}</p>{/if}
-    <h3>{t('Queue')} · {act.worker.next_total ?? act.next.length}</h3>
-    <div class="queue">{#each act.next.slice(0, 8) as n, i}<span class="q"><i>{i + 1}</i>{@render ttl(n.key, n.title)}</span>{/each}</div>
-    {#if (act.worker.next_total ?? 0) > 8}<p class="hint">+ {act.worker.next_total - 8} {t('others')}</p>{/if}
-  </section>
+  </div>
 
-  <!-- 2. DOWNLOAD -->
-  <section class="sect" style="--c: var(--c-dl)">
-    <h2><span>{t('Download')}</span><em>{lane('process').running ?? 0} / {act.worker.workers.process} workers{#if act.worker.queues?.auto && act.worker.queues.downloads} · {t('now')} {act.worker.queues.downloads}{/if}</em></h2>
-    {#each boxes as b (b.n)}
-      {#if b.job}
-        {@const j = b.job}
-        {@const run = running(j)}
-        {@const dl = j.job?.downloads}
-        <div class="file" style="--c: var(--c-dl)">
-          <div class="top"><b><span class="wn">{b.extra ? t('Unpacking') : 'Worker ' + b.n}</span> · {@render ttl(j.key, j.title)}</b>
-            <span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
-          {#if dl?.items?.length}
-            <Fetches {dl} />
-          {:else}
-            <Capsule row={{ ...j, progress: run ? run.pct : j.progress }} phase={2} big names />
-          {/if}
-          <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
-            {#if dl && dl.total > 1} · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}{/if}
-            {#if j.since > 30} · {t('in this step for')} {dur(j.since)}{/if}</div>
-          {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min — {t('the journal says why; Cancel starts it again from zero')}</div>{/if}
-          {@render more(j, dl)}
-        </div>
+  <div class="list">
+    {#each shown as r (r.id)}
+      {#if r.kind === 'more'}
+        <p class="hint rest">+ {r.n} {t('others')}</p>
+      {:else if r.kind === 'free'}
+        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>Worker {r.n}</b><span class="sub">{t('free')}</span></span></div>
       {:else}
-        <div class="file idle"><b class="wn">Worker {b.n}</b> <span class="hint">· {t('free')}</span></div>
+        {@const open = isOpen(r)}
+        <div class="item" class:wait={r.kind === 'ready' || r.kind === 'next'} class:bad={r.kind === 'fail'} style="--c: {r.color}">
+          <button class="hd" aria-expanded={open} onclick={() => (openJob[r.id] = !open)}>
+            <span class="dot" class:live={r.live}></span>
+            <span class="who"><b>{r.title}</b><span class="sub">{r.stage}{#if r.sub} · {r.sub}{/if}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span></span>
+            <span class="bar" class:live={r.live && r.bar === 'sweep'} class:pulse={r.live && r.bar === 'pulse'}><i style="width:{r.pct ?? 0}%"></i></span>
+            <span class="pc">{r.pct != null && r.kind !== 'fail' ? r.pct + ' %' : ''}</span>
+            <span class="tm">{r.time}</span>
+          </button>
+          {#if open}
+            <div class="pane" transition:slide={{ duration: reduce ? 0 : 180 }}>
+              {#if r.chips}<div class="chips"><Chips cur={r.chips.cur} delta={r.chips.delta} /></div>{/if}
+              {#if r.job?.job?.downloads?.items?.length && r.kind === 'dl'}
+                <Fetches dl={r.job.job.downloads} />
+              {:else}
+                <Capsule row={r.cap.row} phase={r.cap.phase} failed={r.cap.failed} approve={r.approve} big names />
+              {/if}
+              {#if r.job}{@render more(r.job)}{/if}
+              <div class="row-actions">
+                {#if r.job && r.approve}
+                  <button class="primary small" onclick={() => post(`/api/items/${enc(r.key)}/approve`)}>{t('Approve')}</button>
+                  <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/reject`)}>{t('Reject')}</button>
+                {:else if r.job}
+                  <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/cancel`)}>{t('Cancel')}</button>
+                {/if}
+                {#if r.key}<button class="small" onclick={() => (card = r.key)}>{t('Full card of this file')}</button>{/if}
+              </div>
+            </div>
+          {/if}
+        </div>
       {/if}
     {/each}
-    <h3>{t('Queue')} · {act.worker.ready} {t('prepared')} (≤ {act.worker.ready_ahead})</h3>
-    {#each (act.ready ?? []).slice(0, 8) as n}
-      <div class="qrow"><span class="t">{@render ttl(n.key, n.title)}</span><span></span><Capsule row={n} phase={1} mini /></div>
-    {/each}
-    {#if act.worker.ready > 8}<p class="hint">+ {act.worker.ready - 8} {t('others')}</p>{/if}
-  </section>
-
-  <!-- 3. ASSEMBLY -->
-  <section class="sect" style="--c: var(--c-asm)">
-    <h2><span>{t('Assembly')}</span><em>{finals.length} {t('at the same time, no waiting line')}</em></h2>
-    {#each finals as j (j.key)}
-      <div class="file" style="--c: var(--c-asm)">
-        <div class="top"><b>{@render ttl(j.key, j.title)}</b><span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
-        <Capsule row={j} phase={3} approve={j.status === 'awaiting_approval'} big names />
-        <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</div>
-        {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
-        {@render more(j, j.job?.downloads)}
-      </div>
-    {/each}
-    {#if finals.length === 0}<p class="hint">{t('No file is being assembled.')}</p>{/if}
-    <h3>{t('Finished recently')}</h3>
-    {#each act.recent ?? [] as r (r.key + r.chips?.ts)}
-      <div class="qrow" class:bad={r.status === 'failed'}>
-        <span class="t">{@render ttl(r.key, r.title)}</span>
-        <span class="chips"><Chips cur={{ video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }} delta={dsize(r)} /></span>
-        <Capsule row={r} phase={r.status === 'applied' ? 4 : firstMissing(r)} failed={r.status === 'failed'} mini />
-      </div>
-    {/each}
-  </section>
+    {#if shown.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+  </div>
 {:else}
   <p class="hint">{msg || '...'}</p>
 {/if}
@@ -245,68 +306,62 @@
  </aside>
 </div>
 
-{#snippet ttl(key, title)}
-  {#if key}<button class="lnk" title={t('Open the card of this file')} onclick={() => (card = key)}>{title}</button>{:else}{title}{/if}
-{/snippet}
-
-{#snippet more(j, dl)}
-  <div class="row">
-    <button class="small" onclick={() => (openJob[j.key] = !openJob[j.key])}>{openJob[j.key] ? t('Fewer details') : t('Details')}</button>
-    {#if j.status === 'awaiting_approval'}
-      <button class="primary small" onclick={() => post(`/api/items/${enc(j.key)}/approve`)}>{t('Approve')}</button>
-      <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/reject`)}>{t('Reject')}</button>
-    {:else}
-      <button class="small" onclick={() => post(`/api/items/${enc(j.key)}/cancel`)}>{t('Cancel')}</button>
-    {/if}
-  </div>
-  {#if openJob[j.key]}
-    <div class="more">
-      {#if dl?.items?.length}
-        <div class="lab">{t('Fetching')}</div>
-        {#each dl.items as d}
-          <div class="fetch"><span class="mark">{d.state === 'done' ? '✓' : d.state === 'run' ? '⟳' : '…'}</span>
-            {#each d.gives as g}<span class="gv">{gives(g)}</span>{/each} <span class="hint">{d.gb} Go</span></div>
-        {/each}
-      {/if}
-      {#if j.plan}
-        <div class="lab">{t('Effect on the final file')}</div>
-        <div class="hint">{#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
-          {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}</div>
-        {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
-      {/if}
-      {#each j.job?.stages ?? [] as st}
-        <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
-      {/each}
-      {#if j.note}<div class="hint">{j.note}</div>{/if}
-    </div>
+{#snippet more(j)}
+  {#if j.plan}
+    <div class="lab">{t('Effect on the final file')}</div>
+    <div class="hint">{#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
+      {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}</div>
+    {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
   {/if}
+  {#each j.job?.stages ?? [] as st}
+    <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
+  {/each}
+  {#if j.note}<div class="hint">{j.note}</div>{/if}
 {/snippet}
 
 <style>
-  .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1em; align-items: start; }
+  .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1.4em; align-items: start; }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
-  .sect { border: 1px solid var(--c); border-radius: 14px; padding: .8em 1em; margin-bottom: 1em; }
-  .sect h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .6em; color: var(--c); }
-  .sect h2 em { font-style: normal; font-size: .6em; font-weight: 500; opacity: .85; }
-  .sect h3 { margin: 1em 0 .4em; font-size: .78em; color: var(--dim); font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
-  .file { border: 1px solid color-mix(in srgb, var(--c) 55%, #000); border-radius: 12px; padding: .6em .8em; margin-bottom: .6em; }
-  .file.idle { opacity: .5; border-color: #1f1f1f; padding: .4em .8em; }
-  .file .top { display: flex; justify-content: space-between; gap: .6em; align-items: center; margin-bottom: .5em; flex-wrap: wrap; }
+  .strip { display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: baseline; margin: 0 0 .9em; color: var(--dim); font-size: .92em; }
+  .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }
+  .pills { display: flex; flex-wrap: wrap; gap: .5em; margin-bottom: 1em; }
+  .pill { all: unset; box-sizing: border-box; cursor: pointer; padding: .35em .95em; border-radius: 99px; border: 1px solid #262626; color: var(--text); font-size: .9em; display: inline-flex; gap: .5em; align-items: baseline; min-height: 2.2em; align-items: center; }
+  .pill span { color: var(--dim); font-size: .9em; }
+  .pill:hover { border-color: #444; }
+  .pill.on { background: var(--text); color: #000; border-color: var(--text); } .pill.on span { color: #333; }
+  .pill.err.on { background: var(--c-err); border-color: var(--c-err); }
+  .pill:focus-visible, .hd:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .list { display: flex; flex-direction: column; }
+  .item { border-top: 1px solid #151515; }
+  .hd { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 14px minmax(0, 1.4fr) minmax(8em, 2fr) 4.2em 5.5em; gap: 1.1em; align-items: center; min-height: 3.6em; padding: .35em .2em; }
+  .hd:hover .who b { color: var(--c); }
+  .dot { width: 10px; height: 10px; border-radius: 99px; background: var(--c); }
+  .dot.live { animation: dotpulse 1.6s ease-in-out infinite; }
+  .who { display: flex; flex-direction: column; gap: .1em; min-width: 0; }
+  .who b { font-size: 1.02em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
+  .sub { color: var(--dim); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub .warn { color: var(--bad); }
+  .bar { display: block; height: 5px; border-radius: 99px; background: #151515; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 99px; background: var(--c); transition: width .9s ease; }
+  .bar.live i { background-image: linear-gradient(110deg, transparent 30%, #ffffff66 50%, transparent 70%); background-size: 200% 100%; background-color: var(--c); animation: sweep 1.5s linear infinite; }
+  .bar.pulse i { animation: pulse 1.3s ease-in-out infinite; }
+  .pc { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tm { text-align: right; color: var(--dim); font-size: .85em; font-variant-numeric: tabular-nums; }
+  .item.wait .hd { opacity: .7; } .item.wait .bar i { opacity: .45; }
+  .item.bad .who b { color: var(--c-err); }
+  .item.idle { display: grid; grid-template-columns: 14px 1fr; gap: 1.1em; align-items: center; padding: .5em .2em; opacity: .45; }
+  .pane { margin: 0 0 .9em 2em; padding: .9em 1.1em; background: #0a0a0a; border: 1px solid #1a1a1a; border-radius: 14px; display: flex; flex-direction: column; gap: .7em; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; }
-  .wn { color: var(--c); }
-  .queue { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: 4px 12px; }
-  .q { color: var(--dim); font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .q i { font-style: normal; color: var(--c); margin-right: .5em; }
-  .qrow { display: grid; grid-template-columns: minmax(8em, 1fr) auto minmax(14em, 1.6fr); gap: .8em; align-items: center; padding: .25em 0; border-bottom: 1px solid #111; }
-  .qrow .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qrow.bad .t { color: var(--c-err); }
-  .lnk { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-  .lnk:hover { color: var(--c); }
-  .warn { color: var(--bad); font-size: .9em; margin: .3em 0; }
+  .row-actions { display: flex; gap: .5em; flex-wrap: wrap; }
+  .rest { margin: .3em 0 .3em 2em; }
+  .lab { font-size: .75em; color: var(--dim); margin: .4em 0 .1em; text-transform: uppercase; letter-spacing: .04em; }
   .status { font-size: 1.05em; margin: .2em 0 .6em; }
   .inline { display: inline-flex; align-items: center; gap: .5em; }
   select { width: auto; }
-  .lab { font-size: .75em; color: var(--dim); margin: .8em 0 .25em; text-transform: uppercase; letter-spacing: .04em; }
-  .more { margin-top: .4em; }
-  .gv { background: #0b0b0b; border-radius: 99px; padding: 0 .6em; margin-right: .3em; font-size: .85em; }
   .line { font-size: .85em; padding: .15em 0; } .line.error { color: var(--bad); } .line.warning { color: var(--warn); }
+  @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes pulse { 50% { opacity: .45; } }
+  @keyframes dotpulse { 50% { opacity: .35; } }
+  @media (max-width: 700px) { .hd { grid-template-columns: 14px minmax(0, 1fr) 3.6em; } .bar, .tm { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .dot.live, .bar.live i, .bar.pulse i { animation: none; } .bar i { transition: none; } }
 </style>

@@ -20,6 +20,7 @@
       { k: 'search.ready_ahead', adv: true, kind: 'int', label: 'Prepared files kept ready in advance' },
       { k: 'search.reuse_hours', adv: true, kind: 'int', label: 'Reuse a search made less than N hours ago' },
       { k: 'download.parallel', adv: true, kind: 'int', label: 'Versions downloaded at once for one film' },
+      { k: 'download.extract_audio', kind: 'bool', label: 'Keep only the sound of a version taken for its sound (needs the work folder)', hint: 'Once downloaded, the wanted audio tracks are copied into a small file in the work folder and the big version is deleted, so the cleaner has nothing left to delete by mistake and the disk frees up at once. Nothing is deleted before the small file has been read back.' },
       { k: 'watchdog_minutes', adv: true, kind: 'int', label: 'Warn when a step has not moved for N minutes' },
       { k: 'search_order', kind: 'sel', label: 'Order of the files', opts: ORDERS },
       { k: 'scan_interval_minutes', adv: true, kind: 'int', label: 'Scan the libraries every N minutes (0 = never by itself)' },
@@ -97,6 +98,7 @@
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },
       { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
       { k: 'preferences.video.never_downgrade', kind: 'bool', label: 'Never take a worse video than the current one' },
+      { k: 'preferences.video.video_first', kind: 'bool', def: true, label: 'Video first: resolution, then codec, then HDR, then bit rate decide before the sound', hint: 'A 4K HEVC beats a 1080p AV1; at the same resolution AV1 beats HEVC, which beats H.264; then Dolby Vision / HDR10+. The sound only breaks ties and is added afterwards from the other versions.' },
       { k: 'preferences.video.codec_order', kind: 'list', label: 'Codec order' },
       { k: 'preferences.video.codec_level', adv: true, kind: 'sel', label: 'Importance of the codec', opts: LEVELS },
       { k: 'preferences.video.resolution_order', kind: 'list', label: 'Resolution order' },
@@ -156,7 +158,7 @@
         let v = get(s, f.k);
         if (f.kind === 'list') v = (v ?? []).join(', ');
         else if (f.kind === 'json') v = JSON.stringify(v ?? []);
-        out[f.k] = v ?? (f.kind === 'bool' ? false : '');
+        out[f.k] = v ?? (f.kind === 'bool' ? (f.def ?? false) : '');
       }
       vals = out;
     }).catch((e) => (msg = String(e)));

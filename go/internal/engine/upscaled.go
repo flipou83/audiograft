@@ -99,6 +99,28 @@ func (c *Ctx) RetryAllFailed() int {
 	return n
 }
 
+// ReanalyseAll starts every analysis again from zero: failures, files with no source, skipped ones, "nothing better"
+// and finished ones too. Only the files being worked on right now (queued, running, ready, awaiting approval) are left
+// alone. The files are looked at again by the normal scan, with the current logic and wishes.
+func (c *Ctx) ReanalyseAll() int {
+	n := 0
+	for _, it := range c.DB.ItemsWithStatus("failed", "no_source", "skipped", "up_to_date", "applied", "done", "satisfied", "wanted") {
+		f := F{"checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0}
+		switch it.Status {
+		case "failed", "no_source", "skipped", "up_to_date":
+			f["status"] = "wanted"
+			f["note"] = "analysed again because you asked for everything to be redone"
+		}
+		c.DB.UpdateItem(it.Key, f)
+		n++
+	}
+	if n > 0 {
+		c.DB.AddHistory("", "reanalyse_all", fmt.Sprintf("you asked to analyse all the %d files again", n))
+		c.Logf("", "all the analyses start again on your request (%d files)", n)
+	}
+	return n
+}
+
 // RetryForUnwantedLanguages puts back in line the files whose sound holds languages you did not ask for: the planner
 // takes them out (the same work as the other files, no download needed when nothing else changes).
 func (c *Ctx) RetryForUnwantedLanguages() []string {

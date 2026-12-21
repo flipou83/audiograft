@@ -584,7 +584,7 @@ func Plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	var kept []*Source
 	for _, c := range candidates {
-		if resRank[c.Video.Res] < floor {
+		if resRank[c.Video.Res] < floor && !p.Video.VideoFirst { // video first: a low resolution version can still give its sound
 			in.nLow++
 		} else {
 			kept = append(kept, c)
@@ -1153,14 +1153,20 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best := poolC[0]
 	for _, f := range poolC[1:] {
-		if f.ScoreNew > best.ScoreNew {
+		if p.Video.VideoFirst {
+			if c := compareVideo(p, f.v.Video, best.v.Video); c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
+				best = f
+			}
+		} else if f.ScoreNew > best.ScoreNew {
 			best = f
 		}
 	}
 	best.ScoreCur = round2(curTotal)
 	// taking out the languages you did not ask for is worth doing on its own, with the same score
 	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, orig, current.Tracks)) > 0
-	if best.ScoreNew < curTotal+MinGain && !cleanup {
+	// video first: a clearly better video is worth taking whatever happens to the score of the sound
+	better := p.Video.VideoFirst && best.v != current && compareVideo(p, best.v.Video, current.Video) > 0
+	if best.ScoreNew < curTotal+MinGain && !cleanup && !better {
 		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
 	}
 	nd := []Donor{}
@@ -1171,4 +1177,60 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best.Donors = nd
 	return best, "ok"
+}
+
+// compareVideo says which video is better when the video decides first: the resolution (a 4K HEVC beats a 1080p AV1),
+// then the codec (your order, AV1 > HEVC > H.264 when none is set), then the HDR features (Dolby Vision with HDR10+
+// first), then the bit rate (a clearly higher one; the Remux size cap is applied before this). 1 = a is better,
+// -1 = b is better, 0 = the same.
+func compareVideo(p Prefs, a, b Vid) int {
+	if x, y := resRank[a.Res], resRank[b.Res]; x != y {
+		return sign(x - y)
+	}
+	order := p.Video.CodecOrder
+	if len(order) == 0 {
+		order = []string{"av1", "hevc", "h264"}
+	}
+	rk := func(c string) int { return len(order) - Rank(order, c) }
+	if x, y := rk(a.Codec), rk(b.Codec); x != y {
+		return sign(x - y)
+	}
+	if x, y := hdrTier(a), hdrTier(b); x != y {
+		return sign(x - y)
+	}
+	if a.KBPS > 0 && b.KBPS > 0 {
+		hi, lo := a.KBPS, b.KBPS
+		if lo > hi {
+			hi, lo = lo, hi
+		}
+		if float64(hi) > 1.1*float64(lo) { // within 10 %: the same
+			return sign(a.KBPS - b.KBPS)
+		}
+	}
+	return 0
+}
+
+func sign(n int) int {
+	switch {
+	case n > 0:
+		return 1
+	case n < 0:
+		return -1
+	}
+	return 0
+}
+
+// hdrTier ranks the HDR features: Dolby Vision + HDR10+, Dolby Vision, HDR10+, plain HDR, nothing.
+func hdrTier(v Vid) int {
+	switch {
+	case v.DV && v.HDR10Plus:
+		return 5
+	case v.DV:
+		return 4
+	case v.HDR10Plus:
+		return 3
+	case v.HDR != "" && v.HDR != "sdr":
+		return 2
+	}
+	return 0
 }
