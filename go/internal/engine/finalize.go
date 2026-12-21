@@ -529,10 +529,16 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 			mkvDonor := strings.HasSuffix(strings.ToLower(d.Path), ".mkv")
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
-				a, e1 := media.StreamMD5(d.Path, "a", t.Ordinal, 0)
 				b, e2 := media.StreamMD5(tmp, "a", j, 0)
-				if e1 != nil || e2 != nil || a != b {
+				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor)
+				if same && cut > 0 {
+					c.Logf(key, "Added audio '%s': the first %d packets were left out on purpose (the sound is moved %d ms earlier); the rest is identical", t.Name, cut, -shift)
+				}
+				if e1 != nil || e2 != nil || !same {
 					msg := fmt.Sprintf("added audio '%s' is not identical to the source", t.Name)
+					if shift < 0 {
+						msg += fmt.Sprintf(" (moved %d ms earlier)", -shift)
+					}
 					if mkvDonor {
 						problems = append(problems, msg)
 					} else {
@@ -588,6 +594,38 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
 	return nil
+}
+
+// addedAudioMatches tells whether the track written in the new file is the donor's track, bit for bit. When the sound is
+// moved earlier (a negative sync) mkvmerge leaves out the first packets, those that would start before zero: they are
+// left out of the donor's hash too, otherwise every such sound would look damaged. A packet more or less at the edge of
+// the cut is allowed for. cut is the number of packets left out, shift the sync in ms.
+func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool) (same bool, cut, shift int, err error) {
+	shift = int(math.RoundToEven(t.DelayMS))
+	if shift >= 0 || !mkvDonor {
+		a, e := media.StreamMD5(donorPath, "a", t.Ordinal, 0)
+		return e == nil && a == newMD5, 0, shift, e
+	}
+	k, e := media.CutPackets(donorPath, t.Ordinal, shift, t.Scale)
+	if e != nil {
+		return false, 0, shift, e
+	}
+	skips := []int{k}
+	for _, x := range []int{k - 1, k + 1} {
+		if x >= 0 {
+			skips = append(skips, x)
+		}
+	}
+	sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0)
+	if e != nil {
+		return false, 0, shift, e
+	}
+	for i, s := range sums {
+		if s == newMD5 {
+			return true, skips[i], shift, nil
+		}
+	}
+	return false, k, shift, nil
 }
 
 func sameDev(a, b string) bool {
@@ -749,6 +787,10 @@ func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string
 // one (or below your profile's minimum), they could search for an "upgrade" and replace it. We stop that by
 // un-monitoring the item and tagging it "audiograft". Modes: auto, always, never.
 func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *arr.FileScore, newArrPath string, after *arr.FileScore) {
+	if item.App == "radarr" {
+		c.guardMovieScore(key, item, before, newArrPath, after) // films are never un-monitored: the score does the protecting
+		return
+	}
 	mode := or(config.Str(cfg, "after.protect"), "auto")
 	if mode == "never" {
 		return
@@ -796,6 +838,68 @@ func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *ar
 	if reason != "" {
 		_ = a.Protect(item.Arr(), "audiograft")
 		c.Warn(key, "Protected from automatic replacement (%s): item un-monitored and tagged 'audiograft'", reason)
+	}
+}
+
+// guardMovieScore protects a film WITHOUT touching its monitored state (you search all your films, monitored or not, and
+// keep many un-monitored on purpose). Radarr replaces a file by a release it rates higher, so the tag of Audiograft is
+// given enough points to put the new file above the best release found online for this film (as Radarr rated them),
+// with a margin.
+func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newArrPath string, after *arr.FileScore) {
+	a := c.Arr(item.App)
+	if after == nil {
+		fs := a.FileScoreOf(item.Arr(), newArrPath)
+		after = &fs
+	}
+	show := func(p *int) string {
+		if p == nil {
+			return "None"
+		}
+		return fmt.Sprint(*p)
+	}
+	var bs *int
+	if before != nil {
+		bs = before.Score
+	}
+	c.Logf(key, "Rating in Radarr: before %s, after %s", show(bs), show(after.Score))
+	if after.Score == nil {
+		c.Warn(key, "Could not read the new rating from Radarr: cannot check that it beats the best release found online")
+		return
+	}
+	best, bestTitle, have := 0, "", false
+	for _, r := range c.DB.ListReleases(key) {
+		if !have || r.CFScore > best {
+			best, bestTitle, have = r.CFScore, r.Title, true
+		}
+	}
+	if !have || *after.Score > best {
+		if have {
+			c.Logf(key, "The new file (%d) is rated above the best release found online (%d): Radarr will not replace it", *after.Score, best)
+		}
+	} else if item.ProfileID != 0 && MarkManaged(c.Config()) {
+		pts, err := c.EnsureMark(item.App, item.ProfileID, 0)
+		if err == nil {
+			need := pts + (best - *after.Score) + 100
+			c.Logf(key, "The best release found online ('%s') is rated %d, the new file %d: the Audiograft tag goes from %+d to %+d points", short(bestTitle, 70), best, *after.Score, pts, need)
+			if _, err = c.EnsureMark(item.App, item.ProfileID, need); err == nil {
+				fs := a.FileScoreOf(item.Arr(), newArrPath)
+				if fs.Score != nil {
+					after = &fs
+					c.Logf(key, "Rating in Radarr now: %d", *fs.Score)
+				}
+			}
+		}
+		if err != nil {
+			c.Warn(key, "Could not raise the Audiograft tag: %v", err)
+		}
+	} else {
+		c.Warn(key, "A release found online is rated %d, as high as the new file (%d), and the Audiograft tag is not managed: Radarr could replace it", best, *after.Score)
+	}
+	if after.Score != nil && have && *after.Score <= best {
+		c.Warn(key, "Radarr could still replace this file by a release rated %d (the file is rated %d)", best, *after.Score)
+	}
+	if after.CutoffNotMet != nil && *after.CutoffNotMet {
+		c.Warn(key, "The quality cutoff of the profile is not reached: Radarr may still replace this file by a release of a better quality, whatever the points")
 	}
 }
 
