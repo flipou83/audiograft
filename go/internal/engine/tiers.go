@@ -65,7 +65,7 @@ func NeededLanguages(P planner.Prefs, cur *media.Info) []string {
 	return need
 }
 
-var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vff|vfq|vfi|multi)\b`)
+var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vf[fqib2]?|vof|multi)\b`)
 
 // HasNeededLanguage says whether a release looks like it carries one of the wanted languages: Radarr/Sonarr read it
 // in the name, the name says MULTI/VFF/TRUEFRENCH..., or the guess made from the name lists it.
@@ -129,8 +129,11 @@ func latin(s string) bool {
 	return true
 }
 
+var reFrenchStart = regexp.MustCompile(`(?i)^(la|le|les|l'|un|une|des|du|au|aux)\s`)
+
+// hasFrenchLetters: accents, or a title that starts like a French one ("La Reine des neiges" has no accent at all).
 func hasFrenchLetters(s string) bool {
-	return strings.ContainsAny(strings.ToLower(s), "éèêëàâçùûîïôœ")
+	return strings.ContainsAny(strings.ToLower(s), "éèêëàâçùûîïôœ") || reFrenchStart.MatchString(strings.TrimSpace(s))
 }
 
 type tier struct {
@@ -168,7 +171,7 @@ func languageTiers(item Item, m *arr.Meta) []tier {
 		suffix = fmt.Sprintf(" %d", m.Year)
 	}
 	var titles []string
-	for _, t := range otherTitles(m, 3) {
+	for _, t := range otherTitles(m, 4) {
 		titles = append(titles, SearchQuery(t)+suffix)
 	}
 	var words []string

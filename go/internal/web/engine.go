@@ -298,7 +298,16 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	// Start every analysis again, finished files included.
 	mux.HandleFunc("POST /api/reanalyse-all", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"queued": e.ReanalyseAll()})
+		n := e.ReanalyseAll()
+		if s.Store != nil {
+			if m := s.Store.ResetAnalysis(); m > n {
+				n = m
+			}
+			if e.Worker != nil {
+				e.Worker.Submit("scan", "") // reads every file again right now
+			}
+		}
+		writeJSON(w, 200, map[string]any{"queued": n})
 	})
 	// Files whose sound holds languages that were not asked for: put back in line to be cleaned.
 	mux.HandleFunc("POST /api/retry-unwanted-languages", func(w http.ResponseWriter, r *http.Request) {

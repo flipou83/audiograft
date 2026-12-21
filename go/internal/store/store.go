@@ -401,6 +401,18 @@ func (s *Store) Pending() []Entry {
 	return out
 }
 
+// ResetAnalysis puts every entry back to "new": the next scan reads each file again from zero. Returns how many.
+func (s *Store) ResetAnalysis() int {
+	n := 0
+	for _, e := range s.List("") {
+		e.Status, e.Error, e.Checked = "new", "", 0
+		if s.Put(e) == nil {
+			n++
+		}
+	}
+	return n
+}
+
 // Analysed records what was read in a file (or why it could not be read).
 func (s *Store) Analysed(key string, info *media.Info, mtime int64, errMsg string) {
 	e, ok := s.Get(key)

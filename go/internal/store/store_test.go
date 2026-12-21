@@ -247,3 +247,19 @@ func TestPageAllAppsTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestResetAnalysisPutsEverythingBackToNew(t *testing.T) {
+	s, _ := open(t)
+	s.Sync("radarr", []arr.Item{item("radarr", 1), item("radarr", 2)})
+	s.Analysed("radarr:1", &media.Info{Duration: 5}, 1, "")
+	s.Analysed("radarr:2", nil, 1, "boom")
+	if _, by := s.Counts(); by["new"] != 0 {
+		t.Fatalf("setup: %v", by)
+	}
+	if n := s.ResetAnalysis(); n != 2 {
+		t.Fatalf("reset %d", n)
+	}
+	if _, by := s.Counts(); by["new"] != 2 {
+		t.Fatalf("after reset: %v", by)
+	}
+}

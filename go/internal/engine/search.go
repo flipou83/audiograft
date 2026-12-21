@@ -16,6 +16,7 @@ import (
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/penalties"
 	"github.com/flipou83/audiograft/internal/planner"
@@ -876,13 +877,84 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			done++
 		}
 	}
+	// Curiosity: a wanted language is missing and no version is known to have it. The versions that might carry it (the name
+	// says so, "MULTI", or nothing is known of their sound) are measured for real, one after the other, until the language
+	// is found; there is no small limit, because finding the missing language matters more than a few downloads.
+	if len(need) > 0 && verifyUsenet && !namesOnly && config.At(cfg, "search.curious_language") != false {
+		have := map[string]bool{}
+		for _, k := range keep {
+			if k.row.Probed >= 2 {
+				for _, t := range k.view.Audio {
+					have[langs.Norm(t.Lang)] = true
+				}
+			}
+		}
+		missing := func() []string {
+			var m []string
+			for _, n := range need {
+				if !have[n] {
+					m = append(m, n)
+				}
+			}
+			return m
+		}
+		var order []int
+		for i := range keep {
+			if keep[i].r.Protocol == "usenet" && keep[i].row.Probed < 2 && curiosityClass(keep[i].r, keep[i].view, orig, need) >= 0 {
+				order = append(order, i)
+			}
+		}
+		sort.SliceStable(order, func(a, b int) bool {
+			return curiosityClass(keep[order[a]].r, keep[order[a]].view, orig, need) < curiosityClass(keep[order[b]].r, keep[order[b]].view, orig, need)
+		})
+		if len(missing()) > 0 && len(order) > 0 {
+			c.Logf(key, "The language %s is missing: %d versions might have it, they will be measured one by one until it is found", strings.Join(missing(), ", "), len(order))
+		}
+		for n, i := range order {
+			if len(missing()) == 0 || n >= curiosityMax {
+				break
+			}
+			if mx := config.Float(cfg, "download.cache_max_gb"); mx != 0 && c.CacheGB(key) >= mx {
+				c.Warn(key, "Kept-versions limit reached (%v GB): not measuring more versions", mx)
+				break
+			}
+			r, row, view := keep[i].r, keep[i].row, keep[i].view
+			c.Step(key, fmt.Sprintf("Looking for the missing language: measuring version %d/%d", n+1, len(order)), 0)
+			nv, err := c.ScanReleaseFull(key, item, row)
+			if err != nil {
+				c.Warn(key, "  could not measure '%s': %v", short(r.Title, 50), err)
+				c.DB.SetReleaseInfo(key, r.GUID, view, 2)
+				if AsNoSpace(err) {
+					c.Warn(key, "The download drive is full: the other versions are judged by their names")
+					break
+				}
+				continue
+			}
+			if mm := releases.Mismatch(view, nv); len(mm) > 0 {
+				nv.Mismatch = mm
+				c.Warn(key, "  the name of '%s' does not match its content (%s): the real content is used", short(r.Title, 50), strings.Join(mm, "; "))
+			}
+			c.DB.SetReleaseInfo(key, r.GUID, nv, 2)
+			keep[i].view, keep[i].row.Probed = nv, 2
+			var tl []string
+			for _, t := range nv.Audio {
+				have[langs.Norm(t.Lang)] = true
+				tl = append(tl, t.Lang+" "+t.Cls)
+			}
+			c.Logf(key, "  %s really has: %s", short(r.Title, 70), strings.Join(tl, ", "))
+		}
+	}
 	var out []*Cand
 	var refused []string
 	for _, k := range keep { // EVERY version found is judged: no cut-off
 		r, view := k.r, k.view
 		v := vidOfGuess(view.Video)
 		score := float64(r.CFScore)
-		blocked := penalties.VideoBlockReasons(penaltySettings(cfg), penalties.Release{Title: r.Title, CustomFormats: r.CustomFormats, Score: &score}, view, fmtScores)
+		ps := penaltySettings(cfg)
+		prel := penalties.Release{Title: r.Title, CustomFormats: r.CustomFormats, Score: &score}
+		blocked := penalties.VideoBlockReasons(ps, prel, view, fmtScores)
+		dvPending := penalties.DVFallbackPending(ps, prel, fmtScores)
+		hdrPending := penalties.HDRPending(ps, prel, view)
 		if len(blocked) > 0 {
 			refused = append(refused, fmt.Sprintf("%s: %s", short(r.Title, 70), strings.Join(blocked, "; ")))
 		}
@@ -898,7 +970,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		}
 		cf := r.CFScore
 		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: view.Audio, SizeGB: float64(r.Size) / GB,
-			Penalty: pen, VideoBlocked: blocked, CFScore: &cf}
+			Penalty: pen, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
 		out = append(out, &Cand{S: src, Raw: r, Cache: cache, Cached: cache != nil})
 	}
 	if len(refused) > 0 {
@@ -910,11 +982,31 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	return out, nil
 }
 
+// curiosityMax is only a safety stop for the search of a missing language (it is not meant to be reached).
+const curiosityMax = 40
+
+var reMultiWord = regexp.MustCompile(`(?i)\b(multi|dual)\b`)
+
+// curiosityClass says how likely a version is to carry a missing language: 0 its name says so, 1 it is MULTI, 2 nothing
+// is known of its sound; -1 when it is not worth measuring for that.
+func curiosityClass(r Rel, view releases.View, orig string, need []string) int {
+	switch {
+	case HasNeededLanguage(r, orig, need) && !reMultiWord.MatchString(r.Title):
+		return 0
+	case view.Multi:
+		return 1
+	case len(view.Audio) == 0:
+		return 2
+	}
+	return -1
+}
+
 func penaltySettings(cfg config.Map) penalties.Settings {
 	v := config.At(cfg, "search.avoid_penalized_video")
 	f := config.At(cfg, "search.avoid_fake_4k")
+	dv := config.At(cfg, "search.check_dv_fallback")
 	return penalties.Settings{AvoidPenalizedVideo: v == nil || v == true, PenaltyBlockAt: config.Int(cfg, "search.penalty_block_at"),
-		AvoidFake4K: f == nil || f == true}
+		AvoidFake4K: f == nil || f == true, DVFallbackCheck: dv == nil || dv == true}
 }
 
 // formatScores is {custom format name: score} of a quality profile: from the local copy, else from Radarr/Sonarr.

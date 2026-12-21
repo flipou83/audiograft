@@ -558,6 +558,17 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			sp = *st.Path
 		}
 		root := resolveFolder(c.DownloadLocal(sp))
+		// For a single-file job SABnzbd can give the path of the FILE itself, not of a folder: that file is the answer.
+		if isVideo(root) {
+			if f, ok := waitStorageFile(root, 12, func() {
+				progress(100, "Waiting for the finished file")
+				c.sleep(5 * time.Second)
+			}); ok {
+				c.noteRoot(h, f)
+				return f, nil
+			}
+			return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+		}
 		c.noteRoot(h, root)
 		type file struct {
 			name string
@@ -703,6 +714,19 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 	}
 	c.DeleteDownloads([]Handle{h}, "not enough data for a quick look")
 	return "", Handle{}, dlErr("not enough data received for a quick look")
+}
+
+// waitStorageFile waits a little for a file that SABnzbd announced (it may still be moving it) and says if it is there.
+func waitStorageFile(p string, tries int, wait func()) (string, bool) {
+	for i := 0; i < tries; i++ {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p, true
+		}
+		if i < tries-1 {
+			wait()
+		}
+	}
+	return p, false
 }
 
 // resolveFolder finds a finished download folder that SABnzbd names slightly differently from the one on disk (a trailing

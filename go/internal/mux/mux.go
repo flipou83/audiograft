@@ -122,7 +122,11 @@ func BuildCommand(s Spec) ([]string, error) {
 			}
 			parts = append(parts, strconv.Itoa(ids[o]))
 		}
-		cmd = append(cmd, "--audio-tracks", strings.Join(parts, ","))
+		if len(parts) == 0 {
+			cmd = append(cmd, "--no-audio") // an empty list would be read by mkvmerge as a language tag and refused
+		} else {
+			cmd = append(cmd, "--audio-tracks", strings.Join(parts, ","))
+		}
 	}
 	if len(s.BaseNames) > 0 {
 		bids, err := AudioIDs(s.Base)

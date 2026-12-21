@@ -147,6 +147,10 @@ type Source struct {
 	VideoBlocked []string
 	CFScore      *int // Radarr/Sonarr's own score of this release (raw customFormatScore)
 	Duration     float64
+	// DVUnverified: the name says Dolby Vision without HDR; the real file will say if it has an HDR10 fallback.
+	DVUnverified bool
+	// HDRUnverified: a 4K whose name does not say HDR; the real file will say if it is HDR (else it is an upscale).
+	HDRUnverified bool
 }
 
 var KindWishes = map[string][]string{

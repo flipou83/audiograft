@@ -367,6 +367,10 @@ export const i18n = {
   'A 4K HEVC beats a 1080p AV1; at the same resolution AV1 beats HEVC, which beats H.264; then Dolby Vision / HDR10+. The sound only breaks ties and is added afterwards from the other versions.': 'Un 4K HEVC passe avant un 1080p AV1 ; à résolution égale, AV1 passe avant HEVC, qui passe avant H.264 ; ensuite Dolby Vision / HDR10+. Le son ne sert qu\'à départager et s\'ajoute ensuite depuis les autres versions.',
   'Analyse EVERYTHING again': 'Tout réanalyser depuis le début',
   'Start ALL the analyses again, finished files included? Files being worked on right now are left alone.': 'Recommencer TOUTES les analyses, y compris les fichiers terminés ? Les fichiers en cours de traitement ne sont pas touchés.',
+  'Let the real file decide when the name is unclear (Dolby Vision without HDR, 4K without HDR)': 'Laisser le vrai fichier décider quand le nom est flou (Dolby Vision sans HDR, 4K sans HDR)',
+  'A version is not refused only because its name is incomplete: it is downloaded, its file is read, and it is refused only if the real file confirms the problem.': 'Une version n\'est pas refusée seulement parce que son nom est incomplet : elle est téléchargée, son fichier est lu, et elle n\'est refusée que si le vrai fichier confirme le problème.',
+  'Measure the versions that may hold a missing language, until it is found': 'Mesurer les versions qui peuvent contenir une langue manquante, jusqu\'à ce qu\'elle soit trouvée',
+  'When a wanted language is missing, the versions that might carry it (the name says so, MULTI, or nothing is known of their sound) are downloaded and read one after the other until the language is found.': 'Quand une langue voulue manque, les versions qui pourraient la contenir (le nom le dit, MULTI, ou on ne sait rien de leur son) sont téléchargées et lues l\'une après l\'autre jusqu\'à ce que la langue soit trouvée.',
 };
 
 export function t(en) {

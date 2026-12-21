@@ -61,6 +61,8 @@
       { k: 'search.min_seeders', adv: true, kind: 'int', label: 'Fewest seeders for a torrent' },
       { k: 'search.indexer_timeout', adv: true, kind: 'int', label: 'Time allowed to an indexer (seconds)' },
       { k: 'search.prowlarr_max_results', adv: true, kind: 'int', label: 'Most results asked from Prowlarr' },
+      { k: 'search.curious_language', kind: 'bool', def: true, label: 'Measure the versions that may hold a missing language, until it is found', hint: 'When a wanted language is missing, the versions that might carry it (the name says so, MULTI, or nothing is known of their sound) are downloaded and read one after the other until the language is found.' },
+      { k: 'search.check_dv_fallback', kind: 'bool', def: true, label: 'Let the real file decide when the name is unclear (Dolby Vision without HDR, 4K without HDR)', hint: 'A version is not refused only because its name is incomplete: it is downloaded, its file is read, and it is refused only if the real file confirms the problem.' },
       { k: 'search.probe_mode', adv: true, kind: 'sel', label: 'Look inside versions before choosing', opts: ['none', 'header', 'full'] },
       { k: 'search.probe_top_n', adv: true, kind: 'int', label: 'How many versions to look inside' },
       { k: 'search.probe_mb', adv: true, kind: 'int', label: 'Megabytes read when looking inside' },

@@ -84,6 +84,11 @@ func TestCommandsMatchPython(t *testing.T) {
 		if err != nil {
 			t.Fatalf("case %d: %v", i, err)
 		}
+		for k := 1; k+1 < len(c.Cmd); k++ { // the old Python sent an empty "--audio-tracks" (a bug mkvmerge refuses): now "--no-audio"
+			if c.Cmd[k] == "--audio-tracks" && c.Cmd[k+1] == "" {
+				c.Cmd = append(c.Cmd[:k], append([]string{"--no-audio"}, c.Cmd[k+2:]...)...)
+			}
+		}
 		if !reflect.DeepEqual(got[1:], c.Cmd[1:]) { // [0] is the tool's full path, which differs by machine
 			t.Fatalf("case %d differs:\n go     %q\n python %q", i, got[1:], c.Cmd[1:])
 		}
@@ -122,5 +127,25 @@ func TestRunProgressWarningsAndErrors(t *testing.T) {
 	}
 	if _, _, err = Run([]string{"/no/such/tool"}, nil); err == nil {
 		t.Fatal("a missing tool must be an error")
+	}
+}
+
+// A base file whose sound is all dropped (the donors bring everything) must not give an empty "--audio-tracks".
+func TestNoBaseSoundGivesNoAudioFlag(t *testing.T) {
+	useFake(t)
+	cmd, err := BuildCommand(Spec{Out: "o.mkv", Base: "/m/base.mkv", BaseKeep: []int{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(x string) bool {
+		for _, a := range cmd {
+			if a == x {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("--no-audio") || has("--audio-tracks") {
+		t.Fatalf("got %q", cmd)
 	}
 }

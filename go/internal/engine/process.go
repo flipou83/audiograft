@@ -8,9 +8,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
@@ -479,9 +481,6 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					r.rl, r.err = c.downloadSource(key, item, r.cd, cur, func(pct float64, txt, phase string, eta *int, speed *float64) {
 						c.dlPct(key, r.g, pct, txt, phase, eta, speed)
 					})
-					if r.err == nil && plan.VideoSource != r.g { // taken for its sound only: keep the sound, drop the big file
-						r.rl = c.extractAudio(key, r.cd, r.rl, P, orig)
-					}
 				}(r)
 			}
 			wg.Wait()
@@ -518,6 +517,16 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))
 				c.DB.MarkRelease(key, g, "failed")
 				failed[g] = true
+				if strings.Contains(sk.Msg, "not found in SABnzbd") {
+					// SABnzbd threw the job away (usually its duplicate detection): the same release offered by another
+					// indexer would be thrown away too, so none of its copies is tried again for this file
+					for _, o := range cands {
+						if o.S.ID != g && sameRelease(o.S.Title, cd.S.Title) && !failed[o.S.ID] {
+							c.DB.MarkRelease(key, o.S.ID, "failed")
+							failed[o.S.ID] = true
+						}
+					}
+				}
 				c.rememberDlFail(key, plan, cands, g, sk.Msg)
 				dlFailures++
 				if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
@@ -528,6 +537,16 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				return hard
 			}
 			continue
+		}
+		// The plan is final and everything it needs is here: the versions taken for their sound only are reduced to that
+		// sound (only now, so that a version could still have served as the video if the planned one had failed).
+		for _, g := range realOrder {
+			if g == plan.VideoSource || real[g] == nil {
+				continue
+			}
+			if cd := findCand(cands, g); cd != nil {
+				real[g] = c.extractAudio(key, cd, real[g], P, orig)
+			}
 		}
 		stored, retry, aerr := c.alignAndPlan(key, item, plan, cur, curSrc, cands, real, orig, path)
 		if aerr != nil {
@@ -798,6 +817,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			}
 			src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
 			src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
+			c.confirmDVFallback(key, cd, src, mi)
 			var h Handle
 			_ = json.Unmarshal(cd.Cache.Handle, &h)
 			c.holdDownload(key, h)
@@ -919,6 +939,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	// the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
 	src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
 	src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
+	c.confirmDVFallback(key, cd, src, mi)
 	var lb []string
 	for _, t := range mi.Audio {
 		lb = append(lb, t.Label())
@@ -1094,13 +1115,80 @@ func (c *Ctx) syncer() *Syncer {
 	return NewSyncer()
 }
 
+var (
+	dvOKMu sync.Mutex
+	dvOK   = map[string]bool{} // releases whose real file has an HDR10 fallback although the name does not say HDR
+)
+
+var (
+	reHDRWord = regexp.MustCompile(`(?i)\bhdr(10)?(\+|plus)?\b`)
+	reDVWord  = regexp.MustCompile(`(?i)\b(dv|dovi|dolby[ .]?vision)\b`)
+)
+
+// withHDRWord adds "HDR" after the Dolby Vision word of a name that does not say it, so that Radarr/Sonarr, which read
+// the name, see the fallback the file really has.
+func withHDRWord(title string) string {
+	if title == "" || reHDRWord.MatchString(strings.ReplaceAll(title, "_", ".")) {
+		return title
+	}
+	sep := " "
+	if strings.Contains(title, ".") && !strings.Contains(title, " ") {
+		sep = "."
+	}
+	done := false
+	return reDVWord.ReplaceAllStringFunc(title, func(m string) string {
+		if done {
+			return m
+		}
+		done = true
+		return m + sep + "HDR"
+	})
+}
+
+// confirmDVFallback settles, with the real file, a Dolby Vision version that its name put under suspicion: with an
+// HDR10 fallback it is fine (and its new name says HDR); without one it is refused as the video, as the profile wanted.
+func (c *Ctx) confirmDVFallback(key string, cd *Cand, src *planner.Source, mi *media.Info) {
+	if cd.S.HDRUnverified {
+		src.HDRUnverified = false
+		v := mi.Video
+		if v != nil && (v.DV != nil || v.HDR10Plus || (v.HDR != "" && v.HDR != "sdr")) {
+			c.Log(key, fmt.Sprintf("'%s' is really HDR although its name does not say so: it is a true 4K, not an upscale", short(cd.S.Title, 60)))
+		} else {
+			src.VideoBlocked = append(append([]string{}, cd.S.VideoBlocked...), "2160p without HDR in the real file: almost always an upscale of a 1080p source")
+			c.Log(key, fmt.Sprintf("'%s' is a 2160p WITHOUT HDR in the real file: refused as the video (probably an upscale)", short(cd.S.Title, 60)))
+		}
+	}
+	if !cd.S.DVUnverified {
+		return
+	}
+	src.DVUnverified = false
+	ok, why := media.HasHDR10Fallback(mi.Video)
+	if ok {
+		src.VideoBlocked = append([]string{}, cd.S.VideoBlocked...) // the name was wrong about this one
+		dvOKMu.Lock()
+		dvOK[cd.S.ID] = true
+		dvOKMu.Unlock()
+		c.Log(key, fmt.Sprintf("Dolby Vision with an HDR10 fallback confirmed in the real file of '%s' (%s): its name does not say HDR, the file does", short(cd.S.Title, 60), why))
+		return
+	}
+	src.VideoBlocked = append(append([]string{}, cd.S.VideoBlocked...), "Dolby Vision without an HDR10 fallback: "+why)
+	c.Log(key, fmt.Sprintf("Dolby Vision WITHOUT an HDR10 fallback in the real file of '%s' (%s): refused as the video, as your profile asks", short(cd.S.Title, 60), why))
+}
+
 // newTitle is the name the new file will get (so Radarr/Sonarr can rate it correctly).
 func (c *Ctx) newTitle(item Item, plan *planner.Combo) string {
 	tracks := make([]media.AudioTrack, len(plan.FinalAudio))
 	for i, a := range plan.FinalAudio {
 		tracks[i] = media.AudioTrack{Cls: a.Cls, Channels: a.Channels, Bitrate: a.Bitrate, Lang: a.Lang}
 	}
-	_, t := c.BestName(item, plan.BaseTitle, tracks)
+	base := plan.BaseTitle
+	dvOKMu.Lock()
+	ok := dvOK[plan.VideoSource]
+	dvOKMu.Unlock()
+	if ok {
+		base = withHDRWord(base)
+	}
+	_, t := c.BestName(item, base, tracks)
 	if t != "" {
 		return t
 	}
@@ -1108,7 +1196,7 @@ func (c *Ctx) newTitle(item Item, plan *planner.Combo) string {
 	for i, a := range plan.FinalAudio {
 		tr[i] = titles.Track{Cls: a.Cls, Channels: a.Channels, Bitrate: a.Bitrate}
 	}
-	return titles.ComposeTitle(plan.BaseTitle, tr, 3)
+	return titles.ComposeTitle(base, tr, 3)
 }
 
 // explainPlan gives the human-readable lines of a plan (what is kept, what is added, from which release).
@@ -1172,4 +1260,18 @@ func waitStable(p string, say func(string)) error {
 		time.Sleep(3 * time.Second)
 	}
 	return fmt.Errorf("no video file found in the finished folder (%s)", filepath.Base(p))
+}
+
+// sameRelease: two release names that only differ by case and separators are the same release (offered by two indexers).
+func sameRelease(a, b string) bool {
+	norm := func(s string) string {
+		var o []rune
+		for _, r := range strings.ToLower(s) {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				o = append(o, r)
+			}
+		}
+		return string(o)
+	}
+	return a != "" && norm(a) == norm(b)
 }

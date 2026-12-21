@@ -29,6 +29,15 @@ func TestMatchesPythonSettings(t *testing.T) {
 		fb, _ := json.Marshal(c.File)
 		os.WriteFile(p, fb, 0o600)
 		got := Open(p).Get()
+		// the one intended difference from the Python version: step 8 of migrate (protection is "auto" by default)
+		if se, ok := c.Settings["search"].(map[string]any); ok {
+			if n, _ := se["_defaults_v"].(float64); n < 8 {
+				if af, ok := c.Settings["after"].(map[string]any); ok {
+					af["protect"] = "auto"
+				}
+				se["_defaults_v"] = 8.0
+			}
+		}
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
 				if !reflect.DeepEqual(got[k], c.Settings[k]) {

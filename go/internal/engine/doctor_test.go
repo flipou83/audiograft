@@ -50,7 +50,7 @@ func TestDoctorLinksAFailureToTheCleanupThatCausedIt(t *testing.T) {
 
 func TestArchitectFindsSettingMistakesAndAppliesAFix(t *testing.T) {
 	c, _ := newTestCtx(t)
-	_ = c.Cfg.Update(config.Map{"search": config.Map{"protocol_priority": "usenet_only"},
+	_ = c.Cfg.Update(config.Map{"after": config.Map{"protect": "never"}, "search": config.Map{"protocol_priority": "usenet_only"},
 		"preferences": config.Map{"video": config.Map{"remux_cap": config.Map{"enabled": true, "percent": 70}},
 			"audio": config.Map{"languages": []any{"eng", "deu"}, "remove_languages": []any{"deu"}}}})
 	rep := c.Architect()

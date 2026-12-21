@@ -30,9 +30,13 @@ type DoctorReport struct {
 	Status   map[string]int `json:"status"`
 	Results  map[string]int `json:"results"`
 	FailRate float64        `json:"fail_rate"` // failed / (applied + failed)
-	Findings []Finding      `json:"findings"`
-	Slowest  []string       `json:"slowest"`
-	Flagged  []Flagged      `json:"flagged,omitempty"`
+	// the same over the last 24 hours: the all-time figure keeps the failures of versions that are long fixed
+	FailRate24 float64   `json:"fail_rate_24h"`
+	Applied24  int       `json:"applied_24h"`
+	Failed24   int       `json:"failed_24h"`
+	Findings   []Finding `json:"findings"`
+	Slowest    []string  `json:"slowest"`
+	Flagged    []Flagged `json:"flagged,omitempty"`
 }
 
 type signature struct {
@@ -45,6 +49,10 @@ type signature struct {
 }
 
 var signatures = []signature{
+	{"sab_gone", "high", "SABnzbd threw the download away (not found in SABnzbd)", regexp.MustCompile(`not found in SABnzbd`),
+		[]string{"SABnzbd's duplicate detection refuses a release whose name it already has (in its queue or history), often because the first copy of the same release was downloaded a moment ago.",
+			"The job was deleted by hand in SABnzbd, or SABnzbd was restarted."},
+		[]string{"SABnzbd > Config > Switches > «Detect Duplicate Downloads»: set it to Off, or empty SABnzbd's history of the same names.", "Update Audiograft: it no longer tries the same release again from another indexer after this."}},
 	{"verify_kept", "high", "Verification: a track that was kept «changed»", regexp.MustCompile(`kept track \d+ changed`),
 		[]string{"The check looked at the wrong track of the new file (the plan reorders the sound, e.g. French first), not a real change.",
 			"Fixed in the version that has outputPositions(); if it still happens, the track order written by mkvmerge differs from the plan."},
@@ -120,6 +128,20 @@ func (c *Ctx) Diagnose() DoctorReport {
 		rep.FailRate = float64(f) / float64(a+f)
 	}
 	_, fails := c.DB.Changes("failed", "", 3000, 0)
+	_, wins := c.DB.Changes("applied", "", 3000, 0)
+	for _, ch := range fails {
+		if now-ch.TS < 86400 {
+			rep.Failed24++
+		}
+	}
+	for _, ch := range wins {
+		if now-ch.TS < 86400 {
+			rep.Applied24++
+		}
+	}
+	if t := rep.Applied24 + rep.Failed24; t > 0 {
+		rep.FailRate24 = float64(rep.Failed24) / float64(t)
+	}
 	type agg struct {
 		sig      signature
 		n, day   int
@@ -230,8 +252,11 @@ func (r DoctorReport) Text(version string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "AUDIOGRAFT DOCTOR REPORT (version %s)\n", version)
 	fmt.Fprintf(&b, "files by status: %v\nresults so far: %v (failure rate %.0f%%)\n", r.Status, r.Results, r.FailRate*100)
-	if r.FailRate > 0.5 {
-		b.WriteString("More than half of the results are failures: fix the biggest cause below first, then retry the failures.\n")
+	fmt.Fprintf(&b, "last 24 hours: %d applied, %d failed (failure rate %.0f%%)\n", r.Applied24, r.Failed24, r.FailRate24*100)
+	if r.Applied24+r.Failed24 >= 10 && r.FailRate24 > 0.5 {
+		b.WriteString("More than half of the RECENT results are failures: fix the biggest cause below first, then retry the failures.\n")
+	} else if r.FailRate > 0.5 {
+		b.WriteString("The all-time figure is high, but it keeps failures of older versions: look at the 'last 24h' and 'last hour' columns below, a cause that shows 0 there is already fixed; just retry the failures.\n")
 	}
 	b.WriteString("\nFINDINGS, most urgent first (count = all time / last 24h / last hour):\n")
 	if len(r.Findings) == 0 {
@@ -274,7 +299,7 @@ func (c *Ctx) doctorTick() {
 		}
 		top = append(top, fmt.Sprintf("%s=%d(24h:%d)", f.ID, f.Count, f.Recent))
 	}
-	line := fmt.Sprintf("failure rate %.0f%%; %s", rep.FailRate*100, strings.Join(top, ", "))
+	line := fmt.Sprintf("failure rate %.0f%% (24h: %.0f%%); %s", rep.FailRate*100, rep.FailRate24*100, strings.Join(top, ", "))
 	var j []string
 	c.DB.KVGet("doctor_journal", &j)
 	if len(j) > 0 && strings.HasSuffix(j[len(j)-1], line) {

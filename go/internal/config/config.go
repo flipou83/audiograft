@@ -108,6 +108,7 @@ func Open(path string) *Settings {
 		path = filepath.Join(Dir(), "settings.json")
 	}
 	s := &Settings{Path: path, data: Defaults()}
+	section(s.data, "after")["protect"] = "auto" // a new installation protects from the start (see migrate, step 8)
 	if b, err := os.ReadFile(path); err == nil {
 		var saved Map
 		if json.Unmarshal(b, &saved) == nil {
@@ -185,6 +186,9 @@ func migrate(d Map) {
 		}
 		a["kinds"], a["requirements"], a["pair_lossless"] = kinds, []any{}, false
 		search["_defaults_v"] = 7.0
+	}
+	if v() < 8 { // protect the files Audiograft builds from an automatic replacement by Radarr/Sonarr (only when needed)
+		section(d, "after")["protect"], search["_defaults_v"] = "auto", 8.0
 	}
 }
 

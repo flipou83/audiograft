@@ -18,12 +18,13 @@ var (
 	reHEVC   = rx(`x265|h[ .]?265|hevc`)
 	reH264   = rx(`x264|h[ .]?264|\bavc\b`)
 	reVC1    = rx(`\bvc-?1\b`)
-	re2160   = rx(`2160p|\b4k\b|\buhd\b`)
+	re2160   = rx(`2160p`)
+	re4K     = rx(`\b4k\b|\buhd\b`) // only a hint: a name can say "1080p.UHD.BluRay" for a downscaled disc
 	re1080   = rx(`1080[pi]`)
 	re720    = rx(`720p`)
 	reDV     = rx(`\bdv\b|dovi|dolby[ .]?vision`)
 	reHDR10P = rx(`hdr10\+|hdr10plus`)
-	reHDR    = rx(`hdr`)
+	reHDR    = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
 	reWeb    = rx(`web[ .-]?(dl|rip)|\bamzn\b|\bnf\b|\bdsnp\b|\batvp\b`)
 	reAtmos  = rx(`atmos`)
 	reTrueHD = rx(`true[ .-]?hd`)
@@ -94,6 +95,8 @@ func ParseTitle(title string, languages []string, original string, customFormats
 		res = "1080p"
 	case re720.MatchString(t):
 		res = "720p"
+	case re4K.MatchString(t):
+		res = "2160p"
 	}
 	hdr := "sdr"
 	switch {

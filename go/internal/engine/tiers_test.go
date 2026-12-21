@@ -143,3 +143,11 @@ func TestBilanAndRepairs(t *testing.T) {
 		t.Fatal("retry")
 	}
 }
+
+func TestFrenchTitleWithoutAccentComesFirst(t *testing.T) {
+	m := &arr.Meta{Title: "Frozen", OrigTitle: "Frozen", Alt: []string{"Die Eiskönigin", "Frozen Ice", "La Reine des neiges"}}
+	got := otherTitles(m, 4)
+	if len(got) == 0 || got[0] != "La Reine des neiges" {
+		t.Fatalf("got %v", got)
+	}
+}
