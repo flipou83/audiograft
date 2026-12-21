@@ -1,0 +1,185 @@
+<script>
+  // The unified page: every part of the software is one folding line with its main figures visible when closed.
+  // A left bar (wide screens) jumps to a line and opens it.
+  import { t } from './i18n.svelte.js';
+  import { live, per, PERIODS, loadAct, loadSum, loadDoctor } from './live.svelte.js';
+  import Node from './Node.svelte';
+  import Pill from './Pill.svelte';
+  import Activity from './Activity.svelte';
+  import Library from './Library.svelte';
+  import History from './History.svelte';
+  import Bilan from './Bilan.svelte';
+  import Settings from './Settings.svelte';
+  import Tools from './Tools.svelte';
+
+  let { snap = null, upd = null } = $props();
+
+  // what is open is remembered in the browser
+  let open = $state((() => {
+    try { return JSON.parse(localStorage.getItem('ag-open') || '{"act":true}'); } catch { return { act: true }; }
+  })());
+  function toggle(id) {
+    open[id] = !open[id];
+    try { localStorage.setItem('ag-open', JSON.stringify(open)); } catch { /* private mode: not remembered */ }
+  }
+  let current = $state('act');
+  export function show(id) {
+    open[id] = true;
+    try { localStorage.setItem('ag-open', JSON.stringify(open)); } catch { /* ok */ }
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  }
+
+  // live figures
+  $effect(() => {
+    loadAct(); loadSum(); loadDoctor();
+    const a = setInterval(loadAct, 4000);
+    const b = setInterval(loadSum, 30000);
+    const c = setInterval(loadDoctor, 300000);
+    const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const d = calm ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
+    return () => { clearInterval(a); clearInterval(b); clearInterval(c); if (d) clearInterval(d); };
+  });
+
+  const n = (v) => (v ?? 0).toLocaleString();
+  const go = (v) => {
+    const x = Math.abs(v ?? 0) / 1e9;
+    return (x >= 100 ? x.toFixed(0) : x.toFixed(1)).replace('.', ',') + ' Go';
+  };
+  const st = $derived(snap?.by_status ?? {});
+  const total = $derived(snap?.items ?? 0);
+  const applied = $derived(st.applied ?? 0);
+  const nothing = $derived(st.nothing ?? 0);
+  const failed = $derived(st.failed ?? 0);
+  const todo = $derived(Math.max(0, total - applied - nothing - failed));
+  const act = $derived(live.act);
+  const jobs = $derived(act?.jobs ?? []);
+  const running = $derived(jobs.filter((j) => j.job?.status === 'running').length);
+  const lane = (k) => act?.worker?.lanes?.[k] ?? {};
+  const waiting = $derived((act?.worker?.ready ?? 0) + (act?.worker?.next_total ?? 0));
+  const bucket = (p) => live.sum[p]?.series?.[0];
+  const perOf = (f) => PERIODS.map((p) => { const b = bucket(p); return b ? f(b) : '–'; });
+  const netOf = (b) => (b.net <= 0 ? '−' : '+') + go(b.net);
+  const sumDay = $derived(live.sum.day);
+  const findings = $derived((live.doctor?.report?.findings ?? live.doctor?.report?.Findings ?? []).length);
+
+  const NODES = [
+    ['act', 'teal', '↯', 'Activity'], ['med', 'purple', '▦', 'Media library'], ['hist', 'coral', '↺', 'History'],
+    ['res', 'green', '▥', 'Results'], ['mot', 'gray', '⚙︎', 'Engine and journal'], ['set', 'blue', '☰', 'Settings'],
+    ['san', 'pink', '✚', 'Health and tools'],
+  ];
+  function go2(id) { current = id; show(id); }
+  function spy() {
+    let best = 'act';
+    for (const [id] of NODES) {
+      const el = document.getElementById(id);
+      if (el && el.getBoundingClientRect().top < 140) best = id;
+    }
+    current = best;
+  }
+</script>
+
+<svelte:window onscroll={spy} />
+
+<div class="shell">
+  <nav class="side" aria-label={t('Sections')}>
+    {#each NODES as [id, c, ic, name]}
+      <button data-c={c} class:on={current === id} onclick={() => go2(id)}>
+        <span class="i">{ic}</span><span>{t(name)}</span>
+        {#if id === 'act' && waiting}<b>{waiting}</b>{/if}
+        {#if id === 'san' && findings}<b>{findings}</b>{/if}
+      </button>
+    {/each}
+  </nav>
+
+  <div class="col">
+    <Node id="act" color="teal" icon="↯" title={t('Activity')} open={open.act} ontoggle={() => toggle('act')}>
+      {#snippet preview()}
+        <Pill value={n(running)} label="now running" />
+        <Pill value={n(waiting)} label="in the queue" tone="y" />
+        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+      {/snippet}
+      {#snippet line()}
+        {#if act?.worker?.paused}<span>⏸ {t('Paused')}</span>
+        {:else if jobs.find((j) => j.job?.status === 'running')}
+          {@const j = jobs.find((x) => x.job?.status === 'running')}
+          <span>{j.title}</span>
+        {/if}
+      {/snippet}
+      {#if open.act}<Activity part="live" />{/if}
+    </Node>
+
+    <Node id="med" color="purple" icon="▦" title={t('Media library')} sub={t('movies and series')} open={open.med} ontoggle={() => toggle('med')}>
+      {#snippet preview()}
+        <Pill value={n(total)} label="titles" />
+        <Pill value={n(todo)} label="to treat" tone="y" />
+        <Pill value={n(nothing)} label="already at best" tone="g" />
+      {/snippet}
+      {#if open.med}<Library {snap} />{/if}
+    </Node>
+
+    <Node id="hist" color="coral" icon="↺" title={t('History')} open={open.hist} ontoggle={() => toggle('hist')}>
+      {#snippet preview()}
+        <Pill vals={perOf((b) => n(b.n))} label="changes made" />
+        <Pill vals={perOf((b) => n(b.audio))} label="tracks added" />
+        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+      {/snippet}
+      {#if open.hist}<History />{/if}
+    </Node>
+
+    <Node id="res" color="green" icon="▥" title={t('Results')} open={open.res} ontoggle={() => toggle('res')}>
+      {#snippet preview()}
+        <Pill value={n(sumDay?.changed)} label="files changed" tone="g" />
+        <Pill vals={perOf(netOf)} label="net space" />
+        <Pill value={n(sumDay?.nothing)} label="already at best" />
+      {/snippet}
+      {#if open.res}<Bilan />{/if}
+    </Node>
+
+    <Node id="mot" color="gray" icon="⚙︎" title={t('Engine and journal')} open={open.mot} ontoggle={() => toggle('mot')}>
+      {#snippet preview()}
+        <Pill value={act?.worker?.paused ? t('Paused') : t('Running')} label="" tone={act?.worker?.paused ? 'y' : 'g'} />
+        <Pill value={(lane('prepare').running ?? 0) + ' / ' + (act?.worker?.workers?.prepare ?? 0)} label="Preparation" />
+        <Pill value={(lane('process').running ?? 0) + ' / ' + (act?.worker?.workers?.process ?? 0)} label="Download" />
+      {/snippet}
+      {#snippet line()}{#if live.lastLine}<span>{live.lastLine.length > 110 ? live.lastLine.slice(0, 110) + '…' : live.lastLine}</span>{/if}{/snippet}
+      <Node nested color="gray" title={t('Engine')} open={open['mot-e']} ontoggle={() => toggle('mot-e')}>
+        {#if open['mot-e']}<Activity part="engine" />{/if}
+      </Node>
+      <Node nested color="gray" title={t('Journal')} open={open['mot-j']} ontoggle={() => toggle('mot-j')}>
+        {#if open['mot-j']}<Activity part="journal" />{/if}
+      </Node>
+    </Node>
+
+    <Node id="set" color="blue" icon="☰" title={t('Settings')} open={open.set} ontoggle={() => toggle('set')}>
+      {#snippet preview()}
+        <Pill value={snap?.release ?? ''} label="version" />
+        <Pill value={upd?.newer ? t('Update available') : t('Up to date')} label="" tone={upd?.newer ? 'y' : 'g'} />
+        <Pill value={snap?.mode === 'auto' ? t('automatic') : t('with approval')} label="mode" />
+      {/snippet}
+      {#if open.set}<Settings acc />{/if}
+    </Node>
+
+    <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={open.san} ontoggle={() => toggle('san')}>
+      {#snippet preview()}
+        <Pill value={n(findings)} label="points to look at" tone={findings ? 'y' : 'g'} />
+        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+      {/snippet}
+      {#if open.san}<Tools />{/if}
+    </Node>
+  </div>
+</div>
+
+<style>
+  .shell { display: block; }
+  .side { display: none; }
+  .col { min-width: 0; }
+  @media (min-width: 900px) {
+    .shell { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1em; align-items: start; }
+    .side { display: grid; gap: 2px; position: sticky; top: 3.6em; align-self: start; border: 1px solid #1f1f1f; border-radius: 12px; padding: 8px; }
+    .side button { display: flex; align-items: center; gap: .6em; text-align: left; background: #000; border: 1px solid transparent; border-radius: 8px; padding: .45em .6em; }
+    .side button .i { color: var(--cf); width: 1.2em; text-align: center; }
+    .side button b { margin-left: auto; font-size: .75em; font-weight: 500; color: var(--cf); }
+    .side button:hover { border-color: var(--c4); }
+    .side button.on { border-color: var(--c4); }
+  }
+</style>

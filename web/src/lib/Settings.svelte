@@ -11,6 +11,10 @@
     ['conn', 'Connections'], ['engine', 'Engine'], ['search', 'Search and wishes'], ['after', 'After the download'],
     ['score', 'Scoring'], ['colors', 'Colors'], ['other', 'Folders and access'],
   ];
+  // acc: the sections fold one under the other (the unified page) instead of a list on the left
+  let { acc = false } = $props();
+  let openSec = $state({});
+  const hide = (k) => (acc ? !openSec[k] : section !== k);
   let section = $state('conn');
   let filter = $state('');
   let form = $state(null);
@@ -60,19 +64,30 @@
   }
 </script>
 
+{#snippet hd(k)}
+  {#if acc}
+    <button class="sechd" class:on={openSec[k]} onclick={() => (openSec[k] = !openSec[k])}>
+      <span>{t(SECTIONS.find((x) => x[0] === k)[1])}</span><span class="cv">{openSec[k] ? '▴' : '▾'}</span>
+    </button>
+  {/if}
+{/snippet}
+
 {#if !form}
   <p class="hint">{message || '...'}</p>
 {:else}
-  <div class="layout">
+  <div class="layout" class:acc>
+    {#if !acc}
     <nav class="nav">
       <input placeholder={t('Search')} bind:value={filter} />
       {#each SECTIONS.filter(([, l]) => !filter || t(l).toLowerCase().includes(filter.toLowerCase())) as [k, label]}
         <button class:on={section === k} onclick={() => (section = k)}>{t(label)}</button>
       {/each}
     </nav>
+    {/if}
 
     <div class="pane">
-      <div class="sec" class:hide={section !== 'conn'}>
+      {@render hd('conn')}
+      <div class="sec" class:hide={hide('conn')}>
         <div class="grid">
           {#each ['radarr', 'sonarr'] as svc}
             <div class="card">
@@ -90,11 +105,13 @@
         <SettingsMore flat only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'Tdarr']} />
       </div>
 
-      <div class="sec" class:hide={section !== 'engine'}>
+      {@render hd('engine')}
+      <div class="sec" class:hide={hide('engine')}>
         <SettingsMore flat only={['Engine', 'Download']} />
       </div>
 
-      <div class="sec" class:hide={section !== 'search'}>
+      {@render hd('search')}
+      <div class="sec" class:hide={hide('search')}>
         <SettingsMore flat only={['Search', 'Video wishes', 'Audio wishes']} />
         <PointsCalc />
         <div class="card">
@@ -106,7 +123,8 @@
         </div>
       </div>
 
-      <div class="sec" class:hide={section !== 'after'}>
+      {@render hd('after')}
+      <div class="sec" class:hide={hide('after')}>
         <SettingsMore flat only={['After the merge', 'Checks']} />
         <div class="card">
           <h3>{t('Audiograft tag')}</h3>
@@ -117,7 +135,8 @@
         </div>
       </div>
 
-      <div class="sec" class:hide={section !== 'score'}>
+      {@render hd('score')}
+      <div class="sec" class:hide={hide('score')}>
         <div class="card">
           <h3>{t('Copy of the Radarr/Sonarr scoring system')}</h3>
           <p class="hint">{t('Audiograft keeps a local copy of the custom formats and profile scores of Radarr and Sonarr. It reads them again at every start-up, then every day, and tells you what changed.')}</p>
@@ -129,13 +148,15 @@
         </div>
       </div>
 
-      <div class="sec" class:hide={section !== 'colors'}><Colors /></div>
+      {@render hd('colors')}
+      <div class="sec" class:hide={hide('colors')}><Colors /></div>
 
-      <div class="sec" class:hide={section !== 'other'}>
+      {@render hd('other')}
+      <div class="sec" class:hide={hide('other')}>
         <SettingsMore flat only={['Folders seen differently', 'Access']} />
       </div>
 
-      {#if ['conn', 'search', 'after', 'score'].includes(section)}
+      {#if acc ? ['conn', 'search', 'after', 'score'].some((k) => openSec[k]) : ['conn', 'search', 'after', 'score'].includes(section)}
         <div class="row savebar">
           <button class="primary" onclick={save}>{t('Save')}</button>
           <span class="hint">{message}</span>
@@ -152,6 +173,10 @@
   .nav button { text-align: left; background: transparent; border: 1px solid transparent; border-radius: 99px; color: #8a928f; padding: 6px 12px; }
   .nav button.on { color: var(--accent); border-color: var(--accent); }
   .sec.hide { display: none; }
+  .layout.acc { display: block; }
+  .sechd { display: flex; justify-content: space-between; width: 100%; margin: 0 0 .5em; padding: .7em 1em; border-radius: 10px; background: #000; border: 1px solid #1a1a1a; color: var(--text); text-align: left; }
+  .sechd.on { border-color: var(--accent); }
+  .sechd .cv { color: var(--dim); }
   .grid, .pane :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1em; align-items: start; }
   .savebar { margin-top: 1em; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .nav { position: static; } }

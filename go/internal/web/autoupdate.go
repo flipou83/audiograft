@@ -81,7 +81,7 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 		}
 	}
 	deadline := time.Now().Add(autoMaxWait)
-	calm := 0
+	calm, onlyDl := 0, 0
 	for {
 		if !autoUpdateOn(s.Cfg.Get()) {
 			release()
@@ -92,6 +92,18 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 			calm++
 		} else {
 			calm = 0
+		}
+		// Only downloads are running: no need to wait for them to end. SABnzbd is paused, the update is installed, and
+		// SABnzbd starts again after the restart.
+		if w != nil && s.Engine != nil && !quiet && w.OnlyDownloading() {
+			onlyDl++
+		} else {
+			onlyDl = 0
+		}
+		if onlyDl >= 2 && s.Engine != nil {
+			s.Engine.PauseSabForUpdate()
+			s.logUpdate("Only downloads were running: the update starts now, the downloads go on after the restart")
+			break
 		}
 		if calm >= 2 || time.Now().After(deadline) && (s.Engine == nil || !s.Engine.FinalizeRunning()) {
 			break // quiet twice in a row, 20 s apart: nothing slipped in between
@@ -106,6 +118,9 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 	v, err := selfupdate.Install(ConfigDir, BuiltIn)
 	if err != nil {
 		s.logUpdate("The automatic update failed, nothing was changed: "+err.Error(), "error")
+		if s.Engine != nil {
+			s.Engine.ResumeSabAfterUpdate()
+		}
 		release()
 		time.Sleep(time.Hour)
 		return false

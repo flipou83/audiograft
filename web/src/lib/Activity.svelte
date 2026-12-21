@@ -16,6 +16,8 @@
     bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
   };
   const PRIORITIES = { any: 'Movies and series mixed', movies: 'Movies first', series: 'TV shows first' };
+  // part: all (the old page), live (the list of files), engine, journal: the same page cut in pieces for the unified page
+  let { part = 'all' } = $props();
   let act = $state(null);
   let lines = $state([]);
   let order = $state('worst_video');
@@ -181,7 +183,8 @@
 </script>
 
 {#if card}<FileCard fkey={card} onclose={() => (card = null)} onchange={load} />{/if}
-<div class="page">
+<div class="page" class:one={part !== 'all'}>
+ {#if part === 'all' || part === 'live'}
  <div class="main">
 {#if act}
   <!-- one list for everything: what is running, what waits, what just finished -->
@@ -242,10 +245,12 @@
   <p class="hint">{msg || '...'}</p>
 {/if}
  </div>
+ {/if}
 
+ {#if part !== 'live'}
  <aside class="side">
-  <Bilan />
-  {#if act}
+  {#if part === 'all'}<Bilan />{/if}
+  {#if act && (part === 'all' || part === 'engine')}
   <div class="card">
     <h2>{t('Engine')}</h2>
     <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>{#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
@@ -292,6 +297,7 @@
     {/if}
   </div>
   {/if}
+  {#if part === 'all' || part === 'journal'}
   <div class="card">
     <h2>{t('Journal')}</h2>
     {#if lines.length === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
@@ -303,7 +309,9 @@
       <label class="inline"><input type="checkbox" bind:checked={onlyProblems} /> {t('Only problems')}</label>
     </div>
   </div>
+ {/if}
  </aside>
+ {/if}
 </div>
 
 {#snippet more(j)}
@@ -321,6 +329,7 @@
 
 <style>
   .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1.4em; align-items: start; }
+  .page.one { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
   .strip { display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: baseline; margin: 0 0 .9em; color: var(--dim); font-size: .92em; }
   .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }

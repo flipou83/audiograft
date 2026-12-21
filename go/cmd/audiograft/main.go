@@ -115,6 +115,7 @@ func main() {
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx
 	server.StartAutoUpdate(worker)
+	go ectx.ResumeSabAfterUpdate() // an update that interrupted the downloads paused SABnzbd: start it again
 	srv := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("Audiograft (Go) listening on %s, config in %s", *addr, dir)

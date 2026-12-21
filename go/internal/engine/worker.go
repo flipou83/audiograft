@@ -138,6 +138,35 @@ func (w *Worker) NothingRunning() bool {
 	return len(w.running) == 0
 }
 
+// OnlyDownloading tells whether the only thing running is downloads: no search, no assembly (running or waiting), and
+// every file in the "process" lane is at its download step. Such files can be left to restart: the download itself
+// goes on in SABnzbd or qBittorrent and is found again after the restart.
+func (w *Worker) OnlyDownloading() bool {
+	w.mu.Lock()
+	var keys []string
+	for t := range w.queued {
+		if t.Kind == "finalize" {
+			w.mu.Unlock()
+			return false
+		}
+	}
+	for t := range w.running {
+		if t.Kind != "process" {
+			w.mu.Unlock()
+			return false
+		}
+		keys = append(keys, t.Key)
+	}
+	w.mu.Unlock()
+	for _, k := range keys {
+		it := w.c.DB.GetItem(k)
+		if it == nil || !strings.HasPrefix(it.Step, "Downloading") {
+			return false
+		}
+	}
+	return len(keys) > 0
+}
+
 func (w *Worker) SetPaused(v bool) {
 	w.mu.Lock()
 	w.paused = v

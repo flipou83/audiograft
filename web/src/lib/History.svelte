@@ -122,6 +122,16 @@
   const VK = (k) => ({ AV1: 'av1', HEVC: 'hevc', H265: 'hevc', H264: 'h264', AVC: 'h264' }[k] ?? 'other');
   let vids = $derived(bilan ? [...new Set([...Object.keys(bilan.video_from ?? {}), ...Object.keys(bilan.video_to ?? {})])] : []);
   let nRepair = $derived(repair.length);
+  // Which tracks of the new file were ADDED: the ones that have no match among the tracks of the old file. It is not the
+  // position that tells (a better added track is placed first, so the kept ones move down).
+  function addedMask(row) {
+    const pool = {};
+    for (const l of row.audio_before ?? []) pool[l] = (pool[l] ?? 0) + 1;
+    return (row.audio_after ?? []).map((l) => {
+      if (pool[l] > 0) { pool[l]--; return false; }
+      return true;
+    });
+  }
 </script>
 
 <div class="bar">
@@ -244,6 +254,7 @@
       </div>
     {:else if selRow}
       {@const d = delta(selRow)}
+      {@const mask = addedMask(selRow)}
       {#if curG}<button class="link" onclick={() => (showEp = false)}>← {curG.title}</button>{/if}
       <div class="box" style="--c:{view === 'failed' ? 'var(--c-err)' : 'var(--c-done)'}">
         <h3><span>{selRow.title}</span><span class="hint">{when(selRow.ts)}</span></h3>
@@ -259,7 +270,7 @@
               {@const a = (selRow.audio_before ?? [])[i]}{@const b = (selRow.audio_after ?? [])[i]}
               <tr><td>{t('Audio')} {i + 1}</td>
                 <td>{#if a}<span class="chip" style="--cc:{pill(a)}">{a}</span>{:else}<span class="hint">—</span>{/if}</td>
-                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{b}</span>{#if !a} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
+                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{b}</span>{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
             {/each}
             {#if selRow.size_before != null}
               <tr><td>{t('Size')}</td><td>{gb(selRow.size_before)}</td><td style="color:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(selRow.size_after)} · {dtxt(d)}</td></tr>

@@ -154,6 +154,8 @@ func fakeSab(t *testing.T) (*SAB, *[]string) {
 				{"nzo_id": "h1", "status": "Completed", "storage": "/dl/h1", "name": "Done.Film", "completed": 1000, "category": "audiograft"},
 				{"nzo_id": "h2", "status": "Failed", "fail_message": "", "name": "Bad", "completed": 5, "category": "audiograft"},
 				{"nzo_id": "h3", "status": "Extracting", "name": "Busy", "category": "x"}}}})
+		case "pause", "resume":
+			jsonOut(w, map[string]any{"status": true})
 		case "get_config":
 			jsonOut(w, map[string]any{"config": map[string]any{"misc": map[string]any{"download_dir": "/inc", "complete_dir": "/done"}}})
 		}
@@ -417,5 +419,18 @@ func TestProwlarrDisabledIndexers(t *testing.T) {
 	got, err := NewProwlarr(srv.URL, "k").DisabledTill()
 	if err != nil || len(got) != 1 || got[3].IsZero() {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestSabPauseAndResume(t *testing.T) {
+	s, calls := fakeSab(t)
+	if err := s.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(*calls, ","); got != "pause:,resume:" {
+		t.Fatalf("calls: %s", got)
 	}
 }

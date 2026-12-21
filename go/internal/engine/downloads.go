@@ -824,3 +824,42 @@ var (
 	prowlarrAsked float64
 	prowlarrOff   = map[int]time.Time{}
 )
+
+const kvSabPaused = "sab_paused_for_update"
+
+// sabResumeEvery is the pause between two tries to start SABnzbd again (shortened by tests).
+var sabResumeEvery = 30 * time.Second
+
+// PauseSabForUpdate pauses the SABnzbd queue before an update that interrupts the downloads, and remembers it, so that
+// the next start (or a failed update) puts it back. It returns false when SABnzbd is not used or did not answer.
+func (c *Ctx) PauseSabForUpdate() bool {
+	if !config.Bool(c.Config(), "sabnzbd.enabled") {
+		return false
+	}
+	if err := c.sab().Pause(); err != nil {
+		c.Log("update", "SABnzbd could not be paused before the update: "+err.Error(), "warn")
+		return false
+	}
+	c.DB.KVSet(kvSabPaused, true)
+	c.Log("update", "SABnzbd paused during the update: it starts again by itself afterwards")
+	return true
+}
+
+// ResumeSabAfterUpdate starts the SABnzbd queue again when an update paused it. It tries for a few minutes, because
+// SABnzbd may not be ready yet right after a restart.
+func (c *Ctx) ResumeSabAfterUpdate() {
+	var paused bool
+	if !c.DB.KVGet(kvSabPaused, &paused) || !paused {
+		return
+	}
+	for i := 0; i < 20; i++ {
+		if err := c.sab().Resume(); err == nil {
+			c.DB.KVSet(kvSabPaused, false)
+			c.Log("update", "SABnzbd downloads resumed")
+			return
+		} else if i == 19 {
+			c.Log("update", "SABnzbd could not be started again: press resume in SABnzbd ("+err.Error()+")", "warn")
+		}
+		time.Sleep(sabResumeEvery)
+	}
+}

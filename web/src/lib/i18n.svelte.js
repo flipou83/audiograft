@@ -400,6 +400,13 @@ export const i18n = {
   'A new version kept stopping and was put aside': 'Une nouvelle version s\'arrêtait sans cesse : elle a été mise de côté',
   'An update is waiting: the running files finish, then it installs by itself': 'Une mise à jour attend : les fichiers en cours se terminent, puis elle s\'installe toute seule',
   'Version': 'Version',
+  // unified page
+  'now running': 'en cours', 'in the queue': 'en attente', failures: 'échecs', titles: 'titres', 'to treat': 'à traiter', 'already at best': 'déjà au mieux',
+  'changes made': 'changements', 'tracks added': 'pistes ajoutées', 'net space': 'espace net', 'files changed': 'fichiers modifiés',
+  'Media library': 'Médiathèque', 'movies and series': 'films et séries', 'Engine and journal': 'Moteur et journal', 'Health and tools': 'Santé et outils',
+  Results: 'Résultats', Running: 'En marche', 'Update available': 'Mise à jour dispo', automatic: 'automatique', 'with approval': 'avec ton approbation',
+  mode: 'mode', 'points to look at': 'points à regarder', Sections: 'Sections', 'Change the period': 'Changer la période',
+  hour: 'heure', day: 'jour', week: 'semaine', Paused: 'En pause',
 };
 
 export function t(en) {

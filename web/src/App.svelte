@@ -1,16 +1,12 @@
 <script>
   import { api } from './lib/api.js';
   import { t, i18n } from './lib/i18n.svelte.js';
-  import Library from './lib/Library.svelte';
-  import Settings from './lib/Settings.svelte';
-  import Activity from './lib/Activity.svelte';
-  import History from './lib/History.svelte';
-  import Tools from './lib/Tools.svelte';
+  import Shell from './lib/Shell.svelte';
   import Bilan from './lib/Bilan.svelte';
   import { applyColors } from './lib/colors.js';
   applyColors();
 
-  let tab = $state('activity');
+  let shell = $state();
   let snap = $state(null);
   let offline = $state(false);
   let upd = $state(null);
@@ -66,13 +62,6 @@
     };
   });
 
-  const tabs = [
-    ['activity', 'Activity'],
-    ['library', 'Library'],
-    ['history', 'History'],
-    ['settings', 'Settings'],
-    ['tools', 'Tools'],
-  ];
 </script>
 
 <header>
@@ -81,13 +70,8 @@
     <strong>Audiograft</strong>
     {#if snap}<span class="pill" title={snap.version}>{t('Version')} {snap.release ?? snap.version}</span>{/if}
   </div>
-  <nav>
-    {#each tabs as [id, label]}
-      <button class:active={tab === id} onclick={() => (tab = id)}>{t(label)}</button>
-    {/each}
-  </nav>
   <div class="right">
-    <Bilan compact onopen={() => (tab = 'activity')} />
+    <Bilan compact onopen={() => shell?.show('res')} />
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
     {#if updMsg}<span class="pill gold">{updMsg}</span>
     {:else if upd?.auto_state}<span class="pill gold">{t(upd.auto_state)}</span>
@@ -101,26 +85,13 @@
 </header>
 
 <main>
-  {#if tab === 'library'}
-    <Library {snap} />
-  {:else if tab === 'settings'}
-    <Settings />
-  {:else if tab === 'history'}
-    <History />
-  {:else if tab === 'tools'}
-    <Tools />
-  {:else}
-    <Activity />
-  {/if}
+  <Shell bind:this={shell} {snap} {upd} />
 </main>
 
 <style>
   header { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: 1px solid var(--line);
     background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: .6em; color: var(--gold2); }
-  nav { display: flex; gap: .4em; flex: 1; }
-  nav button { background: transparent; border-color: transparent; }
-  nav button.active { border-color: var(--gold); color: var(--gold2); }
-  .right { display: flex; align-items: center; gap: .6em; }
+  .right { display: flex; align-items: center; gap: .6em; margin-left: auto; flex-wrap: wrap; }
   main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>

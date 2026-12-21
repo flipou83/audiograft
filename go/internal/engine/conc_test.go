@@ -189,3 +189,34 @@ func TestUnpackingFreesADownloadSlot(t *testing.T) {
 		t.Fatal("the place must come back once unpacking is over")
 	}
 }
+
+// An update may start at once when the only things running are downloads; a search or an assembly makes it wait.
+func TestOnlyDownloadingLetsAnUpdateGoAhead(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "A", "path": "/x.mkv", "status": "running", "step": StepUsenet})
+	c.DB.UpsertItem("radarr:2", F{"app": "radarr", "title": "B", "path": "/y.mkv", "status": "running", "step": "Assembling"})
+	w := NewWorker(c, Hooks{})
+	if w.OnlyDownloading() {
+		t.Fatal("nothing runs: there is nothing to interrupt")
+	}
+	w.running[tag{"process", "radarr:1"}] = true
+	if !w.OnlyDownloading() {
+		t.Fatal("a download alone must let the update go ahead")
+	}
+	w.running[tag{"process", "radarr:2"}] = true
+	if w.OnlyDownloading() {
+		t.Fatal("a file at its assembly step must be waited for")
+	}
+	delete(w.running, tag{"process", "radarr:2"})
+	w.queued[tag{"finalize", "radarr:3"}] = true
+	if w.OnlyDownloading() {
+		t.Fatal("an assembly in line must be waited for")
+	}
+}
+
+func TestSabPausedForUpdateIsResumedAfterRestart(t *testing.T) {
+	c, _ := newTestCtx(t)
+	sabResumeEvery = time.Millisecond
+	c.DB.KVSet(kvSabPaused, true)
+	c.ResumeSabAfterUpdate() // SABnzbd is not configured here: it tries, then gives up without crashing
+}

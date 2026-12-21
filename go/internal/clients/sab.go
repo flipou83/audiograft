@@ -202,6 +202,18 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
 }
 
+// Pause stops the whole SABnzbd queue (what is already downloaded is kept; the partly downloaded files stay where they are).
+func (s *SAB) Pause() error {
+	_, err := s.get(map[string]string{"mode": "pause"})
+	return err
+}
+
+// Resume starts the SABnzbd queue again where it stopped.
+func (s *SAB) Resume() error {
+	_, err := s.get(map[string]string{"mode": "resume"})
+	return err
+}
+
 // Delete removes a job and its files, whether queued or finished. SABnzbd answers "ok" for an id it does not know, so
 // an error is raised only when SABnzbd could not be reached at all.
 func (s *SAB) Delete(nzo string) error {
