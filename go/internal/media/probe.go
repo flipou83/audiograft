@@ -401,3 +401,30 @@ func coreFromPacketDump(js string) bool {
 	}
 	return h[:8] != "64582025"
 }
+
+// PacketCount is the number of packets of the first video stream (read without decoding).
+func PacketCount(path string) (int, error) {
+	out, _, err := run(30*time.Minute, "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+		"stream=nb_read_packets", "-of", "csv=p=0", path)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrMedia, err)
+	}
+	n, e := strconv.Atoi(strings.TrimSpace(out))
+	if e != nil {
+		return 0, fmt.Errorf("%w: packet count unreadable", ErrMedia)
+	}
+	return n, nil
+}
+
+// PictureMD5 is the MD5 of the DECODED pictures of `dur` seconds of the first video stream, starting at `start`. Two
+// files that carry the same film give the same value even when their packets are stored in a different order or with
+// different time stamps.
+func PictureMD5(path string, start, dur float64) (string, error) {
+	out, stderr, _ := run(30*time.Minute, "ffmpeg", "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-i", path,
+		"-t", strconv.FormatFloat(dur, 'f', 3, 64), "-map", "0:v:0", "-an", "-sn", "-f", "md5", "-")
+	m := md5Rx.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("%w: picture hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+	}
+	return m[1], nil
+}

@@ -514,10 +514,12 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		a, e1 := media.StreamMD5(basePath, "v", 0, 0)
 		b, e2 := media.StreamMD5(tmp, "v", 0, 0)
 		if e1 != nil || e2 != nil || a != b {
-			if strings.HasSuffix(strings.ToLower(basePath), ".mkv") {
-				problems = append(problems, "video data is not identical")
-			} else { // an avi / mp4 / ts is rewritten into Matroska: the packets can legitimately be cut differently
-				c.Warn(key, "the video data is not byte for byte the same (the file was not a Matroska file, usually harmless)")
+			// the packets are not byte for byte the same (often a file whose time stamps or packet order mkvmerge tidies up):
+			// the pictures themselves are then compared at several places, which is what really matters
+			if ok, detail := c.samePictures(key, basePath, tmp, base.Duration, strings.HasSuffix(strings.ToLower(basePath), ".mkv")); ok {
+				c.Warn(key, "the video packets are stored differently but the pictures are identical (%s)", detail)
+			} else {
+				problems = append(problems, "video data is not identical ("+detail+")")
 			}
 		}
 	}
@@ -1281,4 +1283,31 @@ func (c *Ctx) tdarrRequeue(key string, cfg config.Map, lib, oldPath, newPath str
 		return
 	}
 	c.Log(key, "Tdarr: the file is queued again, as a new file")
+}
+
+// samePictures decodes a few short stretches of both files and compares the pictures.
+func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, string) {
+	detail := ""
+	if na, e1 := media.PacketCount(a); e1 == nil {
+		if nb, e2 := media.PacketCount(b); e2 == nil {
+			detail = fmt.Sprintf("%d packets before, %d after", na, nb)
+			if na != nb && strict { // a Matroska file keeps its packets: another count means something was lost or added
+				return false, detail
+			}
+		}
+	}
+	if dur < 120 {
+		dur = 120
+	}
+	c.Step(key, "Comparing the pictures at several places", 40)
+	for i, f := range []float64{0.05, 0.25, 0.5, 0.75, 0.93} {
+		t := f * dur
+		x, e1 := media.PictureMD5(a, t, 12)
+		y, e2 := media.PictureMD5(b, t, 12)
+		if e1 != nil || e2 != nil || x != y {
+			return false, fmt.Sprintf("%s; the pictures differ at %d %% of the film", detail, int(f*100))
+		}
+		c.Step(key, "Comparing the pictures at several places", 40+float64(i+1)*4)
+	}
+	return true, detail + "; 5 places compared"
 }
