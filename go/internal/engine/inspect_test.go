@@ -1,6 +1,11 @@
 package engine
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
+)
 
 func TestStepNameIgnoresProgress(t *testing.T) {
 	if stepName("Downloading (35%)") != "Downloading" || stepName("Verifying") != "Verifying" || stepName("") != "" {
@@ -34,5 +39,39 @@ func TestInspectExplainsAndActs(t *testing.T) {
 	}
 	if _, err := c.Act("radarr:2", "nonsense"); err == nil {
 		t.Fatal("unknown action must fail")
+	}
+}
+
+func TestFailedVersionStaysListedInRed(t *testing.T) {
+	c, _ := newTestCtx(t)
+	cands := []*Cand{{S: &planner.Source{ID: "g1", Title: "Rel.1", SizeGB: 20, Tracks: []media.AudioTrack{{Lang: "fra", Cls: "truehd_atmos", Channels: 8}}}, Raw: Rel{Protocol: "usenet"}}}
+	plan := &planner.Combo{VideoSource: "g0", Donors: []planner.Donor{{Source: "g1", Tracks: []int{0}}}}
+	c.rememberDlFail("k", plan, cands, "g1", "downloads failed: not enough blocks")
+	c.publishDl("k", plan, cands, map[string]*Real{}, "")
+	ov := c.DlPlan("k")
+	if ov == nil || len(ov.Items) != 1 || ov.Items[0].State != "fail" || ov.Items[0].Err == "" {
+		t.Fatalf("%+v", ov)
+	}
+	c.setDlPlan("k", nil)
+	c.publishDl("k", plan, cands, map[string]*Real{}, "")
+	if len(c.DlPlan("k").Items) != 1 || c.DlPlan("k").Items[0].State == "fail" {
+		t.Fatal("the failure must be forgotten when the work ends")
+	}
+}
+
+func TestPostSubAndPct(t *testing.T) {
+	for in, want := range map[string]string{"repairing": "repair", "verifying x": "verify", "extracting Unpacking 3/12": "unpack", "moving": "move", "": "post"} {
+		if PostSub(in) != want {
+			t.Fatalf("%q -> %s", in, PostSub(in))
+		}
+	}
+	if p, ok := PostPct("Unpacking 3/12 file.rar 45%"); !ok || p != 45 {
+		t.Fatal(p, ok)
+	}
+	if _, ok := PostPct("Unpacking"); ok {
+		t.Fatal("no percentage")
+	}
+	if PhaseOf(StepPost+"|repair") != "post" {
+		t.Fatal("phase must ignore the sub step")
 	}
 }

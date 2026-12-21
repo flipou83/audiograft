@@ -6,6 +6,7 @@
   import Chips from './Chips.svelte';
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
+  import Fetches from './Fetches.svelte';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -132,11 +133,13 @@
         <div class="file" style="--c: var(--c-dl)">
           <div class="top"><b><span class="wn">{b.extra ? t('Unpacking') : 'Worker ' + b.n}</span> · {@render ttl(j.key, j.title)}</b>
             <span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
-          <Capsule row={{ ...j, progress: run ? run.pct : j.progress }} phase={2} big names />
+          {#if dl?.items?.length}
+            <Fetches {dl} />
+          {:else}
+            <Capsule row={{ ...j, progress: run ? run.pct : j.progress }} phase={2} big names />
+          {/if}
           <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
             {#if dl && dl.total > 1} · {t('version')} {Math.min(dl.done + 1, dl.total)} / {dl.total}{/if}
-            {#if run?.eta != null} · {t('about')} {dur(run.eta)} {t('left')}{/if}
-            {#if run?.speed} · {run.speed.toFixed(1)} MB/s{/if}
             {#if j.since > 30} · {t('in this step for')} {dur(j.since)}{/if}</div>
           {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min — {t('the journal says why; Cancel starts it again from zero')}</div>{/if}
           {@render more(j, dl)}

@@ -508,6 +508,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))
 				c.DB.MarkRelease(key, g, "failed")
 				failed[g] = true
+				c.rememberDlFail(key, plan, cands, g, sk.Msg)
 				dlFailures++
 				if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
 					return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", dlFailures)
@@ -626,8 +627,38 @@ func dlOverview(plan *planner.Combo, cands []*Cand, real map[string]*Real, runni
 	return out
 }
 
+// rememberDlFail keeps a version that failed on the page (what it was meant to bring, and why it failed).
+func (c *Ctx) rememberDlFail(key string, plan *planner.Combo, cands []*Cand, g, why string) {
+	for _, i := range dlOverview(plan, cands, map[string]*Real{}, "") {
+		if i.GUID != g {
+			continue
+		}
+		i.State, i.Err, i.Pct = "fail", short(why, 160), 0
+		c.mu.Lock()
+		if c.dlfail == nil {
+			c.dlfail = map[string][]*DlItem{}
+		}
+		c.dlfail[key] = append(c.dlfail[key], i)
+		c.mu.Unlock()
+	}
+}
+
 func (c *Ctx) publishDl(key string, plan *planner.Combo, cands []*Cand, real map[string]*Real, running string) {
 	items := dlOverview(plan, cands, real, running)
+	c.mu.Lock()
+	for _, f := range c.dlfail[key] { // what failed stays listed, in red
+		dup := false
+		for _, i := range items {
+			if i.GUID == f.GUID {
+				dup = true
+				i.State, i.Err = "fail", f.Err
+			}
+		}
+		if !dup {
+			items = append(items, f)
+		}
+	}
+	c.mu.Unlock()
 	o := &DlOverview{Items: items, Total: len(items)}
 	for _, i := range items {
 		if i.State == "done" {
@@ -652,7 +683,8 @@ func (c *Ctx) dlPct(key, guid string, pct float64, step, phase string, eta *int,
 			if i.Phase != phase {
 				i.Since = Now() // when this step began (shown while unpacking: no ETA there)
 			}
-			i.Step, i.Phase, i.ETA, i.Speed = step, phase, eta, speed
+			i.Step, i.Sub, _ = strings.Cut(step, "|")
+			i.Phase, i.ETA, i.Speed = phase, eta, speed
 		}
 	}
 }
@@ -790,7 +822,8 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			pace.Add(pct, 0)
 			eta, speed = pace.ETA(pct), pace.Speed(cd.S.SizeGB)
 		}
-		c.Step(key, fmt.Sprintf("%s (%s)", txt, short(cd.S.Title, 40)), pct)
+		base, _, _ := strings.Cut(txt, "|") // "Unpacking / repairing|repair": the text after | is for the page only
+		c.Step(key, fmt.Sprintf("%s (%s)", base, short(cd.S.Title, 40)), pct)
 		if onPct != nil {
 			onPct(pct, txt, phase, eta, speed)
 		}

@@ -151,6 +151,7 @@ type JobStatus struct {
 	Progress float64 `json:"progress"`
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
+	Action   string  `json:"action,omitempty"` // what SABnzbd says it is doing after the download ("Unpacking 3/12 ... 45%")
 }
 
 // Status reads the state of a job.
@@ -196,7 +197,7 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 			}
 			return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
 		}
-		return JobStatus{State: "post", Progress: 1, Msg: st}, nil
+		return JobStatus{State: "post", Progress: 1, Msg: st, Action: str(sl["action_line"])}, nil
 	}
 	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
 }

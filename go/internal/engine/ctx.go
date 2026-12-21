@@ -39,10 +39,12 @@ type DlItem struct {
 	GB    float64          `json:"gb"`
 	Proto string           `json:"proto"`
 	Gives []map[string]any `json:"gives"`
-	State string           `json:"state"` // done | run | wait
+	State string           `json:"state"` // done | run | wait | fail
+	Err   string           `json:"err,omitempty"`
 	Pct   float64          `json:"pct"`
 	Step  string           `json:"step,omitempty"`
 	Phase string           `json:"phase,omitempty"`
+	Sub   string           `json:"sub,omitempty"` // after the download: verify | repair | unpack | move | script | post
 	Since float64          `json:"since,omitempty"`
 	ETA   *int             `json:"eta,omitempty"`
 	Speed *float64         `json:"speed,omitempty"`
@@ -89,6 +91,7 @@ type Ctx struct {
 	stages     map[string][]*Stage
 	story      *BoundedMap[string, []StoryLine]
 	dlplan     map[string]*DlOverview
+	dlfail     map[string][]*DlItem // the versions that failed for a file: they stay on the page, in red
 	cancelled  map[string]bool
 	restart    map[string]bool
 	backups    map[string]string
@@ -368,6 +371,7 @@ func (c *Ctx) setDlPlan(key string, o *DlOverview) {
 	c.mu.Lock()
 	if o == nil {
 		delete(c.dlplan, key)
+		delete(c.dlfail, key)
 	} else {
 		c.dlplan[key] = o
 	}

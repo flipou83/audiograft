@@ -27,7 +27,38 @@ const (
 )
 
 // PhaseOf is 'queued' (not started), 'post' (unpacking: no exact ETA) or 'download' (bytes are arriving).
+// PostSub says which after-download job SABnzbd is doing: verify, repair, unpack, move, script or post (unknown).
+func PostSub(msg string) string {
+	l := strings.ToLower(msg)
+	switch {
+	case strings.Contains(l, "repair"):
+		return "repair"
+	case strings.Contains(l, "verif"), strings.Contains(l, "quickcheck"):
+		return "verify"
+	case strings.Contains(l, "extract"), strings.Contains(l, "unpack"), strings.Contains(l, "unrar"), strings.Contains(l, "unzip"):
+		return "unpack"
+	case strings.Contains(l, "mov"):
+		return "move"
+	case strings.Contains(l, "script"):
+		return "script"
+	}
+	return "post"
+}
+
+var pctRe = regexp.MustCompile(`(\d{1,3})\s*%`)
+
+// PostPct reads the percentage of SABnzbd's action line ("Unpacking 3/12 file.rar 45%"), when there is one.
+func PostPct(action string) (float64, bool) {
+	m := pctRe.FindStringSubmatch(action)
+	if m == nil {
+		return 0, false
+	}
+	n, _ := strconv.Atoi(m[1])
+	return float64(min(100, n)), true
+}
+
 func PhaseOf(text string) string {
+	text, _, _ = strings.Cut(text, "|")
 	switch text {
 	case StepPost:
 		return "post"
@@ -488,6 +519,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			} else {
 				fetchSince = time.Time{}
 			}
+			pct := st.Progress * 100
 			switch st.State {
 			case "fetching":
 				txt = StepQueued
@@ -496,9 +528,12 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			case "downloading":
 				txt = StepUsenet
 			case "post":
-				txt = StepPost
+				txt = StepPost + "|" + PostSub(st.Msg+" "+st.Action)
+				if pc, ok := PostPct(st.Action); ok {
+					pct = pc
+				}
 			}
-			progress(st.Progress*100, txt)
+			progress(pct, txt)
 			if st.State == "completed" {
 				break
 			}
