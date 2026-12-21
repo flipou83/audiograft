@@ -63,6 +63,39 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			writeJSON(w, 200, map[string]any{"ok": true})
 		}
 	})
+	// The card of a file: where its time went, why it failed, and what can be done about it.
+	mux.HandleFunc("GET /api/items/{key}/inspect", func(w http.ResponseWriter, r *http.Request) {
+		if it := item(w, r); it != nil {
+			writeJSON(w, 200, e.Inspect(it.Key))
+		}
+	})
+	mux.HandleFunc("POST /api/items/{key}/act", func(w http.ResponseWriter, r *http.Request) {
+		it := item(w, r)
+		if it == nil {
+			return
+		}
+		var d struct {
+			Action string `json:"action"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&d)
+		if d.Action == "first" {
+			pin := []string{it.Key}
+			for _, k := range e.Worker.Pinned() {
+				if k != it.Key {
+					pin = append(pin, k)
+				}
+			}
+			e.Worker.SetPinned(pin)
+			writeJSON(w, 200, map[string]any{"ok": true, "said": "The file goes first in line."})
+			return
+		}
+		said, err := e.Act(it.Key, d.Action)
+		if err != nil {
+			bad(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "said": said})
+	})
 	mux.HandleFunc("GET /api/items/{key}/detail", func(w http.ResponseWriter, r *http.Request) {
 		it := item(w, r)
 		if it == nil {
@@ -211,13 +244,56 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 			fmt.Fprintf(&b, "- %s | %s | %.160s\n", c.Title, kind, strings.ReplaceAll(c.Note, "\n", " "))
 		}
+		if fl := e.FlaggedList(); len(fl) > 0 {
+			b.WriteString("files put in the report by the user:\n")
+			for _, f := range fl {
+				fmt.Fprintf(&b, "- %s | %.200s\n", f.Title, strings.ReplaceAll(f.Note, "\n", " "))
+			}
+		}
 		fmt.Fprintf(&b, "time per step: %v\n", e.DB.Timings())
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(b.String()))
 	})
+	// The doctor: what fails and why, grouped by cause, with a text made to be pasted into a chat with Claude.
+	mux.HandleFunc("GET /api/doctor", func(w http.ResponseWriter, r *http.Request) {
+		rep := e.Diagnose()
+		writeJSON(w, 200, map[string]any{"report": rep, "text": rep.Text(Version), "journal": e.DoctorJournal()})
+	})
+	mux.HandleFunc("GET /api/doctor.txt", func(w http.ResponseWriter, r *http.Request) {
+		rep := e.Diagnose()
+		txt := rep.Text(Version)
+		if j := e.DoctorJournal(); len(j) > 0 {
+			if len(j) > 12 {
+				j = j[len(j)-12:]
+			}
+			txt += "\nJOURNAL (latest):\n" + strings.Join(j, "\n") + "\n"
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(txt))
+	})
 	// Where the time goes: total and average duration of each step, measured since the beginning.
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, e.DB.Timings())
+	})
+	// Every file that failed, once more.
+	mux.HandleFunc("POST /api/retry-failed", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"queued": e.RetryAllFailed()})
+	})
+	// Files whose sound holds languages that were not asked for: put back in line to be cleaned.
+	mux.HandleFunc("POST /api/retry-unwanted-languages", func(w http.ResponseWriter, r *http.Request) {
+		l := e.RetryForUnwantedLanguages()
+		writeJSON(w, 200, map[string]any{"queued": len(l), "titles": l})
+	})
+	// Files built from an "upscale": the list, then (on request) deletion in Radarr/Sonarr and a new search from zero.
+	mux.HandleFunc("GET /api/upscaled", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"rows": e.UpscaledApplied()})
+	})
+	mux.HandleFunc("POST /api/upscaled/fix", func(w http.ResponseWriter, r *http.Request) {
+		var d struct {
+			Keys []string `json:"keys"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&d)
+		writeJSON(w, 200, map[string]any{"rows": e.FixUpscaled(d.Keys)})
 	})
 	// Looks again, with the new language search, for every file that still lacks a wanted language.
 	mux.HandleFunc("POST /api/retry-language", func(w http.ResponseWriter, r *http.Request) {

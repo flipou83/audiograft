@@ -5,6 +5,7 @@
   import Capsule from './Capsule.svelte';
   import Chips from './Chips.svelte';
   import Stepper from './Stepper.svelte';
+  import FileCard from './FileCard.svelte';
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -49,6 +50,7 @@
   const enc = encodeURIComponent;
   let feeder = $derived(act?.worker?.feeder);
   let openJob = $state({});
+  let card = $state(null); // the key of the file whose card is open
   let allLog = $state(false);
   let onlyProblems = $state(false);
   const LAYOUT = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' };
@@ -99,35 +101,36 @@
   }
 </script>
 
+{#if card}<FileCard fkey={card} onclose={() => (card = null)} onchange={load} />{/if}
 <div class="page">
  <div class="main">
 {#if act}
   <!-- 1. PREPARATION -->
   <section class="sect" style="--c: var(--c-prep)">
-    <h2><span>{t('Preparation')}</span><em>{lane('prepare').running ?? 0} / {act.worker.workers.prepare} workers</em></h2>
+    <h2><span>{t('Preparation')}</span><em>{lane('prepare').running ?? 0} / {act.worker.workers.prepare} workers{#if act.worker.queues?.auto} · {t('chosen by the server')}{/if}</em></h2>
     {#each preps as j (j.key)}
       <div class="file" style="--c: var(--c-prep)">
-        <div class="top"><b><span class="wn">Worker {j.slot}</span> · {j.title}</b><span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span></div>
+        <div class="top"><b><span class="wn">Worker {j.slot}</span> · {@render ttl(j.key, j.title)}</b><span class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</span></div>
         <Capsule row={j} phase={0} big names />
         {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
       </div>
     {/each}
     {#if preps.length === 0}<p class="hint">{t('Nothing is being prepared right now.')}</p>{/if}
     <h3>{t('Queue')} · {act.worker.next_total ?? act.next.length}</h3>
-    <div class="queue">{#each act.next.slice(0, 8) as n, i}<span class="q"><i>{i + 1}</i>{n.title}</span>{/each}</div>
+    <div class="queue">{#each act.next.slice(0, 8) as n, i}<span class="q"><i>{i + 1}</i>{@render ttl(n.key, n.title)}</span>{/each}</div>
     {#if (act.worker.next_total ?? 0) > 8}<p class="hint">+ {act.worker.next_total - 8} {t('others')}</p>{/if}
   </section>
 
   <!-- 2. DOWNLOAD -->
   <section class="sect" style="--c: var(--c-dl)">
-    <h2><span>{t('Download')}</span><em>{lane('process').running ?? 0} / {act.worker.workers.process} workers</em></h2>
+    <h2><span>{t('Download')}</span><em>{lane('process').running ?? 0} / {act.worker.workers.process} workers{#if act.worker.queues?.auto && act.worker.queues.downloads} · {t('now')} {act.worker.queues.downloads}{/if}</em></h2>
     {#each boxes as b (b.n)}
       {#if b.job}
         {@const j = b.job}
         {@const run = running(j)}
         {@const dl = j.job?.downloads}
         <div class="file" style="--c: var(--c-dl)">
-          <div class="top"><b><span class="wn">{b.extra ? t('Unpacking') : 'Worker ' + b.n}</span> · {j.title}</b>
+          <div class="top"><b><span class="wn">{b.extra ? t('Unpacking') : 'Worker ' + b.n}</span> · {@render ttl(j.key, j.title)}</b>
             <span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
           <Capsule row={{ ...j, progress: run ? run.pct : j.progress }} phase={2} big names />
           <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : t('Starting…')}
@@ -144,7 +147,7 @@
     {/each}
     <h3>{t('Queue')} · {act.worker.ready} {t('prepared')} (≤ {act.worker.ready_ahead})</h3>
     {#each (act.ready ?? []).slice(0, 8) as n}
-      <div class="qrow"><span class="t">{n.title}</span><span></span><Capsule row={n} phase={1} mini /></div>
+      <div class="qrow"><span class="t">{@render ttl(n.key, n.title)}</span><span></span><Capsule row={n} phase={1} mini /></div>
     {/each}
     {#if act.worker.ready > 8}<p class="hint">+ {act.worker.ready - 8} {t('others')}</p>{/if}
   </section>
@@ -154,7 +157,7 @@
     <h2><span>{t('Assembly')}</span><em>{finals.length} {t('at the same time, no waiting line')}</em></h2>
     {#each finals as j (j.key)}
       <div class="file" style="--c: var(--c-asm)">
-        <div class="top"><b>{j.title}</b><span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
+        <div class="top"><b>{@render ttl(j.key, j.title)}</b><span class="chips"><Chips cur={j.current} delta={delta(j)} /></span></div>
         <Capsule row={j} phase={3} approve={j.status === 'awaiting_approval'} big names />
         <div class="hint">{j.step ? t(j.step.replace(/\s*\(.*$/, '')) : ''}{#if j.since > 30} · {dur(j.since)}{/if}</div>
         {#if j.stuck}<div class="warn">⚠ {t('No sign of life for')} {j.stuck} min</div>{/if}
@@ -165,7 +168,7 @@
     <h3>{t('Finished recently')}</h3>
     {#each act.recent ?? [] as r (r.key + r.chips?.ts)}
       <div class="qrow" class:bad={r.status === 'failed'}>
-        <span class="t">{r.title}</span>
+        <span class="t">{@render ttl(r.key, r.title)}</span>
         <span class="chips"><Chips cur={{ video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }} delta={dsize(r)} /></span>
         <Capsule row={r} phase={r.status === 'applied' ? 4 : firstMissing(r)} failed={r.status === 'failed'} mini />
       </div>
@@ -189,6 +192,18 @@
       <button onclick={() => post('/api/pause', { paused: !act.worker.paused })}>{act.worker.paused ? t('Resume') : t('Pause')}</button>
       <label class="inline"><input type="checkbox" checked={act.auto_search} onchange={(e) => post('/api/queue/settings', { auto_search: e.currentTarget.checked })} /> {t('Search automatically')}</label>
     </div>
+    <div class="row">
+      <label class="inline" title={t('The server adjusts the searches, the buffer of prepared files and the downloads so that something is always downloading. The numbers below become ceilings.')}>
+        <input type="checkbox" checked={act.worker.queues?.auto} onchange={(e) => post('/api/queue/settings', { queues_auto: e.currentTarget.checked })} /> {t('Dynamic queues (the server adjusts)')}</label>
+    </div>
+    {#if act.worker.queues?.auto}
+      <p class="hint">{t('Now')}: {act.worker.workers.prepare} {t('searches')} · {t('buffer')} ≤ {act.worker.ready_ahead} · {act.worker.queues.downloads || act.worker.concurrency} {t('downloads')}
+        {#if act.worker.queues.why} — {act.worker.queues.why}{/if}</p>
+      {#if act.worker.queues.log?.length}
+        <details><summary class="hint">{t('What the server changed')}</summary>
+          {#each act.worker.queues.log.slice().reverse() as l}<div class="hint">{l}</div>{/each}</details>
+      {/if}
+    {/if}
     <div class="row">
       <label class="inline">{t('Preparation workers')}
         <Stepper value={act.worker.workers.prepare} min={1} max={6} onchange={setPrep} /></label>
@@ -226,6 +241,10 @@
   </div>
  </aside>
 </div>
+
+{#snippet ttl(key, title)}
+  {#if key}<button class="lnk" title={t('Open the card of this file')} onclick={() => (card = key)}>{title}</button>{:else}{title}{/if}
+{/snippet}
 
 {#snippet more(j, dl)}
   <div class="row">
@@ -277,6 +296,8 @@
   .qrow { display: grid; grid-template-columns: minmax(8em, 1fr) auto minmax(14em, 1.6fr); gap: .8em; align-items: center; padding: .25em 0; border-bottom: 1px solid #111; }
   .qrow .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .qrow.bad .t { color: var(--c-err); }
+  .lnk { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .lnk:hover { color: var(--c); }
   .warn { color: var(--bad); font-size: .9em; margin: .3em 0; }
   .status { font-size: 1.05em; margin: .2em 0 .6em; }
   .inline { display: inline-flex; align-items: center; gap: .5em; }

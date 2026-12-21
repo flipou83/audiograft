@@ -106,6 +106,8 @@ type AudioPrefs struct {
 	RemoveCodecs     []string            `json:"remove_codecs"`
 	RemoveLanguages  []string            `json:"remove_languages"`
 	KeepOriginalLang *bool               `json:"keep_original_language"`
+	// DropOtherLanguages: the tracks a donor brings along in a language nobody asked for are not added (set by the engine)
+	DropOtherLanguages bool `json:"drop_other_languages"`
 }
 
 // Prefs is the whole menu.

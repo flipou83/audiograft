@@ -82,6 +82,10 @@ func extra(t *media.AudioTrack) bool {
 	return strings.Contains(ti, "comment") || strings.Contains(ti, "descript")
 }
 
+func isCommentary(t *media.AudioTrack) bool {
+	return strings.Contains(strings.ToLower(t.Title), "commentary")
+}
+
 func family(t *media.AudioTrack) string {
 	if t.Cls == "ac3" || t.Cls == "ddp" {
 		return "dolby_lossy"
@@ -156,6 +160,77 @@ func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
 		}
 	}
 	return final, used
+}
+
+// DropUnwantedLanguages removes from the result the tracks that come from ANOTHER release (the one the video is taken from
+// brings all its languages along) when their language is not one you asked for. Tracks of the current file stay, whatever
+// their language, and so do tracks with no language. Nothing is dropped when no language is asked for.
+func DropUnwantedLanguages(p Prefs, orig string, current *Source, final []Pair) []Pair {
+	if !p.Audio.DropOtherLanguages || len(p.Audio.Languages) == 0 {
+		return final
+	}
+	allowed := map[string]bool{"und": true, "": true}
+	for _, lg := range p.Audio.Languages {
+		if lg == "original" {
+			lg = orig
+		}
+		allowed[lg] = true
+	}
+	if current != nil {
+		for _, t := range current.Tracks {
+			allowed[t.Lang] = true
+		}
+	}
+	var out []Pair
+	for _, pr := range final {
+		if pr.Src == current || allowed[pr.T.Lang] {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// supersedes says which plainer classes a richer track already contains: DD+ Atmos is a DD+ track (and a DD one) with the
+// objects on top, DTS:X is DTS-HD MA with objects, DTS-HD MA carries the DTS core, TrueHD Atmos is TrueHD.
+var supersedes = map[string][]string{
+	"ddp_atmos":    {"ddp", "ac3"},
+	"dts_x":        {"dtshd_ma", "dts"},
+	"dtshd_ma":     {"dts"},
+	"truehd_atmos": {"truehd"},
+}
+
+// DropSupersededTracks removes, per language, the track a richer one of at least as many channels already contains.
+// It returns what is left and the ordinals dropped from the tracks of base (the video's own release).
+func DropSupersededTracks(p Prefs, final []Pair, base *Source) ([]Pair, []int) {
+	if !p.Audio.DropOtherLanguages {
+		return final, nil
+	}
+	var out []Pair
+	var dropped []int
+	for _, pr := range final {
+		gone := isCommentary(pr.T) && len(final) > 1 // the directors' commentaries are not wanted (your Tdarr flow removes them too)
+		if !gone && !extra(pr.T) {
+			for _, o := range final {
+				if o.T == pr.T || extra(o.T) || o.T.Lang != pr.T.Lang || o.T.Channels < pr.T.Channels {
+					continue
+				}
+				for _, c := range supersedes[o.T.Cls] {
+					if c == pr.T.Cls && !(o.T.Cls == pr.T.Cls) {
+						gone = true
+					}
+				}
+			}
+		}
+		if !gone {
+			out = append(out, pr)
+		} else if pr.Src == base {
+			dropped = append(dropped, pr.T.Ordinal)
+		}
+	}
+	if len(out) == 0 {
+		return final, nil
+	}
+	return out, dropped
 }
 
 // WidestPerLanguage gives each language ONE track per kind, with the most channels. Returns the new list, the ids of
@@ -288,10 +363,43 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 	return keep
 }
 
+// UnwantedLanguages are the languages found in these tracks that you did not ask for (never "und", never the original
+// language when it is wanted). Empty unless the server's "drop other languages" rule is on, and empty when none of the
+// tracks is in a wanted language (then nothing would be left worth keeping).
+func UnwantedLanguages(p Prefs, orig string, tracks []media.AudioTrack) []string {
+	if !p.Audio.DropOtherLanguages || len(p.Audio.Languages) == 0 {
+		return nil
+	}
+	allowed := map[string]bool{"und": true, "": true}
+	for _, lg := range p.Audio.Languages {
+		if lg == "original" {
+			lg = orig
+		}
+		allowed[lg] = true
+	}
+	var out []string
+	wanted := false
+	for _, t := range tracks {
+		switch {
+		case allowed[t.Lang] && t.Lang != "" && t.Lang != "und":
+			wanted = true
+		case !allowed[t.Lang] && !contains(out, t.Lang):
+			out = append(out, t.Lang)
+		}
+	}
+	if !wanted {
+		return nil
+	}
+	return out
+}
+
 // ImplicitKeeps are the languages the current file has and that were not asked to be removed.
 func ImplicitKeeps(p Prefs, orig string, current *Source) []Wish {
 	rml := map[string]bool{}
 	for _, l := range p.Audio.RemoveLanguages {
+		rml[l] = true
+	}
+	for _, l := range UnwantedLanguages(p, orig, current.Tracks) {
 		rml[l] = true
 	}
 	keepOrig := p.keepOriginal()
@@ -682,7 +790,18 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	for _, c := range p.Audio.RemoveLanguages {
 		rml[c] = true
 	}
+	rmlBase := rml
 	for _, V := range sources {
+		rml = rmlBase
+		if ul := UnwantedLanguages(p, orig, V.Tracks); len(ul) > 0 { // the languages you did not ask for go too, whoever holds them
+			rml = map[string]bool{}
+			for k := range rmlBase {
+				rml[k] = true
+			}
+			for _, l := range ul {
+				rml[l] = true
+			}
+		}
 		if V != current && !noDowngrade(p, current.Video, V.Video) {
 			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
 			continue
@@ -776,6 +895,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			for u := range cores {
 				used[u] = true
 			}
+			final = DropUnwantedLanguages(p, orig, current, final)
 			if len(donors) > 0 && len(used) == 0 {
 				continue
 			}
@@ -812,6 +932,11 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 					}
 				}
 				final = keep
+			}
+			{
+				var gone []int
+				final, gone = DropSupersededTracks(p, final, V)
+				dropped = append(dropped, gone...)
 			}
 			tracks := make([]media.AudioTrack, len(final))
 			for i, pr := range final {
@@ -1033,7 +1158,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 	}
 	best.ScoreCur = round2(curTotal)
-	if best.ScoreNew < curTotal+MinGain {
+	// taking out the languages you did not ask for is worth doing on its own, with the same score
+	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, orig, current.Tracks)) > 0
+	if best.ScoreNew < curTotal+MinGain && !cleanup {
 		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
 	}
 	nd := []Donor{}

@@ -182,6 +182,11 @@ func (t AudioTrack) HasFeature(f string) bool {
 	if t.NoCore && (f == "lossy" || f == "lossy_spatial") && (t.Cls == "dtshd_ma" || t.Cls == "dts_x") {
 		return false // its DTS core is missing, so it is no fallback of its own
 	}
+	// the richer track carries the plainer one: DD+ Atmos is a DD+ track with the Atmos objects on top, DTS:X is
+	// DTS-HD MA with the objects on top (and both keep their lossy fallback inside)
+	if (t.Cls == "ddp_atmos" && f == "ddp") || (t.Cls == "dts_x" && f == "dtshd_ma") {
+		return true
+	}
 	for _, x := range t.Features {
 		if x == f {
 			return true

@@ -1,0 +1,264 @@
+package engine
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The doctor watches Audiograft while it runs: it groups what fails by cause, says what is probably behind each cause
+// and what to try, and keeps a short journal. Its report is plain text meant to be pasted into a chat with Claude.
+
+// Finding is one problem the doctor found.
+type Finding struct {
+	ID         string   `json:"id"`
+	Severity   string   `json:"severity"` // high | medium | low
+	Title      string   `json:"title"`
+	Count      int      `json:"count"`
+	Recent     int      `json:"recent"` // in the last 24 hours
+	LastHour   int      `json:"last_hour"`
+	Hypotheses []string `json:"hypotheses"`
+	TryFirst   []string `json:"try_first"`
+	Examples   []string `json:"examples"`
+}
+
+// DoctorReport is everything the doctor knows at one moment.
+type DoctorReport struct {
+	At       float64        `json:"at"`
+	Status   map[string]int `json:"status"`
+	Results  map[string]int `json:"results"`
+	FailRate float64        `json:"fail_rate"` // failed / (applied + failed)
+	Findings []Finding      `json:"findings"`
+	Slowest  []string       `json:"slowest"`
+	Flagged  []Flagged      `json:"flagged,omitempty"`
+}
+
+type signature struct {
+	id         string
+	severity   string
+	title      string
+	re         *regexp.Regexp
+	hypotheses []string
+	tryFirst   []string
+}
+
+var signatures = []signature{
+	{"verify_kept", "high", "Verification: a track that was kept «changed»", regexp.MustCompile(`kept track \d+ changed`),
+		[]string{"The check looked at the wrong track of the new file (the plan reorders the sound, e.g. French first), not a real change.",
+			"Fixed in the version that has outputPositions(); if it still happens, the track order written by mkvmerge differs from the plan."},
+		[]string{"Update, then use «Relancer les échecs maintenant».", "If it persists: copy one failure's full note and the plan's order."}},
+	{"verify_added", "high", "Verification: an added lossless track «became» lossy", regexp.MustCompile(`added track .* became `),
+		[]string{"Same cause as above (checking the wrong position), unless the donor really only holds a lossy track.",
+			"Atmos / DTS:X carried inside a core + extension: ffprobe may report only the core."},
+		[]string{"Update, then retry the failures.", "If it persists on a file, look at the donor's real tracks (Historique > fiche > Pourquoi)."}},
+	{"verify_count", "high", "Verification: wrong number of audio tracks", regexp.MustCompile(`expected \d+ audio tracks`),
+		[]string{"mkvmerge dropped or duplicated a track, or the donor file has fewer audio tracks than ffprobe listed."},
+		[]string{"Check that mkvmerge is the same version as the one that wrote the plan.", "Retry once; if it repeats, blame the donor release."}},
+	{"verify_video", "high", "Verification: video data differs", regexp.MustCompile(`video data is not identical|video properties changed`),
+		[]string{"The base file was changed while the plan was built, or a Dolby Vision / HDR10+ layer was altered by the muxer."},
+		[]string{"Do not touch the file during the work; retry."}},
+	{"verify_sync", "medium", "Verification: sound out of sync", regexp.MustCompile(`(?i)aligned|sync|offset`),
+		[]string{"The donor is another cut or frame rate (PAL speed-up, extra logos at the start).", "The sync tolerance may be too strict for long films."},
+		[]string{"Raise «checks.sync_tolerance_ms» a little, or leave it: the file is rightly refused."}},
+	{"verify_other", "medium", "Verification failed for another reason", regexp.MustCompile(`verification failed`), nil, nil},
+	{"path_finished", "high", "Audiograft cannot see the finished download folder", regexp.MustCompile(`cannot see the finished folder`),
+		[]string{"The path SABnzbd reports is not the path Audiograft sees (path mapping).", "SABnzbd (or something else) removed or moved the folder before Audiograft used it.", "A cleanup removed a download that was still needed."},
+		[]string{"Réglages > dossiers: check the SABnzbd path mapping and that /downloads is mounted in both containers.", "Outils > Check the folders."}},
+	{"path_stat", "high", "A downloaded file is missing on disk (stat: no such file)", regexp.MustCompile(`stat /.*no such file`),
+		[]string{"The folder name has spaces, commas or dots that SABnzbd changed when finishing, so the stored name no longer exists.", "The download was cleaned up while the file still needed it."},
+		[]string{"Look in /downloads/complet/nzb/audiograft for the folder name to see how SABnzbd renamed it.", "If names with spaces or commas always fail, the folder lookup must be made tolerant to them."}},
+	{"mkv_unreadable", "medium", "mkvmerge cannot read the downloaded file", regexp.MustCompile(`mkvmerge: unreadable answer|mkvmerge cannot read`),
+		[]string{"The download is incomplete or damaged (repair/unpack not finished).", "The container is not Matroska-readable by mkvmerge (some MP4/AV1 web rips).", "The file was deleted while being read."},
+		[]string{"Check that SABnzbd finished post-processing (no «Repairing» left).", "If these are AV1 web rips: prefer other releases."}},
+	{"ffprobe", "medium", "ffprobe could not read a file", regexp.MustCompile(`ffprobe failed`),
+		[]string{"Damaged or unfinished file, or an unusual container."}, []string{"Outils > Fichiers illisibles."}},
+	{"clients_failed", "high", "Downloads failed many times in a row", regexp.MustCompile(`downloads failed in a row`),
+		[]string{"SABnzbd cannot get the articles (provider retention or limit, missing articles, many DMCA'd posts).", "The indexers return NZBs the usenet provider no longer has.", "SABnzbd is full, paused or out of disk."},
+		[]string{"Open SABnzbd > History and read the failure reasons (usually «not enough blocks» or «unpack failed»).", "Check the free space of the download folder.", "Try other indexers or a second usenet provider."}},
+	{"changed", "low", "The file changed since the plan was made", regexp.MustCompile(`changed since the plan`),
+		[]string{"Radarr/Sonarr (or you) renamed or replaced the file while Audiograft was working on it."}, []string{"It retries by itself."}},
+	{"space", "high", "Not enough disk space", regexp.MustCompile(`(?i)disk space|no space|not enough space`),
+		[]string{"The download or working folder is nearly full."}, []string{"Free space; the janitor frees old downloads after 2 hours."}},
+	{"no_source", "low", "No version found", regexp.MustCompile(`(?i)no source|nothing found|no release`), nil, nil},
+}
+
+var numRe = regexp.MustCompile(`\d+`)
+var pathRe = regexp.MustCompile(`/[^\s]+`)
+var quoteRe = regexp.MustCompile(`'[^']*'`)
+
+func signatureOf(note string) (signature, bool) {
+	for _, s := range signatures {
+		if s.re.MatchString(note) {
+			return s, true
+		}
+	}
+	return signature{}, false
+}
+
+// genericKey turns a note into a short key that many different files share.
+func genericKey(note string) string {
+	n := quoteRe.ReplaceAllString(note, "'…'")
+	n = pathRe.ReplaceAllString(n, "<path>")
+	n = numRe.ReplaceAllString(n, "N")
+	if len(n) > 70 {
+		n = n[:70]
+	}
+	return strings.TrimSpace(n)
+}
+
+// Diagnose reads the state and the History and returns what looks wrong, the most urgent first.
+func (c *Ctx) Diagnose() DoctorReport {
+	now := Now()
+	rep := DoctorReport{At: now, Status: map[string]int{}}
+	for _, it := range c.DB.ListItems() {
+		rep.Status[it.Status]++
+	}
+	rep.Results = c.DB.ChangeCounts()
+	if a, f := rep.Results["applied"], rep.Results["failed"]; a+f > 0 {
+		rep.FailRate = float64(f) / float64(a+f)
+	}
+	_, fails := c.DB.Changes("failed", "", 3000, 0)
+	type agg struct {
+		sig      signature
+		n, day   int
+		hour     int
+		examples []string
+	}
+	by := map[string]*agg{}
+	for _, ch := range fails {
+		note := strings.ReplaceAll(ch.Note, "\\n", " ")
+		sg, ok := signatureOf(note)
+		id := sg.id
+		if !ok {
+			id = "other:" + genericKey(note)
+			sg = signature{id: id, severity: "medium", title: "Other failure: " + genericKey(note)}
+		}
+		a := by[id]
+		if a == nil {
+			a = &agg{sig: sg}
+			by[id] = a
+		}
+		a.n++
+		if now-ch.TS < 86400 {
+			a.day++
+		}
+		if now-ch.TS < 3600 {
+			a.hour++
+		}
+		if len(a.examples) < 3 {
+			a.examples = append(a.examples, fmt.Sprintf("%s: %.220s", ch.Title, note))
+		}
+	}
+	for _, a := range by {
+		rep.Findings = append(rep.Findings, Finding{ID: a.sig.id, Severity: a.sig.severity, Title: a.sig.title, Count: a.n, Recent: a.day,
+			LastHour: a.hour, Hypotheses: a.sig.hypotheses, TryFirst: a.sig.tryFirst, Examples: a.examples})
+	}
+	// files that keep failing: the same file again and again
+	loops := 0
+	for _, it := range c.DB.ListItems() {
+		if it.FailCount >= 5 {
+			loops++
+		}
+	}
+	if loops > 0 {
+		rep.Findings = append(rep.Findings, Finding{ID: "loops", Severity: "medium", Title: "Files that failed 5 times or more", Count: loops, Recent: loops,
+			Hypotheses: []string{"The same release is chosen again and again, or a cause that does not go away by itself (path, space, damaged donor)."},
+			TryFirst:   []string{"Look at one of them in Historique > fiche > Pourquoi, then at the first cause above."}})
+	}
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	sort.SliceStable(rep.Findings, func(i, j int) bool {
+		a, b := rep.Findings[i], rep.Findings[j]
+		if rank[a.Severity] != rank[b.Severity] {
+			return rank[a.Severity] < rank[b.Severity]
+		}
+		return a.Count > b.Count
+	})
+	tm := c.DB.Timings()
+	sort.SliceStable(tm, func(i, j int) bool { return avgT(tm[i]) > avgT(tm[j]) })
+	for i, t := range tm {
+		if i >= 4 || t.N == 0 {
+			break
+		}
+		rep.Slowest = append(rep.Slowest, fmt.Sprintf("%s: %.0f s on average (%d times, longest %.0f s)", t.Phase, avgT(t), t.N, t.Max))
+	}
+	rep.Flagged = c.FlaggedList()
+	return rep
+}
+
+func avgT(t Timing) float64 {
+	if t.N == 0 {
+		return 0
+	}
+	return t.Total / float64(t.N)
+}
+
+// Text writes the report the way it is pasted into a chat with Claude.
+func (r DoctorReport) Text(version string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "AUDIOGRAFT DOCTOR REPORT (version %s)\n", version)
+	fmt.Fprintf(&b, "files by status: %v\nresults so far: %v (failure rate %.0f%%)\n", r.Status, r.Results, r.FailRate*100)
+	if r.FailRate > 0.5 {
+		b.WriteString("More than half of the results are failures: fix the biggest cause below first, then retry the failures.\n")
+	}
+	b.WriteString("\nFINDINGS, most urgent first (count = all time / last 24h / last hour):\n")
+	if len(r.Findings) == 0 {
+		b.WriteString("none\n")
+	}
+	for i, f := range r.Findings {
+		fmt.Fprintf(&b, "\n%d. [%s] %s — %d / %d / %d\n", i+1, f.Severity, f.Title, f.Count, f.Recent, f.LastHour)
+		for _, h := range f.Hypotheses {
+			fmt.Fprintf(&b, "   probable cause: %s\n", h)
+		}
+		for _, t := range f.TryFirst {
+			fmt.Fprintf(&b, "   try: %s\n", t)
+		}
+		for _, e := range f.Examples {
+			fmt.Fprintf(&b, "   e.g. %s\n", e)
+		}
+	}
+	if len(r.Flagged) > 0 {
+		b.WriteString("\nFILES THE USER PUT IN THE REPORT:\n")
+		for _, f := range r.Flagged {
+			fmt.Fprintf(&b, "- %s: %s\n", f.Title, strings.ReplaceAll(f.Note, "\n", " "))
+		}
+	}
+	if len(r.Slowest) > 0 {
+		b.WriteString("\nSLOWEST STEPS:\n")
+		for _, s := range r.Slowest {
+			fmt.Fprintf(&b, "- %s\n", s)
+		}
+	}
+	return b.String()
+}
+
+// doctorTick keeps a short journal: one line each time the biggest problems change.
+func (c *Ctx) doctorTick() {
+	rep := c.Diagnose()
+	var top []string
+	for i, f := range rep.Findings {
+		if i >= 3 {
+			break
+		}
+		top = append(top, fmt.Sprintf("%s=%d(24h:%d)", f.ID, f.Count, f.Recent))
+	}
+	line := fmt.Sprintf("failure rate %.0f%%; %s", rep.FailRate*100, strings.Join(top, ", "))
+	var j []string
+	c.DB.KVGet("doctor_journal", &j)
+	if len(j) > 0 && strings.HasSuffix(j[len(j)-1], line) {
+		return
+	}
+	j = append(j, time.Now().Format("2006-01-02 15:04")+" "+line)
+	if len(j) > 60 {
+		j = j[len(j)-60:]
+	}
+	c.DB.KVSet("doctor_journal", j)
+}
+
+// DoctorJournal is the short journal, oldest first.
+func (c *Ctx) DoctorJournal() []string {
+	var j []string
+	c.DB.KVGet("doctor_journal", &j)
+	return j
+}

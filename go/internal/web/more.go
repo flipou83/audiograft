@@ -513,6 +513,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 				upd["search_priority"] = p
 			}
 		}
+		if a, ok := d["queues_auto"]; ok {
+			upd["queues_auto"] = a == true
+		}
 		if a, ok := d["auto_search"]; ok {
 			upd["auto_search"] = a == true
 		}

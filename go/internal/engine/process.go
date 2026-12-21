@@ -90,6 +90,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	var P planner.Prefs
 	b, _ := json.Marshal(config.At(cfg, "preferences"))
 	_ = json.Unmarshal(b, &P)
+	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
 		return P
 	}
@@ -754,7 +755,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				return nil, e
 			}
 			src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
-			src.Penalty, src.CFScore = cd.S.Penalty, cd.S.CFScore
+			src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
 			var h Handle
 			_ = json.Unmarshal(cd.Cache.Handle, &h)
 			return &Real{Path: cd.Cache.Path, Handle: h, MI: mi, Src: src}, nil
@@ -768,6 +769,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		if ph != tPhase {
 			if tPhase != "" {
 				c.DB.AddTiming("dl:"+tPhase, time.Since(tStart).Seconds())
+				c.DB.AddStage(key, "dl:"+tPhase, time.Since(tStart).Seconds()) // shown on the file's card
 			}
 			tPhase, tStart = ph, time.Now()
 		}
@@ -870,7 +872,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	}
 	// the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
 	src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
-	src.Penalty, src.CFScore = cd.S.Penalty, cd.S.CFScore
+	src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
 	var lb []string
 	for _, t := range mi.Audio {
 		lb = append(lb, t.Label())

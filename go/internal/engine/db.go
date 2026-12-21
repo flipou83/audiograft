@@ -275,6 +275,11 @@ func (d *DB) SetStage(key, phase string, secs float64) {
 	_ = d.x("INSERT INTO stagetimes(key,phase,secs) VALUES(?,?,?) ON CONFLICT(key,phase) DO UPDATE SET secs=?", key, phase, secs, secs)
 }
 
+// AddStage adds to the time a named step took for a file (a step can come back several times).
+func (d *DB) AddStage(key, phase string, secs float64) {
+	_ = d.x("INSERT INTO stagetimes(key,phase,secs) VALUES(?,?,?) ON CONFLICT(key,phase) DO UPDATE SET secs=secs+?", key, phase, secs, secs)
+}
+
 // StageTimes are the durations kept for a file.
 func (d *DB) StageTimes(key string) map[string]float64 {
 	out := map[string]float64{}
@@ -416,6 +421,15 @@ func (d *DB) DlRelease(client, id string) {
 }
 
 // DlForget drops a written-down download for good.
+// DlHeld is how many downloads of this file are already kept (the earlier versions fetched for it).
+func (d *DB) DlHeld(itemKey string) int {
+	r := d.q("SELECT COUNT(*) FROM downloads WHERE item_key=? AND released IS NULL", itemKey)
+	if len(r) == 0 {
+		return 0
+	}
+	return int(r[0].Int(0))
+}
+
 func (d *DB) DlForget(ref string) { _ = d.x("DELETE FROM downloads WHERE ref=?", ref) }
 
 func dlOf(r sqlite.Row) Dl {

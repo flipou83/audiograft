@@ -110,6 +110,13 @@ func (s *SAB) AddURL(link, category, name string) (string, error) {
 	return str(ids[0]), nil
 }
 
+// SetPriority moves a queued NZB ahead (1 = high, 2 = force, 0 = normal, -1 = low): it is how the next versions of a film
+// are fetched before other films, instead of waiting behind everything queued meanwhile.
+func (s *SAB) SetPriority(nzo string, prio int) error {
+	_, err := s.get(map[string]string{"mode": "queue", "name": "priority", "value": nzo, "value2": strconv.Itoa(prio)})
+	return err
+}
+
 // FindByName finds the NZB Prowlarr just sent: first in the queue, then in the history.
 func (s *SAB) FindByName(same func(string) bool, since float64, timeout time.Duration) (string, error) {
 	end := time.Now().Add(timeout)

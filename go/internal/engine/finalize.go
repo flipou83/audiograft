@@ -403,6 +403,72 @@ func absf(x float64) float64 {
 	return x
 }
 
+// outputPositions says where each kept track and each added track ends up in the new file: kept tracks first, then the
+// added ones, unless the plan reorders the sound (language order, default track): then the plan's own order is followed.
+func outputPositions(plan StoredPlan) (keepPos []int, donorPos [][]int) {
+	nAdded := 0
+	donorPos = make([][]int, len(plan.Donors))
+	for n, d := range plan.Donors {
+		nAdded += len(d.Tracks)
+		donorPos[n] = make([]int, len(d.Tracks))
+	}
+	keepPos = make([]int, len(plan.Keep))
+	seq := func() {
+		j := 0
+		for i := range keepPos {
+			keepPos[i] = j
+			j++
+		}
+		for n := range donorPos {
+			for i := range donorPos[n] {
+				donorPos[n][i] = j
+				j++
+			}
+		}
+	}
+	seq()
+	if len(plan.Order) != len(plan.Keep)+nAdded {
+		return
+	}
+	kp := make([]int, len(keepPos))
+	dp := make([][]int, len(donorPos))
+	for i := range kp {
+		kp[i] = -1
+	}
+	for n := range dp {
+		dp[n] = make([]int, len(donorPos[n]))
+		for i := range dp[n] {
+			dp[n][i] = -1
+		}
+	}
+	for idx, o := range plan.Order {
+		found := false
+		if o.Src == plan.Base.ID {
+			for i, k := range plan.Keep {
+				if k == o.Ordinal && kp[i] < 0 {
+					kp[i], found = idx, true
+					break
+				}
+			}
+		}
+		for n, d := range plan.Donors {
+			if found || d.ID != o.Src {
+				continue
+			}
+			for i, t := range d.Tracks {
+				if t.Ordinal == o.Ordinal && dp[n][i] < 0 {
+					dp[n][i], found = idx, true
+					break
+				}
+			}
+		}
+		if !found {
+			return // the order does not match the tracks: keep the plain order
+		}
+	}
+	return kp, dp
+}
+
 // verify checks the assembled file BEFORE it replaces anything. Any problem aborts: the original file is untouched.
 func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg config.Map) error {
 	c.Step(key, "Verifying the result", 0)
@@ -422,6 +488,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		problems = append(problems, "subtitles/chapters/attachments differ")
 	}
 	keep := plan.Keep
+	keepPos, donorPos := outputPositions(plan)
 	nAdded := 0
 	for _, d := range plan.Donors {
 		nAdded += len(d.Tracks)
@@ -430,17 +497,15 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		problems = append(problems, fmt.Sprintf("expected %d audio tracks, found %d", len(keep)+nAdded, len(nw.Audio)))
 	} else {
 		for i, o := range keep {
-			if o < len(base.Audio) && (nw.Audio[i].Cls != base.Audio[o].Cls || nw.Audio[i].Lang != base.Audio[o].Lang) {
+			if o < len(base.Audio) && (nw.Audio[keepPos[i]].Cls != base.Audio[o].Cls || nw.Audio[keepPos[i]].Lang != base.Audio[o].Lang) {
 				problems = append(problems, fmt.Sprintf("kept track %d changed", o))
 			}
 		}
-		j := len(keep)
-		for _, d := range plan.Donors {
-			for _, t := range d.Tracks {
-				if nw.Audio[j].Cls != t.Cls {
+		for n, d := range plan.Donors {
+			for i, t := range d.Tracks {
+				if j := donorPos[n][i]; nw.Audio[j].Cls != t.Cls {
 					problems = append(problems, fmt.Sprintf("added track '%s' became %s (Atmos/DTS:X lost?)", t.Name, nw.Audio[j].Cls))
 				}
-				j++
 			}
 		}
 	}
@@ -454,10 +519,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 	}
 	if len(problems) == 0 {
 		c.Step(key, "Verifying the added audio is bit-for-bit identical", 60)
-		j := len(keep)
-		for _, d := range plan.Donors {
+		for n, d := range plan.Donors {
 			mkvDonor := strings.HasSuffix(strings.ToLower(d.Path), ".mkv")
-			for _, t := range d.Tracks {
+			for i, t := range d.Tracks {
+				j := donorPos[n][i]
 				a, e1 := media.StreamMD5(d.Path, "a", t.Ordinal, 0)
 				b, e2 := media.StreamMD5(tmp, "a", j, 0)
 				if e1 != nil || e2 != nil || a != b {
@@ -468,21 +533,20 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 						c.Warn(key, "%s (different container, usually harmless)", msg)
 					}
 				}
-				j++
 			}
 		}
 	}
 	if len(problems) == 0 {
 		c.Step(key, "Verifying sound alignment in the new file", 85)
-		j := len(keep)
-		for _, d := range plan.Donors {
+		for n, d := range plan.Donors {
 			baseRef := -1
 			for i, o := range keep {
 				if o == d.Ref[0] {
-					baseRef = i
+					baseRef = keepPos[i]
 				}
 			}
-			for range d.Tracks {
+			for i := range d.Tracks {
+				j := donorPos[n][i]
 				if baseRef >= 0 {
 					ok, msg := c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, config.Float(cfg, "checks.sync_tolerance_ms"),
 						config.Float(cfg, "checks.sync_every_min")*60)
@@ -490,7 +554,6 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 						problems = append(problems, msg)
 					}
 				}
-				j++
 			}
 		}
 	}

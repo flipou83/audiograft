@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -291,6 +292,11 @@ func (c *Ctx) Step(key, step string, pct float64) {
 		c.steps[key] = si
 	}
 	if si.text != step {
+		if name := stepName(si.text); name != "" && stepName(step) != name {
+			if secs := now.Sub(si.since).Seconds(); secs >= 1 {
+				c.DB.AddStage(key, "s:"+name, secs) // how long each step of the work took, shown in the file's card
+			}
+		}
 		si.text, si.since, si.moved = step, now, now
 	} else if pct > si.pct+0.05 || pct < si.pct-0.05 {
 		si.moved = now
@@ -420,4 +426,12 @@ func (c *Ctx) Jobs() map[string]JobView {
 		out[it.Key] = c.JobOf(it)
 	}
 	return out
+}
+
+// stepName is a step's text without its progress "(35%)" or counters: the same step keeps one name while it moves.
+func stepName(text string) string {
+	if i := strings.Index(text, "("); i > 0 {
+		text = text[:i]
+	}
+	return strings.TrimSpace(text)
 }

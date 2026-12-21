@@ -13,3 +13,14 @@ func TestDTSCoreFromPacketDump(t *testing.T) {
 		t.Fatal("feature")
 	}
 }
+
+func TestRicherTrackCarriesThePlainerOne(t *testing.T) {
+	atmos := AudioTrack{Cls: "ddp_atmos"}
+	x := AudioTrack{Cls: "dts_x"}
+	if !atmos.HasFeature("ddp") || !atmos.HasFeature("lossy") || !x.HasFeature("dtshd_ma") || !x.HasFeature("lossy") {
+		t.Fatal("DD+ Atmos must count as DD+, and DTS:X as DTS-HD MA with its core")
+	}
+	if (AudioTrack{Cls: "ddp"}).HasFeature("atmos") {
+		t.Fatal("plain DD+ is not Atmos")
+	}
+}

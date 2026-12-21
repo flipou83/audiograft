@@ -331,6 +331,12 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 			return Handle{}, err
 		}
 		h := Handle{Client: "sab", ID: id}
+		if item.Key != "" && config.At(cfg, "download.group_by_file") != false && c.DB.DlHeld(item.Key) > 0 {
+			// the film already has a version: its next ones go first, so a film is finished before the others start
+			if err := c.sab().SetPriority(id, 1); err != nil {
+				c.Log(item.Key, "could not move the next version ahead in SABnzbd: "+err.Error())
+			}
+		}
 		c.note(h, &item, title, raw, guid)
 		return h, nil
 	}

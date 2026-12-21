@@ -780,6 +780,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 				continue
 			}
 		}
+		if config.At(cfg, "search.exclude_upscale") != false && penalties.LooksUpscaled(r.Title) {
+			continue // no upscale at all, not even for its sound (switch off with search.exclude_upscale = false)
+		}
 		row := rows[g]
 		var view releases.View
 		if row.Info != "" {

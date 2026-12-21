@@ -465,3 +465,12 @@ func (c *Client) DeleteFile(id int) error {
 	}
 	return c.Req("DELETE", kind+strconv.Itoa(id), nil, nil, 0, nil)
 }
+
+// SearchFor asks Radarr/Sonarr to look for the item again (a movie, or an episode).
+func (c *Client) SearchFor(it Item) error {
+	body := map[string]any{"name": "MoviesSearch", "movieIds": []int{it.SearchID}}
+	if c.Kind == "sonarr" {
+		body = map[string]any{"name": "EpisodeSearch", "episodeIds": []int{it.SearchID}}
+	}
+	return c.Req("POST", "command", nil, body, 0, nil)
+}

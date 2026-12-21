@@ -48,6 +48,7 @@ type Worker struct {
 	heavy    sync.RWMutex
 	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
+	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
 	pinned   []string
 	paused   bool
@@ -62,11 +63,11 @@ type Worker struct {
 	CycleTotal int
 	Feeder     Feeder
 
-	lastTools, lastHouse, lastScoring, lastJanitor, lastBackup time.Time
-	janitored                                                  bool
-	janitorBusy                                                bool
-	stop                                                       chan struct{}
-	tick                                                       time.Duration
+	lastTools, lastHouse, lastScoring, lastJanitor, lastDoctor, lastBackup time.Time
+	janitored                                                              bool
+	janitorBusy                                                            bool
+	stop                                                                   chan struct{}
+	tick                                                                   time.Duration
 }
 
 // Feeder says why nothing starts (shown on the page).
@@ -191,7 +192,7 @@ func (w *Worker) Status() map[string]any {
 	}
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": w.CycleTotal,
 		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned, "slots": slots,
-		"lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
+		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
 		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead()}
 }
 
@@ -231,7 +232,7 @@ func (w *Worker) postCount() int {
 // downloadLimit is the number of downloads that run at once: the allowed workers, plus one for each file
 // that is only being repaired/unpacked, so that new files are always being downloaded.
 func (w *Worker) downloadLimit() int {
-	return min(24, w.concurrency()+w.postCount())
+	return min(24, w.effDownloads()+w.postCount())
 }
 
 // prepareWorkers is how many files are searched and planned at the same time (default 4).
@@ -240,7 +241,7 @@ func (w *Worker) prepareWorkers() int {
 	if n == 0 {
 		n = 4
 	}
-	return max(1, min(6, n))
+	return max(1, min(6, w.effPrepare(n)))
 }
 
 // finalizeLimit is how many new files may be assembled at the same time: 0 (the default) = as many as there are files
@@ -255,7 +256,7 @@ func (w *Worker) readyAhead() int {
 	if n == 0 {
 		n = 24
 	}
-	return max(1, n)
+	return max(1, w.effAhead(n))
 }
 
 func (w *Worker) sleep(d time.Duration) {
@@ -896,6 +897,11 @@ func (w *Worker) schedule() {
 		w.resume()
 	}
 	w.autoRetry(cfg)
+	w.tuneQueues(cfg)
+	if now.Sub(w.lastDoctor) > 10*time.Minute {
+		w.lastDoctor = now
+		go w.c.doctorTick()
+	}
 	w.watchdog()
 	w.Feeder = w.feed(cfg)
 	if now.Sub(w.lastJanitor) > 300*time.Second && !w.janitorBusy {

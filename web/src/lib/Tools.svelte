@@ -39,6 +39,8 @@
     tools: () => run('tools', '/api/tools'),
     cleanup: () => run('cleanup', '/api/cleanup', 'POST', { dry: true }),
     unreadable: () => run('unreadable', '/api/unreadable'),
+    doctor: () => run('doctor', '/api/doctor'),
+    upscaled: () => run('upscaled', '/api/upscaled'),
   };
   function toggle(name) {
     open[name] = !open[name];
@@ -72,6 +74,12 @@
     await run('unreadable_done', '/api/unreadable/delete', 'POST', { keys });
     LOADERS.unreadable();
   }
+  async function fixUpscaled() {
+    const keys = (res.upscaled?.rows ?? []).map((x) => x.key);
+    if (!keys.length || !confirm('Supprimer ' + keys.length + ' fichier(s) construits à partir d\'un « upscale » dans Radarr/Sonarr, puis relancer une recherche depuis zéro ? Le fichier actuel sera effacé du disque.')) return;
+    await run('upscaled_done', '/api/upscaled/fix', 'POST', { keys });
+    LOADERS.upscaled();
+  }
   async function bulk(action) {
     if (!confirm(t('Do this for every matching file?'))) return;
     await run('bulk', '/api/bulk', 'POST', { action, app: appSel });
@@ -85,6 +93,17 @@
       try { await navigator.clipboard.writeText(report); } catch { /* the text stays on screen */ }
     } catch (e) { report = String(e); }
   }
+  let doctorCopied = $state(false);
+  async function copyDoctor() {
+    try {
+      const r = await fetch('/api/doctor.txt');
+      const txt = await r.text();
+      await navigator.clipboard.writeText(txt);
+      doctorCopied = true;
+      setTimeout(() => (doctorCopied = false), 3000);
+    } catch (e) { /* the text is also shown in the card */ }
+  }
+  const SEV = { high: 'var(--c-err)', medium: 'var(--c-prep)', low: 'var(--dim)' };
   const say = (r) => (r == null ? '' : r.message ?? r.error ?? JSON.stringify(r));
   const sign = (n) => (n > 0 ? '+' + n : String(n));
 </script>
@@ -94,6 +113,31 @@
     <span class="ttl">{t(title)}</span><span class="sum">{sum}</span><span class="caret">{open[name] ? '▾' : '▸'}</span>
   </button>
 {/snippet}
+
+<div class="card sc" style="margin-bottom:1em">
+  {@render head('doctor', 'Le médecin : pourquoi ça échoue', 'Les causes d\'échec regroupées, avec des pistes, et un rapport à copier pour Claude')}
+  {#if open.doctor}
+    <button class="primary" onclick={copyDoctor}>{doctorCopied ? 'Copié !' : 'Copier le rapport pour Claude'}</button>
+    <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>Actualiser</button>
+    {#if res.doctor?.error}<p class="hint bad">{res.doctor.error}</p>{/if}
+    {#if res.doctor?.report}
+      <p class="hint">Taux d'échec : {Math.round(res.doctor.report.fail_rate * 100)} % ({res.doctor.report.results?.failed ?? 0} échecs, {res.doctor.report.results?.applied ?? 0} réussis)</p>
+      {#each res.doctor.report.findings as f}
+        <div class="grp">
+          <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>
+          <span class="hint">24 h : {f.recent} · dernière heure : {f.last_hour}</span>
+          {#each f.hypotheses ?? [] as h}<div class="hint">• cause probable : {h}</div>{/each}
+          {#each f.try_first ?? [] as h}<div class="hint">→ à essayer : {h}</div>{/each}
+        </div>
+      {/each}
+      {#if res.doctor.journal?.length}
+        <details><summary class="hint">Journal du médecin</summary>
+          {#each res.doctor.journal.slice(-15) as l}<div class="hint">{l}</div>{/each}
+        </details>
+      {/if}
+    {/if}
+  {/if}
+</div>
 
 <div class="card" style="margin-bottom:1em">
   <button class="primary" onclick={makeReport}>{t('Copy a short report for Claude')}</button>
@@ -124,6 +168,22 @@
         </div>
       {/each}
       {#if res.fixed}<p class="hint">{say(res.fixed)}</p>{/if}
+    {/if}
+  </div>
+
+  <div class="card sc">
+    {@render head('upscaled', 'Fichiers construits à partir d\'un « upscale »', 'Les versions « AI Upscale » : à supprimer et à chercher de nouveau')}
+    {#if open.upscaled}
+      {#if busy.upscaled && !res.upscaled}<p class="hint">…</p>{/if}
+      {#if res.upscaled?.rows?.length === 0}<p class="hint ok">Aucun fichier issu d'un upscale.</p>{/if}
+      {#each res.upscaled?.rows ?? [] as x}
+        <div class="hint">• <b>{x.title}</b> — {x.release}</div>
+      {/each}
+      {#if res.upscaled?.rows?.length}
+        <button class="small" onclick={fixUpscaled}>Supprimer ces fichiers et chercher de nouveau depuis zéro</button>
+        <p class="hint">Rien n'est supprimé avant ta confirmation. Le fichier d'origine avait été remplacé : il n'y a rien à remettre, Radarr/Sonarr cherchent une nouvelle version. Ajoute aussi un format personnalisé « Upscaled » (titre contient upscal) à score très négatif dans Radarr, pour qu'il ne reprenne pas la même.</p>
+      {/if}
+      {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title} : {x.done}</div>{/each}{/if}
     {/if}
   </div>
 
