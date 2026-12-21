@@ -96,6 +96,12 @@ func family(t *media.AudioTrack) string {
 type bk [3]int
 
 func bestKey(t *media.AudioTrack) bk { return bk{t.Channels, ClassRank[t.Cls], t.Bitrate} }
+
+// gtClass compares for a choice inside one family: the kind of sound first (Atmos over plain), then channels, then bit rate.
+func (a bk) gtClass(b bk) bool {
+	return bk{a[1], a[0], a[2]}.gt(bk{b[1], b[0], b[2]})
+}
+
 func (a bk) gt(b bk) bool {
 	for i := range a {
 		if a[i] != b[i] {
@@ -105,9 +111,89 @@ func (a bk) gt(b bk) bool {
 	return false
 }
 
-// AddMissingCores adds a lossy track (a DTS core, else DD+/DD) for every language whose DTS-HD MA / DTS:X track has no
-// core of its own and has no other lossy track: a lossless-only DTS has no fallback inside, unlike what its name says.
+// Universal says whether nearly every player can decode a sound class: Dolby Digital / Digital Plus, AAC, MP3,
+// FLAC and PCM (Opus and Vorbis are ranked, but few TVs and boxes play them in 5.1). DTS (even its lossy core and HRA) and TrueHD are not: many TVs and boxes (LG and recent Samsung
+// TVs, Apple TV...) play no DTS at all, and a client without TrueHD falls back to nothing.
+func Universal(cls string) bool {
+	switch cls {
+	case "ac3", "ddp", "ddp_atmos", "aac", "mp3", "flac", "pcm":
+		return true
+	}
+	return false
+}
+
+// AddMissingCores adds a track every player can read (Dolby first, else AAC) for each language whose tracks are all
+// DTS or TrueHD: a lossless DTS / TrueHD alone, or even with its DTS core, plays nowhere on a client without those
+// decoders. A DTS-HD MA / DTS:X track that lost its core and has no other lossy track still gets a DTS core as a last
+// resort.
 func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
+	final = append([]Pair(nil), final...)
+	used := map[string]bool{}
+	langs := map[string]bool{}
+	haveUniversal := map[string]bool{}
+	haveLossy := map[string]bool{}
+	noCore := map[string]bool{}
+	for _, p := range final {
+		t := p.T
+		if extra(t) {
+			continue
+		}
+		langs[t.Lang] = true
+		if Universal(t.Cls) {
+			haveUniversal[t.Lang] = true
+		}
+		if t.NoCore && (t.Cls == "dtshd_ma" || t.Cls == "dts_x") {
+			noCore[t.Lang] = true
+		} else if !media.Lossless[t.Cls] || ((t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore) {
+			haveLossy[t.Lang] = true
+		}
+	}
+	var order []string
+	for l := range langs {
+		order = append(order, l)
+	}
+	sort.Strings(order)
+	for _, lg := range order {
+		if haveUniversal[lg] {
+			continue
+		}
+		coreOK := noCore[lg] && !haveLossy[lg]
+		var bd *Source
+		var bt *media.AudioTrack
+		pref := func(t *media.AudioTrack) int { // Dolby first, then AAC, a DTS core only as a last resort
+			switch t.Cls {
+			case "ddp", "ac3", "ddp_atmos":
+				return 3
+			case "aac":
+				return 2
+			}
+			return 1
+		}
+		for _, d := range donors {
+			for i := range d.Tracks {
+				t := &d.Tracks[i]
+				if t.Lang != lg || extra(t) || media.Lossless[t.Cls] {
+					continue
+				}
+				if !Universal(t.Cls) && !(coreOK && t.Cls == "dts" && !t.NoCore) {
+					continue
+				}
+				if bt == nil || pref(t) > pref(bt) || (pref(t) == pref(bt) && bestKey(t).gt(bestKey(bt))) {
+					bd, bt = d, t
+				}
+			}
+		}
+		if bt != nil {
+			final = append(final, Pair{bd, bt})
+			used[bd.ID] = true
+		}
+	}
+	return final, used
+}
+
+// addMissingCoresLegacy is the earlier rule (kept for the parity tests with the Python reference and for people who
+// switch the Dolby fallback off): a DTS core, else DD+/DD, only for a DTS-HD MA / DTS:X track with no core of its own.
+func addMissingCoresLegacy(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
 	final = append([]Pair(nil), final...)
 	used := map[string]bool{}
 	langs := map[string]bool{}
@@ -134,7 +220,7 @@ func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
 		}
 		var bd *Source
 		var bt *media.AudioTrack
-		pref := func(t *media.AudioTrack) int { // DTS core first (same family), then Dolby
+		pref := func(t *media.AudioTrack) int {
 			switch t.Cls {
 			case "dts":
 				return 3
@@ -160,6 +246,121 @@ func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
 		}
 	}
 	return final, used
+}
+
+// LosesUniversal tells whether the plan leaves a language (one that stays in the file) without a track every player can
+// read, where the current file had one: replacing a Dolby track by DTS or TrueHD alone would stop the sound on clients that cannot decode them.
+func LosesUniversal(current *Source, final []Pair) (string, bool) {
+	has, present := map[string]bool{}, map[string]bool{}
+	for _, p := range final {
+		if extra(p.T) {
+			continue
+		}
+		present[p.T.Lang] = true
+		if Universal(p.T.Cls) {
+			has[p.T.Lang] = true
+		}
+	}
+	for i := range current.Tracks {
+		t := &current.Tracks[i]
+		if !extra(t) && Universal(t.Cls) && present[t.Lang] && !has[t.Lang] {
+			return t.Lang, true
+		}
+	}
+	return "", false
+}
+
+// Never says which kinds of sound are left out completely: uncompressed PCM, ALAC, WavPack and Monkey's Audio are never
+// taken from another version, and are removed from a file when another track of the same language stays.
+var Never = map[string]bool{"pcm": true, "alac": true, "wavpack": true, "ape": true}
+
+// withoutNever gives a donor without the tracks that are never wanted (the same version when it has none).
+func withoutNever(s *Source) *Source {
+	clean := true
+	for _, t := range s.Tracks {
+		if Never[t.Cls] {
+			clean = false
+		}
+	}
+	if clean {
+		return s
+	}
+	c := *s
+	c.Tracks = nil
+	for _, t := range s.Tracks {
+		if !Never[t.Cls] {
+			c.Tracks = append(c.Tracks, t)
+		}
+	}
+	return &c
+}
+
+// lossless families: one track of each, the best one, is kept for a language.
+func losslessFamily(cls string) string {
+	switch cls {
+	case "truehd_atmos", "truehd":
+		return "dolby"
+	case "dts_x", "dtshd_ma":
+		return "dts"
+	}
+	return ""
+}
+
+// ApplyCodecPolicy settles which lossless tracks stay, for each language: the best of the Dolby family (TrueHD Atmos,
+// else TrueHD) and the best of the DTS family (DTS:X, else DTS-HD MA); FLAC only when none of those exists; never PCM,
+// ALAC, WavPack or Monkey's Audio while another track of the language stays. It returns what is left and the ordinals
+// removed from the tracks of base (the video's own release). Commentaries are left alone.
+func ApplyCodecPolicy(final []Pair, base *Source) ([]Pair, []int) {
+	best := map[[2]string]*media.AudioTrack{} // language, family -> best track
+	hasFamily := map[string]bool{}
+	for _, p := range final {
+		t := p.T
+		if extra(t) {
+			continue
+		}
+		if f := losslessFamily(t.Cls); f != "" {
+			hasFamily[t.Lang] = true
+			k := [2]string{t.Lang, f}
+			if b := best[k]; b == nil || bestKey(t).gtClass(bestKey(b)) {
+				best[k] = t
+			}
+		}
+	}
+	drop := map[*media.AudioTrack]bool{}
+	for _, p := range final {
+		t := p.T
+		if extra(t) {
+			continue
+		}
+		if f := losslessFamily(t.Cls); f != "" && best[[2]string{t.Lang, f}] != t {
+			drop[t] = true
+		}
+		if t.Cls == "flac" && hasFamily[t.Lang] {
+			drop[t] = true
+		}
+		if Never[t.Cls] {
+			drop[t] = true
+		}
+	}
+	// a language never loses its last track: what would leave it empty stays
+	left := map[string]int{}
+	for _, p := range final {
+		if !extra(p.T) && !drop[p.T] {
+			left[p.T.Lang]++
+		}
+	}
+	var out []Pair
+	var dropped []int
+	for _, p := range final {
+		if drop[p.T] && left[p.T.Lang] > 0 {
+			if p.Src == base {
+				dropped = append(dropped, p.T.Ordinal)
+			}
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, dropped
 }
 
 // DropUnwantedLanguages removes from the result the tracks that come from ANOTHER release (the one the video is taken from
@@ -813,7 +1014,11 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		var others []*Source
 		for _, s := range sources {
 			if s != V && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
-				others = append(others, s)
+				if p.Audio.NoCodecPolicy || s == current { // the file's own tracks are handled by ApplyCodecPolicy
+					others = append(others, s)
+				} else {
+					others = append(others, withoutNever(s))
+				}
 			}
 		}
 		donorSets := [][]*Source{nil}
@@ -891,15 +1096,34 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			for u := range more {
 				used[u] = true
 			}
-			final, cores := AddMissingCores(final, donors)
+			var cores map[string]bool
+			if p.Audio.NoUniversalFallback {
+				final, cores = addMissingCoresLegacy(final, donors)
+			} else {
+				final, cores = AddMissingCores(final, donors)
+			}
 			for u := range cores {
 				used[u] = true
 			}
 			final = DropUnwantedLanguages(p, orig, current, final)
+			var dropped []int
+			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) { // a file is tidied only when it changes anyway
+				var gone []int
+				final, gone = ApplyCodecPolicy(final, V)
+				dropped = append(dropped, gone...)
+				still := map[string]bool{} // a version that no longer lends any track is not needed
+				for _, pr := range final {
+					still[pr.Src.ID] = true
+				}
+				for u := range used {
+					if !still[u] {
+						delete(used, u)
+					}
+				}
+			}
 			if len(donors) > 0 && len(used) == 0 {
 				continue
 			}
-			var dropped []int
 			var droppedL int
 			if len(rm) > 0 {
 				var keep []Pair
@@ -964,6 +1188,12 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			if !valid {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = "does not meet your required criteria: " + trunc(strings.Join(why, "; "), 120)
+				}
+				continue
+			}
+			if lg, bad := LosesUniversal(current, final); bad && !p.Audio.NoUniversalFallback {
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = "would leave the " + lg + " sound with only DTS or TrueHD (no Dolby track that every player reads)"
 				}
 				continue
 			}

@@ -73,7 +73,7 @@ func (g goldenSource) source() *Source {
 func fakeArr(id string, tracks []media.AudioTrack) *int {
 	s := len(id) * 7
 	for _, t := range tracks {
-		s += ClassRank[t.Cls]*50 + t.Channels*3 + t.Bitrate/100000
+		s += legacyRank[t.Cls]*50 + t.Channels*3 + t.Bitrate/100000
 	}
 	if s%11 == 0 {
 		return nil
@@ -104,6 +104,9 @@ func dropNulls(v any) any {
 }
 
 func TestPlannerMatchesPython(t *testing.T) {
+	saved := ClassRank
+	ClassRank = legacyRank // the reference ranks Opus lowest; the real order has Opus after DD+
+	defer func() { ClassRank = saved }()
 	f, err := os.Open("testdata/golden_planner.json.gz")
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +141,8 @@ func TestPlannerMatchesPython(t *testing.T) {
 		}
 		var trace []string
 		o.Trace = &trace
+		c.Prefs.Audio.NoUniversalFallback = true
+		c.Prefs.Audio.NoCodecPolicy = true // the Python reference has no Dolby fallback
 		plan, why := Plan(c.Prefs, c.Orig, cur, cands, o)
 
 		var gotPlan map[string]any
@@ -180,3 +185,8 @@ func TestPlannerMatchesPython(t *testing.T) {
 	}
 	t.Logf("%d cases identical to Python (%d plans, %d with a predicted Radarr/Sonarr score)", len(cases), withPlan, withArr)
 }
+
+// legacyRank holds the values the Python reference gave the audio kinds (the order has since changed: Opus now comes after
+// DD+), because the fake scores of these tests count them.
+var legacyRank = map[string]int{"truehd_atmos": 9, "dts_x": 8, "truehd": 7, "dtshd_ma": 7, "flac": 6, "pcm": 6, "ddp_atmos": 5,
+	"dtshd_hra": 4, "ddp": 3, "dts": 2, "ac3": 2, "aac": 1, "opus": 1, "mp3": 0}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -355,6 +356,75 @@ func StreamMD5(path, kind string, ordinal int, timeout time.Duration) (string, e
 		return "", fmt.Errorf("%w: hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
 	}
 	return m[1], nil
+}
+
+// CutPackets says how many of the first packets of one audio stream mkvmerge leaves out when the track is moved by
+// shiftMs (negative = earlier) after its time stamps are stretched by scale: a packet whose new time stamp would be
+// below zero is not written. A track moved later (or not at all) loses nothing.
+func CutPackets(path string, ordinal, shiftMs int, scale *[2]int) (int, error) {
+	if shiftMs >= 0 {
+		return 0, nil
+	}
+	ratio := 1.0
+	if scale != nil && scale[1] != 0 && scale[0] != 0 {
+		ratio = float64(scale[0]) / float64(scale[1])
+	}
+	secs := int(math.Ceil(float64(-shiftMs)/1000/math.Min(ratio, 1))) + 4
+	out, _, err := run(10*time.Minute, "ffprobe", "-v", "error", "-select_streams", fmt.Sprintf("a:%d", ordinal), "-show_entries",
+		"packet=pts_time,dts_time", "-read_intervals", fmt.Sprintf("%%+%d", secs), "-of", "csv=p=0", path)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrMedia, err)
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		ts, ok := 0.0, false
+		for _, f := range strings.Split(strings.TrimSpace(line), ",") {
+			if v, e := strconv.ParseFloat(strings.TrimSpace(f), 64); e == nil {
+				ts, ok = v, true
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		if math.Round(ts*1000)*ratio+float64(shiftMs) >= 0 {
+			return n, nil
+		}
+		n++
+	}
+	return 0, fmt.Errorf("%w: no packet found after the cut", ErrMedia)
+}
+
+// StreamMD5Skips is StreamMD5 of one audio stream for several numbers of packets left out at the start, all from one
+// reading of the file. skips[i] = 0 hashes the whole stream.
+func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration) ([]string, error) {
+	if timeout <= 0 {
+		timeout = time.Hour
+	}
+	dir, err := os.MkdirTemp("", "ag-md5-")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrMedia, err)
+	}
+	defer os.RemoveAll(dir)
+	args := []string{"-v", "error", "-nostdin", "-i", path}
+	for i, k := range skips {
+		args = append(args, "-map", fmt.Sprintf("0:a:%d", ordinal), "-c", "copy")
+		if k > 0 {
+			args = append(args, "-bsf:a", fmt.Sprintf(`noise=drop=lt(n\,%d)`, k)) // drops the first k packets
+		}
+		args = append(args, "-f", "md5", filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
+	}
+	_, stderr, _ := run(timeout, "ffmpeg", args...)
+	out := make([]string, len(skips))
+	for i := range skips {
+		b, _ := os.ReadFile(filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
+		m := md5Rx.FindStringSubmatch(string(b))
+		if m == nil {
+			return nil, fmt.Errorf("%w: hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+		}
+		out[i] = m[1]
+	}
+	return out, nil
 }
 
 // dtsHasCore tells whether a DTS-HD track still carries its DTS core. A packet that starts with the core's sync word

@@ -12,9 +12,11 @@ import (
 	"github.com/flipou83/audiograft/internal/media"
 )
 
-// ClassRank says how good a kind of audio is (used to choose between tracks that all satisfy a wish).
-var ClassRank = map[string]int{"truehd_atmos": 9, "dts_x": 8, "truehd": 7, "dtshd_ma": 7, "flac": 6, "pcm": 6, "ddp_atmos": 5,
-	"dtshd_hra": 4, "ddp": 3, "dts": 2, "ac3": 2, "aac": 1, "opus": 1, "mp3": 0}
+// ClassRank says how good a kind of audio is (used to choose between tracks that all satisfy a wish). Only the order
+// counts. Lossless first (TrueHD Atmos, DTS:X, TrueHD, DTS-HD MA, FLAC), then the lossy ones by quality: DD+ Atmos,
+// DTS-HD HRA, DD+, Opus, DTS core, DD, AAC, MP3.
+var ClassRank = map[string]int{"truehd_atmos": 18, "dts_x": 16, "truehd": 14, "dtshd_ma": 13, "flac": 12, "pcm": 11, "ddp_atmos": 10,
+	"dtshd_hra": 8, "ddp": 6, "opus": 5, "dts": 4, "ac3": 3, "aac": 2, "vorbis": 2, "mp3": 0}
 
 const (
 	AudioBitrateBonus = 3.0
@@ -109,6 +111,12 @@ type AudioPrefs struct {
 	KeepOriginalLang *bool               `json:"keep_original_language"`
 	// DropOtherLanguages: the tracks a donor brings along in a language nobody asked for are not added (set by the engine)
 	DropOtherLanguages bool `json:"drop_other_languages"`
+	// NoUniversalFallback switches off the Dolby fallback: by default every language that has only DTS or TrueHD gets a
+	// Dolby (or AAC) track too, and one the file already has is not replaced by DTS/TrueHD alone.
+	NoUniversalFallback bool `json:"no_universal_fallback"`
+	// NoCodecPolicy switches off the lossless rules (one lossless track per family, FLAC only without TrueHD / DTS, never
+	// PCM, ALAC, WavPack or Monkey's Audio).
+	NoCodecPolicy bool `json:"no_codec_policy"`
 }
 
 // Prefs is the whole menu.
@@ -205,7 +213,8 @@ type Pair struct {
 	T   *media.AudioTrack
 }
 
-// OrderTracks is the final order of the audio tracks: by language priority, then best quality first.
+// OrderTracks is the final order of the audio tracks: the best codec first (lossless, then lossy, as ClassRank says);
+// for the same codec English comes first, then French, then the other languages in the order you asked for them.
 func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
 	var langs []string
 	for i, lg := range p.Audio.Languages {
@@ -222,6 +231,12 @@ func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
 		return out
 	}
 	idx := func(lg string) int {
+		switch {
+		case lg == "eng" && !p.Audio.NoCodecPolicy:
+			return -2
+		case (lg == "fra" || lg == "fre") && !p.Audio.NoCodecPolicy:
+			return -1
+		}
 		for i, l := range langs {
 			if l == lg {
 				return i
@@ -234,7 +249,10 @@ func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
 		if lg == "und" {
 			lg = orig
 		}
-		return idx(lg), -ClassRank[pr.T.Cls], -pr.T.Bitrate
+		if p.Audio.NoCodecPolicy { // the earlier order: by language, then by codec
+			return idx(lg), -ClassRank[pr.T.Cls], -pr.T.Bitrate
+		}
+		return -ClassRank[pr.T.Cls], idx(lg), -pr.T.Bitrate
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a1, a2, a3 := key(out[i])
