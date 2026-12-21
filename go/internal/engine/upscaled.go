@@ -128,3 +128,7 @@ func (c *Ctx) RetryForUnwantedLanguages() []string {
 func plannerUnwanted(P planner.Prefs, orig string, tracks []media.AudioTrack) []string {
 	return planner.UnwantedLanguages(P, orig, tracks)
 }
+
+type mediaTrack = media.AudioTrack
+
+func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }

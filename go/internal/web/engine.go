@@ -254,6 +254,23 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(b.String()))
 	})
+	// The architect: settings, Radarr/Sonarr import, intent against result, risks; some findings carry a one-click fix.
+	mux.HandleFunc("GET /api/architect", func(w http.ResponseWriter, r *http.Request) {
+		rep := e.Architect()
+		writeJSON(w, 200, map[string]any{"report": rep, "text": rep.Text()})
+	})
+	mux.HandleFunc("POST /api/architect/apply", func(w http.ResponseWriter, r *http.Request) {
+		var d struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&d)
+		said, err := e.ApplyAudit(d.ID)
+		if err != nil {
+			bad(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "said": said})
+	})
 	// The doctor: what fails and why, grouped by cause, with a text made to be pasted into a chat with Claude.
 	mux.HandleFunc("GET /api/doctor", func(w http.ResponseWriter, r *http.Request) {
 		rep := e.Diagnose()
@@ -261,7 +278,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/doctor.txt", func(w http.ResponseWriter, r *http.Request) {
 		rep := e.Diagnose()
-		txt := rep.Text(Version)
+		txt := rep.Text(Version) + "\n" + e.Architect().Text()
 		if j := e.DoctorJournal(); len(j) > 0 {
 			if len(j) > 12 {
 				j = j[len(j)-12:]

@@ -40,6 +40,7 @@
     cleanup: () => run('cleanup', '/api/cleanup', 'POST', { dry: true }),
     unreadable: () => run('unreadable', '/api/unreadable'),
     doctor: () => run('doctor', '/api/doctor'),
+    architect: () => run('architect', '/api/architect'),
     upscaled: () => run('upscaled', '/api/upscaled'),
   };
   function toggle(name) {
@@ -103,6 +104,11 @@
       setTimeout(() => (doctorCopied = false), 3000);
     } catch (e) { /* the text is also shown in the card */ }
   }
+  async function applyFix(id) {
+    await run('architect_done', '/api/architect/apply', 'POST', { id });
+    LOADERS.architect();
+  }
+  const CAT = { config: 'Configuration', radarr: 'Radarr / Sonarr', intent: 'Demandé contre fait', risk: 'Risques à venir', speed: 'Vitesse' };
   const SEV = { high: 'var(--c-err)', medium: 'var(--c-prep)', low: 'var(--dim)' };
   const say = (r) => (r == null ? '' : r.message ?? r.error ?? JSON.stringify(r));
   const sign = (n) => (n > 0 ? '+' + n : String(n));
@@ -113,6 +119,27 @@
     <span class="ttl">{t(title)}</span><span class="sum">{sum}</span><span class="caret">{open[name] ? '▾' : '▸'}</span>
   </button>
 {/snippet}
+
+<div class="card sc" style="margin-bottom:1em">
+  {@render head('architect', 'L\'architecte : vérifier tout le logiciel', 'Réglages entre eux, import Radarr/Sonarr, ce que tu demandes contre ce qui est fait, risques à venir')}
+  {#if open.architect}
+    <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>Relancer la vérification</button>
+    {#if res.architect?.error}<p class="hint bad">{res.architect.error}</p>{/if}
+    {#if res.architect?.report}
+      <p class="hint">{res.architect.report.checked} vérifications · {res.architect.report.findings.length} point(s)</p>
+      {#if res.architect.report.findings.length === 0}<p class="hint ok">Rien à signaler.</p>{/if}
+      {#each res.architect.report.findings as f}
+        <div class="grp">
+          <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{CAT[f.category] ?? f.category}</span>
+          <div class="hint">{f.detail}</div>
+          {#if f.proposal}<div class="hint">→ {f.proposal}</div>{/if}
+          {#if f.fix}<button class="small" onclick={() => applyFix(f.id)}>{f.fix.label}</button>{/if}
+        </div>
+      {/each}
+      {#if res.architect_done?.said}<p class="hint ok">✓ {res.architect_done.said}</p>{/if}
+    {/if}
+  {/if}
+</div>
 
 <div class="card sc" style="margin-bottom:1em">
   {@render head('doctor', 'Le médecin : pourquoi ça échoue', 'Les causes d\'échec regroupées, avec des pistes, et un rapport à copier pour Claude')}

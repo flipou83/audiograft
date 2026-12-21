@@ -167,6 +167,9 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		return finished == 0 || now-finished > minAge // still in the queue, or finished a while ago
 	}
 	drop := func(client, id, label string) {
+		if c.heldDownloads()[clientID{client, id}] { // last look, right before deleting: a job may have taken it since this pass began
+			return
+		}
 		if dry {
 			done = append(done, "[would remove] "+label)
 			return

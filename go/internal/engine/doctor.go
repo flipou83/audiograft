@@ -127,6 +127,37 @@ func (c *Ctx) Diagnose() DoctorReport {
 		examples []string
 	}
 	by := map[string]*agg{}
+	// cause and effect: a "cannot see the folder" failure that follows, for the same file, a removal by the disk cleanup
+	hist := map[string][]HistoryLine{}
+	janitor, janitorDay := 0, 0
+	var janitorEx []string
+	for _, ch := range fails {
+		if sg, ok := signatureOf(ch.Note); ok && (sg.id == "path_finished" || sg.id == "path_stat") {
+			h, seen := hist[ch.Key]
+			if !seen {
+				h = c.DB.History(ch.Key, 200)
+				hist[ch.Key] = h
+			}
+			for _, e := range h {
+				if e.Event == "download_removed" && strings.Contains(e.Detail, "by janitor") && e.TS <= ch.TS && ch.TS-e.TS < 86400 {
+					janitor++
+					if now-ch.TS < 86400 {
+						janitorDay++
+					}
+					if len(janitorEx) < 3 {
+						janitorEx = append(janitorEx, fmt.Sprintf("%s: the cleanup removed a download %.0f min before the failure (%s)", ch.Title, (ch.TS-e.TS)/60, short(e.Detail, 90)))
+					}
+					break
+				}
+			}
+		}
+	}
+	if janitor > 0 {
+		rep.Findings = append(rep.Findings, Finding{ID: "janitor_cause", Severity: "high", Title: "The disk cleanup removed a download the file still needed",
+			Count: janitor, Recent: janitorDay, Examples: janitorEx,
+			Hypotheses: []string{"These failures follow, for the same file, a removal by the janitor: it judged the download a leftover while the work still used it."},
+			TryFirst:   []string{"Update to the version that keeps what a running job holds, then retry the failures.", "Meanwhile, raise the cleanup delay or stop the cleanup (Réglages > après)."}})
+	}
 	for _, ch := range fails {
 		note := strings.ReplaceAll(ch.Note, "\\n", " ")
 		sg, ok := signatureOf(note)
