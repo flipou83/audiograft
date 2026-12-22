@@ -62,7 +62,7 @@ func (c *Ctx) unwantedLanguageItems() []Item {
 
 // Audit runs every check.
 func (c *Ctx) Architect() AuditReport {
-	r := AuditReport{At: Now()}
+	r := AuditReport{At: Now(), Findings: []AuditFinding{}} // never null: the page counts them
 	cfg := c.Config()
 	add := func(f AuditFinding) { r.Findings = append(r.Findings, f) }
 	n := 0
@@ -76,24 +76,24 @@ func (c *Ctx) Architect() AuditReport {
 	case pp == "usenet_only" && !sabOK:
 		add(AuditFinding{ID: "no_usenet_client", Category: "config", Severity: "high", Title: "Usenet only, but SABnzbd is not set up",
 			Detail:   "'Download priority' is usenet only, yet SABnzbd is off or has no address or key: nothing can be downloaded.",
-			Proposal: "Réglages > SABnzbd: turn it on and fill in the address and the key, then run Outils > Full diagnostic."})
+			Proposal: "Settings > SABnzbd: turn it on and fill in the address and the key, then run Health and tools > Full diagnostic."})
 	case pp == "torrent_only" && !qbOK:
 		add(AuditFinding{ID: "no_torrent_client", Category: "config", Severity: "high", Title: "Torrents only, but qBittorrent is not set up",
-			Detail: "'Download priority' is torrents only, yet qBittorrent has no address or user.", Proposal: "Réglages > qBittorrent."})
+			Detail: "'Download priority' is torrents only, yet qBittorrent has no address or user.", Proposal: "Settings > qBittorrent."})
 	case !sabOK && !qbOK:
 		add(AuditFinding{ID: "no_client", Category: "config", Severity: "high", Title: "No download client is set up",
-			Detail: "Neither SABnzbd nor qBittorrent is usable: Audiograft can plan, but never fetch anything.", Proposal: "Réglages: set up one of them."})
+			Detail: "Neither SABnzbd nor qBittorrent is usable: Audiograft can plan, but never fetch anything.", Proposal: "Settings: set up one of them."})
 	}
 	chk()
 	for _, app := range []string{"radarr", "sonarr"} {
 		if config.Bool(cfg, app+".enabled") && config.Str(cfg, app+".api_key") == "" {
 			add(AuditFinding{ID: app + "_nokey", Category: "config", Severity: "high", Title: app + " is on but has no API key",
-				Detail: "Its files can neither be read nor refreshed.", Proposal: "Réglages > " + app + ": paste the API key."})
+				Detail: "Its files can neither be read nor refreshed.", Proposal: "Settings > " + app + ": paste the API key."})
 		}
 	}
 	if !config.Bool(cfg, "radarr.enabled") && !config.Bool(cfg, "sonarr.enabled") {
 		add(AuditFinding{ID: "no_arr", Category: "config", Severity: "high", Title: "Neither Radarr nor Sonarr is turned on",
-			Detail: "Audiograft has no library to work on.", Proposal: "Réglages: turn on at least one."})
+			Detail: "Audiograft has no library to work on.", Proposal: "Settings: turn on at least one."})
 	}
 	chk()
 	if sabOK && ownCategory(config.Str(cfg, "sabnzbd.category")) == "" {
@@ -119,7 +119,7 @@ func (c *Ctx) Architect() AuditReport {
 				if rm, _ := x.(map[string]any); rm != nil {
 					if p, _ := rm["percent"].(float64); p > 50 {
 						add(AuditFinding{ID: "cap_rule_high", Category: "config", Severity: "medium", Title: "A cap rule by codec goes above 50 %",
-							Detail: "One of your rules by codec allows more than 50 % of the Remux.", Proposal: "Réglages > Plafond: lower it."})
+							Detail: "One of your rules by codec allows more than 50 % of the Remux.", Proposal: "Settings > Size cap: lower it."})
 						break
 					}
 				}
@@ -140,7 +140,7 @@ func (c *Ctx) Architect() AuditReport {
 	if len(langs) == 0 {
 		add(AuditFinding{ID: "no_languages", Category: "config", Severity: "medium", Title: "No wanted language is set",
 			Detail:   "Without a wanted language, the unwanted languages are never taken out and no missing language is looked for.",
-			Proposal: "Réglages > Audio: tick the languages you want (e.g. English, French, original)."})
+			Proposal: "Settings > Audio: tick the languages you want (e.g. English, French, original)."})
 	}
 	chk()
 	if config.At(cfg, "after.protect") == "never" || config.At(cfg, "after.protect") == nil {
@@ -152,7 +152,7 @@ func (c *Ctx) Architect() AuditReport {
 	chk()
 	if tdarr := config.Bool(cfg, "tdarr.enabled"); tdarr && config.Str(cfg, "tdarr.library_movies") == "" && config.Str(cfg, "tdarr.library_tv") == "" && config.Str(cfg, "tdarr.library_id") == "" {
 		add(AuditFinding{ID: "tdarr_nolib", Category: "config", Severity: "medium", Title: "Tdarr is on but no library is chosen",
-			Detail: "Modified files cannot be re-queued in Tdarr.", Proposal: "Réglages > Tdarr: pick the movie and series libraries."})
+			Detail: "Modified files cannot be re-queued in Tdarr.", Proposal: "Settings > Tdarr: pick the movie and series libraries."})
 	}
 	chk()
 	if dirs, _ := config.At(cfg, "after.cleanup_dirs").([]any); len(dirs) > 0 {
@@ -187,7 +187,7 @@ func (c *Ctx) Architect() AuditReport {
 	if len(items) > 0 && noProf*5 > len(items) {
 		add(AuditFinding{ID: "no_profile", Category: "radarr", Severity: "medium", Title: fmt.Sprintf("%d files have no quality profile", noProf),
 			Count: noProf, Detail: "Their Radarr/Sonarr profile was not imported: the minimum score and the profile's rules cannot be applied.",
-			Proposal: "Run a new inventory (Outils) and check the Radarr/Sonarr address and key."})
+			Proposal: "Run a new inventory (Scan library) and check the Radarr/Sonarr address and key."})
 	}
 	if len(items) > 0 && noScore*2 > len(items) {
 		add(AuditFinding{ID: "no_scores", Category: "radarr", Severity: "low", Title: fmt.Sprintf("%d files have no Radarr/Sonarr score", noScore),
@@ -196,7 +196,7 @@ func (c *Ctx) Architect() AuditReport {
 	if sample > 5 && unseen*3 > sample {
 		add(AuditFinding{ID: "paths_unseen", Category: "radarr", Severity: "high", Title: "Many library files are not visible to Audiograft",
 			Count: unseen, Detail: fmt.Sprintf("%d of %d files checked cannot be reached at the path Radarr/Sonarr give: the folder translation is wrong or a folder is not mounted.", unseen, sample),
-			Proposal: "Réglages > Dossiers: fix the translation of the library path, then Outils > Check the folders."})
+			Proposal: "Settings > Folders: fix the translation of the library path, then Health and tools > Check the folders."})
 	}
 	chk()
 	adv := make(chan []*Advice, 1)
@@ -207,7 +207,7 @@ func (c *Ctx) Architect() AuditReport {
 			for _, l := range a.Advice {
 				if l.Level == "warn" {
 					add(AuditFinding{ID: "profile_" + a.App, Category: "radarr", Severity: "medium", Title: a.App + " profile '" + a.Profile + "' disagrees with your wishes",
-						Detail: l.Text, Proposal: "Follow the advice of the Advisor (Outils), in the profile of " + a.App + "."})
+						Detail: l.Text, Proposal: "Follow the advice of the Advisor (Health and tools), in the profile of " + a.App + "."})
 				}
 			}
 		}
@@ -220,7 +220,7 @@ func (c *Ctx) Architect() AuditReport {
 	if a, f := res["applied"], res["failed"]; a+f >= 30 && float64(f)/float64(a+f) > 0.5 {
 		add(AuditFinding{ID: "fail_rate", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d %% of the results are failures", f*100/(a+f)),
 			Count: f, Detail: "More attempts fail than succeed: the work done is mostly wasted downloads.",
-			Proposal: "Read the Médecin's first cause and fix it before anything else, then 'Try again ALL the failures'."})
+			Proposal: "Read the Doctor's first cause and fix it before anything else, then 'Try again ALL the failures'."})
 	}
 	chk()
 	_, applied := c.DB.Changes("applied", "", 500, 0)
@@ -251,12 +251,12 @@ func (c *Ctx) Architect() AuditReport {
 	if up := c.UpscaledApplied(); len(up) > 0 {
 		add(AuditFinding{ID: "upscaled_files", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d files were built from an 'upscale'", len(up)),
 			Count: len(up), Detail: "You asked never to use them; they were taken before the exclusion existed.",
-			Proposal: "Outils > « upscale »: delete them and search again from zero."})
+			Proposal: "Health and tools > 'upscale': delete them and search again from zero."})
 	}
 	chk()
 	if un := c.unwantedLanguageItems(); len(un) > 0 {
 		add(AuditFinding{ID: "unwanted_langs", Category: "intent", Severity: "medium", Title: fmt.Sprintf("%d files hold languages you did not ask for", len(un)),
-			Count: len(un), Detail: "Their sound still has tracks in other languages.", Proposal: "Historique > « Clean the unwanted languages »."})
+			Count: len(un), Detail: "Their sound still has tracks in other languages.", Proposal: "History > 'Clean the unwanted languages'."})
 	}
 
 	// ---- 4. speed
@@ -307,7 +307,7 @@ func (c *Ctx) Architect() AuditReport {
 	}
 	if stale > 3 {
 		add(AuditFinding{ID: "leftovers", Category: "risk", Severity: "medium", Title: fmt.Sprintf("%d old downloads belong to no file in progress", stale),
-			Count: stale, Detail: "They take room and nobody will use them.", Proposal: "Outils > Cleanup (a dry run shows what would go)."})
+			Count: stale, Detail: "They take room and nobody will use them.", Proposal: "Health and tools > Cleanup (a dry run shows what would go)."})
 	}
 	chk()
 	due := len(c.DB.ItemsWithStatus("wanted"))
@@ -331,7 +331,7 @@ func (c *Ctx) Architect() AuditReport {
 	}
 	if stuck > 0 {
 		add(AuditFinding{ID: "stuck", Category: "risk", Severity: "medium", Title: fmt.Sprintf("%d files have shown no progress for over 6 hours", stuck),
-			Count: stuck, Detail: "Their step has not changed: a stuck download or a lost job.", Proposal: "Open their card (Activité) and use 'Try again now'."})
+			Count: stuck, Detail: "Their step has not changed: a stuck download or a lost job.", Proposal: "Open their card (Activity) and use 'Try again now'."})
 	}
 
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2, "ok": 3}

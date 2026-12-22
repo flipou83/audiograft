@@ -1,5 +1,37 @@
 // Two languages. The key is the English sentence; a missing French sentence falls back to English.
 const FR = {
+  'With my approval': 'Avec mon approbation',
+  'Automatic': 'Automatique',
+  'Movies and series together': 'Films et séries mélangés',
+  'Series first': 'Les séries d\'abord',
+  'Lossy audio first': 'Audio avec perte d\'abord',
+  'Directly': 'Directement',
+  'Usenet first': 'Usenet d\'abord',
+  'Torrent first': 'Torrent d\'abord',
+  'Usenet only': 'Usenet seulement',
+  'Torrent only': 'Torrent seulement',
+  'No': 'Non',
+  'Read the start of the file': 'Lire le début du fichier',
+  'Download the whole file': 'Télécharger le fichier au complet',
+  'Never': 'Jamais',
+  'Always': 'Toujours',
+  'The highest': 'Le plus haut',
+  'The lowest': 'Le plus bas',
+  'The middle': 'Le milieu',
+  'Nice to have': 'Un petit plus',
+  'Important': 'Important',
+  'Required': 'Obligatoire',
+  'Critical': 'Essentiel',
+  'other': 'autre',
+  'With my approval: you accept each change. Automatic: Audiograft applies it by itself.': 'Avec mon approbation : tu acceptes chaque changement. Automatique : Audiograft applique seul.',
+  'Which bit rate earns the bonus. The middle means the middle of your bit rate window.': 'Quel débit obtient le bonus. Le milieu veut dire le milieu de ta fenêtre de débit.',
+  'Preferred video bit rate': 'Débit vidéo préféré',
+  'checks done': "vérifications",
+  'point(s)': "point(s)",
+  'Failure rate': "Taux d'échec",
+  'probable cause': "cause probable",
+  'handled': "traité(s)",
+  'Worker': "Tâche",
   'After (planned)': 'Après (prévu)',
   'under way': 'en cours',
   'Known once the plan is ready': 'Connu quand le plan sera prêt',
@@ -35,7 +67,7 @@ const FR = {
   Attempts: 'Tentatives', Looking: 'Recherche', Choice: 'Choix', Download: 'Téléchargement', Merge: 'Fusion', Check: 'Contrôle',
   'No answer from Audiograft': 'Aucune réponse d\'Audiograft',
   Engine: 'Moteur', Idle: 'Au repos', 'files waiting': 'fichiers en attente', 'Start searching': 'Démarrer la recherche', Pause: 'Pause', Resume: 'Reprendre',
-  'Simultaneous workers': 'Workers simultanés', 'Search automatically': 'Chercher automatiquement', 'After the download': 'Après le téléchargement',
+  'Simultaneous workers': 'Tâches en même temps', 'Search automatically': 'Chercher automatiquement', 'After the download': 'Après le téléchargement',
   'applied automatically': 'appliqué automatiquement', 'you approve each change': 'tu approuves chaque changement', 'Order of the files': 'Ordre des fichiers',
   'Start-up checks': 'Contrôles de démarrage', 'Run the checks again': 'Refaire les contrôles', 'In progress': 'En cours', 'Next in line': 'Prochains',
   'Nothing is being processed right now.': 'Rien n\'est en cours de traitement.', Approve: 'Approuver', Reject: 'Refuser', Cancel: 'Annuler',
@@ -48,7 +80,7 @@ const FR = {
   'After the download': 'Après le téléchargement',
   'semi = you approve each change; auto = Audiograft applies it by itself': 'semi = tu approuves chaque changement ; auto = Audiograft l\'applique seul',
   'Search automatically': 'Chercher automatiquement',
-  'Simultaneous workers (1 to 8)': 'Workers simultanés (1 à 8)',
+  'Simultaneous workers (1 to 8)': 'Tâches en même temps (1 à 8)',
   'Order of the files': 'Ordre des fichiers',
   'Scan the libraries every N minutes (0 = never by itself)': 'Analyser les bibliothèques toutes les N minutes (0 = jamais seul)',
   'Most files per round (0 = no limit)': 'Nombre maximal de fichiers par tour (0 = illimité)',
@@ -134,7 +166,7 @@ const FR = {
   History: 'Historique', Changed: 'Modifiés', 'Nothing to change': 'Rien à changer', Failed: 'Échecs', Score: 'Score', 'Audio before': 'Audio avant', 'Audio after': 'Audio après', Why: 'Pourquoi',
   Journal: 'Journal', 'Full journal': 'Journal complet', Summary: 'Résumé', 'Only problems': 'Seulement les problèmes', Details: 'Détails', 'Fewer details': 'Moins de détails',
   Fetching: 'Ce qu\'il va chercher', 'Effect on the final file': 'Effet sur le fichier final', 'Video now': 'Vidéo actuelle', 'version': 'version', about: 'environ', left: 'restant',
-  'under a minute': 'moins d\'une minute', working: 'au travail', 'waiting for a free worker': 'en attente d\'un worker libre', 'workers allowed': 'workers permis',
+  'under a minute': 'moins d\'une minute', working: 'au travail', 'waiting for a free worker': 'en attente d\'une place libre', 'workers allowed': 'tâches permises',
   Downloading: 'Téléchargement', 'Starting…': 'Démarrage…', 'Waiting in line': 'En file d\'attente', Searching: 'Recherche',
   'Tools': 'Outils',
   'Files to fix': 'Films à corriger',
@@ -214,7 +246,7 @@ const FR = {
   'Best with what is on your indexers': 'Meilleur avec ce que proposent tes indexeurs',
   'Best that could exist': 'Meilleur qui puisse exister',
   'Radarr/Sonarr score of this file now, and the best score a version could reach with your profile.': 'Score Radarr/Sonarr du fichier actuel, et meilleur score qu\'une version pourrait atteindre avec ton profil.',
-  'files are waiting in line for a free worker': 'fichiers attendent dans la file qu\'un worker se libère', 'to approve': 'à approuver',
+  'files are waiting in line for a free worker': 'fichiers attendent dans la file qu\'une place se libère', 'to approve': 'à approuver',
   'files put back in line': 'fichiers remis dans la file', 'Best combination found': 'Meilleure combinaison trouvée', 'your file today': 'ton fichier actuel', 'Gain needed to change anything': 'Gain nécessaire pour modifier', 'Retry all the failures': 'Relancer tous les échecs', 'Puts every failed file back in line, from zero.': 'Remet chaque fichier en échec dans la file, depuis zéro.', 'Check them all again': 'Tout revérifier', 'Useful after you changed your wishes or when new releases may exist.': 'Utile après un changement de souhaits ou quand de nouvelles versions peuvent exister.', 'What is this score?': 'C\'est quoi ce score ?', 'Search again': 'Chercher à nouveau',
   'The score is Audiograft\'s own grade of a file, in points with no unit: it adds up your video wishes (codec, resolution, size) and your audio wishes (languages, Atmos, channels), plus a share of the Radarr/Sonarr score. Audiograft grades your current file, then the best file it could build from every version found, and compares the two. It only changes a file if the new one gains at least 1 point. Same number on both sides means no version found is better than what you already have: neither a better video nor a better audio.': 'Le score est la note d\'Audiograft pour un fichier, en points, sans unité : il additionne tes souhaits vidéo (codec, résolution, taille) et audio (langues, Atmos, canaux), plus une part du score Radarr/Sonarr. Audiograft note ton fichier actuel, puis le meilleur fichier qu\'il pourrait fabriquer avec toutes les versions trouvées, et compare. Il ne change un fichier que si le nouveau gagne au moins 1 point. Le même chiffre des deux côtés veut dire qu\'aucune version trouvée ne fait mieux que ce que tu as : ni meilleure vidéo, ni meilleur audio.',
   'free': 'libre', 'Waiting for a file': 'En attente d\'un fichier',
@@ -242,20 +274,20 @@ const FR = {
   'search and plan, done ahead': 'recherche et plan, faits à l\'avance',
   'prepared, waiting to download': 'préparés, en attente de téléchargement',
   'only from prepared files': 'seulement depuis des fichiers préparés',
-  'one worker per file, no waiting line': 'un worker par fichier, sans file d\'attente',
-  'Preparation workers': 'Workers de préparation',
-  'Download workers': 'Workers de téléchargement',
+  'one worker per file, no waiting line': 'une tâche par fichier, sans file d\'attente',
+  'Preparation workers': 'Préparations en même temps',
+  'Download workers': 'Téléchargements en même temps',
   'Prepare first': 'Préparer en premier',
   'Order': 'Ordre',
   'in this step for': 'dans cette étape depuis',
   'No sign of life for': 'Aucun mouvement depuis',
   'the journal says why; Cancel starts it again from zero': 'le journal dit pourquoi ; Annuler le relance depuis zéro',
   'Nothing is being prepared right now.': 'Rien n\'est en préparation en ce moment.',
-  'waiting for a preparation worker': 'en attente d\'un worker de préparation',
+  'waiting for a preparation worker': 'en attente d\'une place de préparation',
   'Ready to download': 'Prêts à télécharger',
-  'Preparation workers (1 to 6)': 'Workers de préparation (1 à 6)',
+  'Preparation workers (1 to 6)': 'Préparations en même temps (1 à 6)',
   'They search and plan ahead, so downloads can start at once.': 'Ils cherchent et planifient à l\'avance, pour que les téléchargements démarrent tout de suite.',
-  'Download workers (1 to 8)': 'Workers de téléchargement (1 à 8)',
+  'Download workers (1 to 8)': 'Téléchargements en même temps (1 à 8)',
   'Most assemblies at the same time (0 = as many as files)': 'Assemblages simultanés max (0 = autant que de fichiers)',
   'Prepared files kept ready in advance': 'Fichiers préparés gardés en avance',
   'Reuse a search made less than N hours ago': 'Réutiliser une recherche de moins de N heures',
@@ -353,13 +385,13 @@ const FR = {
   "Version": "Version",
   "A new version kept stopping and was put aside": "Une nouvelle version s'arrêtait sans cesse et a été mise de côté",
   "Repair": "Réparation",
-  "waiting for a download worker": "en attente d'un worker de téléchargement",
+  "waiting for a download worker": "en attente d'une place de téléchargement",
   "now": "maintenant",
   "chosen by the server": "choisi par le serveur",
   "Right now": "En ce moment",
   "Full card of this file": "Fiche complète de ce fichier",
   "Nothing is being downloaded or assembled right now.": "Rien n'est en cours de téléchargement ou d'assemblage.",
-  "wait for a download worker": "attendent un worker de téléchargement",
+  "wait for a download worker": "attendent une place de téléchargement",
   "to analyse, in order": "à analyser, dans l'ordre",
   "Finished": "Terminés",
   "succeeded": "réussis",
@@ -426,7 +458,7 @@ const FR = {
   "marks match": "repères concordent",
   "Doesn't match": "Ne concorde pas",
   // entries that used to sit in the wrong object (they were never used)
-  Repair: 'Réparation', Filter: 'Filtre', 'waiting for a download worker': 'attend un worker de téléchargement', 'Full card of this file': 'Fiche complète du fichier',
+  Repair: 'Réparation', Filter: 'Filtre', 'waiting for a download worker': 'attend une place de téléchargement', 'Full card of this file': 'Fiche complète du fichier',
   Waiting: 'En attente', Finished: 'Terminés', Failures: 'Échecs', now: 'maintenant', 'chosen by the server': 'choisi par le serveur',
   'Keep only the sound of a version taken for its sound (needs the work folder)': 'Garder seulement le son d\'une version prise pour son son (demande le dossier de travail)',
   'Once downloaded, the wanted audio tracks are copied into a small file in the work folder and the big version is deleted, so the cleaner has nothing left to delete by mistake and the disk frees up at once. Nothing is deleted before the small file has been read back.': 'Une fois téléchargée, les pistes audio voulues sont copiées dans un petit fichier du dossier de travail et la grosse version est supprimée : le nettoyeur n\'a plus rien à supprimer par erreur et le disque se libère tout de suite. Rien n\'est supprimé avant que le petit fichier ait été relu.',
@@ -476,7 +508,7 @@ const FR = {
   hour: 'heure', day: 'jour', week: 'semaine', Paused: 'En pause',
   // activity: right now, ready, queue, finished
   'Right now': 'En ce moment', 'Nothing is being downloaded or assembled right now.': 'Rien n\'est en téléchargement ni en assemblage en ce moment.',
-  Ready: 'Prêts', 'wait for a download worker': 'attendent un worker de téléchargement', 'to analyse, in order': 'à analyser, dans l\'ordre',
+  Ready: 'Prêts', 'wait for a download worker': 'attendent une place de téléchargement', 'to analyse, in order': 'à analyser, dans l\'ordre',
   Finished: 'Terminés', succeeded: 'réussis', Changed: 'Modifiés', Rate: 'Rythme', 'per hour': 'par heure', track: 'piste', tracks: 'pistes',
   'in the last hour': 'dans la dernière heure', 'in the last 24 hours': 'dans les dernières 24 h', 'in the last 7 days': 'dans les 7 derniers jours',
   // header controls
@@ -492,6 +524,7 @@ const FR = {
 
 // English for the texts that are written in French in the code (the key is the French sentence).
 const EN = {
+  'À corriger': 'Needs fixing', 'Entretien': 'Upkeep', 'Comprendre': 'Understanding',
   "Comment les points sont calculés": "How the points are calculated",
   "Chaque critère (codec, résolution, HDR, édition, format) a une importance, qui vaut un nombre de points. Une version reçoit ces points multipliés par sa place dans ta liste : 1re place = 100 %, 2e place sur 3 = 67 %, 3e sur 3 = 33 %, absente de la liste = 0. La version qui a le plus de points au total gagne.": "Each criterion (codec, resolution, HDR, edition, format) has an importance, worth a number of points. A version gets these points multiplied by its place in your list: 1st place = 100%, 2nd of 3 = 67%, 3rd of 3 = 33%, not in the list = 0. The version with the most points in total wins.",
   "Importance": "Importance",
@@ -614,6 +647,15 @@ export const i18n = {
   get lang() { return lang; },
   set lang(v) { lang = v; try { localStorage.setItem('lang', v); } catch { /* private mode */ } },
 };
+
+// numbers and sizes, written the way the language of the page writes them
+export function dec(x, digits = 1) {
+  const s = Number(x).toFixed(digits);
+  return lang === 'fr' ? s.replace('.', ',') : s;
+}
+const UNITS = { GB: 'Go', TB: 'To', MB: 'Mo', 'MB/s': 'Mo/s' };
+export const unit = (u) => (lang === 'fr' ? UNITS[u] ?? u : u);
+export const locale = () => (lang === 'fr' ? 'fr-CA' : 'en-CA');
 
 export function t(en) {
   if (lang === 'fr') return FR[en] ? FR[en] : en;

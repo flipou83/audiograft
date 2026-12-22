@@ -97,3 +97,25 @@ func TestSummaryGivesTheRollingWindows(t *testing.T) {
 		}
 	}
 }
+
+// The page counts these lists: with nothing to report they must be empty lists, never null.
+func TestEmptyReportsAreListsNotNull(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Open(dir + "/settings.json")
+	db, err := engine.OpenDB(dir + "/e.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Server{Cfg: cfg, Engine: engine.NewCtx(cfg, db, nil)}
+	s.Engine.Worker = engine.NewWorker(s.Engine, engine.Hooks{})
+	h := s.Handler()
+	for _, p := range []string{"/api/architect", "/api/doctor", "/api/upscaled"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		body := rec.Body.String()
+		if rec.Code != 200 || strings.Contains(body, `"findings":null`) || strings.Contains(body, `"rows":null`) {
+			t.Fatalf("%s: %d %.200s", p, rec.Code, body)
+		}
+	}
+}

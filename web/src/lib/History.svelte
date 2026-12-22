@@ -2,7 +2,7 @@
   // History: a summary over a chosen period on top, then three columns: results and causes, the list, and the
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, dec, locale, unit } from './i18n.svelte.js';
   import Capsule from './Capsule.svelte';
 
   const PAGE = 200;
@@ -108,12 +108,12 @@
     if (/\b(EN|ENG|ENGLISH)\b/.test(u)) return 'var(--l-en)';
     return 'var(--a-other)';
   }
-  const gb = (n) => (n == null ? '?' : (n / 1e9).toFixed(1).replace('.', ',') + ' Go');
-  const big = (n) => { const a = Math.abs(n ?? 0); return a >= 1e12 ? (n / 1e12).toFixed(2).replace('.', ',') + ' To' : (n / 1e9).toFixed(a >= 1e11 ? 0 : 1).replace('.', ',') + ' Go'; };
-  const when = (ts) => new Date(ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const gb = (n) => (n == null ? '?' : dec((n / 1e9), 1) + ' ' + unit('GB'));
+  const big = (n) => { const a = Math.abs(n ?? 0); return a >= 1e12 ? dec((n / 1e12), 2) + ' ' + unit('TB') : dec((n / 1e9), a >= 1e11 ? 0 : 1) + ' ' + unit('GB'); };
+  const when = (ts) => new Date(ts * 1000).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const delta = (r) => (r.size_before != null && r.size_after != null ? r.size_after - r.size_before : null);
   const dtxt = (d) => (d == null ? '' : (d < 0 ? '−' : '+') + gb(Math.abs(d)));
-  const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : (s / 3600).toFixed(1).replace('.', ',') + ' h'; };
+  const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : dec((s / 3600), 1) + ' h'; };
   function plain(line) {
     const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
     return m ? `${t('Best combination found')} : ${m[1]} · ${t('your file today')} : ${m[2]}. ${t('Gain needed to change anything')} : +1.` : line;

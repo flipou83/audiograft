@@ -216,7 +216,7 @@ func (s *Settings) Masked() Map {
 func (s *Settings) Update(nw Map) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	merged := merge(s.data, nw)
+	merged := merge(s.data, sameShape(s.data, nw))
 	for _, sk := range Secrets {
 		if sec, ok := merged[sk[0]].(Map); ok && sec[sk[1]] == Mask {
 			old, _ := section(s.data, sk[0])[sk[1]].(string)
@@ -296,3 +296,21 @@ func MapPath(path string, maps []any) string {
 }
 
 func str(v any) string { s, _ := v.(string); return s }
+
+// sameShape drops the values that would turn a whole group of settings (a map) into something else: a wrong request
+// must never erase a section, for example the Radarr connection.
+func sameShape(base, over Map) Map {
+	out := Map{}
+	for k, v := range over {
+		if bv, isMap := base[k].(Map); isMap {
+			ov, ok := v.(Map)
+			if !ok {
+				continue
+			}
+			out[k] = sameShape(bv, ov)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}

@@ -1,6 +1,6 @@
 <script>
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, locale, dec, unit } from './i18n.svelte.js';
 
   let { item } = $props();
   let data = $state(null);
@@ -9,7 +9,7 @@
     api(`/api/items/${encodeURIComponent(item.key)}/score`).then((d) => (data = d)).catch((e) => (err = e.message));
   });
   const sign = (n) => (n > 0 ? '+' + n : String(n));
-  const gb = (n) => (n == null ? '?' : (n / 1e9).toFixed(1) + ' GB');
+  const gb = (n) => (n == null ? '?' : dec(n / 1e9) + ' ' + unit('GB'));
   let missing = $derived(data && data.sum != null && data.score != null ? data.score - data.sum : 0);
 </script>
 
@@ -37,7 +37,7 @@
       {#each data.changes as c}
         <div class="step">
           <div class="head">
-            <span>{new Date(c.ts * 1000).toLocaleString()}</span>
+            <span>{new Date(c.ts * 1000).toLocaleString(locale())}</span>
             <span class="pill">{c.score_before ?? '?'} → {c.score_after ?? '?'}
               {#if c.score_before != null && c.score_after != null}({sign(c.score_after - c.score_before)}){/if}</span>
           </div>

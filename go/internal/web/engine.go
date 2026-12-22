@@ -149,7 +149,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.Jobs()) })
 	mux.HandleFunc("GET /api/worker", func(w http.ResponseWriter, r *http.Request) {
 		st := e.Worker.Status()
-		st["preflight"] = e.Preflight
+		st["preflight"] = e.PreflightView()
 		st["resume"] = e.Resume
 		writeJSON(w, 200, st)
 	})
@@ -599,7 +599,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 		}
 		st := e.Worker.Status()
-		st["preflight"] = e.Preflight
+		st["preflight"] = e.PreflightView()
 		cfg := s.Cfg.Get()
 		ready := []row{}
 		for _, it := range e.DB.ReadyItems() {

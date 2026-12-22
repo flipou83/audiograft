@@ -8,10 +8,18 @@
 
   const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const LEVELS = ['nice', 'important', 'required', 'critical'];
+  // what each choice is called on screen (the stored value does not change)
+  const OPTS = {
+    semi: 'With my approval', auto: 'Automatic', any: 'Movies and series together', movies: 'Movies first', series: 'Series first',
+    worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio first', one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first', bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
+    prowlarr: 'Prowlarr', arr: 'Radarr/Sonarr', direct: 'Directly', usenet: 'Usenet first', torrent: 'Torrent first', usenet_only: 'Usenet only', torrent_only: 'Torrent only',
+    none: 'No', header: 'Read the start of the file', full: 'Download the whole file', never: 'Never', always: 'Always',
+    highest: 'The highest', lowest: 'The lowest', middle: 'The middle', nice: 'Nice to have', important: 'Important', required: 'Required', critical: 'Critical',
+  };
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
   const CARDS = [
     { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? t('automatique') : t('avec ton approbation')) + ' · ' + v['concurrency'] + t(' worker(s) · ') + (v['auto_search'] ? t('recherche auto') : t('recherche manuelle')), hint: 'How Audiograft works through your library.', fields: [
-      { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'semi = you approve each change; auto = Audiograft applies it by itself' },
+      { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'With my approval: you accept each change. Automatic: Audiograft applies it by itself.' },
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
       { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
       { k: 'prepare_workers', kind: 'int', label: 'Preparation workers (1 to 6)', hint: 'They search and plan ahead, so downloads can start at once.' },
@@ -112,7 +120,7 @@
       { k: 'preferences.video.hdr_order', adv: true, kind: 'list', label: 'HDR order' },
       { k: 'preferences.video.edition_order', adv: true, kind: 'list', label: 'Edition order (theatrical, special, ...)' },
       { k: 'preferences.video.edition_level', adv: true, kind: 'sel', label: 'Importance of the edition', opts: LEVELS },
-      { k: 'preferences.video.kbps_pick', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'highest = the highest bit rate earns the bonus; lowest = the lowest; middle = the middle of your bit rate window.' },
+      { k: 'preferences.video.kbps_pick', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'Which bit rate earns the bonus. The middle means the middle of your bit rate window.' },
       { k: 'preferences.video.bitrate_level', adv: true, kind: 'sel', label: 'Importance of the bit rate wish (empty = small bonus of 2 points)', opts: ['', ...LEVELS] },
       { k: 'preferences.level_points.nice', adv: true, kind: 'num', label: 'Points of "nice" (0 = default 5)' },
       { k: 'preferences.level_points.important', adv: true, kind: 'num', label: 'Points of "important" (0 = default 20)' },
@@ -211,7 +219,7 @@
     <label class="check"><input type="checkbox" bind:checked={vals[f.k]} /> {t(f.label)}</label>
   {:else if f.kind === 'sel'}
     <label class="field"><span>{t(f.label)}</span>
-      <select bind:value={vals[f.k]}>{#each f.opts as o}<option value={o}>{o}</option>{/each}</select></label>
+      <select bind:value={vals[f.k]}>{#each f.opts as o}<option value={o}>{OPTS[o] ? t(OPTS[o]) : o}</option>{/each}</select></label>
     {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else if f.kind === 'int' || f.kind === 'num'}
     <label class="field"><span>{t(f.label)}</span><input type="number" step={f.kind === 'num' ? 'any' : '1'} bind:value={vals[f.k]} /></label>

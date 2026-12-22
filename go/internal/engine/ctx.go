@@ -98,6 +98,7 @@ type Ctx struct {
 	backups    map[string]string
 
 	Preflight Preflight
+	preMu     sync.RWMutex // the page reads the checks while they run
 	Worker    *Worker
 	Resume    any
 	Sleep     func(time.Duration) // tests replace it so waits are instant
@@ -474,4 +475,27 @@ func (c *Ctx) heldDownloads() map[clientID]bool {
 		}
 	}
 	return out
+}
+
+// PreflightView is a private copy of the start-up checks, safe to read while they run.
+func (c *Ctx) PreflightView() Preflight {
+	c.preMu.RLock()
+	defer c.preMu.RUnlock()
+	p := c.Preflight
+	p.Checks = append([]PreflightRow(nil), p.Checks...)
+	return p
+}
+
+// SetPreflightState changes only the state of the checks ("queued" when they are asked again).
+func (c *Ctx) SetPreflightState(state string) {
+	c.preMu.Lock()
+	c.Preflight.State = state
+	c.preMu.Unlock()
+}
+
+func (c *Ctx) setPreflight(p Preflight) {
+	p.Checks = append([]PreflightRow(nil), p.Checks...)
+	c.preMu.Lock()
+	c.Preflight = p
+	c.preMu.Unlock()
 }

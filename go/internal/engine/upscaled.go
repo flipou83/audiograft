@@ -24,7 +24,7 @@ type UpscaleRow struct {
 func (c *Ctx) UpscaledApplied() []UpscaleRow {
 	_, rows := c.DB.Changes("applied", "", 5000, 0) // newest first
 	seen := map[string]bool{}
-	var out []UpscaleRow
+	out := []UpscaleRow{}
 	for _, ch := range rows {
 		if seen[ch.Key] {
 			continue
@@ -52,7 +52,7 @@ func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 	for _, k := range keys {
 		want[k] = true
 	}
-	var out []UpscaleRow
+	out := []UpscaleRow{}
 	for _, r := range c.UpscaledApplied() {
 		if !want[r.Key] {
 			continue

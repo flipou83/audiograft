@@ -1,6 +1,6 @@
 <script>
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
   import Capsule from './Capsule.svelte';
   import Chips from './Chips.svelte';
@@ -50,7 +50,7 @@
   const setPrep = (n) => post('/api/queue/settings', { prepare_workers: Number(n) });
   const setOrder = (o) => post('/api/queue/settings', { order: o });
   const setPriority = (p) => post('/api/queue/settings', { priority: p });
-  const when = (ts) => new Date(ts * 1000).toLocaleTimeString();
+  const when = (ts) => new Date(ts * 1000).toLocaleTimeString(locale());
   // the engine reports progress as 0 to 100
   const pct = (p) => Math.max(0, Math.min(100, Math.round(p ?? 0)));
   const enc = encodeURIComponent;
@@ -74,9 +74,9 @@
     if (m < 60) return m + ' min';
     return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
   }
-  const gb = (n) => (n ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : '?');
+  const gb = (n) => (n ? dec((n / 1e9), 1) + ' ' + unit('GB') : '?');
   const running = (j) => j.job?.downloads?.items?.find((i) => i.state === 'run');
-  const quiet = (l) => !l.msg.startsWith('decision') && !l.msg.startsWith('Best combination');
+  const quiet = (l) => !(l.raw ?? l.msg).startsWith('decision') && !(l.raw ?? l.msg).startsWith('Best combination');
   let shownLog = $derived(
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
@@ -145,11 +145,11 @@
       const run = running(j);
       const p = dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
-      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : 'Worker ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
+      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
         live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: { ...j, progress: run ? run.pct : j.progress }, phase: 2, failed: false } });
     }
     for (const j of preps) {
-      out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: ['Worker ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
+      out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
         live: true, bar: 'sweep', warn: warnOf(j), job: j, cap: { row: j, phase: 0, failed: false } });
     }
     const rd = act.ready ?? [];
@@ -163,7 +163,7 @@
       const bad = r.status === 'failed';
       const d = dsize(r);
       out.push({ id: 'd' + i + r.key, kind: bad ? 'fail' : 'done', key: r.key, title: r.title, color: bad ? 'var(--c-err)' : 'var(--c-done)', stage: bad ? t('Failed') : t('Done'),
-        sub: d != null && d !== 0 ? (d < 0 ? '−' : '+') + (Math.abs(d) / 1e9).toFixed(1).replace('.', ',') + ' Go' : '', pct: 100, time: clock(sumTimes(r)),
+        sub: d != null && d !== 0 ? (d < 0 ? '−' : '+') + dec((Math.abs(d) / 1e9), 1) + ' ' + unit('GB') : '', pct: 100, time: clock(sumTimes(r)),
         chips: { cur: { video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }, delta: d }, cap: { row: r, phase: r.status === 'applied' ? 4 : firstMissing(r), failed: bad } });
     }
     return out;
@@ -173,7 +173,7 @@
   let win = $state('day');
   const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
   const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
-  const n = (v) => (v ?? 0).toLocaleString();
+  const n = (v) => (v ?? 0).toLocaleString(locale());
   let nowRows = $derived(rows.filter((r) => r.kind === 'asm' || r.kind === 'dl'));
   let readyN = $derived(act?.worker?.ready ?? 0);
   let nextN = $derived(act?.worker?.next_total ?? 0);
@@ -182,12 +182,12 @@
   // the figures of the finished banner: counted from now over the last hour, 24 hours or 7 days
   let W = $derived((live.sum.day ?? live.sum.hour ?? live.sum.week)?.windows?.[win] ?? null);
   let okN = $derived((W?.changed ?? 0) + (W?.nothing ?? 0));
-  let rate = $derived(W ? (W.changed / WINDOWS.find((w) => w[0] === win)[1]).toFixed(1).replace('.', ',') : '–');
+  let rate = $derived(W ? dec((W.changed / WINDOWS.find((w) => w[0] === win)[1]), 1) : '–');
   const f = (v) => (W ? n(v) : '–');
   const signed = (v) => {
-    if (!v) return '0 Go';
+    if (!v) return '0 ' + unit('GB');
     const x = Math.abs(v) / 1e9;
-    return (v < 0 ? '−' : '+') + (x >= 100 ? x.toFixed(0) : x.toFixed(1)).replace('.', ',') + ' Go';
+    return (v < 0 ? '−' : '+') + dec(x, x >= 100 ? 0 : 1) + ' ' + unit('GB');
   };
   const tracks = (r) => { const k = r.chips?.added?.length ?? 0; return k ? '+' + k + ' ' + t(k > 1 ? 'tracks' : 'track') : ''; };
   const outcome = (r) => {
@@ -218,7 +218,7 @@
       {#if r.kind === 'more'}
         <p class="hint rest">+ {r.n} {t('others')}</p>
       {:else if r.kind === 'free'}
-        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>Worker {r.n}</b><span class="sub">{t('free')}</span></span></div>
+        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>{t('Worker')} {r.n}</b><span class="sub">{t('free')}</span></span></div>
       {:else}
         {@const open = isOpen(r)}
         <ActivityCard {r} {open} ontoggle={() => (openJob[r.id] = !open)}>
@@ -350,7 +350,7 @@
     {#if act.worker.preflight}
       <details>
         <summary>{t('Start-up checks')}: <b class:ok={act.worker.preflight.state === 'ok'} class:bad={act.worker.preflight.state === 'failed'}>{act.worker.preflight.state}</b></summary>
-        {#each act.worker.preflight.checks ?? [] as c}<div class:ok={c.ok} class:bad={!c.ok}>{c.ok ? '✓' : '✗'} {c.name}: <span class="hint">{c.detail}</span></div>{/each}
+        {#each act.worker.preflight.checks ?? [] as c}<div class:ok={c.ok} class:bad={!c.ok}>{c.ok ? '✓' : '✗'} {c.name} → <span class="hint">{c.detail}</span></div>{/each}
         <button onclick={() => post('/api/preflight')}>{t('Run the checks again')}</button>
       </details>
     {/if}

@@ -1,4 +1,5 @@
 <script>
+  import { dec, unit } from './i18n.svelte.js';
   // Small filled bubbles, black text on the colour of the codec / language. Colours come from the legend (Settings > Colors).
   let { cur = null, delta = null, extra = [] } = $props();
   const A = { truehd: 'truehd', truehd_atmos: 'truehd', ddp: 'ddp', ddp_atmos: 'ddp', ac3: 'ac3', dtshd_ma: 'dtshd', dts_x: 'dtsx', dts: 'dts', flac: 'flac', aac: 'aac', opus: 'opus' };
@@ -20,8 +21,8 @@
     }
     for (const e of extra) out.push(e);
     if (delta != null && delta !== 0) {
-      const g = (Math.abs(delta) / 1e9).toFixed(1).replace('.', ',');
-      out.push([delta < 0 ? 'var(--s-small)' : 'var(--s-big)', (delta < 0 ? '−' : '+') + g + ' Go']);
+      const g = dec((Math.abs(delta) / 1e9), 1);
+      out.push([delta < 0 ? 'var(--s-small)' : 'var(--s-big)', (delta < 0 ? '−' : '+') + g + ' ' + unit('GB')]);
     }
     return out;
   });

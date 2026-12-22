@@ -46,7 +46,7 @@
 
 {#each status?.apps ?? [] as a (a.app)}
   <div class="hint">
-    <b>{a.app}</b> — {a.formats} {t('custom formats')}, {a.all_profiles} {t('profiles')}, {t('read')} {ago(a.fetched)}<br />
+    <b>{a.app}</b> — {a.formats} {t('custom formats')}, {a.all_profiles} {t('profiles')}, {t('read')} : {ago(a.fetched)}<br />
     {#if a.checked}
       <span class={a.trusted ? 'ok' : 'bad'}>{a.trusted ? '✓' : '✗'}</span>
       {t('Local scores match Radarr/Sonarr on')} {a.agree}/{a.checked} {t('releases')} —

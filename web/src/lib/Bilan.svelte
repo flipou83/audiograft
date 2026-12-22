@@ -1,7 +1,7 @@
 <script>
   // The totals of what Audiograft has done: files treated, space won or lost, what changed per codec, what was added.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, locale, unit, dec } from './i18n.svelte.js';
 
   let { compact = false, onopen = () => {} } = $props();
   let s = $state(null);
@@ -12,9 +12,9 @@
   }
   const label = (ts) => {
     const d = new Date(ts * 1000);
-    if (period === 'hour') return d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit' }) ;
-    if (period === 'week') return t('Week of') + ' ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' });
-    return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+    if (period === 'hour') return d.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit' }) ;
+    if (period === 'week') return t('Week of') + ' ' + d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+    return d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
   };
   $effect(() => {
     void period;
@@ -25,7 +25,7 @@
 
   const go = (n) => {
     const v = Math.abs(n) / 1e9;
-    return (v >= 100 ? v.toFixed(0) : v.toFixed(1)).replace('.', ',') + ' Go';
+    return dec(v, v >= 100 ? 0 : 1) + ' ' + unit('GB');
   };
   let net = $derived(s ? s.size_after - s.size_before : 0);
   const rows = (o) => Object.entries(o ?? {}).sort((a, b) => b[1] - a[1]);
@@ -67,7 +67,7 @@
     {/if}
     {#if rows(s.audio_added).length}
       <div class="lab">{t('Audio tracks added')} ({rows(s.audio_added).reduce((a, [, n]) => a + n, 0)})</div>
-      <div class="chips">{#each rows(s.audio_added) as [k, n]}<span class="chip2">{k} <b>+{n}</b></span>{/each}
+      <div class="chips">{#each rows(s.audio_added) as [k, n]}<span class="chip2">{k === 'other' ? t('other') : k} <b>+{n}</b></span>{/each}
         {#if s.audio_removed}<span class="chip2 del">{t('removed')} <b>−{s.audio_removed}</b></span>{/if}</div>
     {/if}
     {#if rows(s.library).length}

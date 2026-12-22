@@ -97,3 +97,20 @@ func TestNumbersSetByTheProgramAreReadBack(t *testing.T) {
 		t.Fatal("an int set in memory must be read as a number")
 	}
 }
+
+func TestAWrongRequestNeverErasesAGroupOfSettings(t *testing.T) {
+	s := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err := s.Update(Map{"radarr": Map{"url": "http://radarr:1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(Map{"radarr": "x", "preferences": Map{"audio": nil}}); err != nil {
+		t.Fatal(err)
+	}
+	c := s.Get()
+	if Str(c, "radarr.url") != "http://radarr:1" {
+		t.Fatalf("the Radarr connection was lost: %v", c["radarr"])
+	}
+	if _, ok := At(c, "preferences.audio").(Map); !ok {
+		t.Fatal("the audio preferences were lost")
+	}
+}

@@ -116,7 +116,7 @@
 
 {#snippet head(name, title, sum)}
   <button class="head" onclick={() => toggle(name)}>
-    <span class="ttl">{t(title)}</span><span class="sum">{sum}</span><span class="caret">{open[name] ? '▾' : '▸'}</span>
+    <span class="ttl">{t(title)}</span><span class="sum">{t(sum)}</span><span class="caret">{open[name] ? '▾' : '▸'}</span>
   </button>
 {/snippet}
 
@@ -126,9 +126,9 @@
     <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>{t('Relancer la vérification')}</button>
     {#if res.architect?.error}<p class="hint bad">{res.architect.error}</p>{/if}
     {#if res.architect?.report}
-      <p class="hint">{res.architect.report.checked} vérifications · {res.architect.report.findings.length} point(s)</p>
-      {#if res.architect.report.findings.length === 0}<p class="hint ok">{t('Rien à signaler.')}</p>{/if}
-      {#each res.architect.report.findings as f}
+      <p class="hint">{res.architect.report.checked} {t('checks done')} · {(res.architect.report.findings ?? []).length} {t('point(s)')}</p>
+      {#if (res.architect.report.findings ?? []).length === 0}<p class="hint ok">{t('Rien à signaler.')}</p>{/if}
+      {#each res.architect.report.findings ?? [] as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{t(CAT[f.category] ?? f.category)}</span>
           <div class="hint">{f.detail}</div>
@@ -148,12 +148,12 @@
     <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>{t('Actualiser')}</button>
     {#if res.doctor?.error}<p class="hint bad">{res.doctor.error}</p>{/if}
     {#if res.doctor?.report}
-      <p class="hint">Taux d'échec : {Math.round(res.doctor.report.fail_rate * 100)} % ({res.doctor.report.results?.failed ?? 0} échecs, {res.doctor.report.results?.applied ?? 0} réussis)</p>
-      {#each res.doctor.report.findings as f}
+      <p class="hint">{t('Failure rate')} : {Math.round(res.doctor.report.fail_rate * 100)} % ({res.doctor.report.results?.failed ?? 0} {t('failed')}, {res.doctor.report.results?.applied ?? 0} {t('succeeded')})</p>
+      {#each res.doctor.report.findings ?? [] as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>
           <span class="hint">{t('24 h')} : {f.recent} · {t('dernière heure')} : {f.last_hour}</span>
-          {#each f.hypotheses ?? [] as h}<div class="hint">• cause probable : {h}</div>{/each}
+          {#each f.hypotheses ?? [] as h}<div class="hint">• {t('probable cause')} : {h}</div>{/each}
           {#each f.try_first ?? [] as h}<div class="hint">→ {t('à essayer')} : {h}</div>{/each}
         </div>
       {/each}
@@ -226,7 +226,7 @@
       {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
         <button class="small" onclick={deleteUnreadable}>{t('Supprimer ceux que personne ne lit (via Radarr/Sonarr)')}</button>
       {/if}
-      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten').length} traité(s)</p>{/if}
+      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten').length} {t('handled')}</p>{/if}
     {/if}
   </div>
 
@@ -272,11 +272,11 @@
       {#if res.cleanup?.error}<p class="hint bad">{res.cleanup.error}</p>{/if}
       {#if res.cleanup && !res.cleanup.error}
         {#if res.cleanup.dry}
-          {#each res.cleanup.items as x}<div class="ln hint">{x}</div>{/each}
-          {#if !res.cleanup.items.length}<p class="hint ok">{t('Nothing to clean: all is tidy.')}</p>{/if}
+          {#each res.cleanup.items ?? [] as x}<div class="ln hint">{x}</div>{/each}
+          {#if !(res.cleanup.items ?? []).length}<p class="hint ok">{t('Nothing to clean: all is tidy.')}</p>{/if}
         {:else}
-          <p class="hint ok">{res.cleanup.items.length} {t('leftovers removed')}</p>
-          {#each res.cleanup.items as x}<div class="ln hint">{x}</div>{/each}
+          <p class="hint ok">{(res.cleanup.items ?? []).length} {t('leftovers removed')}</p>
+          {#each res.cleanup.items ?? [] as x}<div class="ln hint">{x}</div>{/each}
         {/if}
       {/if}
       <div class="row">

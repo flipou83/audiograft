@@ -1,7 +1,7 @@
 <script>
   // One card of "Right now", the same frame for every step: closed it shows the title, the step, the five-part bar and
   // the work under way; touch it to see how long each step took, the file before and after, and the buttons.
-  import { t } from './i18n.svelte.js';
+  import { t, dec, unit } from './i18n.svelte.js';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -17,7 +17,7 @@
 
   const video = (v) => (v ? [CODEC[v.codec] ?? (v.codec ?? '').toUpperCase(), v.res, HDR[v.hdr] ?? ''].filter(Boolean).join(' ') : '');
   const audio = (a) => [NAMES[a.cls] ?? a.cls, LAYOUT[a.ch] ?? '', a.lang && a.lang !== 'und' ? a.lang : ''].filter(Boolean).join(' ');
-  const gb = (n) => (n ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : '');
+  const gb = (n) => (n ? dec((n / 1e9), 1) + ' ' + unit('GB') : '');
   const list = (tracks) => [...new Set(tracks.map(audio).filter(Boolean))];
   function fmt(s) {
     s = Math.round(s ?? 0);
@@ -39,7 +39,7 @@
     if (it.phase === 'queued') return t('Queue');
     if (it.phase === 'post') return it.sub === 'repair' || it.sub === 'verify' ? t('Repair') : t('Unpacking');
     const bits = [Math.round(it.pct ?? 0) + ' %'];
-    if (it.speed) bits.push(it.speed.toFixed(1).replace('.', ',') + ' Mo/s');
+    if (it.speed) bits.push(dec(it.speed, 1) + ' ' + unit('MB/s'));
     return bits.join(' · ');
   }
   // the lines of work under way: what is being fetched, or the step of the assembly

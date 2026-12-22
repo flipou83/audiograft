@@ -1,5 +1,5 @@
 <script>
-  import { t } from './i18n.svelte.js';
+  import { t, dec, unit } from './i18n.svelte.js';
 
   // What the downloads of one file are for: one line per wanted item (a video, a sound), each with its own bar.
   let { dl } = $props();
@@ -51,7 +51,7 @@
       return t(verb) + ' ' + label + (it.pct > 0 && it.pct < 100 ? ' · ' + Math.round(it.pct) + ' %' : '');
     }
     const bits = [t('Download of') + ' ' + label + ' · ' + Math.round(it.pct ?? 0) + ' %'];
-    if (it.speed) bits.push(it.speed.toFixed(1) + ' MB/s');
+    if (it.speed) bits.push(dec(it.speed) + ' ' + unit('MB/s'));
     if (it.eta != null) bits.push(t('about') + ' ' + mins(it.eta) + ' ' + t('left'));
     return bits.join(' · ');
   }

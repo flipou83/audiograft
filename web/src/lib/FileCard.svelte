@@ -1,6 +1,6 @@
 <script>
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, locale } from './i18n.svelte.js';
 
   let { fkey, onclose, onchange = () => {} } = $props();
   let info = $state(null);
@@ -48,7 +48,7 @@
   }
   let total = $derived((info?.phases ?? []).reduce((a, p) => a + p.secs, 0) || 1);
   let longest = $derived(Math.max(1, ...(info?.steps ?? []).map((s) => s.secs)));
-  const ago = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '');
+  const ago = (ts) => (ts ? new Date(ts * 1000).toLocaleString(locale()) : '');
   let actions = $derived((info?.actions ?? []).map((a) => (a === 'flag' && info?.flagged ? 'unflag' : a)));
 </script>
 

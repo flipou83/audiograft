@@ -1,7 +1,7 @@
 <script>
   // The unified page: every part of the software is one folding line with its main figures visible when closed.
   // A left bar (wide screens) jumps to a line and opens it.
-  import { t } from './i18n.svelte.js';
+  import { t, locale, unit, dec } from './i18n.svelte.js';
   import { live, per, PERIODS, loadAct, loadSum, loadDoctor } from './live.svelte.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';
@@ -40,10 +40,10 @@
     return () => { clearInterval(a); clearInterval(b); clearInterval(c); if (d) clearInterval(d); };
   });
 
-  const n = (v) => (v ?? 0).toLocaleString();
+  const n = (v) => (v ?? 0).toLocaleString(locale());
   const go = (v) => {
     const x = Math.abs(v ?? 0) / 1e9;
-    return (x >= 100 ? x.toFixed(0) : x.toFixed(1)).replace('.', ',') + ' Go';
+    return dec(x, x >= 100 ? 0 : 1) + ' ' + unit('GB');
   };
   const st = $derived(snap?.by_status ?? {});
   const total = $derived(snap?.items ?? 0);

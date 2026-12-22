@@ -1,5 +1,5 @@
 <script>
-  import { api } from './lib/api.js';
+  import { api, localize } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
   import { t, i18n } from './lib/i18n.svelte.js';
   import Shell from './lib/Shell.svelte';
@@ -49,7 +49,7 @@
     try {
       es = new EventSource('/api/events');
       es.addEventListener('state', (e) => {
-        snap = JSON.parse(e.data);
+        snap = localize(JSON.parse(e.data));
         offline = false;
       });
       es.onerror = () => (offline = true);
@@ -113,7 +113,7 @@
     {#if upd?.refused}<span class="bad" title={upd.refused}>{t('A new version kept stopping and was put aside')}</span>{/if}
     {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
     <button class="primary" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
-    <button onclick={() => (i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr')}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
+    <button onclick={() => { i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr'; location.reload(); /* every answer of the server is read again */ }}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
   </div>
 </header>
 

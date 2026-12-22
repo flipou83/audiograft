@@ -250,13 +250,14 @@ func (w *Worker) Status() map[string]any {
 		slots[k] = n
 	}
 	paused, pinned, next := w.paused, append([]string(nil), w.pinned...), append([]string(nil), w.NextKeys...)
+	cycle, nextTotal, feeder := w.CycleTotal, w.NextTotal, w.Feeder
 	w.mu.Unlock()
 	var cur any
 	if len(run) > 0 {
 		cur = run[0]
 	}
-	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": w.CycleTotal,
-		"concurrency": w.concurrency(), "feeder": w.Feeder, "next": next, "next_total": w.NextTotal, "pinned": pinned, "slots": slots,
+	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": cycle,
+		"concurrency": w.concurrency(), "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
 		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
 		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead()}
 }
@@ -454,7 +455,7 @@ func (w *Worker) run(t tag) {
 			w.mu.Unlock()
 		}
 	case "scan":
-		if c.Preflight.State != "ok" && !c.RunPreflight() {
+		if c.PreflightView().State != "ok" && !c.RunPreflight() {
 			c.Err("", "The scan did not start: fix the failed start-up checks first")
 			return
 		}
@@ -538,7 +539,7 @@ func (w *Worker) readyToResume() bool {
 	scanned := !w.lastScan.IsZero()
 	done := w.resumed
 	w.mu.Unlock()
-	return !done && w.c.Preflight.State == "ok" && scanned && !w.scanPending()
+	return !done && w.c.PreflightView().State == "ok" && scanned && !w.scanPending()
 }
 
 // Resume carries on with what the previous run was doing, in the same order, and writes a summary.
@@ -619,7 +620,7 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	w.mu.Lock()
 	noScan := w.lastScan.IsZero()
 	w.mu.Unlock()
-	if w.c.Preflight.State != "ok" || noScan || w.scanPending() {
+	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() {
 		return
 	}
 	now, started := Now(), 0
@@ -778,8 +779,10 @@ func (w *Worker) afterScan() {
 	cfg := w.c.Config()
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()
+		w.mu.Lock()
 		w.CycleTotal = len(todo)
-		w.c.Logf("", "Inventory finished. Automatic search will go through %d files, order: %s", len(todo), or(config.Str(cfg, "search_order"), "oldest"))
+		w.mu.Unlock()
+		w.c.Logf("", "Inventory finished. Automatic search will go through %d files, order: %s", len(todo), orderName(or(config.Str(cfg, "search_order"), "oldest")))
 	}
 }
 
@@ -809,7 +812,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		return Feeder{Why: "paused", Text: "Paused"}
 	case noScan:
 		return Feeder{Why: "noscan", Text: "Waiting for the first inventory of your libraries"}
-	case w.c.Preflight.State != "ok":
+	case w.c.PreflightView().State != "ok":
 		return Feeder{Why: "preflight", Text: "The start-up checks have not passed yet"}
 	case w.scanPending():
 		return Feeder{Why: "scan", Text: "The inventory is running: searches start right after it"}
@@ -865,9 +868,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		if freeD <= 0 {
 			break
 		}
-		if w.CycleTotal < 1 {
-			w.CycleTotal = 1
-		}
+		w.atLeastOneInRound()
 		w.c.Logf("", "Download line: next file is %s", i.Title)
 		if w.Submit("process", i.Key) {
 			freeD--
@@ -905,9 +906,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 			}
 			busySeason[k] = true
 		}
-		if w.CycleTotal < 1 {
-			w.CycleTotal = 1
-		}
+		w.atLeastOneInRound()
 		if w.Submit("prepare", i.Key) {
 			freeP--
 			started++
@@ -952,14 +951,15 @@ func (w *Worker) schedule() {
 		w.mu.Unlock()
 		w.Submit("scan", "")
 	}
-	switch c.Preflight.State {
+	pre := c.PreflightView()
+	switch pre.State {
 	case "pending":
 		if lastScan.IsZero() { // first thing after a start: the checks
-			c.Preflight.State = "queued"
+			c.SetPreflightState("queued")
 			w.Submit("preflight", "")
 		}
 	case "failed":
-		if now.Sub(time.Unix(int64(c.Preflight.Finished), 0)) > time.Minute {
+		if now.Sub(time.Unix(int64(pre.Finished), 0)) > time.Minute {
 			w.Submit("preflight", "") // try again every minute until all is well
 		}
 	}
@@ -973,14 +973,19 @@ func (w *Worker) schedule() {
 		go w.c.doctorTick()
 	}
 	w.watchdog()
-	w.Feeder = w.feed(cfg)
-	if now.Sub(w.lastJanitor) > 300*time.Second && !w.janitorBusy {
+	feeder := w.feed(cfg)
+	w.mu.Lock()
+	w.Feeder = feeder
+	busy := w.janitorBusy
+	w.mu.Unlock()
+	if now.Sub(w.lastJanitor) > 300*time.Second && !busy {
 		w.lastJanitor = now
 		first := !w.janitored
-		w.janitored, w.janitorBusy = true, true
+		w.janitored = true
+		w.setJanitorBusy(true)
 		go func() {
 			defer func() {
-				w.janitorBusy = false
+				w.setJanitorBusy(false)
 				if first {
 					select {
 					case <-w.startupSwept:
@@ -1127,7 +1132,7 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 func (c *Ctx) RunPreflight() bool {
 	cfg := c.Config()
 	rows := []PreflightRow{}
-	c.Preflight = Preflight{State: "running", Checks: rows}
+	c.setPreflight(Preflight{State: "running", Checks: rows})
 	add := func(id, name string, fn func() (string, error)) {
 		d, err := fn()
 		r := PreflightRow{ID: id, Name: name, OK: err == nil, Detail: d}
@@ -1135,7 +1140,7 @@ func (c *Ctx) RunPreflight() bool {
 			r.Detail = short(err.Error(), 300)
 		}
 		rows = append(rows, r)
-		c.Preflight.Checks = rows
+		c.setPreflight(Preflight{State: "running", Checks: rows})
 	}
 	on := 0
 	for _, k := range []string{"radarr", "sonarr"} {
@@ -1187,16 +1192,15 @@ func (c *Ctx) RunPreflight() bool {
 			return p, nil
 		})
 	}
-	c.Preflight.Checks = rows
 	ok := true
 	for _, r := range rows {
 		ok = ok && r.OK
 	}
-	c.Preflight.Finished = Now()
-	c.Preflight.State = "failed"
+	state := "failed"
 	if ok {
-		c.Preflight.State = "ok"
+		state = "ok"
 	}
+	c.setPreflight(Preflight{State: state, Checks: rows, Finished: Now()})
 	if ok {
 		c.Log("", "Start-up checks: all good")
 	} else {
@@ -1274,4 +1278,28 @@ func (w *Worker) watchdog() {
 		w.c.Warn(t.Key, "No progress for %d min in the %s step '%s': %s", int(d.Minutes()), t.Kind, short(step, 60), diag)
 		w.c.DB.AddHistory(t.Key, "stuck", fmt.Sprintf("%d min without progress at '%s': %s", int(d.Minutes()), short(step, 60), diag))
 	}
+}
+
+func (w *Worker) atLeastOneInRound() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.CycleTotal < 1 {
+		w.CycleTotal = 1
+	}
+}
+
+func (w *Worker) setJanitorBusy(v bool) {
+	w.mu.Lock()
+	w.janitorBusy = v
+	w.mu.Unlock()
+}
+
+// orderName is the name a person reads for a stored order of the files.
+func orderName(o string) string {
+	if n, ok := map[string]string{"worst_video": "Worst video first", "lowest_score": "Lowest score first", "oldest": "Checked longest ago first",
+		"lossy_only": "Lossy audio first", "one_language": "Fewest languages first", "biggest": "Biggest files first", "smallest": "Smallest files first",
+		"bitrate_high": "Highest bit rate first", "bitrate_low": "Lowest bit rate first", "alphabetical": "Alphabetical"}[o]; ok {
+		return n
+	}
+	return o
 }

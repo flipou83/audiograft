@@ -376,7 +376,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		key, kind, app := str(b["key"]), str(b["kind"]), str(b["app"])
 		if action == "test" || action == "scan" {
 			if action == "test" {
-				e.Preflight.State = "queued"
+				e.SetPreflightState("queued")
 				e.Worker.Submit("preflight", "")
 			} else {
 				e.Worker.Submit("scan", "")
@@ -548,7 +548,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/preflight", func(w http.ResponseWriter, r *http.Request) {
-		e.Preflight.State = "queued"
+		e.SetPreflightState("queued")
 		e.Worker.Submit("preflight", "")
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})

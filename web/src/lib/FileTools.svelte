@@ -1,7 +1,7 @@
 <script>
   // Everything the engine knows about one file, one click away: versions found, forecast, history; and its buttons.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, dec, locale, unit } from './i18n.svelte.js';
 
   let { item } = $props();
   let panel = $state('');
@@ -29,8 +29,8 @@
       msg = String(e.message ?? e);
     }
   }
-  const gb = (n) => (n ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : '?');
-  const when = (ts) => new Date(ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const gb = (n) => (n ? dec((n / 1e9), 1) + ' ' + unit('GB') : '?');
+  const when = (ts) => new Date(ts * 1000).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="ft">
@@ -55,10 +55,10 @@
 
   {#if panel === 'releases' && data.releases}
     {#if data.releases.error}<p class="hint">{data.releases.error}</p>
-    {:else if data.releases.length === 0}<p class="hint">{t('No version has been looked at for this file yet.')}</p>
+    {:else if (data.releases ?? []).length === 0}<p class="hint">{t('No version has been looked at for this file yet.')}</p>
     {:else}
-      <p class="hint">{data.releases.length} {t('versions seen, best score first')}</p>
-      {#each data.releases as r}
+      <p class="hint">{(data.releases ?? []).length} {t('versions seen, best score first')}</p>
+      {#each data.releases ?? [] as r}
         <div class="rel">
           <div class="nm">{r.title}</div>
           <div class="row2">

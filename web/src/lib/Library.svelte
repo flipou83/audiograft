@@ -1,6 +1,6 @@
 <script>
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, dec, unit } from './i18n.svelte.js';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import Chip from './Chip.svelte';
@@ -72,7 +72,7 @@
     ...(e.audio ?? []).map((a) => pretty(a.cls) + ' ' + layout(a.channels)),
   ].filter(Boolean);
 
-  const gb = (n) => (n / 1e9).toFixed(1) + ' GB';
+  const gb = (n) => dec(n / 1e9) + ' ' + unit('GB');
   const layout = (c) => ({ 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' })[c] ?? c + 'ch';
   const pretty = (c) => ({ truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA',
     dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus' })[c] ?? c;

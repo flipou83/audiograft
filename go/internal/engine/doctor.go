@@ -57,11 +57,11 @@ var signatures = []signature{
 	{"verify_kept", "high", "Verification: a track that was kept «changed»", regexp.MustCompile(`kept track \d+ changed`),
 		[]string{"The check looked at the wrong track of the new file (the plan reorders the sound, e.g. French first), not a real change.",
 			"Fixed in the version that has outputPositions(); if it still happens, the track order written by mkvmerge differs from the plan."},
-		[]string{"Update, then use «Relancer les échecs maintenant».", "If it persists: copy one failure's full note and the plan's order."}},
+		[]string{"Update, then use 'Retry the failures now'.", "If it persists: copy one failure's full note and the plan's order."}},
 	{"verify_added", "high", "Verification: an added lossless track «became» lossy", regexp.MustCompile(`added track .* became `),
 		[]string{"Same cause as above (checking the wrong position), unless the donor really only holds a lossy track.",
 			"Atmos / DTS:X carried inside a core + extension: ffprobe may report only the core."},
-		[]string{"Update, then retry the failures.", "If it persists on a file, look at the donor's real tracks (Historique > fiche > Pourquoi)."}},
+		[]string{"Update, then retry the failures.", "If it persists on a file, look at the donor's real tracks (History > card > Why)."}},
 	{"verify_count", "high", "Verification: wrong number of audio tracks", regexp.MustCompile(`expected \d+ audio tracks`),
 		[]string{"mkvmerge dropped or duplicated a track, or the donor file has fewer audio tracks than ffprobe listed."},
 		[]string{"Check that mkvmerge is the same version as the one that wrote the plan.", "Retry once; if it repeats, blame the donor release."}},
@@ -74,7 +74,7 @@ var signatures = []signature{
 	{"verify_other", "medium", "Verification failed for another reason", regexp.MustCompile(`verification failed`), nil, nil},
 	{"path_finished", "high", "Audiograft cannot see the finished download folder", regexp.MustCompile(`cannot see the finished folder`),
 		[]string{"The path SABnzbd reports is not the path Audiograft sees (path mapping).", "SABnzbd (or something else) removed or moved the folder before Audiograft used it.", "A cleanup removed a download that was still needed."},
-		[]string{"Réglages > dossiers: check the SABnzbd path mapping and that /downloads is mounted in both containers.", "Outils > Check the folders."}},
+		[]string{"Settings > Folders: check the SABnzbd path mapping and that /downloads is mounted in both containers.", "Health and tools > Check the folders."}},
 	{"path_stat", "high", "A downloaded file is missing on disk (stat: no such file)", regexp.MustCompile(`stat /.*no such file`),
 		[]string{"The folder name has spaces, commas or dots that SABnzbd changed when finishing, so the stored name no longer exists.", "The download was cleaned up while the file still needed it."},
 		[]string{"Look in /downloads/complet/nzb/audiograft for the folder name to see how SABnzbd renamed it.", "If names with spaces or commas always fail, the folder lookup must be made tolerant to them."}},
@@ -82,7 +82,7 @@ var signatures = []signature{
 		[]string{"The download is incomplete or damaged (repair/unpack not finished).", "The container is not Matroska-readable by mkvmerge (some MP4/AV1 web rips).", "The file was deleted while being read."},
 		[]string{"Check that SABnzbd finished post-processing (no «Repairing» left).", "If these are AV1 web rips: prefer other releases."}},
 	{"ffprobe", "medium", "ffprobe could not read a file", regexp.MustCompile(`ffprobe failed`),
-		[]string{"Damaged or unfinished file, or an unusual container."}, []string{"Outils > Fichiers illisibles."}},
+		[]string{"Damaged or unfinished file, or an unusual container."}, []string{"Health and tools > Unreadable files."}},
 	{"clients_failed", "high", "Downloads failed many times in a row", regexp.MustCompile(`downloads failed in a row`),
 		[]string{"SABnzbd cannot get the articles (provider retention or limit, missing articles, many DMCA'd posts).", "The indexers return NZBs the usenet provider no longer has.", "SABnzbd is full, paused or out of disk."},
 		[]string{"Open SABnzbd > History and read the failure reasons (usually «not enough blocks» or «unpack failed»).", "Check the free space of the download folder.", "Try other indexers or a second usenet provider."}},
@@ -120,7 +120,7 @@ func genericKey(note string) string {
 // Diagnose reads the state and the History and returns what looks wrong, the most urgent first.
 func (c *Ctx) Diagnose() DoctorReport {
 	now := Now()
-	rep := DoctorReport{At: now, Status: map[string]int{}}
+	rep := DoctorReport{At: now, Status: map[string]int{}, Findings: []Finding{}} // never null: the page counts them
 	for _, it := range c.DB.ListItems() {
 		rep.Status[it.Status]++
 	}
@@ -179,7 +179,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 		rep.Findings = append(rep.Findings, Finding{ID: "janitor_cause", Severity: "high", Title: "The disk cleanup removed a download the file still needed",
 			Count: janitor, Recent: janitorDay, Examples: janitorEx,
 			Hypotheses: []string{"These failures follow, for the same file, a removal by the janitor: it judged the download a leftover while the work still used it."},
-			TryFirst:   []string{"Update to the version that keeps what a running job holds, then retry the failures.", "Meanwhile, raise the cleanup delay or stop the cleanup (Réglages > après)."}})
+			TryFirst:   []string{"Update to the version that keeps what a running job holds, then retry the failures.", "Meanwhile, raise the cleanup delay or stop the cleanup (Settings > After the download)."}})
 	}
 	for _, ch := range fails {
 		note := strings.ReplaceAll(ch.Note, "\\n", " ")
@@ -219,7 +219,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 	if loops > 0 {
 		rep.Findings = append(rep.Findings, Finding{ID: "loops", Severity: "medium", Title: "Files that failed 5 times or more", Count: loops, Recent: loops,
 			Hypotheses: []string{"The same release is chosen again and again, or a cause that does not go away by itself (path, space, damaged donor)."},
-			TryFirst:   []string{"Look at one of them in Historique > fiche > Pourquoi, then at the first cause above."}})
+			TryFirst:   []string{"Look at one of them in History > card > Why, then at the first cause above."}})
 	}
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
