@@ -78,7 +78,7 @@
 </div>
 
 <style>
-  .fx { display: grid; gap: .7em; }
+  .fx { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7em; min-width: 0; }
   .g { display: grid; grid-template-columns: 1.4em minmax(9em, 1.2fr) auto minmax(8em, 1fr); gap: .3em .7em; align-items: center; }
   .st { grid-column: 2 / -1; color: var(--dim); font-size: .85em; }
   .mark { color: var(--c-dl); text-align: center; }
@@ -103,5 +103,13 @@
   .bar.pulse i { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
   @keyframes pulse { 50% { opacity: .45; } }
-  @media (max-width: 700px) { .g { grid-template-columns: 1.4em 1fr; } .steps, .bar, .st { grid-column: 2; } }
+  @media (max-width: 700px) {
+    .g { grid-template-columns: 1.4em minmax(0, 1fr); }
+    .steps, .bar, .st { grid-column: 2; min-width: 0; }
+    .steps { display: flex; flex-wrap: wrap; }
+    .lab, .st { overflow-wrap: anywhere; }
+    /* always two lines tall: speed and time left change length every few seconds */
+    .st { line-height: 1.4; min-height: 2.8em; font-variant-numeric: tabular-nums; }
+    .g:not(.fail) .st { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  }
 </style>

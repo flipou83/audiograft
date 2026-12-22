@@ -153,8 +153,11 @@ type Source struct {
 	SizeGB       float64
 	Penalty      float64
 	VideoBlocked []string
-	CFScore      *int // Radarr/Sonarr's own score of this release (raw customFormatScore)
-	Duration     float64
+	// EstKBPS is the video bit rate worked out from the size of a version not measured yet (0 = unknown). It only serves
+	// the Remux limit: it never earns points.
+	EstKBPS  int
+	CFScore  *int // Radarr/Sonarr's own score of this release (raw customFormatScore)
+	Duration float64
 	// DVUnverified: the name says Dolby Vision without HDR; the real file will say if it has an HDR10 fallback.
 	DVUnverified bool
 	// HDRUnverified: a 4K whose name does not say HDR; the real file will say if it is HDR (else it is an upscale).

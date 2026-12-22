@@ -122,7 +122,7 @@
   .seg i.cur { background: var(--c); }
   .seg i.live { animation: pulse 1.6s ease-in-out infinite; }
   .wl { display: flex; justify-content: space-between; gap: 1em; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .9em; }
-  .wn { min-width: 0; overflow-wrap: anywhere; }
+  .wn { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wv { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .wl.bad, .wl.bad .wv { color: var(--c-err); }
   .more { display: flex; flex-direction: column; gap: .7em; border-top: 1px solid #1a1a1a; padding: .7em 0 .5em; }
@@ -134,6 +134,7 @@
   .tl div.cur { background: var(--s); color: #000; font-weight: 600; }
   .ba { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; }
   .ba > div { background: #0d0d0d; border-radius: 10px; padding: .5em .7em; font-size: .88em; overflow-wrap: anywhere; }
+  .more :global(.hint) { overflow-wrap: anywhere; min-width: 0; }
   .ba small { display: block; color: var(--dim); margin-bottom: .15em; }
   @keyframes pulse { 50% { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) { .seg i.live { animation: none; } }

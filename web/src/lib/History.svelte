@@ -20,6 +20,9 @@
   let counts = $state({});
   let loading = $state(false);
   let sel = $state(null);
+  let sheet = $state(false); // on a phone, the sheet of the chosen file rises from the bottom
+  const STEP = 5; // the list shows a few lines at a time
+  let limit = $state(STEP);
   let showEp = $state(false);
   let selG = $state(''); // the season group shown on the right ('' = a single file)
   const EP = /^(.*?)\s+S(\d{1,2})E(\d{1,3})$/;
@@ -40,7 +43,7 @@
   const sumSize = (rs) => rs.reduce((a, r) => a + (sizeOf(r) ?? 0), 0);
   const sumDelta = (rs) => rs.reduce((a, r) => a + (delta(r) ?? 0), 0);
   let curG = $derived(selG ? groups.find((g) => g.id === selG) ?? null : null);
-  function pickGroup(g) { showEp = false; if (g.group) { selG = g.id; sel = g.rows[0]; } else { selG = ''; sel = g.rows[0]; } }
+  function pickGroup(g) { sheet = true; showEp = false; if (g.group) { selG = g.id; sel = g.rows[0]; } else { selG = ''; sel = g.rows[0]; } }
   function count(rs, f) { const m = {}; for (const r of rs) { const k = f(r); if (k) m[k] = (m[k] ?? 0) + 1; } return Object.entries(m); }
   let msg = $state('');
   let ticket = 0;
@@ -67,9 +70,15 @@
       if (!append) { sel = rows[0] ?? null; selG = ''; }
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
+  $effect(() => { void [view, query, cause]; limit = STEP; sheet = false; });
   $effect(() => { void [view, query]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
 
   let shown = $derived(view === 'repair' ? repair.filter((r) => (!cause || r.cause === cause) && (!query || r.title.toLowerCase().includes(query.toLowerCase()))) : rows);
+  let count_ = $derived(view === 'repair' ? shown.length : groups.length);
+  async function next() {
+    limit += STEP;
+    if (view !== 'repair' && limit > groups.length && total > rows.length) await load(true);
+  }
   let selRepair = $derived(view === 'repair' ? (sel && sel.cause ? sel : shown[0] ?? null) : null);
   let selRow = $derived(view !== 'repair' ? sel ?? null : null);
 
@@ -194,14 +203,14 @@
     <input class="find" placeholder={t('Search')} bind:value={query} />
     {#if shown.length === 0 && !loading}<p class="hint">{t('Nothing here yet.')}</p>{/if}
     {#if view === 'repair'}
-      {#each shown as r (r.key)}
-        <button class="r" class:sel={selRepair?.key === r.key} style="--c:var(--c-ready)" onclick={() => (sel = r)}>
+      {#each shown.slice(0, limit) as r (r.key)}
+        <button class="r" class:sel={selRepair?.key === r.key} style="--c:var(--c-ready)" onclick={() => { sel = r; sheet = true; }}>
           <span class="t">{r.title}</span>
           <span class="chip" style="--cc:var(--c-ready)">{r.gave_up ? t('gave up') : `${t('try')} ${r.tries + 1}/${r.max}`}</span>
         </button>
       {/each}
     {:else}
-      {#each groups as g (g.id)}
+      {#each groups.slice(0, limit) as g (g.id)}
         {@const gs = g.rows.length > 1 || g.group ? sumSize(g.rows) : sizeOf(g.rows[0])}
         <button class="r" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
           style="--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
@@ -213,10 +222,15 @@
         </button>
       {/each}
     {/if}
-    {#if view !== 'repair' && total > rows.length}<button onclick={() => load(true)} disabled={loading}>{t('Show more')} ({total - rows.length})</button>{/if}
+    <div class="pager">
+      {#if count_ > limit || (view !== 'repair' && total > rows.length)}<button onclick={next} disabled={loading}>{t('Show the next 5')}</button>{/if}
+      {#if limit > STEP}<button onclick={() => (limit = STEP)}>{t('Show less')}</button>{/if}
+    </div>
   </div>
 
-  <div class="fiche">
+  {#if sheet}<button class="veil" aria-label={t('Close')} onclick={() => (sheet = false)}></button>{/if}
+  <div class="fiche" class:open={sheet}>
+    <button class="x" aria-label={t('Close')} onclick={() => (sheet = false)}>✕</button>
     {#if selRepair}
       <div class="box" style="--c:var(--c-err)">
         <h3><span>{selRepair.title}</span><span class="hint">{selRepair.gave_up ? t('gave up') : selRepair.next ? `${t('next try in')} ${rel(selRepair.next)}` : t('next try soon')}</span></h3>
@@ -308,7 +322,7 @@
   .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: .4em; }
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
   .page { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1.3fr); gap: .8em; align-items: start; }
-  @media (max-width: 1100px) { .page, .top { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .page, .top { grid-template-columns: minmax(0, 1fr); } }
   .side { border: 1px solid #1e1e1e; border-radius: 12px; padding: 8px; }
   .side button { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 99px; background: transparent; color: #8a928f; padding: 5px 8px; }
   .side button.on { color: var(--c); border-color: var(--c); }
@@ -327,5 +341,28 @@
   .act { margin-top: .8em; }
   .sz { display: inline-flex; gap: .5em; align-items: center; white-space: nowrap; }
   .ep { display: grid; grid-template-columns: 5em 1fr auto; gap: .6em; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid #111; border-radius: 0; padding: .25em .2em; }
+  .pager { display: flex; gap: .5em; margin-top: .5em; }
+  .pager button { flex: 1; min-height: 40px; }
+  .list, .side, .fiche { min-width: 0; }
+  .veil, .x { display: none; }
+  @media (max-width: 700px) {
+    .fiche { display: none; }
+    .fiche.open { display: block; position: fixed; left: 0; right: 0; bottom: 0; max-height: 82vh; overflow-y: auto; overscroll-behavior: contain;
+      z-index: 41; background: #0b0b0b; border-top: 1px solid #333; border-radius: 18px 18px 0 0; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); }
+    .veil { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); border: 0; border-radius: 0; padding: 0; }
+    .x { display: block; margin: 0 0 6px auto; min-width: 44px; min-height: 36px; }
+    .box { padding: .6em .6em; }
+    table { table-layout: fixed; font-size: 13px; }
+    th:first-child { width: 22%; }
+    td, th { padding: .35em .25em; overflow-wrap: anywhere; vertical-align: top; }
+    .chip { display: inline-block; white-space: normal; border-radius: 9px; margin: 0 0 2px; }
+    .top { grid-template-columns: minmax(0, 1fr); }
+    .side { display: flex; flex-wrap: wrap; gap: 4px; }
+    .side > button { width: auto; gap: .5em; border-color: #222; }
+    .side .lab, .side .sp { flex-basis: 100%; }
+    .side .sp button { margin: 0 0 4px; max-width: 100%; }
+    .list .t { min-width: 0; white-space: normal; }
+    .sz { flex: none; }
+  }
   .link { background: transparent; border: 0; color: var(--accent, var(--c-dl)); padding: 0 0 .5em; }
 </style>

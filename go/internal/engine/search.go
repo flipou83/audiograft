@@ -220,22 +220,29 @@ func (c *Ctx) PurgeCache(key string, keepGUIDs map[string]bool) {
 	}
 }
 
-// CapInfo is a size cap for one resolution: a share of the Remux versions found for the title.
+// CapInfo is the limit for one resolution: a share of the VIDEO bit rate of the Remux versions of this title.
 type CapInfo struct {
-	Cap float64 `json:"cap"`
-	Ref float64 `json:"ref"`
-	N   int     `json:"n"`
+	Cap      float64 // kb/s
+	Ref      float64 // kb/s: the video bit rate of the Remux taken as the reference
+	N        int
+	Measured bool // the reference comes from files really read, not from their size
 }
 
-// RemuxCaps is the optional size cap: a share (e.g. 50 %) of the Remux versions found for this title, per resolution.
+// remuxAudioBps is what the sound of a Remux takes at least: a lossless track and a few others. A release name does not
+// say all the tracks, so this much is always removed from an estimate.
+const remuxAudioBps = 5_000_000
+
+// RemuxCaps is the optional limit on the video: a share (e.g. 50 %) of the video bit rate of the Remux versions found
+// for this title, per resolution. The sound never counts. A Remux that was really read gives its exact video bit rate;
+// the others are estimated from their size and the length of the film.
 func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg config.Map) map[string]CapInfo {
 	rc := P.Video.RemuxCap
 	if !config.Bool(cfg, "preferences.video.remux_cap.enabled") {
 		return map[string]CapInfo{}
 	}
-	sizes := map[string][]float64{}
+	measured, guessed := map[string][]float64{}, map[string][]float64{}
 	for _, row := range c.DB.ListReleases(key) {
-		if !releases.IsRemux(row.Title) || row.Size == 0 {
+		if !releases.IsRemux(row.Title) {
 			continue
 		}
 		var raw struct {
@@ -246,10 +253,28 @@ func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg co
 			continue
 		}
 		res := releases.ParseTitle(row.Title, nil, "", nil).Video.Res
-		sizes[res] = append(sizes[res], float64(row.Size)/GB)
+		view := viewOf(row)
+		if row.Probed > 0 && view.Video.Exact && view.Video.Kbps != nil && *view.Video.Kbps > 0 {
+			measured[res] = append(measured[res], float64(*view.Video.Kbps))
+			continue
+		}
+		if row.Size == 0 || cur.Duration == 0 {
+			continue
+		}
+		audio := 0
+		for _, t := range view.Audio {
+			if t.Bitrate != 0 {
+				audio += t.Bitrate
+			} else {
+				audio += media.GuessBps(t.Cls)
+			}
+		}
+		if v := (float64(row.Size)*8/cur.Duration - float64(max(audio, remuxAudioBps))) / 1000; v > 0 {
+			guessed[res] = append(guessed[res], v)
+		}
 	}
-	if releases.IsRemux(cur.Title) && cur.SizeGB != 0 {
-		sizes[cur.Video.Res] = append(sizes[cur.Video.Res], cur.SizeGB)
+	if releases.IsRemux(cur.Title) && cur.Video.KBPS > 0 {
+		measured[cur.Video.Res] = append(measured[cur.Video.Res], float64(cur.Video.KBPS))
 	}
 	how := config.Str(cfg, "preferences.video.remux_cap.reference")
 	if how == "" {
@@ -260,7 +285,7 @@ func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg co
 		pct = *rc.Percent
 	}
 	out := map[string]CapInfo{}
-	for res, v := range sizes {
+	add := func(res string, v []float64, exact bool) {
 		var ref float64
 		switch how {
 		case "largest":
@@ -282,7 +307,13 @@ func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg co
 			}
 			ref /= float64(len(v))
 		}
-		out[res] = CapInfo{Cap: ref * pct / 100, Ref: ref, N: len(v)}
+		out[res] = CapInfo{Cap: ref * pct / 100, Ref: ref, N: len(v), Measured: exact}
+	}
+	for res, v := range guessed {
+		add(res, v, false)
+	}
+	for res, v := range measured { // the real figures win over the estimates
+		add(res, v, true)
 	}
 	return out
 }
@@ -971,6 +1002,11 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		cf := r.CFScore
 		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: view.Audio, SizeGB: float64(r.Size) / GB,
 			Penalty: pen, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
+		if cur != nil && !r.FullSeason {
+			if e := estimateKbps(r.Size, cur.Duration, view.Audio); e != nil {
+				src.EstKBPS = *e
+			}
+		}
 		out = append(out, &Cand{S: src, Raw: r, Cache: cache, Cached: cache != nil})
 	}
 	if len(refused) > 0 {

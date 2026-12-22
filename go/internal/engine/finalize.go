@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/flipou83/audiograft/internal/releases"
+	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/titles"
 	"io"
 	"math"
@@ -1168,9 +1168,7 @@ func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *medi
 		l = append(l, fmt.Sprintf("The video bit rate changed from %d to %d kb/s: this is what changes the file size most", before.Kbps, nw.Video.Kbps))
 	}
 	if nw.Video != nil {
-		if fi, err := os.Stat(newPath); err == nil {
-			l = append(l, c.remuxShare(item, nw.Video.Res, float64(fi.Size())/GB))
-		}
+		l = append(l, c.remuxShare(item, nw.Video, nw.Duration))
 	}
 	l = append(l, plan.Explain...)
 	var dec []string
@@ -1227,19 +1225,16 @@ var finalizing atomic.Int32
 // FinalizeRunning tells whether a file is being swapped right now (an update must wait for it).
 func (c *Ctx) FinalizeRunning() bool { return finalizing.Load() > 0 }
 
-// remuxShare tells how big the new file is next to the Remux versions of this title found by the searches (your rule:
-// never more than 50 % of the Remux).
-func (c *Ctx) remuxShare(item Item, res string, gb float64) string {
-	ref := 0.0
-	for _, row := range c.DB.ListReleases(item.Key) {
-		if releases.IsRemux(row.Title) && row.Size > 0 && releases.ParseTitle(row.Title, nil, "", nil).Video.Res == res {
-			ref = math.Max(ref, float64(row.Size)/GB)
-		}
+// remuxShare tells how the video of the new file compares with the video of the Remux versions of this title (your rule:
+// the video never goes over a share of it; the sound does not count).
+func (c *Ctx) remuxShare(item Item, v *media.Video, duration float64) string {
+	rate := float64(v.Kbps) / 1000
+	cfg := c.Config()
+	ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: duration}, c.EffectivePrefs(item), cfg)[v.Res]
+	if !ok || ci.Ref <= 0 || v.Kbps <= 0 {
+		return fmt.Sprintf("Video %.1f Mb/s. No %s Remux was seen in the searches, so the share of the Remux is unknown.", rate, v.Res)
 	}
-	if ref == 0 {
-		return fmt.Sprintf("File size %.1f GB. No %s Remux was seen in the searches, so the share of the Remux is unknown.", gb, res)
-	}
-	return fmt.Sprintf("File size %.1f GB = %.0f%% of the biggest %s Remux seen (%.1f GB). Your limit: %v%%.", gb, gb/ref*100, res, ref, c.remuxLimit())
+	return fmt.Sprintf("Video %.1f Mb/s = %.0f%% of the video of the %s Remux (%.1f Mb/s). Your limit: %v%%.", rate, float64(v.Kbps)/ci.Ref*100, v.Res, ci.Ref/1000, c.remuxLimit())
 }
 
 func (c *Ctx) remuxLimit() float64 {

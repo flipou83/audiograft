@@ -106,11 +106,11 @@ func (c *Ctx) Architect() AuditReport {
 	rc := config.At(cfg, "preferences.video.remux_cap")
 	if m, ok := rc.(map[string]any); ok {
 		if m["enabled"] == false {
-			add(AuditFinding{ID: "cap_off", Category: "config", Severity: "high", Title: "The size cap against the Remux is turned off",
-				Detail:   "Your rule is that a file never goes beyond half of the Remux size. With the cap off, a huge version can be taken.",
+			add(AuditFinding{ID: "cap_off", Category: "config", Severity: "high", Title: "The video limit against the Remux is turned off",
+				Detail:   "Your rule is that the video never goes beyond half of the video bit rate of the Remux. With the limit off, a huge version can be taken.",
 				Proposal: "Turn the cap back on.", Fix: &AuditFix{"preferences.video.remux_cap.enabled", true, "Turn the cap on"}})
 		} else if p := config.Float(cfg, "preferences.video.remux_cap.percent"); p > 50 {
-			add(AuditFinding{ID: "cap_high", Category: "config", Severity: "medium", Title: fmt.Sprintf("The size cap is %.0f %% of the Remux", p),
+			add(AuditFinding{ID: "cap_high", Category: "config", Severity: "medium", Title: fmt.Sprintf("The video limit is %.0f %% of the Remux", p),
 				Detail: "Above the 50 % you wanted as the ceiling.", Proposal: "Bring it back to 50 %.",
 				Fix: &AuditFix{"preferences.video.remux_cap.percent", 50, "Set the cap to 50 %"}})
 		}

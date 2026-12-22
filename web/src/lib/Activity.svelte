@@ -1,4 +1,5 @@
 <script>
+  import { still } from './still.js';
   import { api } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
@@ -94,6 +95,15 @@
     return out;
   });
   const KEYS = ['prepare', 'ready', 'download', 'assemble'];
+  // a card never changes place while you read it: cards stay in the order they arrived, and a new one goes at the end
+  const seen = new Map();
+  let arrived = 0;
+  const steady = (a, b) => seen.get(a.key) - seen.get(b.key);
+  function remember(list) {
+    const here = new Set(list.map((j) => j.key));
+    for (const k of [...seen.keys()]) if (!here.has(k)) seen.delete(k);
+    for (const j of list) if (!seen.has(j.key)) seen.set(j.key, arrived++);
+  }
   const firstMissing = (r) => { const i = KEYS.findIndex((k) => r.times?.[k] == null); return i < 0 ? 3 : i; };
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
@@ -137,7 +147,9 @@
       out.push({ id: j.key, kind: 'asm', key: j.key, title: j.title, color: 'var(--c-asm)', stage: ap ? t('to approve') : t('Assembly'), sub: stepText(j), pct: pct(j.progress), time: clock(j.since),
         live: !ap, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: j, phase: 3, failed: false } });
     }
-    for (const b of boxes) {
+    remember(jobs);
+    const busy = boxes.filter((b) => b.job).sort((a, b) => steady(a.job, b.job));
+    for (const b of [...busy, ...boxes.filter((b) => !b.job)]) {
       if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
       const j = b.job;
       const dl = j.job?.downloads;
@@ -148,7 +160,7 @@
       out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
         live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: { ...j, progress: run ? run.pct : j.progress }, phase: 2, failed: false } });
     }
-    for (const j of preps) {
+    for (const j of [...preps].sort(steady)) {
       out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
         live: true, bar: 'sweep', warn: warnOf(j), job: j, cap: { row: j, phase: 0, failed: false } });
     }
@@ -200,7 +212,7 @@
 </script>
 
 {#if card}<FileCard fkey={card} onclose={() => (card = null)} onchange={load} />{/if}
-<div class="page" class:one={part !== 'all'}>
+<div class="page" class:one={part !== 'all'} use:still>
  {#if part === 'all' || part === 'live'}
  <div class="main">
 {#if act}

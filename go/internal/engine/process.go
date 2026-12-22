@@ -135,13 +135,13 @@ func nameOf(sid string, cands []*Cand) string {
 	return sid
 }
 
-func sizeCaps(caps map[string]CapInfo) map[string]float64 {
+func videoCaps(caps map[string]CapInfo) map[string]int {
 	if len(caps) == 0 {
 		return nil
 	}
-	out := map[string]float64{}
+	out := map[string]int{}
 	for r, c := range caps {
-		out[r] = c.Ref
+		out[r] = int(c.Ref)
 	}
 	return out
 }
@@ -152,7 +152,7 @@ func dupeKey(s *planner.Source) string {
 }
 
 func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
-	o := planner.Options{SizeCaps: sizeCaps(caps), MinScore: minScore, Trace: trace,
+	o := planner.Options{VideoCaps: videoCaps(caps), MinScore: minScore, Trace: trace,
 		NoRemux: func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
 		NoLower: func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }()}
 	if scorer != nil {
@@ -378,9 +378,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				if P.Video.RemuxCap.Percent != nil {
 					pct = *P.Video.RemuxCap.Percent
 				}
-				parts = append(parts, fmt.Sprintf("%s %.1f GB (%v%% of %.1f GB, %s of %d remux)", res, ci.Cap, pct, ci.Ref, or(config.Str(cfg, "preferences.video.remux_cap.reference"), "largest"), ci.N))
+				parts = append(parts, fmt.Sprintf("%s %.1f Mb/s (%v%% of %.1f Mb/s, %s of %d remux)", res, ci.Cap/1000, pct, ci.Ref/1000, or(config.Str(cfg, "preferences.video.remux_cap.reference"), "largest"), ci.N))
 			}
-			c.Log(key, "Size cap: "+strings.Join(parts, "; "))
+			c.Log(key, "Video limit: "+strings.Join(parts, "; "))
 		}
 		c.Step(key, "Working out the best combination", 0)
 		var trace []string
@@ -390,9 +390,6 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			return &Skip{Msg: why}
 		}
 		msg := fmt.Sprintf("Best combination: video from %s, score %v (now %v), about %v GB", nameOf(plan.VideoSource, cands), plan.ScoreNew, plan.ScoreCur, plan.EstSizeGB)
-		if plan.SizeCapGB != nil {
-			msg += fmt.Sprintf(" (cap %v GB)", *plan.SizeCapGB)
-		}
 		c.Log(key, msg)
 		if plan.ArrScore != nil {
 			cs := "None"

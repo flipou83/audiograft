@@ -53,11 +53,13 @@ You set **wishes**: codecs, resolutions, HDR, cuts, video bit rate, languages, a
 importance that is worth points (by default: nice to have 5, important 20, required 30, critical 50). Audiograft compares
 the combinations it can build from the versions found (and the file you already have) and only proposes a real improvement.
 
+The best lossy Dolby track of each language (DD+ Atmos, else DD+, else DD) is always kept next to the lossless ones.
+
 Useful switches (Settings > Search and wishes):
 
 * **Video first** (on by default): resolution, then codec, then HDR, then bit rate decide before the sound.
-* **Never take a worse video** than the current one.
-* **Never exceed a share of the Remux size.**
+* **Never take a worse video** than the current one (including a clearly lower bit rate for the same codec, resolution and HDR).
+* **Never exceed a share of the Remux video bit rate** (only the video counts, never the sound tracks).
 * **Always keep the original language.**
 * **Follow the Radarr/Sonarr profile.**
 

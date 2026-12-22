@@ -130,8 +130,8 @@
       { k: 'preferences.video.max_gb', adv: true, kind: 'num', label: 'Largest file in GB (0 = no limit)' },
       { k: 'preferences.video.min_mbps', adv: true, kind: 'num', label: 'Lowest video bit rate in Mb/s (0 = none)' },
       { k: 'preferences.video.max_mbps', adv: true, kind: 'num', label: 'Highest video bit rate in Mb/s (0 = none)' },
-      { k: 'preferences.video.remux_cap.enabled', kind: 'bool', label: 'Never exceed a share of the Remux size' },
-      { k: 'preferences.video.remux_cap.percent', kind: 'num', label: 'Share of the Remux size, in %' },
+      { k: 'preferences.video.remux_cap.enabled', kind: 'bool', label: 'Never exceed a share of the Remux video bit rate', hint: 'Only the video bit rate counts, compared with the video of the Remux. Sound tracks never count, and your own video is never refused.' },
+      { k: 'preferences.video.remux_cap.percent', kind: 'num', label: 'Share of the Remux video bit rate, in %' },
     ] },
     { title: 'Audio wishes', sum: (v) => (v['preferences.audio.languages'] || t('langues du profil')) + (v['preferences.audio.keep_original_language'] ? t(' + langue d\'origine') : ''), hint: 'Lists are typed with commas (for example: fr, en).', fields: [
       { k: 'preferences.audio.keep_original_language', kind: 'bool', label: 'Always keep the original language' },

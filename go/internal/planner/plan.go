@@ -363,6 +363,85 @@ func ApplyCodecPolicy(final []Pair, base *Source) ([]Pair, []int) {
 	return out, dropped
 }
 
+// dolbyRank orders the lossy Dolby tracks: 3 = DD+ Atmos, 2 = DD+, 1 = DD, 0 = not one of them.
+func dolbyRank(cls string) int {
+	switch cls {
+	case "ddp_atmos":
+		return 3
+	case "ddp":
+		return 2
+	case "ac3":
+		return 1
+	}
+	return 0
+}
+
+// dolbyBetter compares two lossy Dolby tracks: a surround one before a stereo one, then the kind, channels, bit rate.
+func dolbyBetter(a, b *media.AudioTrack) bool {
+	return bk{min(a.Channels, 6), dolbyRank(a.Cls), a.Channels*10_000_000 + a.Bitrate}.gt(
+		bk{min(b.Channels, 6), dolbyRank(b.Cls), b.Channels*10_000_000 + b.Bitrate})
+}
+
+// KeepBestDolby leaves, for each language, ONE lossy Dolby track: the best one there is among the result, the current
+// file and the versions used as donors. A lossless track never replaces it (many players read only the lossy one), and a
+// plain Dolby Digital never takes the place of a DD+ or DD+ Atmos. It returns the new list, the donors it took a track
+// from and the ordinals removed from the video's own release (base).
+func KeepBestDolby(final []Pair, donors []*Source, current, base *Source, skip map[string]bool) ([]Pair, map[string]bool, []int) {
+	pool := []*Source{}
+	if current != nil && current.Video.Edition == base.Video.Edition {
+		pool = append(pool, current) // first: it is already on the disk, nothing to download
+	}
+	pool = append(pool, donors...)
+	best := map[string]Pair{}
+	var langs []string
+	for _, p := range final {
+		if !extra(p.T) {
+			if _, ok := best[p.T.Lang]; !ok {
+				langs = append(langs, p.T.Lang)
+				best[p.T.Lang] = Pair{}
+			}
+		}
+	}
+	consider := func(src *Source, t *media.AudioTrack) {
+		if extra(t) || dolbyRank(t.Cls) == 0 || skip[t.Cls] {
+			return
+		}
+		if b, wanted := best[t.Lang]; wanted && (b.T == nil || dolbyBetter(t, b.T)) {
+			best[t.Lang] = Pair{src, t}
+		}
+	}
+	for _, src := range pool {
+		for i := range src.Tracks {
+			consider(src, &src.Tracks[i])
+		}
+	}
+	for _, p := range final {
+		consider(p.Src, p.T)
+	}
+	var out []Pair
+	var dropped []int
+	present := map[*media.AudioTrack]bool{}
+	for _, p := range final {
+		b := best[p.T.Lang]
+		if !extra(p.T) && dolbyRank(p.T.Cls) > 0 && b.T != nil && p.T != b.T {
+			if p.Src == base {
+				dropped = append(dropped, p.T.Ordinal)
+			}
+			continue
+		}
+		present[p.T] = true
+		out = append(out, p)
+	}
+	used := map[string]bool{}
+	for _, lg := range langs {
+		if b := best[lg]; b.T != nil && !present[b.T] {
+			out = append(out, b)
+			used[b.Src.ID] = true
+		}
+	}
+	return out, used, dropped
+}
+
 // DropUnwantedLanguages removes from the result the tracks that come from ANOTHER release (the one the video is taken from
 // brings all its languages along) when their language is not one you asked for. Tracks of the current file stay, whatever
 // their language, and so do tracks with no language. Nothing is dropped when no language is asked for.
@@ -729,7 +808,10 @@ type Options struct {
 	ArrWeight float64
 	MinScore  *int
 	NoLower   bool
-	SizeCaps  map[string]float64 // resolution -> reference (Remux) size in GB
+	SizeCaps  map[string]float64 // resolution -> reference (Remux) size in GB: the whole file (reference rules of the tests)
+	// VideoCaps: resolution -> VIDEO bit rate of the Remux, in kb/s. A version whose video goes over your share of it is not
+	// taken for its picture. Sound tracks never count, and your own video is never refused.
+	VideoCaps map[string]int
 	// NoRemux refuses an untouched Remux video from another release (the user wants a compressed video); the video of the
 	// current file is always allowed.
 	NoRemux bool
@@ -1007,6 +1089,21 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
 			continue
 		}
+		if V != current && !p.Audio.NoCodecPolicy && lowerBitrate(p, current, V) {
+			in.vreason[V.ID] = "would downgrade your video (same codec, resolution and HDR, but a clearly lower bit rate)"
+			continue
+		}
+		if ref, ok := o.VideoCaps[V.Video.Res]; ok && ref > 0 && V != current {
+			limit := float64(ref) * CapPercent(p.Video.RemuxCap, V.Video) / 100
+			rate, allowed := V.Video.KBPS, limit
+			if rate == 0 { // not measured yet: the estimate gets some room, the real file is checked after the download
+				rate, allowed = V.EstKBPS, limit*1.15
+			}
+			if float64(rate) > allowed {
+				in.vreason[V.ID] = fmt.Sprintf("video bit rate over your limit (%s Mb/s, limit %s Mb/s of video)", f1(float64(rate)/1000), f1(limit/1000))
+				continue
+			}
+		}
 		if V != current && len(V.VideoBlocked) > 0 {
 			in.vreason[V.ID] = "video refused: " + trunc(strings.Join(V.VideoBlocked, "; "), 170)
 			continue
@@ -1124,6 +1221,24 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			if len(donors) > 0 && len(used) == 0 {
 				continue
 			}
+			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) {
+				var more map[string]bool
+				var gone []int
+				final, more, gone = KeepBestDolby(final, donors, current, V, rm)
+				dropped = append(dropped, gone...)
+				still := map[string]bool{}
+				for _, pr := range final {
+					still[pr.Src.ID] = true
+				}
+				for u := range more {
+					used[u] = true
+				}
+				for u := range used {
+					if !still[u] {
+						delete(used, u)
+					}
+				}
+			}
 			var droppedL int
 			if len(rm) > 0 {
 				var keep []Pair
@@ -1178,7 +1293,8 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				c := ref * CapPercent(p.Video.RemuxCap, V.Video) / 100
 				capGB = &c
 			}
-			if capGB != nil && est > *capGB && (len(donors) > 0 || len(dropped) > 0 || V != current) {
+			own := V == current && !p.Audio.NoCodecPolicy // your own video is kept: added sound may pass the cap
+			if capGB != nil && est > *capGB && !own && (len(donors) > 0 || len(dropped) > 0 || V != current) {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = fmt.Sprintf("too big for your size cap (%s GB > %s GB)", f1(est), f1(*capGB))
 				}
@@ -1407,6 +1523,19 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best.Donors = nd
 	return best, "ok"
+}
+
+// lowerBitrate says whether nw is the same kind of picture as your file with a clearly lower bit rate. An untouched disc
+// copy (Remux) is the one case where a smaller encode of the same codec is what the size cap is there for.
+func lowerBitrate(p Prefs, current, nw *Source) bool {
+	if p.Video.NeverDowngrade != nil && !*p.Video.NeverDowngrade {
+		return false
+	}
+	a, b := current.Video, nw.Video
+	if a.Codec != b.Codec || a.Res != b.Res || a.Edition != b.Edition || hdrTier(a) != hdrTier(b) || a.KBPS == 0 || b.KBPS == 0 {
+		return false
+	}
+	return float64(a.KBPS) > 1.1*float64(b.KBPS) && !IsUntouchedDisc(current.Title, a)
 }
 
 // compareVideo says which video is better when the video decides first: the resolution (a 4K HEVC beats a 1080p AV1),
