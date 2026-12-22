@@ -53,7 +53,7 @@ You set **wishes**: codecs, resolutions, HDR, cuts, video bit rate, languages, a
 importance that is worth points (by default: nice to have 5, important 20, required 30, critical 50). Audiograft compares
 the combinations it can build from the versions found (and the file you already have) and only proposes a real improvement.
 
-The best lossy Dolby track of each language (DD+ Atmos, else DD+, else DD) is always kept next to the lossless ones.
+The best lossy track of each language is always kept next to the lossless ones: DD+ Atmos, else DTS-HD HRA, DD+, Opus, DTS, DD, AAC, MP3. Surround comes before stereo. A DTS-HD HRA, Opus or DTS winner gets a Dolby (else AAC) backup.
 
 Useful switches (Settings > Search and wishes):
 

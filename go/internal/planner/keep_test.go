@@ -2,6 +2,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,5 +79,42 @@ func TestTheRemuxLimitLooksAtTheVideoOnly(t *testing.T) {
 	best, _ := Plan(losslessPrefs(true), "eng", cur, []*Source{rel(16000)}, o)
 	if best == nil || best.VideoSource != "existing" || !strings.Contains(classes(best), "truehd_atmos") {
 		t.Fatalf("over the limit: %+v", best)
+	}
+}
+
+// The one lossy track follows the quality list; a DTS or Opus winner gets a Dolby or AAC backup; surround before stereo.
+func TestTheLossyListIsFollowed(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		have   []media.AudioTrack
+		backup bool
+		want   string
+	}{
+		{"DD+ Atmos beats everything, alone", []media.AudioTrack{trk(0, "ac3", 6, 640000), trk(1, "dtshd_hra", 8, 2000000), trk(2, "ddp_atmos", 8, 768000)}, true, "ddp_atmos"},
+		{"then DTS-HD HRA, with a Dolby backup", []media.AudioTrack{trk(0, "ddp", 6, 640000), trk(1, "dtshd_hra", 6, 2000000), trk(2, "ac3", 6, 640000)}, true, "dtshd_hra ddp"},
+		{"then DD+, alone", []media.AudioTrack{trk(0, "ac3", 6, 640000), trk(1, "ddp", 6, 640000), trk(2, "opus", 6, 500000)}, true, "ddp"},
+		{"then Opus, with a backup", []media.AudioTrack{trk(0, "aac", 6, 384000), trk(1, "opus", 6, 500000), trk(2, "dts", 6, 1500000)}, true, "aac opus"},
+		{"then DTS, with a DD backup rather than AAC", []media.AudioTrack{trk(0, "aac", 6, 384000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, true, "dts ac3"},
+		{"then DD before AAC and MP3", []media.AudioTrack{trk(0, "mp3", 2, 320000), trk(1, "aac", 6, 384000), trk(2, "ac3", 6, 640000)}, true, "ac3"},
+		{"surround before stereo", []media.AudioTrack{trk(0, "ddp", 2, 640000), trk(1, "ac3", 6, 640000)}, true, "ac3"},
+		{"no backup when switched off", []media.AudioTrack{trk(0, "dts", 6, 1500000), trk(1, "ac3", 6, 640000)}, false, "dts"},
+		{"a DTS core already inside DTS-HD MA is not added again", []media.AudioTrack{trk(0, "dtshd_ma", 8, 4000000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, true, "dtshd_ma ac3"},
+	} {
+		src := &Source{ID: "existing", Tracks: c.have}
+		var final []Pair
+		for i := range src.Tracks {
+			final = append(final, Pair{src, &src.Tracks[i]})
+		}
+		out, _, _ := KeepBestLossy(final, nil, src, src, map[string]bool{}, c.backup)
+		var got []string
+		for _, p := range out {
+			got = append(got, p.T.Cls)
+		}
+		want := strings.Fields(c.want) // the final order of the tracks is set later
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", c.name, strings.Join(got, " "), c.want)
+		}
 	}
 }

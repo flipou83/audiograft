@@ -363,80 +363,125 @@ func ApplyCodecPolicy(final []Pair, base *Source) ([]Pair, []int) {
 	return out, dropped
 }
 
-// dolbyRank orders the lossy Dolby tracks: 3 = DD+ Atmos, 2 = DD+, 1 = DD, 0 = not one of them.
-func dolbyRank(cls string) int {
-	switch cls {
-	case "ddp_atmos":
-		return 3
-	case "ddp":
-		return 2
-	case "ac3":
+func lossyCandidate(t *media.AudioTrack) bool {
+	_, known := ClassRank[t.Cls]
+	return known && !extra(t) && !media.Lossless[t.Cls]
+}
+
+// lossyBetter compares two lossy tracks: a surround one before a stereo one, then your quality list (ClassRank: DD+ Atmos,
+// DTS-HD HRA, DD+, Opus, DTS, DD, AAC, MP3), then channels and bit rate.
+func lossyBetter(a, b *media.AudioTrack) bool {
+	return bk{min(a.Channels, 6), ClassRank[a.Cls], a.Channels*10_000_000 + a.Bitrate}.gt(
+		bk{min(b.Channels, 6), ClassRank[b.Cls], b.Channels*10_000_000 + b.Bitrate})
+}
+
+// needsBackup: many TVs and boxes do not play these, so a Dolby or AAC track goes with them.
+func needsBackup(cls string) bool { return cls == "dts" || cls == "dtshd_hra" || cls == "opus" }
+
+// backupBetter compares two backup tracks: surround first, then Dolby before AAC, then quality and bit rate.
+func backupBetter(a, b *media.AudioTrack) bool {
+	kind := func(t *media.AudioTrack) int {
+		if t.Cls == "aac" {
+			return 0
+		}
 		return 1
 	}
-	return 0
+	if x, y := min(a.Channels, 6), min(b.Channels, 6); x != y {
+		return x > y
+	}
+	if kind(a) != kind(b) {
+		return kind(a) > kind(b)
+	}
+	return lossyBetter(a, b)
 }
 
-// dolbyBetter compares two lossy Dolby tracks: a surround one before a stereo one, then the kind, channels, bit rate.
-func dolbyBetter(a, b *media.AudioTrack) bool {
-	return bk{min(a.Channels, 6), dolbyRank(a.Cls), a.Channels*10_000_000 + a.Bitrate}.gt(
-		bk{min(b.Channels, 6), dolbyRank(b.Cls), b.Channels*10_000_000 + b.Bitrate})
-}
-
-// KeepBestDolby leaves, for each language, ONE lossy Dolby track: the best one there is among the result, the current
-// file and the versions used as donors. A lossless track never replaces it (many players read only the lossy one), and a
-// plain Dolby Digital never takes the place of a DD+ or DD+ Atmos. It returns the new list, the donors it took a track
-// from and the ordinals removed from the video's own release (base).
-func KeepBestDolby(final []Pair, donors []*Source, current, base *Source, skip map[string]bool) ([]Pair, map[string]bool, []int) {
+// KeepBestLossy leaves, for each language, the best lossy track there is among the result, the current file and the
+// versions used as donors (and, when that one is a DTS or Opus track, one Dolby or AAC backup unless backup is false).
+// A lossless track never replaces it: many players read only the lossy one. A plain DTS track is not counted when a
+// DTS-HD MA / DTS:X of the same language already carries it as its core. It returns the new list, the donors it took a
+// track from and the ordinals removed from the video's own release (base).
+func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip map[string]bool, backup bool) ([]Pair, map[string]bool, []int) {
 	pool := []*Source{}
 	if current != nil && current.Video.Edition == base.Video.Edition {
 		pool = append(pool, current) // first: it is already on the disk, nothing to download
 	}
 	pool = append(pool, donors...)
-	best := map[string]Pair{}
+	wanted := map[string]bool{}
+	hasCore := map[string]bool{}
 	var langs []string
 	for _, p := range final {
-		if !extra(p.T) {
-			if _, ok := best[p.T.Lang]; !ok {
-				langs = append(langs, p.T.Lang)
-				best[p.T.Lang] = Pair{}
+		if extra(p.T) {
+			continue
+		}
+		if !wanted[p.T.Lang] {
+			wanted[p.T.Lang] = true
+			langs = append(langs, p.T.Lang)
+		}
+		if (p.T.Cls == "dtshd_ma" || p.T.Cls == "dts_x") && !p.T.NoCore {
+			hasCore[p.T.Lang] = true
+		}
+	}
+	var all []Pair
+	for _, src := range pool {
+		for i := range src.Tracks {
+			all = append(all, Pair{src, &src.Tracks[i]})
+		}
+	}
+	all = append(all, final...)
+	best, spare := map[string]Pair{}, map[string]Pair{}
+	for _, p := range all {
+		t := p.T
+		if !lossyCandidate(t) || !wanted[t.Lang] || skip[t.Cls] || (t.Cls == "dts" && hasCore[t.Lang]) {
+			continue
+		}
+		if b := best[t.Lang]; b.T == nil || lossyBetter(t, b.T) {
+			best[t.Lang] = p
+		}
+		if t.Cls == "ddp_atmos" || t.Cls == "ddp" || t.Cls == "ac3" || t.Cls == "aac" {
+			if b := spare[t.Lang]; b.T == nil || backupBetter(t, b.T) {
+				spare[t.Lang] = p
 			}
 		}
 	}
-	consider := func(src *Source, t *media.AudioTrack) {
-		if extra(t) || dolbyRank(t.Cls) == 0 || skip[t.Cls] {
-			return
+	keep := func(lg string) []Pair {
+		b := best[lg]
+		if b.T == nil {
+			return nil
 		}
-		if b, wanted := best[t.Lang]; wanted && (b.T == nil || dolbyBetter(t, b.T)) {
-			best[t.Lang] = Pair{src, t}
+		out := []Pair{b}
+		if s := spare[lg]; backup && needsBackup(b.T.Cls) && s.T != nil {
+			out = append(out, s)
 		}
-	}
-	for _, src := range pool {
-		for i := range src.Tracks {
-			consider(src, &src.Tracks[i])
-		}
-	}
-	for _, p := range final {
-		consider(p.Src, p.T)
+		return out
 	}
 	var out []Pair
 	var dropped []int
 	present := map[*media.AudioTrack]bool{}
 	for _, p := range final {
-		b := best[p.T.Lang]
-		if !extra(p.T) && dolbyRank(p.T.Cls) > 0 && b.T != nil && p.T != b.T {
-			if p.Src == base {
-				dropped = append(dropped, p.T.Ordinal)
+		if lossyCandidate(p.T) {
+			kept := keep(p.T.Lang)
+			wantedHere := len(kept) == 0
+			for _, k := range kept {
+				wantedHere = wantedHere || k.T == p.T
 			}
-			continue
+			if !wantedHere {
+				if p.Src == base {
+					dropped = append(dropped, p.T.Ordinal)
+				}
+				continue
+			}
 		}
 		present[p.T] = true
 		out = append(out, p)
 	}
 	used := map[string]bool{}
 	for _, lg := range langs {
-		if b := best[lg]; b.T != nil && !present[b.T] {
-			out = append(out, b)
-			used[b.Src.ID] = true
+		for _, k := range keep(lg) {
+			if !present[k.T] {
+				present[k.T] = true
+				out = append(out, k)
+				used[k.Src.ID] = true
+			}
 		}
 	}
 	return out, used, dropped
@@ -1224,7 +1269,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) {
 				var more map[string]bool
 				var gone []int
-				final, more, gone = KeepBestDolby(final, donors, current, V, rm)
+				final, more, gone = KeepBestLossy(final, donors, current, V, rm, !p.Audio.NoUniversalFallback)
 				dropped = append(dropped, gone...)
 				still := map[string]bool{}
 				for _, pr := range final {
