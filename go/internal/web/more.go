@@ -449,6 +449,16 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		e.Worker.SetPaused(body(r)["paused"] == true)
 		writeJSON(w, 200, e.Worker.Status())
 	})
+	// Stop: nothing new starts and the work in progress is cancelled at its next step (downloads are removed).
+	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, r *http.Request) {
+		e.Worker.SetPaused(true)
+		n := 0
+		for _, k := range e.Worker.ActiveKeys() {
+			e.Cancel(k, false)
+			n++
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "cancelled": n})
+	})
 	mux.HandleFunc("POST /api/queue/first", func(w http.ResponseWriter, r *http.Request) {
 		if k := str(body(r)["key"]); k != "" {
 			pin := []string{k}

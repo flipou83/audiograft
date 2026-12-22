@@ -253,6 +253,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 				fmt.Fprintf(&b, "- %s | %.200s\n", f.Title, strings.ReplaceAll(f.Note, "\n", " "))
 			}
 		}
+		b.WriteString(engine.ForensicsText(e.Forensics()))
 		fmt.Fprintf(&b, "time per step: %v\n", e.DB.Timings())
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(b.String()))
