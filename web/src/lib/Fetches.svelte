@@ -17,7 +17,7 @@
     }
     if (g.audio) {
       const a = g.audio;
-      const lang = a.lang in LANG ? LANG[a.lang] : a.lang;
+      const lang = a.lang in LANG ? t(LANG[a.lang]) : a.lang;
       return [NAMES[a.cls] ?? a.cls, LAYOUT[a.ch] ?? '', lang].filter(Boolean).join(' · ');
     }
     return t('Content');

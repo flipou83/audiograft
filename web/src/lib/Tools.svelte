@@ -68,16 +68,16 @@
     await run('fixed', '/api/fix', 'POST', { action, kind });
     LOADERS.tofix();
   }
-  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'fichier absent du disque (Radarr/Sonarr le croient encore là)', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' };
+  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'fichier absent du disque (Radarr/Sonarr le croient encore là)', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' }; // shown through t()
   async function deleteUnreadable() {
     const keys = (res.unreadable?.items ?? []).filter((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere').map((x) => x.key);
-    if (!keys.length || !confirm('Supprimer ' + keys.length + ' fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.')) return;
+    if (!keys.length || !confirm(t('Supprimer {n} fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.').replace('{n}', keys.length))) return;
     await run('unreadable_done', '/api/unreadable/delete', 'POST', { keys });
     LOADERS.unreadable();
   }
   async function fixUpscaled() {
     const keys = (res.upscaled?.rows ?? []).map((x) => x.key);
-    if (!keys.length || !confirm('Supprimer ' + keys.length + ' fichier(s) construits à partir d\'un « upscale » dans Radarr/Sonarr, puis relancer une recherche depuis zéro ? Le fichier actuel sera effacé du disque.')) return;
+    if (!keys.length || !confirm(t('Supprimer {n} fichier(s) construits à partir d\'un « upscale » dans Radarr/Sonarr, puis relancer une recherche depuis zéro ? Le fichier actuel sera effacé du disque.').replace('{n}', keys.length))) return;
     await run('upscaled_done', '/api/upscaled/fix', 'POST', { keys });
     LOADERS.upscaled();
   }
@@ -123,14 +123,14 @@
 <div class="card sc" style="margin-bottom:1em">
   {@render head('architect', 'L\'architecte : vérifier tout le logiciel', 'Réglages entre eux, import Radarr/Sonarr, ce que tu demandes contre ce qui est fait, risques à venir')}
   {#if open.architect}
-    <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>Relancer la vérification</button>
+    <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>{t('Relancer la vérification')}</button>
     {#if res.architect?.error}<p class="hint bad">{res.architect.error}</p>{/if}
     {#if res.architect?.report}
       <p class="hint">{res.architect.report.checked} vérifications · {res.architect.report.findings.length} point(s)</p>
-      {#if res.architect.report.findings.length === 0}<p class="hint ok">Rien à signaler.</p>{/if}
+      {#if res.architect.report.findings.length === 0}<p class="hint ok">{t('Rien à signaler.')}</p>{/if}
       {#each res.architect.report.findings as f}
         <div class="grp">
-          <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{CAT[f.category] ?? f.category}</span>
+          <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{t(CAT[f.category] ?? f.category)}</span>
           <div class="hint">{f.detail}</div>
           {#if f.proposal}<div class="hint">→ {f.proposal}</div>{/if}
           {#if f.fix}<button class="small" onclick={() => applyFix(f.id)}>{f.fix.label}</button>{/if}
@@ -144,21 +144,21 @@
 <div class="card sc" style="margin-bottom:1em">
   {@render head('doctor', 'Le médecin : pourquoi ça échoue', 'Les causes d\'échec regroupées, avec des pistes, et un rapport à copier pour Claude')}
   {#if open.doctor}
-    <button class="primary" onclick={copyDoctor}>{doctorCopied ? 'Copié !' : 'Copier le rapport pour Claude'}</button>
-    <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>Actualiser</button>
+    <button class="primary" onclick={copyDoctor}>{doctorCopied ? t('Copié !') : t('Copier le rapport pour Claude')}</button>
+    <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>{t('Actualiser')}</button>
     {#if res.doctor?.error}<p class="hint bad">{res.doctor.error}</p>{/if}
     {#if res.doctor?.report}
       <p class="hint">Taux d'échec : {Math.round(res.doctor.report.fail_rate * 100)} % ({res.doctor.report.results?.failed ?? 0} échecs, {res.doctor.report.results?.applied ?? 0} réussis)</p>
       {#each res.doctor.report.findings as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>
-          <span class="hint">24 h : {f.recent} · dernière heure : {f.last_hour}</span>
+          <span class="hint">{t('24 h')} : {f.recent} · {t('dernière heure')} : {f.last_hour}</span>
           {#each f.hypotheses ?? [] as h}<div class="hint">• cause probable : {h}</div>{/each}
-          {#each f.try_first ?? [] as h}<div class="hint">→ à essayer : {h}</div>{/each}
+          {#each f.try_first ?? [] as h}<div class="hint">→ {t('à essayer')} : {h}</div>{/each}
         </div>
       {/each}
       {#if res.doctor.journal?.length}
-        <details><summary class="hint">Journal du médecin</summary>
+        <details><summary class="hint">{t('Journal du médecin')}</summary>
           {#each res.doctor.journal.slice(-15) as l}<div class="hint">{l}</div>{/each}
         </details>
       {/if}
@@ -202,13 +202,13 @@
     {@render head('upscaled', 'Fichiers construits à partir d\'un « upscale »', 'Les versions « AI Upscale » : à supprimer et à chercher de nouveau')}
     {#if open.upscaled}
       {#if busy.upscaled && !res.upscaled}<p class="hint">…</p>{/if}
-      {#if res.upscaled?.rows?.length === 0}<p class="hint ok">Aucun fichier issu d'un upscale.</p>{/if}
+      {#if res.upscaled?.rows?.length === 0}<p class="hint ok">{t('Aucun fichier issu d\'un upscale.')}</p>{/if}
       {#each res.upscaled?.rows ?? [] as x}
         <div class="hint">• <b>{x.title}</b> — {x.release}</div>
       {/each}
       {#if res.upscaled?.rows?.length}
-        <button class="small" onclick={fixUpscaled}>Supprimer ces fichiers et chercher de nouveau depuis zéro</button>
-        <p class="hint">Rien n'est supprimé avant ta confirmation. Le fichier d'origine avait été remplacé : il n'y a rien à remettre, Radarr/Sonarr cherchent une nouvelle version. Ajoute aussi un format personnalisé « Upscaled » (titre contient upscal) à score très négatif dans Radarr, pour qu'il ne reprenne pas la même.</p>
+        <button class="small" onclick={fixUpscaled}>{t('Supprimer ces fichiers et chercher de nouveau depuis zéro')}</button>
+        <p class="hint">{t('Rien n\'est supprimé avant ta confirmation. Le fichier d\'origine avait été remplacé : il n\'y a rien à remettre, Radarr/Sonarr cherchent une nouvelle version. Ajoute aussi un format personnalisé « Upscaled » (titre contient upscal) à score très négatif dans Radarr, pour qu\'il ne reprenne pas la même.')}</p>
       {/if}
       {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title} : {x.done}</div>{/each}{/if}
     {/if}
@@ -219,12 +219,12 @@
     {#if open.unreadable}
       {#if busy.unreadable && !res.unreadable}<p class="hint">…</p>{/if}
       {#if res.unreadable?.error}<p class="hint bad">{res.unreadable.error}</p>{/if}
-      {#if res.unreadable?.items?.length === 0}<p class="hint ok">Aucun fichier illisible.</p>{/if}
+      {#if res.unreadable?.items?.length === 0}<p class="hint ok">{t('Aucun fichier illisible.')}</p>{/if}
       {#each res.unreadable?.items ?? [] as x}
-        <div class="hint">• {x.title} — {UNREAD[x.status] ?? x.status}{x.error ? ' (' + x.error + ')' : ''}</div>
+        <div class="hint">• {x.title} — {t(UNREAD[x.status] ?? x.status)}{x.error ? ' (' + x.error + ')' : ''}</div>
       {/each}
       {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
-        <button class="small" onclick={deleteUnreadable}>Supprimer ceux que personne ne lit (via Radarr/Sonarr)</button>
+        <button class="small" onclick={deleteUnreadable}>{t('Supprimer ceux que personne ne lit (via Radarr/Sonarr)')}</button>
       {/if}
       {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten').length} traité(s)</p>{/if}
     {/if}

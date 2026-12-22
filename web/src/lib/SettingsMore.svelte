@@ -10,7 +10,7 @@
   const LEVELS = ['nice', 'important', 'required', 'critical'];
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
   const CARDS = [
-    { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? 'automatique' : 'avec ton approbation') + ' · ' + v['concurrency'] + ' worker(s) · ' + (v['auto_search'] ? 'recherche auto' : 'recherche manuelle'), hint: 'How Audiograft works through your library.', fields: [
+    { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? t('automatique') : t('avec ton approbation')) + ' · ' + v['concurrency'] + t(' worker(s) · ') + (v['auto_search'] ? t('recherche auto') : t('recherche manuelle')), hint: 'How Audiograft works through your library.', fields: [
       { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'semi = you approve each change; auto = Audiograft applies it by itself' },
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
       { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
@@ -39,7 +39,7 @@
       { k: 'sabnzbd.api_key', kind: 'pass', label: 'API key' },
       { k: 'sabnzbd.category', adv: true, kind: 'text', label: 'Category' },
     ] },
-    { title: 'qBittorrent', sum: (v) => v['qbittorrent.url'] || 'non configuré', test: 'qbittorrent', fields: [
+    { title: 'qBittorrent', sum: (v) => v['qbittorrent.url'] || t('non configuré'), test: 'qbittorrent', fields: [
       { k: 'qbittorrent.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'qbittorrent.username', kind: 'text', label: 'User name' },
       { k: 'qbittorrent.password', kind: 'pass', label: 'Password' },
@@ -52,7 +52,7 @@
       { k: 'tdarr.library_movies', adv: true, kind: 'text', label: 'Movies library (identifier)' },
       { k: 'tdarr.library_tv', adv: true, kind: 'text', label: 'TV library (identifier)' },
     ] },
-    { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'] + ' · ' + v['search.max_candidates'] + ' versions par fichier', fields: [
+    { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'] + ' · ' + v['search.max_candidates'] + t(' versions par fichier'), fields: [
       { k: 'search.source', kind: 'sel', label: 'Where to search', opts: ['auto', 'prowlarr', 'arr'] },
       { k: 'search.grab_via', adv: true, kind: 'sel', label: 'How to download', opts: ['direct', 'auto', 'prowlarr'] },
       { k: 'search.protocol_priority', kind: 'sel', label: 'Usenet or torrent', opts: ['arr', 'usenet', 'torrent', 'usenet_only', 'torrent_only'] },
@@ -69,7 +69,7 @@
       { k: 'search.precheck_names', adv: true, kind: 'bool', label: 'Check the names of the versions first' },
       { k: 'search.respect_profile_min_score', adv: true, kind: 'bool', label: 'Respect the minimum score of the Radarr/Sonarr profile' },
     ] },
-    { title: 'Download', sum: (v) => 'abandon après ' + v['download.max_hours'] + ' h · ' + (v['download.keep_versions'] ? 'versions gardées' : 'versions effacées'), fields: [
+    { title: 'Download', sum: (v) => t('abandon après ') + v['download.max_hours'] + t(' h · ') + (v['download.keep_versions'] ? t('versions gardées') : t('versions effacées')), fields: [
       { k: 'download.keep_versions', kind: 'bool', label: 'Keep the downloaded versions while a file is being worked on' },
       { k: 'download.cache_max_gb', adv: true, kind: 'num', label: 'Most space for kept versions, in GB (0 = no limit)' },
       { k: 'download.max_hours', kind: 'num', label: 'Give up a download after N hours' },
@@ -77,7 +77,7 @@
       { k: 'download.torrent_start_minutes', adv: true, kind: 'int', label: 'A torrent must start within N minutes' },
       { k: 'download.torrent_max_minutes', adv: true, kind: 'int', label: 'A torrent must finish within N minutes' },
     ] },
-    { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? 'copie gardée' : 'sans copie') + ' · ' + (v['after.rename_to_match'] ? 'renommage pour le score' : 'nom inchangé'), fields: [
+    { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? t('copie gardée') : t('sans copie')) + ' · ' + (v['after.rename_to_match'] ? t('renommage pour le score') : t('nom inchangé')), fields: [
       { k: 'after.protect', kind: 'sel', label: 'Protect the original file', opts: ['auto', 'never', 'always'] },
       { k: 'after.keep_backup', kind: 'bool', label: 'Keep a copy of the original file' },
       { k: 'after.backup_dir', adv: true, kind: 'text', label: 'Folder for those copies' },
@@ -89,18 +89,18 @@
       { k: 'after.keep_unused_versions', adv: true, kind: 'bool', label: 'Keep versions that were not used' },
       { k: 'after.backup_days', adv: true, kind: 'int', label: 'Keep copies for N days' },
     ] },
-    { title: 'Updates', sum: (v) => (v['update.auto'] === false ? 'manuelles' : 'automatiques'), hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
+    { title: 'Updates', sum: (v) => (v['update.auto'] === false ? t('manuelles') : t('automatiques')), hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
       { k: 'update.auto', kind: 'bool', def: true, label: 'Update by itself when a new version is published' },
       { k: 'update.check_minutes', adv: true, kind: 'int', label: 'Look for a new version every N minutes (at least 10)' },
     ] },
-    { title: 'Checks', sum: (v) => (v['checks.verify_video_hash'] ? 'vidéo vérifiée' : 'vidéo non vérifiée') + ' · synchro ±' + v['checks.sync_tolerance_ms'] + ' ms', fields: [
+    { title: 'Checks', sum: (v) => (v['checks.verify_video_hash'] ? t('vidéo vérifiée') : t('vidéo non vérifiée')) + t(' · synchro ±') + v['checks.sync_tolerance_ms'] + ' ms', fields: [
       { k: 'checks.verify_video_hash', kind: 'bool', label: 'Check that the video was not altered' },
       { k: 'checks.duration_tolerance_s', adv: true, kind: 'num', label: 'Duration difference allowed (seconds)' },
       { k: 'checks.max_shift_s', adv: true, kind: 'num', label: 'Largest audio shift corrected (seconds)' },
       { k: 'checks.sync_tolerance_ms', kind: 'num', label: 'Sync difference allowed (milliseconds)' },
       { k: 'checks.sync_every_min', adv: true, kind: 'int', label: 'Sync check every N minutes of film' },
     ] },
-    { title: 'Video wishes', sum: (v) => (v['preferences.video.codec_order'] || 'ordre du profil') + ' · Remux max ' + (v['preferences.video.remux_cap.enabled'] ? v['preferences.video.remux_cap.percent'] + ' %' : 'sans limite'), hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
+    { title: 'Video wishes', sum: (v) => (v['preferences.video.codec_order'] || t('ordre du profil')) + t(' · Remux max ') + (v['preferences.video.remux_cap.enabled'] ? v['preferences.video.remux_cap.percent'] + ' %' : t('sans limite')), hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },
       { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
       { k: 'preferences.video.never_downgrade', kind: 'bool', label: 'Never take a worse video than the current one' },
@@ -125,18 +125,18 @@
       { k: 'preferences.video.remux_cap.enabled', kind: 'bool', label: 'Never exceed a share of the Remux size' },
       { k: 'preferences.video.remux_cap.percent', kind: 'num', label: 'Share of the Remux size, in %' },
     ] },
-    { title: 'Audio wishes', sum: (v) => (v['preferences.audio.languages'] || 'langues du profil') + (v['preferences.audio.keep_original_language'] ? ' + langue d\'origine' : ''), hint: 'Lists are typed with commas (for example: fr, en).', fields: [
+    { title: 'Audio wishes', sum: (v) => (v['preferences.audio.languages'] || t('langues du profil')) + (v['preferences.audio.keep_original_language'] ? t(' + langue d\'origine') : ''), hint: 'Lists are typed with commas (for example: fr, en).', fields: [
       { k: 'preferences.audio.keep_original_language', kind: 'bool', label: 'Always keep the original language' },
       { k: 'preferences.audio.languages', kind: 'list', label: 'Languages wanted' },
       { k: 'preferences.audio.remove_languages', adv: true, kind: 'list', label: 'Languages to remove' },
       { k: 'preferences.audio.remove_codecs', adv: true, kind: 'list', label: 'Audio codecs to remove' },
       { k: 'preferences.audio.pair_lossless', adv: true, kind: 'bool', label: 'Pair a lossless track with a compatible one' },
     ] },
-    { title: 'Folders seen differently', sum: (v) => v['path_maps.arr'] === '[]' && v['path_maps.download'] === '[]' ? 'aucune équivalence' : 'équivalences définies', hint: 'Only if Audiograft and Radarr/Sonarr/your downloader do not see the same folder names. A JSON list, for example [{"from":"/data/movies","to":"/movies"}].', fields: [
+    { title: 'Folders seen differently', sum: (v) => v['path_maps.arr'] === '[]' && v['path_maps.download'] === '[]' ? t('aucune équivalence') : t('équivalences définies'), hint: 'Only if Audiograft and Radarr/Sonarr/your downloader do not see the same folder names. A JSON list, for example [{"from":"/data/movies","to":"/movies"}].', fields: [
       { k: 'path_maps.arr', kind: 'json', label: 'Radarr/Sonarr folders' },
       { k: 'path_maps.download', kind: 'json', label: 'Download folders' },
     ] },
-    { title: 'Access', sum: (v) => v['auth.username'] ? 'protégé par mot de passe' : 'ouvert, sans mot de passe', hint: 'Leave both empty to open the page without a password.', fields: [
+    { title: 'Access', sum: (v) => v['auth.username'] ? t('protégé par mot de passe') : t('ouvert, sans mot de passe'), hint: 'Leave both empty to open the page without a password.', fields: [
       { k: 'auth.username', kind: 'text', label: 'User name' },
       { k: 'auth.password', kind: 'pass', label: 'Password' },
     ] },
@@ -146,7 +146,7 @@
   let msg = $state('');
   let tests = $state({});
 
-  const onoff = (on, url) => (on ? 'activé' : 'désactivé') + (url ? ' · ' + url : '');
+  const onoff = (on, url) => (on ? t('activé') : t('désactivé')) + (url ? ' · ' + url : '');
   let open = $state({});
   let more = $state({});
   const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
