@@ -296,20 +296,27 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				nRel = len(r)
 			}
 			c.DB.UpdateItem(key, F{"last_names": Now()})
-			if p0 == nil {
+			hunt := c.HuntPending(key, cur, cands, orig, P) // a name can hide a better sound
+			if p0 == nil && !hunt {
 				c.DB.AddHistory(key, "checked_names", fmt.Sprintf("%d versions seen, nothing better: %s", nRel, why0))
 				return &UpToDate{why0}
 			}
-			av := AvailableSummary(curSrc, p0, cands, nRel)
-			ab, _ := json.Marshal(av)
-			c.DB.UpdateItem(key, F{"available": string(ab)})
-			c.DB.AddHistory(key, "upgrade_possible", fmt.Sprintf("%s (from names; %d versions seen)", av.Text, nRel))
-			c.Log(key, "By the names, an upgrade looks possible ("+av.Text+"): looking at the versions in detail")
-			c.Tell(key, "goal", av.Text)
-			if prepareOnly {
-				return &Prepared{Msg: av.Text}
+			text := "looking for better sound"
+			if p0 != nil {
+				av := AvailableSummary(curSrc, p0, cands, nRel)
+				ab, _ := json.Marshal(av)
+				c.DB.UpdateItem(key, F{"available": string(ab)})
+				c.DB.AddHistory(key, "upgrade_possible", fmt.Sprintf("%s (from names; %d versions seen)", av.Text, nRel))
+				c.Log(key, "By the names, an upgrade looks possible ("+av.Text+"): looking at the versions in detail")
+				c.Tell(key, "goal", av.Text)
+				text = av.Text
+			} else {
+				c.Log(key, "The names show nothing better, but some versions could hide a better sound: measuring them")
 			}
-			if pm := config.Str(cfg, "search.probe_mode"); pm != "none" && pm != "" {
+			if prepareOnly {
+				return &Prepared{Msg: text}
+			}
+			if pm := config.Str(cfg, "search.probe_mode"); hunt || (pm != "none" && pm != "") {
 				cands, err = c.CandidatesFor(key, item, cur, orig, failed, realSet(), P, false)
 				if err != nil {
 					return err
@@ -387,6 +394,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		plan, why := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(cfg, scorer, weight, caps, minScore, &trace))
 		c.RecordDecision(key, trace)
 		if plan == nil {
+			if len(real) == 0 && dlFailures == 0 {
+				return &UpToDate{why}
+			}
 			return &Skip{Msg: why}
 		}
 		msg := fmt.Sprintf("Best combination: video from %s, score %v (now %v), about %v GB", nameOf(plan.VideoSource, cands), plan.ScoreNew, plan.ScoreCur, plan.EstSizeGB)

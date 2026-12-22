@@ -70,6 +70,7 @@
       { k: 'search.indexer_timeout', adv: true, kind: 'int', label: 'Time allowed to an indexer (seconds)' },
       { k: 'search.prowlarr_max_results', adv: true, kind: 'int', label: 'Most results asked from Prowlarr' },
       { k: 'search.curious_language', kind: 'bool', def: true, label: 'Measure the versions that may hold a missing language, until it is found', hint: 'When a wanted language is missing, the versions that might carry it (the name says so, MULTI, or nothing is known of their sound) are downloaded and read one after the other until the language is found.' },
+      { k: 'search.hunt_best_sound', kind: 'bool', def: true, label: 'Download versions until the best sound is found (TrueHD Atmos, DTS:X, DD+ Atmos)', hint: 'Each version that could bring a better sound is downloaded and measured, the most promising first, until every wanted language has the best of the list. This can download a lot of data. Each version is checked only once.' },
       { k: 'search.check_dv_fallback', kind: 'bool', def: true, label: 'Let the real file decide when the name is unclear (Dolby Vision without HDR, 4K without HDR)', hint: 'A version is not refused only because its name is incomplete: it is downloaded, its file is read, and it is refused only if the real file confirms the problem.' },
       { k: 'search.probe_mode', adv: true, kind: 'sel', label: 'Look inside versions before choosing', opts: ['none', 'header', 'full'] },
       { k: 'search.probe_top_n', adv: true, kind: 'int', label: 'How many versions to look inside' },

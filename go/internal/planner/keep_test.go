@@ -118,3 +118,36 @@ func TestTheLossyListIsFollowed(t *testing.T) {
 		}
 	}
 }
+
+// A version that brings nothing but a better lossy track is worth a download on its own.
+func TestABetterLossyTrackAloneIsWorthADownload(t *testing.T) {
+	for _, better := range []string{"ddp", "ddp_atmos"} {
+		cur := &Source{ID: "existing", Title: "Film 1080p", Video: Vid{Codec: "h264", Res: "1080p", HDR: "sdr", KBPS: 8000}, SizeGB: 8, Duration: 7200, Tracks: []media.AudioTrack{trk(0, "ac3", 6, 640000)}}
+		web := &Source{ID: "web", Kind: "release", Title: "Film.1080p.WEB", Video: Vid{Codec: "h264", Res: "1080p", HDR: "sdr", KBPS: 5000}, SizeGB: 5, Duration: 7200, Tracks: []media.AudioTrack{trk(0, better, 6, 768000)}}
+		best, why := Plan(Prefs{Audio: AudioPrefs{Languages: []string{"eng"}, DropOtherLanguages: true}}, "eng", cur, []*Source{web}, Options{})
+		if best == nil || best.VideoSource != "existing" || classes(best) != better {
+			t.Fatalf("%s: %v %+v", better, why, best)
+		}
+	}
+}
+
+// Your order: 4K AV1, 4K HEVC, 1080p AV1, 1080p HEVC, 1080p H.264. Never a 4K in H.264 or without HDR.
+func TestThe4KRules(t *testing.T) {
+	cur := &Source{ID: "existing", Title: "Film 1080p", Video: Vid{Codec: "h264", Res: "1080p", HDR: "sdr", KBPS: 8000}, SizeGB: 8, Duration: 7200, Tracks: []media.AudioTrack{trk(0, "ddp", 6, 640000)}}
+	rel := func(id, codec, res, hdr string) *Source {
+		return &Source{ID: id, Kind: "release", Title: "Film." + id, Video: Vid{Codec: codec, Res: res, HDR: hdr, KBPS: 9000}, SizeGB: 9, Duration: 7200, Tracks: []media.AudioTrack{trk(0, "ddp", 6, 640000)}}
+	}
+	p := losslessPrefs(true)
+	p.Audio.Requirements = nil
+	order := []*Source{rel("uhd-av1", "av1", "2160p", "hdr10"), rel("uhd-hevc", "hevc", "2160p", "hdr10"), rel("hd-av1", "av1", "1080p", "sdr"), rel("hd-hevc", "hevc", "1080p", "sdr")}
+	bad := []*Source{rel("uhd-h264", "h264", "2160p", "hdr10"), rel("uhd-sdr", "hevc", "2160p", "sdr")}
+	for i, want := range order {
+		best, why := Plan(p, "eng", cur, append(append([]*Source{}, order[i:]...), bad...), Options{})
+		if best == nil || best.VideoSource != want.ID {
+			t.Fatalf("want %s: %v %+v", want.ID, why, best)
+		}
+	}
+	if best, _ := Plan(p, "eng", cur, bad, Options{}); best != nil && best.VideoSource != "existing" {
+		t.Fatalf("a refused 4K was taken: %s", best.VideoSource)
+	}
+}

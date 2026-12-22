@@ -487,6 +487,60 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 	return out, used, dropped
 }
 
+// lossyPoints makes a better lossy track worth a download on its own: for each wanted language, the best lossy track
+// counts by its place in your list, and surround counts for more than any stereo. The core inside DTS-HD MA / DTS:X is a
+// DTS track.
+func lossyPoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
+	if p.Audio.NoCodecPolicy {
+		return 0
+	}
+	total := 0
+	for _, lg := range p.Audio.Languages {
+		if lg == "original" {
+			lg = orig
+		}
+		best := 0
+		for i := range tracks {
+			t := &tracks[i]
+			if t.Lang != lg || extra(t) {
+				continue
+			}
+			rank := 0
+			switch {
+			case lossyCandidate(t):
+				rank = ClassRank[t.Cls]
+			case (t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore:
+				rank = ClassRank["dts"]
+			default:
+				continue
+			}
+			v := 2 * rank
+			if t.Channels >= 6 {
+				v += 20
+			}
+			best = max(best, v)
+		}
+		total += best
+	}
+	return float64(total)
+}
+
+// refused4K: a 4K video is only wanted in HDR, and never in H.264 (or older). A name that does not say HDR is not
+// enough to refuse: that file is read first (HDRUnverified, DVUnverified). Its sound can still be borrowed.
+func refused4K(s *Source) string {
+	v := s.Video
+	if v.Res != "2160p" {
+		return ""
+	}
+	if v.Codec == "h264" || v.Codec == "vc1" || v.Codec == "mpeg2video" {
+		return "4K in H.264 or an older codec is not wanted"
+	}
+	if (v.HDR == "" || v.HDR == "sdr") && !v.DV && !v.HDR10Plus && !s.HDRUnverified && !s.DVUnverified {
+		return "4K without HDR is not wanted"
+	}
+	return ""
+}
+
 // DropUnwantedLanguages removes from the result the tracks that come from ANOTHER release (the one the video is taken from
 // brings all its languages along) when their language is not one you asked for. Tracks of the current file stay, whatever
 // their language, and so do tracks with no language. Nothing is dropped when no language is asked for.
@@ -1076,6 +1130,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	curEd := current.Video.Edition
 	reqs := Wishes(p)
 	_, curScore, _ := Score(p, orig, current.Video, current.Tracks, false)
+	curScore += lossyPoints(p, orig, current.Tracks)
 	if strict {
 		if ok, _, _ := Score(p, orig, current.Video, current.Tracks, true); !ok {
 			strict = false
@@ -1146,6 +1201,12 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			}
 			if float64(rate) > allowed {
 				in.vreason[V.ID] = fmt.Sprintf("video bit rate over your limit (%s Mb/s, limit %s Mb/s of video)", f1(float64(rate)/1000), f1(limit/1000))
+				continue
+			}
+		}
+		if V != current && !p.Audio.NoCodecPolicy {
+			if why := refused4K(V); why != "" {
+				in.vreason[V.ID] = why
 				continue
 			}
 		}
@@ -1263,9 +1324,6 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 					}
 				}
 			}
-			if len(donors) > 0 && len(used) == 0 {
-				continue
-			}
 			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) {
 				var more map[string]bool
 				var gone []int
@@ -1283,6 +1341,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 						delete(used, u)
 					}
 				}
+			}
+			if len(donors) > 0 && len(used) == 0 {
+				continue
 			}
 			var droppedL int
 			if len(rm) > 0 {
@@ -1381,6 +1442,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				idl = append(idl, i)
 			}
 			sort.Strings(idl)
+			sc += lossyPoints(p, orig, tracks)
 			for _, i := range idl {
 				sc -= DownloadPenalty + byID[i].Penalty
 			}

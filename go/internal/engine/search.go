@@ -975,6 +975,53 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			c.Logf(key, "  %s really has: %s", short(r.Title, 70), strings.Join(tl, ", "))
 		}
 	}
+	// The best sound: versions that could bring something better are measured one by one until the top of the list is there.
+	if !namesOnly && cur != nil && huntEnabled(cfg) {
+		versions := func() []huntVersion {
+			vs := make([]huntVersion, len(keep))
+			for i, k := range keep {
+				vs[i] = huntVersion{k.r, k.view.Audio, k.row.Probed}
+			}
+			return vs
+		}
+		for n := 1; n <= huntMax; n++ {
+			order := huntOrder(cur.Audio, versions(), P, orig) // again after each one: what was found changes what is missing
+			if len(order) == 0 {
+				break
+			}
+			if mx := config.Float(cfg, "download.cache_max_gb"); mx != 0 && c.CacheGB(key) >= mx {
+				c.Warn(key, "Kept-versions limit reached (%v GB): not measuring more versions", mx)
+				break
+			}
+			i := order[0]
+			r, row, view := keep[i].r, keep[i].row, keep[i].view
+			c.Step(key, huntNote(n), 0)
+			nv, err := c.ScanReleaseFull(key, item, row)
+			if err != nil {
+				if AsNoSpace(err) {
+					c.Warn(key, "The download drive is full: the other versions are judged by their names")
+					break
+				}
+				c.Warn(key, "  could not measure '%s': %v", short(r.Title, 50), err)
+				keep[i].row.Probed = 2 // not tried again in this search
+				if !AsFetchWait(err) {
+					c.DB.SetReleaseInfo(key, r.GUID, view, 2)
+				}
+				continue
+			}
+			if mm := releases.Mismatch(view, nv); len(mm) > 0 {
+				nv.Mismatch = mm
+				c.Warn(key, "  the name of '%s' does not match its content (%s): the real content is used", short(r.Title, 50), strings.Join(mm, "; "))
+			}
+			c.DB.SetReleaseInfo(key, r.GUID, nv, 2)
+			keep[i].view, keep[i].row.Probed = nv, 2
+			var tl []string
+			for _, t := range nv.Audio {
+				tl = append(tl, t.Lang+" "+t.Cls)
+			}
+			c.Logf(key, "  %s really has: %s", short(r.Title, 70), strings.Join(tl, ", "))
+		}
+	}
 	var out []*Cand
 	var refused []string
 	for _, k := range keep { // EVERY version found is judged: no cut-off

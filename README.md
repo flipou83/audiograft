@@ -53,6 +53,10 @@ You set **wishes**: codecs, resolutions, HDR, cuts, video bit rate, languages, a
 importance that is worth points (by default: nice to have 5, important 20, required 30, critical 50). Audiograft compares
 the combinations it can build from the versions found (and the file you already have) and only proposes a real improvement.
 
+Release names say little about their sound, so Audiograft downloads and measures the versions that could bring something better, the most promising first, until every wanted language has TrueHD Atmos, DTS:X and DD+ Atmos (Usenet only; switch: search.hunt_best_sound). A version is checked only once.
+
+A new video is never taken in 4K H.264, nor in 4K without HDR (its sound can still be used). With "video first": 4K AV1, 4K HEVC, 1080p AV1, 1080p HEVC, 1080p H.264.
+
 The best lossy track of each language is always kept next to the lossless ones: DD+ Atmos, else DTS-HD HRA, DD+, Opus, DTS, DD, AAC, MP3. Surround comes before stereo. A DTS-HD HRA, Opus or DTS winner gets a Dolby (else AAC) backup.
 
 Useful switches (Settings > Search and wishes):

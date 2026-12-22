@@ -1,5 +1,7 @@
 // Two languages. The key is the English sentence; a missing French sentence falls back to English.
 const FR = {
+  'Download versions until the best sound is found (TrueHD Atmos, DTS:X, DD+ Atmos)': 'Télécharger des versions jusqu\'à trouver le meilleur son (TrueHD Atmos, DTS:X, DD+ Atmos)',
+  'Each version that could bring a better sound is downloaded and measured, the most promising first, until every wanted language has the best of the list. This can download a lot of data. Each version is checked only once.': 'Chaque version qui pourrait apporter un meilleur son est téléchargée et mesurée, la plus prometteuse d\'abord, jusqu\'à ce que chaque langue voulue ait le meilleur de la liste. Cela peut télécharger beaucoup de données. Chaque version n\'est vérifiée qu\'une fois.',
   'Verification of': 'Vérification de',
   'Repair of': 'Réparation de',
   'Unpacking of': 'Décompression de',
