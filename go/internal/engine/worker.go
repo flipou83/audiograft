@@ -332,8 +332,11 @@ func (w *Worker) loop(n int, q chan tag, limit func() int) {
 			return
 		case t = <-q:
 		}
-		for !main && (w.Paused() || n >= limit()) {
-			time.Sleep(time.Second)
+		if !main && (w.Paused() || n >= limit()) {
+			// The number of workers dropped (or the work was paused) after this thread took the job. It must not keep it:
+			// the threads that are still allowed would wait for it forever, with files ready and nothing downloading.
+			q <- t
+			continue
 		}
 		for (t.Kind == "process" || t.Kind == "prepare") && w.scanPending() { // inventory first: read both libraries completely
 			time.Sleep(2 * time.Second)
