@@ -6,6 +6,7 @@
   import Chips from './Chips.svelte';
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
+  import ActivityCard from './ActivityCard.svelte';
   import Fetches from './Fetches.svelte';
   import { slide } from 'svelte/transition';
   import { live } from './live.svelte.js';
@@ -74,10 +75,6 @@
     return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
   }
   const gb = (n) => (n ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : '?');
-  const cur = (j) => {
-    const v = j.current?.video;
-    return v ? [v.codec, v.res].filter(Boolean).join(' ').toUpperCase() : '';
-  };
   const running = (j) => j.job?.downloads?.items?.find((i) => i.state === 'run');
   const quiet = (l) => !l.msg.startsWith('decision') && !l.msg.startsWith('Best combination');
   let shownLog = $derived(
@@ -224,35 +221,19 @@
         <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>Worker {r.n}</b><span class="sub">{t('free')}</span></span></div>
       {:else}
         {@const open = isOpen(r)}
-        <div class="item" class:wait={r.kind === 'ready' || r.kind === 'next'} class:bad={r.kind === 'fail'} style="--c: {r.color}">
-          <button class="hd" aria-expanded={open} onclick={() => (openJob[r.id] = !open)}>
-            <span class="dot" class:live={r.live}></span>
-            <span class="who"><b>{r.title}</b><span class="sub">{r.stage}{#if r.sub} · {r.sub}{/if}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span></span>
-            <span class="bar" class:live={r.live && r.bar === 'sweep'} class:pulse={r.live && r.bar === 'pulse'}><i style="width:{r.pct ?? 0}%"></i></span>
-            <span class="pc">{r.pct != null && r.kind !== 'fail' ? r.pct + ' %' : ''}</span>
-            <span class="tm">{r.time}</span>
-          </button>
-          {#if open}
-            <div class="pane" transition:slide={{ duration: reduce ? 0 : 180 }}>
-              {#if r.chips}<div class="chips"><Chips cur={r.chips.cur} delta={r.chips.delta} /></div>{/if}
-              {#if r.job?.job?.downloads?.items?.length && r.kind === 'dl'}
-                <Fetches dl={r.job.job.downloads} />
-              {:else}
-                <Capsule row={r.cap.row} phase={r.cap.phase} failed={r.cap.failed} approve={r.approve} big names />
-              {/if}
-              {#if r.job}{@render more(r.job)}{/if}
-              <div class="row-actions">
-                {#if r.job && r.approve}
-                  <button class="primary small" onclick={() => post(`/api/items/${enc(r.key)}/approve`)}>{t('Approve')}</button>
-                  <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/reject`)}>{t('Reject')}</button>
-                {:else if r.job}
-                  <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/cancel`)}>{t('Cancel')}</button>
-                {/if}
-                {#if r.key}<button class="small" onclick={() => (card = r.key)}>{t('Full card of this file')}</button>{/if}
-              </div>
-            </div>
-          {/if}
-        </div>
+        <ActivityCard {r} {open} ontoggle={() => (openJob[r.id] = !open)}>
+          {#if r.job?.job?.downloads?.items?.length && r.kind === 'dl'}<Fetches dl={r.job.job.downloads} />{/if}
+          {#if r.job}{@render more(r.job)}{/if}
+          <div class="row-actions">
+            {#if r.job && r.approve}
+              <button class="primary small" onclick={() => post(`/api/items/${enc(r.key)}/approve`)}>{t('Approve')}</button>
+              <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/reject`)}>{t('Reject')}</button>
+            {:else if r.job}
+              <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/cancel`)}>{t('Cancel')}</button>
+            {/if}
+            {#if r.key}<button class="small" onclick={() => (card = r.key)}>{t('Full card of this file')}</button>{/if}
+          </div>
+        </ActivityCard>
       {/if}
     {/each}
     {#if nowRows.length === 0}<p class="hint">{t('Nothing is being downloaded or assembled right now.')}</p>{/if}
@@ -394,9 +375,8 @@
 
 {#snippet more(j)}
   {#if j.plan}
-    <div class="lab">{t('Effect on the final file')}</div>
-    <div class="hint">{#if cur(j)}{t('Video now')}: {cur(j)} · {/if}{t('Size')}: {gb(j.size)} → {gb(j.plan.target_size)}
-      {#if j.plan.arr_score != null && j.plan.arr_score_cur != null} · {t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}{/if}</div>
+    <div class="lab">{t('Why this choice')}</div>
+    {#if j.plan.arr_score != null && j.plan.arr_score_cur != null}<div class="hint">{t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}</div>{/if}
     {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
   {/if}
   {#each j.job?.stages ?? [] as st}

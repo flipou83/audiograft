@@ -17,7 +17,7 @@ priorities, and assembles it with MKVToolNix: video, audio and subtitles are cop
 * Optional approval step ("semi-automatic") or fully automatic
 
 > **Status: alpha.** The logic is covered by automated tests on synthetic files (see "Tested / not tested" below),
-> but it has not yet been run against a real Radarr/Sonarr/SABnzbd/qBittorrent. Start in semi-automatic mode on a few
+> which use stand-ins for Radarr/Sonarr/SABnzbd/qBittorrent. Start in semi-automatic mode on a few
 > files. (Tip: while testing, tick "Also keep the ORIGINAL file as a backup" in Settings > Folders and backups.)
 
 ## The web page
@@ -219,14 +219,9 @@ French quick-start: `docs/INSTALL_TRUENAS.fr.md`.
 
 ## Tested / not tested
 
-Automated tests (`python -m unittest discover -s tests`, needs ffmpeg + numpy + scipy) cover: language/path handling,
-release-name parsing, the combination planner, kept versions and exact bitrates, bitrate ranking, importing a profile, the protection rules, bitrate windows, protocol choice, the SABnzbd client parsing, sync
-(constant delay, negative delay, PAL speed-up, different film, different cut), probing and hashing, the full
-pipeline from plan to verified replacement, refusing a wrong cut, and a web API smoke test.
-
-**Not covered by tests yet:** the real JSON returned by Prowlarr (search, grab, download clients) and by Radarr/Sonarr's `parse` endpoint (checked only against stand-ins built from the API documentation), whether Radarr/Sonarr rate a renamed file exactly as predicted, the exact JSON that real Radarr/Sonarr return for quality profiles, files and tags (the import and protection code is written from the API documentation and checked only against stand-ins), talking to real Radarr/Sonarr/qBittorrent/SABnzbd servers, the real `mkvmerge` binary
-(tests use a stream-copy stand-in; the command line it receives is checked), the Docker build, and Dolby Vision
-profile 7 (dual-layer) files. Please report what you see.
+Automated tests run on every push (`cd go && go vet ./... && go test ./...`, needs ffmpeg, gcc and libsqlite3-dev).
+They use stand-ins for Radarr/Sonarr, Prowlarr, the download clients and `mkvmerge`, so behaviour against your real
+servers is not covered. Please report what you see.
 
 ## License
 

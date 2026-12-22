@@ -1,4 +1,4 @@
-# Audiograft, Go + Svelte edition (experimental). Build:  docker build -f Dockerfile.go -t audiograft:next .
+# Audiograft (Go + Svelte). Build:  docker build -f Dockerfile.go -t audiograft .
 # Three stages: the page is built with Node, the program with Go, and only the result is kept.
 
 # 1) The Svelte page

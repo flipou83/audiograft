@@ -4,7 +4,7 @@
 # clients use. Then you do not need any "path mapping" in the web page.
 services:
   audiograft:
-    image: ghcr.io/YOUR-GITHUB-NAME/audiograft:latest     # or build: .
+    image: ghcr.io/YOUR-GITHUB-NAME/audiograft:latest     # or build: { context: ., dockerfile: Dockerfile.go }
     container_name: audiograft
     restart: unless-stopped
     ports:
