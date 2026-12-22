@@ -167,6 +167,23 @@ func (w *Worker) OnlyDownloading() bool {
 	return len(keys) > 0
 }
 
+// ActiveKeys are the files that have work running or waiting in the lines.
+func (w *Worker) ActiveKeys() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	seen := map[string]bool{}
+	var keys []string
+	for _, m := range []map[tag]bool{w.running, w.queued} {
+		for t := range m {
+			if t.Key != "" && !seen[t.Key] {
+				seen[t.Key] = true
+				keys = append(keys, t.Key)
+			}
+		}
+	}
+	return keys
+}
+
 func (w *Worker) SetPaused(v bool) {
 	w.mu.Lock()
 	w.paused = v

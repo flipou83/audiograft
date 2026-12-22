@@ -590,6 +590,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 			c.DB.MarkRelease(key, g, "failed")
 			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
 		}
+		c.verifyForensics(key, plan, basePath, tmp, problems)
 		return skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
@@ -1125,6 +1126,7 @@ func (c *Ctx) onFailure(key string, err error) {
 	c.DB.UpdateItem(key, F{"status": "failed", "note": short(err.Error(), 300), "step": "", "progress": 0})
 	c.DB.AddHistory(key, "failed", fmt.Sprintf("%T: %s", err, short(err.Error(), 160)))
 	c.Err(key, "%v", err)
+	c.errorForensics(key, err) // before the downloads are removed
 	c.recordChange(key, "failed", err.Error())
 	c.PurgeCache(key, nil)
 	c.discardPlan(key)

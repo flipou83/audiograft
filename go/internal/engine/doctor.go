@@ -31,12 +31,13 @@ type DoctorReport struct {
 	Results  map[string]int `json:"results"`
 	FailRate float64        `json:"fail_rate"` // failed / (applied + failed)
 	// the same over the last 24 hours: the all-time figure keeps the failures of versions that are long fixed
-	FailRate24 float64   `json:"fail_rate_24h"`
-	Applied24  int       `json:"applied_24h"`
-	Failed24   int       `json:"failed_24h"`
-	Findings   []Finding `json:"findings"`
-	Slowest    []string  `json:"slowest"`
-	Flagged    []Flagged `json:"flagged,omitempty"`
+	FailRate24 float64    `json:"fail_rate_24h"`
+	Applied24  int        `json:"applied_24h"`
+	Failed24   int        `json:"failed_24h"`
+	Findings   []Finding  `json:"findings"`
+	Slowest    []string   `json:"slowest"`
+	Flagged    []Flagged  `json:"flagged,omitempty"`
+	Forensics  []Forensic `json:"forensics,omitempty"`
 }
 
 type signature struct {
@@ -237,6 +238,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 		rep.Slowest = append(rep.Slowest, fmt.Sprintf("%s: %.0f s on average (%d times, longest %.0f s)", t.Phase, avgT(t), t.N, t.Max))
 	}
 	rep.Flagged = c.FlaggedList()
+	rep.Forensics = c.Forensics()
 	return rep
 }
 
@@ -280,6 +282,7 @@ func (r DoctorReport) Text(version string) string {
 			fmt.Fprintf(&b, "- %s: %s\n", f.Title, strings.ReplaceAll(f.Note, "\n", " "))
 		}
 	}
+	b.WriteString(ForensicsText(r.Forensics))
 	if len(r.Slowest) > 0 {
 		b.WriteString("\nSLOWEST STEPS:\n")
 		for _, s := range r.Slowest {
