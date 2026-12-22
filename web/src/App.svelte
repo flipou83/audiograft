@@ -1,5 +1,6 @@
 <script>
   import { api } from './lib/api.js';
+  import { live } from './lib/live.svelte.js';
   import { t, i18n } from './lib/i18n.svelte.js';
   import Shell from './lib/Shell.svelte';
   import Bilan from './lib/Bilan.svelte';
@@ -62,6 +63,31 @@
     };
   });
 
+  // Work controls in the banner: pause / resume, and stop (cancels what is running).
+  const wk = $derived(live.act?.worker);
+  const busy = $derived(!!wk && Object.values(wk.lanes ?? {}).some((l) => (l?.running ?? 0) > 0));
+  const mode = $derived(wk?.paused ? 'paused' : busy ? 'running' : 'idle');
+  let ctlBusy = $state(false);
+  async function togglePause() {
+    if (ctlBusy || !wk) return;
+    ctlBusy = true;
+    try {
+      const to = !wk.paused;
+      await api('/api/pause', 'POST', { paused: to });
+      wk.paused = to;
+    } catch (e) { /* the next refresh shows the real state */ }
+    ctlBusy = false;
+  }
+  async function stopAll() {
+    if (ctlBusy || !confirm(t('Stop everything? The work in progress is cancelled and its downloads are removed. Nothing new starts until you press Resume.'))) return;
+    ctlBusy = true;
+    try {
+      await api('/api/stop', 'POST', {});
+      if (wk) wk.paused = true;
+    } catch (e) { /* the next refresh shows the real state */ }
+    ctlBusy = false;
+  }
+
 </script>
 
 <header>
@@ -70,6 +96,13 @@
     <strong>Audiograft</strong>
     {#if snap}<span class="pill" title={snap.version}>{t('Version')} {snap.release ?? snap.version}</span>{/if}
   </div>
+  {#if wk}
+    <div class="ctl" role="group" aria-label={t('Work controls')}>
+      <span class="state {mode}" aria-live="polite"><i class="dot"></i>{mode === 'paused' ? t('Paused') : mode === 'running' ? t('Running') : t('Idle')}</span>
+      <button onclick={togglePause} disabled={ctlBusy}>{wk.paused ? '▶ ' + t('Resume') : '⏸ ' + t('Pause')}</button>
+      <button class="stop" onclick={stopAll} disabled={ctlBusy}>⏹ {t('Stop')}</button>
+    </div>
+  {/if}
   <div class="right">
     <Bilan compact onopen={() => shell?.show('res')} />
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
@@ -89,6 +122,12 @@
 </main>
 
 <style>
+  .ctl { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
+  .ctl .state { display: inline-flex; align-items: center; gap: .4em; border: 1px solid var(--c4, #333); border-radius: 10px; padding: .15em .6em; font-size: .85em; }
+  .ctl .dot { width: .6em; height: .6em; border-radius: 50%; background: #888; display: inline-block; }
+  .ctl .running .dot { background: #7ddc8a; }
+  .ctl .paused .dot { background: #f0b24a; }
+  .ctl .stop { color: #f09595; }
   header { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: 1px solid var(--line);
     background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: .6em; color: var(--gold2); }
