@@ -828,6 +828,24 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		}
 		keep = append(keep, kept{r, row, view})
 	}
+	twins := func() []twinRow {
+		rows := make([]twinRow, len(keep))
+		for i, k := range keep {
+			rows[i] = twinRow{k.r.Title, float64(k.r.Size) / GB, k.row.Probed, k.view}
+		}
+		return rows
+	}
+	// what was measured in one copy of a release is known for all its copies: none of them is downloaded to be measured
+	share := func() {
+		rows := twins()
+		for _, i := range shareMeasurements(rows) {
+			keep[i].view, keep[i].row.Probed = rows[i].view, 2
+			c.DB.SetReleaseInfo(key, keep[i].r.GUID, rows[i].view, 2)
+		}
+	}
+	if !namesOnly {
+		share()
+	}
 	// look inside the most promising ones (first MB only) to replace name-based guesses
 	quick := func(k kept) float64 {
 		_, sc, _ := planner.Score(P, orig, vidOfGuess(k.view.Video), k.view.Audio, false)
@@ -950,6 +968,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 				break
 			}
 			r, row, view := keep[i].r, keep[i].row, keep[i].view
+			if row.Probed >= 2 {
+				continue
+			}
 			c.Step(key, fmt.Sprintf("Looking for the missing language: measuring version %d/%d", n+1, len(order)), 0)
 			nv, err := c.ScanReleaseFull(key, item, row)
 			if err != nil {
@@ -967,6 +988,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			}
 			c.DB.SetReleaseInfo(key, r.GUID, nv, 2)
 			keep[i].view, keep[i].row.Probed = nv, 2
+			share()
 			var tl []string
 			for _, t := range nv.Audio {
 				have[langs.Norm(t.Lang)] = true
@@ -1015,6 +1037,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			}
 			c.DB.SetReleaseInfo(key, r.GUID, nv, 2)
 			keep[i].view, keep[i].row.Probed = nv, 2
+			share()
 			var tl []string
 			for _, t := range nv.Audio {
 				tl = append(tl, t.Lang+" "+t.Cls)
@@ -1024,7 +1047,11 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	}
 	var out []*Cand
 	var refused []string
-	for _, k := range keep { // EVERY version found is judged: no cut-off
+	stays := onePerMeasuredRelease(twins())
+	for n, k := range keep { // EVERY version found is judged: no cut-off (copies of a measured one count once)
+		if !stays[n] {
+			continue
+		}
 		r, view := k.r, k.view
 		v := vidOfGuess(view.Video)
 		score := float64(r.CFScore)
