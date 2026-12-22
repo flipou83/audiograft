@@ -67,3 +67,14 @@ func TestAddedAudioMatchesWithAnEarlierMove(t *testing.T) {
 		t.Error("a cut sound without a move must be refused")
 	}
 }
+
+func TestDTSHDMayReadAsCoreAfterMuxing(t *testing.T) {
+	for _, w := range []string{"dtshd_ma", "dtshd_hra", "dts_x"} {
+		if !readsAsCore(w, "dts") {
+			t.Errorf("%s reported as dts must not fail on its own", w)
+		}
+	}
+	if readsAsCore("truehd_atmos", "truehd") || readsAsCore("ddp_atmos", "ddp") || readsAsCore("dts", "ac3") {
+		t.Error("only a DTS-HD track read as its core is tolerated")
+	}
+}

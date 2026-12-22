@@ -503,7 +503,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		}
 		for n, d := range plan.Donors {
 			for i, t := range d.Tracks {
-				if j := donorPos[n][i]; nw.Audio[j].Cls != t.Cls {
+				if j := donorPos[n][i]; nw.Audio[j].Cls != t.Cls && !readsAsCore(t.Cls, nw.Audio[j].Cls) {
 					problems = append(problems, fmt.Sprintf("added track '%s' became %s (Atmos/DTS:X lost?)", t.Name, nw.Audio[j].Cls))
 				}
 			}
@@ -1414,4 +1414,11 @@ func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, st
 		c.Step(key, "Comparing the pictures at several places", 40+float64(i+1)*4)
 	}
 	return true, detail + "; 5 places compared"
+}
+
+// readsAsCore tells that a DTS-HD / DTS:X track may be reported as plain "dts" after muxing: ffprobe often sees only the
+// core in the first packets of a new Matroska file. The bit-for-bit check of the added audio, done right after, is the
+// real proof that nothing was lost, so this difference alone is not a failure.
+func readsAsCore(want, got string) bool {
+	return got == "dts" && (want == "dtshd_ma" || want == "dtshd_hra" || want == "dts_x")
 }
