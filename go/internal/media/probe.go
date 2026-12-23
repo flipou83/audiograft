@@ -56,8 +56,6 @@ type DV struct {
 	EL      *int `json:"el"`
 	BL      *int `json:"bl"`
 	Compat  *int `json:"compat"`
-	// ELType: "fel" or "mel" for a profile 7 video, read with dovi_tool; "" = not profile 7, or not told.
-	ELType string `json:"el_type,omitempty"`
 }
 
 // Video describes a video stream: codec, resolution, HDR kind and bitrate.
@@ -184,9 +182,6 @@ func Probe(path string, o Options) (*Info, error) {
 		case "video":
 			if s.Disposition["attached_pic"] == 0 && info.Video == nil {
 				v := videoOf(s, path, o.ScanFrames)
-				if o.ScanFrames && v.Codec == "hevc" && v.DV != nil && v.DV.Profile != nil && *v.DV.Profile == 7 {
-					v.DV.ELType = felOrMEL(path, s.Index)
-				}
 				info.Video = &v
 			}
 		case "subtitle":

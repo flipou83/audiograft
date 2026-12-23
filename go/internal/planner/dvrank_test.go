@@ -3,13 +3,13 @@ package planner
 import "testing"
 
 func TestDVRank(t *testing.T) {
-	v := func(p int, el string, baked bool) Vid {
-		return Vid{Codec: "hevc", Res: "2160p", HDR: "dv", DV: true, KBPS: 20000, DVProfile: p, EL: el, FELBaked: baked}
+	v := func(p int, baked bool) Vid {
+		return Vid{Codec: "hevc", Res: "2160p", HDR: "dv", DV: true, KBPS: 20000, DVProfile: p, FELBaked: baked}
 	}
 	var p Prefs
-	fel, baked, plain, mel := v(7, "fel", false), v(8, "", true), v(8, "", false), v(7, "mel", false)
-	if compareVideo(p, baked, plain) <= 0 || compareVideo(p, plain, fel) <= 0 || compareVideo(p, fel, mel) <= 0 {
-		t.Error("wrong order: want baked > 8.1 > FEL > MEL")
+	baked, plain, seven := v(8, true), v(8, false), v(7, false)
+	if compareVideo(p, baked, plain) <= 0 || compareVideo(p, plain, seven) <= 0 {
+		t.Error("wrong order: want baked > 8.1 > profile 7")
 	}
 	// HDR10+ and the codec stay above the Dolby Vision profile
 	plus := plain

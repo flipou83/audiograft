@@ -53,10 +53,9 @@ type VideoGuess struct {
 	Kbps   *int   `json:"kbps"`
 	Source string `json:"source"`
 	Exact  bool   `json:"exact,omitempty"`
-	// DVProfile and EL are read in the real file; FELBaked is announced by the name.
-	DVProfile int    `json:"dv_profile,omitempty"`
-	EL        string `json:"el,omitempty"`
-	FELBaked  bool   `json:"fel_baked,omitempty"`
+	// DVProfile is read in the real file; FELBaked is announced by the name.
+	DVProfile int  `json:"dv_profile,omitempty"`
+	FELBaked  bool `json:"fel_baked,omitempty"`
 	// Edition is only known once the real file was read.
 	Edition string `json:"edition,omitempty"`
 }
@@ -154,11 +153,7 @@ func ParseTitle(title string, languages []string, original string, customFormats
 			break
 		}
 	}
-	p7, el := 0, ""
-	if reP7FEL.MatchString(t) && !IsFELBaked(t) {
-		p7, el = 7, "fel"
-	}
-	v := View{Video: VideoGuess{DVProfile: p7, EL: el, Codec: codec, Res: res, HDR: hdr, Source: "title", FELBaked: IsFELBaked(t)}, Audio: []media.AudioTrack{},
+	v := View{Video: VideoGuess{Codec: codec, Res: res, HDR: hdr, Source: "title", FELBaked: IsFELBaked(t)}, Audio: []media.AudioTrack{},
 		Multi: reMulti.MatchString(t)}
 	if cls != "" {
 		v.Audio = append(v.Audio, media.AudioTrack{Ordinal: 0, Index: -1, Codec: cls, Cls: cls, Channels: ch, Lang: lang,
@@ -173,9 +168,6 @@ func pick(c bool, a, b string) string {
 	}
 	return b
 }
-
-// reP7FEL: a name that announces profile 7 with a full layer (our own tag included). The real file overrides it.
-var reP7FEL = rx(`\b(?:p|profile[ ._-]?)7(?:\.6)?[ ._-]{0,2}fel\b`)
 
 // IsFELBaked is true when a name announces that the Dolby Vision enhancement layer was merged into the picture.
 func IsFELBaked(title string) bool { return reFELBaked.MatchString(title) }

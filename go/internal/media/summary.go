@@ -22,16 +22,8 @@ func VideoSignature(v *Video) map[string]any {
 	if v == nil {
 		return map[string]any{}
 	}
-	// FEL/MEL is something we read about the layer, not a property that a rebuild could change on its own: the layer
-	// itself is covered by the other fields, and a tool that fails once must not look like a changed picture
-	dv := v.DV
-	if dv != nil {
-		c := *dv
-		c.ELType = ""
-		dv = &c
-	}
 	return map[string]any{"codec": v.Codec, "width": v.Width, "height": v.Height, "pix_fmt": v.PixFmt, "transfer": v.Transfer,
-		"primaries": v.Primaries, "space": v.Space, "dv": dv, "dv_frames": v.DVFrames, "hdr10plus": v.HDR10Plus}
+		"primaries": v.Primaries, "space": v.Space, "dv": v.DV, "dv_frames": v.DVFrames, "hdr10plus": v.HDR10Plus}
 }
 
 // SameVideo says whether two video signatures are equal.

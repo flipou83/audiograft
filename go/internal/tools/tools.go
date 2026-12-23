@@ -76,7 +76,7 @@ func Version(name string) string {
 // Versions of every tool.
 func Versions() map[string]string {
 	out := map[string]string{}
-	for _, n := range []string{"ffmpeg", "ffprobe", "mkvmerge", "mediainfo", "dovi_tool"} {
+	for _, n := range []string{"ffmpeg", "ffprobe", "mkvmerge", "mediainfo"} {
 		out[n] = Version(n)
 	}
 	return out

@@ -30,7 +30,6 @@ func ApplyProbe(v View, mi *media.Info, full bool) View {
 			if pv.DV.Profile != nil {
 				g.DVProfile = *pv.DV.Profile
 			}
-			g.EL = pv.DV.ELType
 		}
 		k := pv.Kbps
 		g.Kbps, g.Exact, g.Source = &k, pv.Exact, "probe"

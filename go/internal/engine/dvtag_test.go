@@ -9,8 +9,8 @@ import (
 
 func TestWithDVTag(t *testing.T) {
 	n := func(i int) *int { return &i }
-	v := func(p, c int, el string) *media.Video {
-		return &media.Video{Codec: "hevc", DV: &media.DV{Profile: n(p), Compat: n(c), ELType: el}}
+	v := func(p, c int) *media.Video {
+		return &media.Video{Codec: "hevc", DV: &media.DV{Profile: n(p), Compat: n(c)}}
 	}
 	base := "Film.2020.2160p.BluRay.DV.HDR.x265-GRP"
 	for _, c := range []struct {
@@ -18,11 +18,10 @@ func TestWithDVTag(t *testing.T) {
 		v           *media.Video
 		want        string
 	}{
-		{base, base, v(8, 1, ""), "Film.2020.2160p.BluRay.DV.P8.1.HDR.x265-GRP"},
-		{base, base, v(7, 6, "fel"), "Film.2020.2160p.BluRay.DV.P7.FEL.HDR.x265-GRP"},
-		{base, base, v(7, 6, ""), base},
-		{base, "Film.2020.2160p.DV.FEL.BAKED-X", v(8, 1, ""), "Film.2020.2160p.BluRay.DV.P8.1.FEL.BAKED.HDR.x265-GRP"},
-		{"Film 2020 2160p x265", "x", v(8, 1, ""), "Film 2020 2160p P8.1 x265"},
+		{base, base, v(8, 1), "Film.2020.2160p.BluRay.DV.P8.1.HDR.x265-GRP"},
+		{base, base, v(7, 6), "Film.2020.2160p.BluRay.DV.P7.HDR.x265-GRP"},
+		{base, "Film.2020.2160p.DV.FEL.BAKED-X", v(8, 1), "Film.2020.2160p.BluRay.DV.P8.1.FEL.BAKED.HDR.x265-GRP"},
+		{"Film 2020 2160p x265", "x", v(8, 1), "Film 2020 2160p P8.1 x265"},
 		{base, base, &media.Video{Codec: "av1", DV: &media.DV{Profile: n(10)}}, base},
 	} {
 		got := withDVTag(c.title, releases.IsFELBaked(c.from), c.v)

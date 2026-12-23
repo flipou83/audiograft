@@ -63,7 +63,6 @@ func vidOf(v *media.Video) planner.Vid {
 		if v.DV.Profile != nil {
 			out.DVProfile = *v.DV.Profile
 		}
-		out.EL = v.DV.ELType
 	}
 	return out
 }
@@ -76,7 +75,7 @@ func vidOfGuess(g releases.VideoGuess) planner.Vid {
 	// a name that says Dolby Vision is one, so that profile read earlier in the file keeps counting
 	return planner.Vid{Codec: g.Codec, Res: g.Res, HDR: g.HDR, Edition: g.Edition, KBPS: k,
 		DV: g.HDR == "dv" || g.HDR == "dv_hdr10plus", HDR10Plus: g.HDR == "hdr10plus" || g.HDR == "dv_hdr10plus",
-		DVProfile: g.DVProfile, EL: g.EL, FELBaked: g.FELBaked}
+		DVProfile: g.DVProfile, FELBaked: g.FELBaked}
 }
 
 // SourceFromMedia is a candidate source (video + tracks) built from a measured file.
