@@ -153,7 +153,11 @@ func ParseTitle(title string, languages []string, original string, customFormats
 			break
 		}
 	}
-	v := View{Video: VideoGuess{Codec: codec, Res: res, HDR: hdr, Source: "title", FELBaked: IsFELBaked(t)}, Audio: []media.AudioTrack{},
+	dvProfile := 0
+	if reDVP7.MatchString(t) && !IsFELBaked(t) {
+		dvProfile = 7
+	}
+	v := View{Video: VideoGuess{DVProfile: dvProfile, Codec: codec, Res: res, HDR: hdr, Source: "title", FELBaked: IsFELBaked(t)}, Audio: []media.AudioTrack{},
 		Multi: reMulti.MatchString(t)}
 	if cls != "" {
 		v.Audio = append(v.Audio, media.AudioTrack{Ordinal: 0, Index: -1, Codec: cls, Cls: cls, Channels: ch, Lang: lang,
@@ -168,6 +172,9 @@ func pick(c bool, a, b string) string {
 	}
 	return b
 }
+
+// reDVP7: a name that announces a Dolby Vision profile 7 picture. The real file, once read, has the last word.
+var reDVP7 = rx(`\b(?:dv|dovi)[ ._-]{0,3}(?:p7|fel|mel)\b|\bp7[ ._-]?(?:fel|mel)\b|\b(?:dv|dovi|dolby[ .]?vision)[ ._-]{0,3}profile[ ._-]?7\b`)
 
 // IsFELBaked is true when a name announces that the Dolby Vision enhancement layer was merged into the picture.
 func IsFELBaked(title string) bool { return reFELBaked.MatchString(title) }

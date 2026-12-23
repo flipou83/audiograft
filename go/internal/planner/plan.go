@@ -1211,6 +1211,11 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				continue
 			}
 		}
+		// Dolby Vision profile 7 (disc format) is never taken as a picture: TVs cannot read it. Its audio still can be.
+		if V != current && V.Video.DVProfile == 7 {
+			in.vreason[V.ID] = "video refused: Dolby Vision profile 7, which TVs cannot read (its audio can still be used)"
+			continue
+		}
 		if V != current && len(V.VideoBlocked) > 0 {
 			in.vreason[V.ID] = "video refused: " + trunc(strings.Join(V.VideoBlocked, "; "), 170)
 			continue
