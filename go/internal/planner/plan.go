@@ -1647,19 +1647,21 @@ func lowerBitrate(p Prefs, current, nw *Source) bool {
 	return float64(a.KBPS) > 1.1*float64(b.KBPS) && !IsUntouchedDisc(current.Title, a) && dvRank(b) <= dvRank(a)
 }
 
-// dvRank orders two Dolby Vision HEVC pictures that are otherwise equal: profile 7 with a full layer (FEL), then
-// profile 8 announced with the FEL merged in, then everything else — plain profile 8, profile 7 with a minimal layer
-// (same picture) or a profile not read yet.
+// dvRank orders two Dolby Vision HEVC pictures that are otherwise equal, for TVs that cannot read profile 7 (they fall
+// back to HDR10): profile 8 announced with the FEL merged in, then plain profile 8 (or not read yet), then profile 7
+// with a full layer, then profile 7 with a minimal (or unknown) one. Anything else is neutral.
 func dvRank(v Vid) int {
 	switch {
 	case v.Codec != "hevc" || !v.DV:
-		return 0
-	case v.DVProfile == 7 && v.EL == "fel":
 		return 2
-	case v.DVProfile != 7 && v.FELBaked:
+	case v.DVProfile == 7 && v.EL == "fel":
 		return 1
+	case v.DVProfile == 7:
+		return 0
+	case v.FELBaked:
+		return 3
 	}
-	return 0
+	return 2
 }
 
 // compareSources is compareVideo between two versions. When one of them is an untouched disc copy, the Dolby Vision
