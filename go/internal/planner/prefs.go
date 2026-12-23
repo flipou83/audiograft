@@ -141,6 +141,11 @@ type Vid struct {
 	KBPS      int    `json:"kbps"`
 	DV        bool   `json:"dv"`
 	HDR10Plus bool   `json:"hdr10plus"`
+	// DVProfile and EL come from the real file (0 / "" = not read yet). FELBaked is the claim of the release name that
+	// the enhancement layer of the disc was merged into the picture: nothing in the file can prove or disprove it.
+	DVProfile int    `json:"dv_profile,omitempty"`
+	EL        string `json:"el,omitempty"`
+	FELBaked  bool   `json:"fel_baked,omitempty"`
 }
 
 // Source is a version (the current file, or an online release) with its video and audio tracks.

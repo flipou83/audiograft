@@ -58,7 +58,14 @@ func vidOf(v *media.Video) planner.Vid {
 	if v == nil {
 		return planner.Vid{}
 	}
-	return planner.Vid{Codec: v.Codec, Res: v.Res, HDR: v.HDR, Edition: v.Edition, KBPS: v.Kbps, DV: v.DV != nil, HDR10Plus: v.HDR10Plus}
+	out := planner.Vid{Codec: v.Codec, Res: v.Res, HDR: v.HDR, Edition: v.Edition, KBPS: v.Kbps, DV: v.DV != nil, HDR10Plus: v.HDR10Plus}
+	if v.DV != nil {
+		if v.DV.Profile != nil {
+			out.DVProfile = *v.DV.Profile
+		}
+		out.EL = v.DV.ELType
+	}
+	return out
 }
 
 func vidOfGuess(g releases.VideoGuess) planner.Vid {
@@ -66,12 +73,17 @@ func vidOfGuess(g releases.VideoGuess) planner.Vid {
 	if g.Kbps != nil {
 		k = *g.Kbps
 	}
-	return planner.Vid{Codec: g.Codec, Res: g.Res, HDR: g.HDR, Edition: g.Edition, KBPS: k}
+	// a name that says Dolby Vision is one, so that profile read earlier in the file keeps counting
+	return planner.Vid{Codec: g.Codec, Res: g.Res, HDR: g.HDR, Edition: g.Edition, KBPS: k,
+		DV: g.HDR == "dv" || g.HDR == "dv_hdr10plus", HDR10Plus: g.HDR == "hdr10plus" || g.HDR == "dv_hdr10plus",
+		DVProfile: g.DVProfile, EL: g.EL, FELBaked: g.FELBaked}
 }
 
 // SourceFromMedia is a candidate source (video + tracks) built from a measured file.
 func SourceFromMedia(id, kind, title string, mi *media.Info) *planner.Source {
-	return &planner.Source{ID: id, Kind: kind, Title: title, Video: vidOf(mi.Video), Tracks: mi.Audio,
+	video := vidOf(mi.Video)
+	video.FELBaked = releases.IsFELBaked(title) || nfoSaysBaked(mi.Path)
+	return &planner.Source{ID: id, Kind: kind, Title: title, Video: video, Tracks: mi.Audio,
 		SizeGB: float64(mi.Size) / GB, Duration: mi.Duration}
 }
 

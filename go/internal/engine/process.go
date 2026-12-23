@@ -1111,7 +1111,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	sp := &StoredPlan{Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
-		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan)}
+		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
 	if donorsOut == nil {
 		sp.Donors = []PlanDonor{}
 	}
@@ -1196,7 +1196,7 @@ func (c *Ctx) confirmDVFallback(key string, cd *Cand, src *planner.Source, mi *m
 }
 
 // newTitle is the name the new file will get (so Radarr/Sonarr can rate it correctly).
-func (c *Ctx) newTitle(item Item, plan *planner.Combo) string {
+func (c *Ctx) newTitle(item Item, plan *planner.Combo, video *media.Video) string {
 	tracks := make([]media.AudioTrack, len(plan.FinalAudio))
 	for i, a := range plan.FinalAudio {
 		tracks[i] = media.AudioTrack{Cls: a.Cls, Channels: a.Channels, Bitrate: a.Bitrate, Lang: a.Lang}
@@ -1208,6 +1208,7 @@ func (c *Ctx) newTitle(item Item, plan *planner.Combo) string {
 	if ok {
 		base = withHDRWord(base)
 	}
+	base = withDVTag(base, plan.FELBaked, video)
 	_, t := c.BestName(item, base, tracks)
 	if t != "" {
 		return t

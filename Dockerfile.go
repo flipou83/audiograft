@@ -24,11 +24,21 @@ RUN go vet ./... && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X github.c
 FROM scratch AS binary
 COPY --from=build /out/audiograft /audiograft
 
+# 2c) dovi_tool (tells a full Dolby Vision enhancement layer, FEL, from a minimal one, MEL): its published program
+FROM debian:bookworm-slim AS dovi
+ARG TARGETARCH
+ARG DOVI=2.3.4
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && case "${TARGETARCH:-amd64}" in arm64) A=aarch64 ;; *) A=x86_64 ;; esac \
+    && curl -fsSL "https://github.com/quietvoid/dovi_tool/releases/download/${DOVI}/dovi_tool-${DOVI}-${A}-unknown-linux-musl.tar.gz" -o /tmp/dovi.tar.gz \
+    && mkdir /out && tar -xzf /tmp/dovi.tar.gz -C /out && /out/dovi_tool --version
+
 # 3) What runs: the program + SQLite's library + the tools it calls (they are not rewritten, only called)
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg mediainfo mkvtoolnix libsqlite3-0 xz-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/audiograft /usr/local/bin/audiograft
+COPY --from=dovi /out/dovi_tool /usr/local/bin/dovi_tool
 # Runs as root by default so an existing /config keeps working. For a non-root run, set the user in your TrueNAS app
 # (e.g. 568) and give that user the /config folder.
 ENV AUDIOGRAFT_CONFIG_DIR=/config AUDIOGRAFT_PORT=8201 TMPDIR=/tmp

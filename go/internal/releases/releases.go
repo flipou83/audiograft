@@ -24,20 +24,22 @@ var (
 	re720    = rx(`720p`)
 	reDV     = rx(`\bdv\b|dovi|dolby[ .]?vision`)
 	reHDR10P = rx(`hdr10\+|hdr10plus`)
-	reHDR    = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
-	reWeb    = rx(`web[ .-]?(dl|rip)|\bamzn\b|\bnf\b|\bdsnp\b|\batvp\b`)
-	reAtmos  = rx(`atmos`)
-	reTrueHD = rx(`true[ .-]?hd`)
-	reDTSX   = rx(`dts[ .:-]?x\b`)
-	reDTSHD  = rx(`dts[ .-]?hd[ .-]?(ma)?|dts[ .-]?ma`)
-	reDDP    = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus`)
-	reFLAC   = rx(`\bflac\b`)
-	reOpus   = rx(`\bopus\b`)
-	reDTS    = rx(`\bdts\b`)
-	reAC3    = rx(`\bac3\b|\bdd[ .]?[5-7]|dolby[ .]?digital`)
-	reAAC    = rx(`\baac\b`)
-	reChan   = rx(`(?:truehd|ddp|dd\+|dd|dts(?:[ .-]?hd)?(?:[ .-]?ma)?|atmos|flac|opus|aac|ac3)[ .]?(\d)[ .](\d)`)
-	reMulti  = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
+	// the enhancement layer of the disc merged into the picture, as the name announces it
+	reFELBaked = rx(`\bfel[ ._-]{0,3}bak(?:ed|e)\b|\bbak(?:ed|e)[ ._-]{0,3}fel\b|\bfelbaked\b|\bbakedfel\b`)
+	reHDR      = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
+	reWeb      = rx(`web[ .-]?(dl|rip)|\bamzn\b|\bnf\b|\bdsnp\b|\batvp\b`)
+	reAtmos    = rx(`atmos`)
+	reTrueHD   = rx(`true[ .-]?hd`)
+	reDTSX     = rx(`dts[ .:-]?x\b`)
+	reDTSHD    = rx(`dts[ .-]?hd[ .-]?(ma)?|dts[ .-]?ma`)
+	reDDP      = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus`)
+	reFLAC     = rx(`\bflac\b`)
+	reOpus     = rx(`\bopus\b`)
+	reDTS      = rx(`\bdts\b`)
+	reAC3      = rx(`\bac3\b|\bdd[ .]?[5-7]|dolby[ .]?digital`)
+	reAAC      = rx(`\baac\b`)
+	reChan     = rx(`(?:truehd|ddp|dd\+|dd|dts(?:[ .-]?hd)?(?:[ .-]?ma)?|atmos|flac|opus|aac|ac3)[ .]?(\d)[ .](\d)`)
+	reMulti    = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
 )
 
 // IsRemux is true for a release named REMUX (untouched disc video).
@@ -51,6 +53,10 @@ type VideoGuess struct {
 	Kbps   *int   `json:"kbps"`
 	Source string `json:"source"`
 	Exact  bool   `json:"exact,omitempty"`
+	// DVProfile and EL are read in the real file; FELBaked is announced by the name.
+	DVProfile int    `json:"dv_profile,omitempty"`
+	EL        string `json:"el,omitempty"`
+	FELBaked  bool   `json:"fel_baked,omitempty"`
 	// Edition is only known once the real file was read.
 	Edition string `json:"edition,omitempty"`
 }
@@ -148,7 +154,11 @@ func ParseTitle(title string, languages []string, original string, customFormats
 			break
 		}
 	}
-	v := View{Video: VideoGuess{Codec: codec, Res: res, HDR: hdr, Source: "title"}, Audio: []media.AudioTrack{},
+	p7, el := 0, ""
+	if reP7FEL.MatchString(t) && !IsFELBaked(t) {
+		p7, el = 7, "fel"
+	}
+	v := View{Video: VideoGuess{DVProfile: p7, EL: el, Codec: codec, Res: res, HDR: hdr, Source: "title", FELBaked: IsFELBaked(t)}, Audio: []media.AudioTrack{},
 		Multi: reMulti.MatchString(t)}
 	if cls != "" {
 		v.Audio = append(v.Audio, media.AudioTrack{Ordinal: 0, Index: -1, Codec: cls, Cls: cls, Channels: ch, Lang: lang,
@@ -163,3 +173,9 @@ func pick(c bool, a, b string) string {
 	}
 	return b
 }
+
+// reP7FEL: a name that announces profile 7 with a full layer (our own tag included). The real file overrides it.
+var reP7FEL = rx(`\b(?:p|profile[ ._-]?)7(?:\.6)?[ ._-]{0,2}fel\b`)
+
+// IsFELBaked is true when a name announces that the Dolby Vision enhancement layer was merged into the picture.
+func IsFELBaked(title string) bool { return reFELBaked.MatchString(title) }

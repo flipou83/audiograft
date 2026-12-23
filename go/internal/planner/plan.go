@@ -881,6 +881,7 @@ type Combo struct {
 	ScoreCur       float64      `json:"score_cur"`
 	Edition        string       `json:"edition"`
 	BaseTitle      string       `json:"base_title"`
+	FELBaked       bool         `json:"fel_baked,omitempty"`
 	EstSizeGB      float64      `json:"est_size_gb"`
 	SizeCapGB      *float64     `json:"size_cap_gb"`
 	FinalAudio     []FinalAudio `json:"final_audio"`
@@ -1450,7 +1451,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			in.nFound++
 			edOrder := p.Video.EditionOrder
 			c := &Combo{VideoSource: V.ID, ScoreNew: round2(sc), ScoreCur: round2(curScore), Edition: V.Video.Edition,
-				BaseTitle: V.Title, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final,
+				BaseTitle: V.Title, FELBaked: V.Video.FELBaked, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final,
 				switchEd: V.Video.Edition != curEd,
 				pref:     len(edOrder) > 0 && Rank(edOrder, V.Video.Edition) < Rank(edOrder, curEd),
 				isKeep:   V == current}
@@ -1607,10 +1608,10 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	best := poolC[0]
 	for _, f := range poolC[1:] {
 		if p.Video.VideoFirst {
-			if c := compareVideo(p, f.v.Video, best.v.Video); c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
+			if c := compareSources(p, f.v, best.v); c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
 				best = f
 			}
-		} else if f.ScoreNew > best.ScoreNew {
+		} else if f.ScoreNew > best.ScoreNew || (f.ScoreNew == best.ScoreNew && !IsUntouchedDisc(best.v.Title, best.v.Video) && dvRank(f.v.Video) > dvRank(best.v.Video)) {
 			best = f
 		}
 	}
@@ -1618,7 +1619,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	// taking out the languages you did not ask for is worth doing on its own, with the same score
 	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, orig, current.Tracks)) > 0
 	// video first: a clearly better video is worth taking whatever happens to the score of the sound
-	better := p.Video.VideoFirst && best.v != current && compareVideo(p, best.v.Video, current.Video) > 0
+	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
 	if best.ScoreNew < curTotal+MinGain && !cleanup && !better {
 		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
 	}
@@ -1642,7 +1643,34 @@ func lowerBitrate(p Prefs, current, nw *Source) bool {
 	if a.Codec != b.Codec || a.Res != b.Res || a.Edition != b.Edition || hdrTier(a) != hdrTier(b) || a.KBPS == 0 || b.KBPS == 0 {
 		return false
 	}
-	return float64(a.KBPS) > 1.1*float64(b.KBPS) && !IsUntouchedDisc(current.Title, a)
+	// a better Dolby Vision kind (FEL announced as merged in, profile 8 over 7) is worth a lower bit rate
+	return float64(a.KBPS) > 1.1*float64(b.KBPS) && !IsUntouchedDisc(current.Title, a) && dvRank(b) <= dvRank(a)
+}
+
+// dvRank orders two Dolby Vision HEVC pictures that are otherwise equal: profile 7 with a full layer (FEL), then
+// profile 8 announced with the FEL merged in, then everything else — plain profile 8, profile 7 with a minimal layer
+// (same picture) or a profile not read yet.
+func dvRank(v Vid) int {
+	switch {
+	case v.Codec != "hevc" || !v.DV:
+		return 0
+	case v.DVProfile == 7 && v.EL == "fel":
+		return 2
+	case v.DVProfile != 7 && v.FELBaked:
+		return 1
+	}
+	return 0
+}
+
+// compareSources is compareVideo between two versions. When one of them is an untouched disc copy, the Dolby Vision
+// profile is left out: a Remux you already have is never replaced just because of its profile.
+func compareSources(p Prefs, a, b *Source) int {
+	x, y := a.Video, b.Video
+	if IsUntouchedDisc(a.Title, x) || IsUntouchedDisc(b.Title, y) {
+		x.DVProfile, x.EL, x.FELBaked = 0, "", false
+		y.DVProfile, y.EL, y.FELBaked = 0, "", false
+	}
+	return compareVideo(p, x, y)
 }
 
 // compareVideo says which video is better when the video decides first: the resolution (a 4K HEVC beats a 1080p AV1),
@@ -1662,6 +1690,9 @@ func compareVideo(p Prefs, a, b Vid) int {
 		return sign(x - y)
 	}
 	if x, y := hdrTier(a), hdrTier(b); x != y {
+		return sign(x - y)
+	}
+	if x, y := dvRank(a), dvRank(b); x != y {
 		return sign(x - y)
 	}
 	if a.KBPS > 0 && b.KBPS > 0 {
