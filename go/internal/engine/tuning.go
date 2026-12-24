@@ -110,8 +110,8 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	}
 	basePrep = max(1, min(6, basePrep))
 	ceilDown := w.concurrency()
-	ready := len(w.c.DB.ReadyItems())
-	due := len(w.c.DB.ItemsWithStatus("wanted"))
+	counts := w.c.DB.Counts() // only the numbers are needed, not the files themselves
+	ready, due := counts["ready"], counts["wanted"]
 	w.mu.Lock()
 	nDown, nPrep := 0, 0
 	for t := range w.running {
@@ -141,7 +141,7 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 		ahead = max(target, 8)
 	}
 	msg := ""
-	starving := nDown-w.postCount() < limit && ready == 0
+	starving := nDown < limit && ready == 0 // a free download place and nothing prepared for it
 	switch {
 	case starving && due > 0 && prep < 6:
 		prep++
