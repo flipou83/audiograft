@@ -43,6 +43,15 @@ func ownCategory(name string) string {
 
 type clientID struct{ client, id string }
 
+// sameDownload lists the client names a download may be written down under: a torrent hash means the same download
+// whichever of the two qBittorrent it was noted with.
+func sameDownload(client string) []string {
+	if isTorrent(client) {
+		return []string{torrentMain, torrentBackup}
+	}
+	return []string{client}
+}
+
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 	need, busy = c.heldDownloads(), map[string]bool{} // what a running job holds is needed, however long its work takes
 	// "ready" files hold the versions their preparation downloaded and kept, until the download step uses them
@@ -130,10 +139,17 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	// fin: when the job finished (0 = not yet); queued: it is still in the download client's queue
 	protected := func(client, id string, fin float64, queued bool) bool {
 		k := clientID{client, id}
-		if need[k] {
-			return true
+		for _, name := range sameDownload(client) { // the main and backup torrent clients may have been swapped
+			if need[clientID{name, id}] {
+				return true
+			}
 		}
 		r, ok := rows[k]
+		if !ok && client == torrentBackup {
+			r, ok = rows[clientID{torrentMain, id}]
+		} else if !ok && client == torrentMain {
+			r, ok = rows[clientID{torrentBackup, id}]
+		}
 		if ok {
 			if r.IsReleased {
 				return false
@@ -168,8 +184,11 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		return finished == 0 || now-finished > minAge // still in the queue, or finished a while ago
 	}
 	drop := func(client, id, label string) {
-		if c.heldDownloads()[clientID{client, id}] { // last look, right before deleting: a job may have taken it since this pass began
-			return
+		held := c.heldDownloads() // last look, right before deleting: a job may have taken it since this pass began
+		for _, name := range sameDownload(client) {
+			if held[clientID{name, id}] {
+				return
+			}
 		}
 		if dry {
 			done = append(done, "[would remove] "+label)
@@ -202,23 +221,29 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			}
 		}
 	}
-	if cat := ownCategory(config.Str(cfg, "qbittorrent.category")); config.Str(cfg, "qbittorrent.url") != "" && cat != "" {
-		if ts, err := c.qbit().Torrents(cat); err == nil {
-			for _, t := range ts {
-				if protected("qbit", t.Hash, t.CompletionOn, t.CompletionOn == 0) {
-					continue
+	for _, client := range TorrentClients(cfg) {
+		cat := ownCategory(config.Str(cfg, qbitSection(client)+".category"))
+		if cat == "" {
+			continue
+		}
+		ts, err := c.qbitFor(client).Torrents(cat)
+		if err != nil {
+			continue
+		}
+		for _, t := range ts {
+			if protected(client, t.Hash, t.CompletionOn, t.CompletionOn == 0) {
+				continue
+			}
+			fin := 0.0
+			if t.CompletionOn > 0 {
+				fin = t.CompletionOn
+			}
+			if oldEnough(client, t.Hash, fin) {
+				name := t.Name
+				if name == "" {
+					name = t.Hash
 				}
-				fin := 0.0
-				if t.CompletionOn > 0 {
-					fin = t.CompletionOn
-				}
-				if oldEnough("qbit", t.Hash, fin) {
-					name := t.Name
-					if name == "" {
-						name = t.Hash
-					}
-					drop("qbit", t.Hash, "qBittorrent: "+short(name, 70))
-				}
+				drop(client, t.Hash, "qBittorrent: "+short(name, 70))
 			}
 		}
 	}
@@ -268,7 +293,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	// 2b) leftovers in Audiograft's OWN download folder (the folder named like its category) that no job needs any more,
 	// even when the database no longer knows them (an old run, a failed unpack, a duplicate folder). Never anything else.
 	cats := map[string]bool{}
-	for _, k := range []string{"sabnzbd.category", "qbittorrent.category"} {
+	for _, k := range []string{"sabnzbd.category", "qbittorrent.category", "qbittorrent2.category"} {
 		if cat := ownCategory(config.Str(cfg, k)); cat != "" {
 			cats[strings.ToLower(cat)] = true
 		}

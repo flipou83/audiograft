@@ -21,7 +21,7 @@ const Mask = "********"
 
 // Secrets are the (section, key) pairs that are masked.
 var Secrets = [][2]string{{"prowlarr", "api_key"}, {"sabnzbd", "api_key"}, {"radarr", "api_key"}, {"sonarr", "api_key"},
-	{"qbittorrent", "password"}, {"auth", "password"}}
+	{"qbittorrent", "password"}, {"qbittorrent2", "password"}, {"auth", "password"}}
 
 // Dir is the folder holding settings, database and tools (/config in Docker).
 func Dir() string {
@@ -189,6 +189,16 @@ func migrate(d Map) {
 	}
 	if v() < 8 { // protect the files Audiograft builds from an automatic replacement by Radarr/Sonarr (only when needed)
 		section(d, "after")["protect"], search["_defaults_v"] = "auto", 8.0
+	}
+	if v() < 9 { // torrents have their own line now: they may be waited for longer (only the old defaults are changed)
+		dl := section(d, "download")
+		if num(dl["torrent_start_minutes"]) == 5 {
+			dl["torrent_start_minutes"] = 10.0
+		}
+		if num(dl["torrent_max_minutes"]) == 30 {
+			dl["torrent_max_minutes"] = 120.0
+		}
+		search["_defaults_v"] = 9.0
 	}
 }
 

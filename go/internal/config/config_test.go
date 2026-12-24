@@ -38,6 +38,20 @@ func TestMatchesPythonSettings(t *testing.T) {
 				se["_defaults_v"] = 8.0
 			}
 		}
+		// added after the Python version: the backup torrent client, the torrent line and its more patient limits (step 9)
+		if se, ok := c.Settings["search"].(map[string]any); ok {
+			se["_defaults_v"] = 9.0
+		}
+		if dl, ok := c.Settings["download"].(map[string]any); ok {
+			if dl["torrent_start_minutes"] == 5.0 {
+				dl["torrent_start_minutes"] = 10.0
+			}
+			if dl["torrent_max_minutes"] == 30.0 {
+				dl["torrent_max_minutes"] = 120.0
+			}
+			dl["torrent_slots"] = got["download"].(map[string]any)["torrent_slots"]
+		}
+		c.Settings["qbittorrent2"] = got["qbittorrent2"]
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
 				if !reflect.DeepEqual(got[k], c.Settings[k]) {

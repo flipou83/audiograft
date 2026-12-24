@@ -47,6 +47,7 @@ type Worker struct {
 	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
 	heavy    sync.RWMutex
 	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
+	dls      map[string][2]int // file key -> downloads under way: [usenet, torrent]
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
@@ -301,10 +302,49 @@ func (w *Worker) postCount() int {
 	return n
 }
 
-// downloadLimit is the number of downloads that run at once: the allowed workers, plus one for each file
-// that is only being repaired/unpacked, so that new files are always being downloaded.
+// Downloading notes that a download of this file is under way; call the returned function when it is over.
+func (w *Worker) Downloading(key string, torrent bool) (done func()) {
+	i := 0
+	if torrent {
+		i = 1
+	}
+	add := func(n int) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.dls == nil {
+			w.dls = map[string][2]int{}
+		}
+		v := w.dls[key]
+		v[i] += n
+		if v == ([2]int{}) {
+			delete(w.dls, key)
+		} else {
+			w.dls[key] = v
+		}
+	}
+	add(1)
+	var once sync.Once
+	return func() { once.Do(func() { add(-1) }) }
+}
+
+// torrentOnly is how many running files wait for torrents and nothing else.
+func (w *Worker) torrentOnly() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for t := range w.running {
+		if v := w.dls[t.Key]; t.Kind == "process" && !w.post[t.Key] && v[0] == 0 && v[1] > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// downloadLimit is the number of files downloading at once: the allowed workers, plus one for each file that is only
+// being repaired/unpacked or only waiting for torrents (their own line, bounded to twice its places), so that Usenet
+// downloads keep going.
 func (w *Worker) downloadLimit() int {
-	return min(24, w.effDownloads()+w.postCount())
+	return min(24, w.effDownloads()+w.postCount()+min(w.torrentOnly(), 2*torrentSlots(w.c.Config())))
 }
 
 // prepareWorkers is how many files are searched and planned at the same time (default 4).

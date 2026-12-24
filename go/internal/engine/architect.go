@@ -74,7 +74,7 @@ func (c *Ctx) Architect() AuditReport {
 	// ---- 1. the settings against each other
 	chk()
 	sabOK := config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
-	qbOK := config.Str(cfg, "qbittorrent.url") != "" && config.Str(cfg, "qbittorrent.username") != ""
+	qbOK := len(TorrentClients(cfg)) > 0 && (config.Str(cfg, "qbittorrent.username") != "" || config.Str(cfg, "qbittorrent2.username") != "")
 	switch pp := config.Str(cfg, "search.protocol_priority"); {
 	case pp == "usenet_only" && !sabOK:
 		add(AuditFinding{ID: "no_usenet_client", Category: "config", Severity: "high", Title: "Usenet only, but SABnzbd is not set up",

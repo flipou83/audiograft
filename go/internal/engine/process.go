@@ -4,6 +4,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -886,8 +887,26 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}()
 		return c.WaitDone(h, item, progress, stall, longest)
 	}
+	// torrents have their own line: the place is held only while the torrent downloads
+	release := func() {}
+	defer func() { release() }()
+	line := func(torrent, force bool) {
+		done := func() {}
+		if c.Worker != nil {
+			done = c.Worker.Downloading(key, torrent)
+		}
+		slot := func() {}
+		release = func() { slot(); done() }
+		if torrent {
+			slot = c.takeTorrentSlot(force, func() {
+				progress(0, StepTorrentQueued)
+				c.TouchStep(key) // waiting for a place is not being stuck
+			})
+		}
+	}
 	// 1) after a restart the download may already be under way (or finished): pick it up instead of starting again
 	if old := c.Reattach(item, cd.S.ID); old != nil {
+		line(isTorrent(old.Client), true)
 		c.Log(key, fmt.Sprintf("Picking up the download that was already under way: '%s'", short(cd.S.Title, 70)))
 		path, e := wait(*old, "")
 		switch {
@@ -901,6 +920,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			c.Warn(key, "The earlier download could not be used (%v): starting it again", e)
 			c.DeleteDownloads([]Handle{*old}, "earlier download unusable: "+e.Error())
 		}
+		release()
 	}
 	// 2) otherwise start a new one (after making sure the drive has room for it)
 	if !gotP {
@@ -909,10 +929,14 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		if e := c.EnsureSpace(cd.Raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) }, func(t string) { c.Step(key, t, 0) }, 30*time.Minute); e != nil {
 			return nil, &Skip{Msg: e.Error(), Space: true}
 		}
+		line(cd.Raw.Protocol == "torrent", false)
 		h, e := c.StartDownload(cd.Raw, item, cd.S.Title, tag, cd.S.ID)
 		if e != nil {
 			if h.ID != "" {
 				c.DeleteDownloads([]Handle{h}, "could not finish starting: "+e.Error())
+			}
+			if errors.Is(e, errNoTorrentClient) {
+				return nil, e // not this release's fault: the file is tried again later
 			}
 			return nil, skipf("could not start the download: %v", e)
 		}
@@ -927,6 +951,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}
 		p, handle = path, h
 	}
+	release() // the download is over: the next torrent may start while this one is examined
 	// SABnzbd says "completed" while it may still be moving the file: wait until the file stops growing
 	if e := waitStable(p, func(t string) { c.Step(key, t, 100) }); e != nil {
 		c.DeleteDownloads([]Handle{handle}, e.Error())

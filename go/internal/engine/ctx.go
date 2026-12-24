@@ -75,9 +75,10 @@ type PreflightRow struct {
 
 // Ctx is everything a step of the pipeline needs: settings, database, clients, caches. One for the whole program.
 type Ctx struct {
-	Cfg     *config.Settings
-	DB      *DB
-	Scoring *scoring.Store
+	torrents torrentLine // the places of the torrent line
+	Cfg      *config.Settings
+	DB       *DB
+	Scoring  *scoring.Store
 
 	mu         sync.Mutex
 	parsed     *BoundedMap[string, *arr.ParseResult]

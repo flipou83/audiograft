@@ -29,8 +29,9 @@
   "keep_versions": true,
   "max_hours": 12,
   "stall_minutes": 45,
-  "torrent_max_minutes": 30,
-  "torrent_start_minutes": 5
+  "torrent_max_minutes": 120,
+  "torrent_slots": 2,
+  "torrent_start_minutes": 10
  },
  "import_notes": [],
  "max_items_per_run": 0,
@@ -93,6 +94,13 @@
   "password": "",
   "save_path": "",
   "url": "http://qbittorrent:8080",
+  "username": ""
+ },
+ "qbittorrent2": {
+  "category": "audiograft",
+  "password": "",
+  "save_path": "",
+  "url": "",
   "username": ""
  },
  "radarr": {

@@ -24,6 +24,8 @@ const (
 	StepUsenet  = "Downloading (Usenet)"
 	StepPost    = "Unpacking / repairing"
 	StepTorrent = "Downloading (torrent)"
+	// torrents have their own line: this is shown while a file waits for one of its places
+	StepTorrentQueued = "Waiting for a torrent place"
 )
 
 // PhaseOf is 'queued' (not started), 'post' (unpacking: no exact ETA) or 'download' (bytes are arriving).
@@ -62,7 +64,7 @@ func PhaseOf(text string) string {
 	switch text {
 	case StepPost:
 		return "post"
-	case StepQueued:
+	case StepQueued, StepTorrentQueued:
 		return "queued"
 	}
 	return "download"
@@ -87,11 +89,6 @@ func (c *Ctx) sleep(d time.Duration) {
 		return
 	}
 	time.Sleep(d)
-}
-
-func (c *Ctx) qbit() *clients.QBit {
-	cfg := c.Config()
-	return clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
 }
 
 func (c *Ctx) sab() *clients.SAB {
@@ -128,7 +125,11 @@ func (c *Ctx) FreeGB(protocol string) *float64 {
 		}
 		return v
 	}
-	return c.qbit().FreeGB()
+	client, err := c.pickTorrentClient()
+	if err != nil {
+		return nil
+	}
+	return c.qbitFor(client).FreeGB()
 }
 
 // EnsureSpace does not start a download that would fill the disk: it frees what can be freed and waits for the rest.
@@ -166,7 +167,7 @@ func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout 
 func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 	have := map[string]bool{
 		"usenet":  config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != "",
-		"torrent": config.Str(cfg, "qbittorrent.url") != "",
+		"torrent": len(TorrentClients(cfg)) > 0,
 	}
 	var order []string
 	switch config.Str(cfg, "search.protocol_priority") {
@@ -309,11 +310,11 @@ func (c *Ctx) startViaProwlarr(raw Rel, item Item, title string) (Handle, error)
 		id, err := c.sab().FindByName(same, t0, 120*time.Second)
 		return Handle{Client: "sab", ID: id}, err
 	}
-	q := c.qbit()
-	h, err := q.FindByName(same, t0, 120*time.Second)
+	client, h, err := c.findTorrentByName(same, t0, 120*time.Second)
 	if err != nil {
 		return Handle{}, err
 	}
+	q := c.qbitFor(client)
 	files, err := q.WaitFiles(h, 180*time.Second)
 	if err != nil {
 		return Handle{}, err
@@ -325,7 +326,7 @@ func (c *Ctx) startViaProwlarr(raw Rel, item Item, title string) (Handle, error)
 	if err := q.OnlyFile(h, files, f.Index); err != nil {
 		return Handle{}, err
 	}
-	return Handle{Client: "qbit", ID: h, File: &DlFile{f.Index, f.Name, f.Size}}, nil
+	return Handle{Client: client, ID: h, File: &DlFile{f.Index, f.Name, f.Size}}, nil
 }
 
 // Blocked is true when the 'Download priority' setting forbids this protocol. Checked right before every download.
@@ -371,15 +372,19 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		c.note(h, &item, title, raw, guid)
 		return h, nil
 	}
-	q := c.qbit()
-	if err := q.Add(url, config.Str(cfg, "qbittorrent.category"), tag, config.Str(cfg, "qbittorrent.save_path")); err != nil {
+	client, err := c.pickTorrentClient()
+	if err != nil {
+		return Handle{}, err
+	}
+	q, section := c.qbitFor(client), qbitSection(client)
+	if err := q.Add(url, config.Str(cfg, section+".category"), tag, config.Str(cfg, section+".save_path")); err != nil {
 		return Handle{}, err
 	}
 	hash, err := q.WaitHash(tag, 120*time.Second)
 	if err != nil {
 		return Handle{}, err
 	}
-	h := Handle{Client: "qbit", ID: hash}
+	h := Handle{Client: client, ID: hash}
 	c.note(h, &item, title, raw, guid) // written down BEFORE the file list: a failure below cannot leave it unknown
 	files, err := q.WaitFiles(hash, 180*time.Second)
 	if err != nil {
@@ -423,7 +428,7 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 		}
 		return &Handle{Client: "sab", ID: row.ID}
 	}
-	q := c.qbit()
+	q := c.qbitFor(row.Client)
 	t, err := q.One(row.ID)
 	if err != nil || t == nil {
 		return nil
@@ -439,7 +444,7 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 	if q.OnlyFile(row.ID, files, f.Index) != nil {
 		return nil
 	}
-	return &Handle{Client: "qbit", ID: row.ID, File: &DlFile{f.Index, f.Name, f.Size}}
+	return &Handle{Client: row.Client, ID: row.ID, File: &DlFile{f.Index, f.Name, f.Size}}
 }
 
 // DeleteDownloads removes downloads (and their files) from the client. Returns the ones that could not be removed: they
@@ -453,8 +458,8 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 			err = c.removeStash(h.ID)
 		} else if h.Client == "sab" {
 			err = c.sab().Delete(h.ID)
-		} else {
-			err = c.qbit().Delete(h.ID, true)
+		} else if config.Str(c.Config(), qbitSection(h.Client)+".url") != "" { // (a client removed from the settings has nothing to ask)
+			err = c.qbitFor(h.Client).Delete(h.ID, true) // the torrent AND its files: the disk must not fill up
 		}
 		if err != nil {
 			failed = append(failed, h)
@@ -616,12 +621,15 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 	if h.File == nil {
 		return "", dlErr("torrent without a chosen file")
 	}
-	q := c.qbit()
+	q := c.qbitFor(h.Client)
 	idx := h.File.Index
 	// Speed guard: a torrent is only worth waiting for if it can finish soon (0 disables the rules): nothing at all after
 	// torrent_start_minutes -> dead; after 90 s of measuring, an estimate over torrent_max_minutes -> too slow.
 	maxT := time.Duration(config.Int(cfg, "download.torrent_max_minutes")) * time.Minute
 	startT := time.Duration(config.Int(cfg, "download.torrent_start_minutes")) * time.Minute
+	if startT > 0 && startT < stall { // a torrent that stops half way is not waited for longer than one that never starts
+		stall = startT
+	}
 	type reading struct {
 		t time.Time
 		p float64
@@ -715,7 +723,7 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 		c.DeleteDownloads([]Handle{h}, "header look is only for torrents")
 		return "", Handle{}, dlErr("a quick look needs a torrent")
 	}
-	q := c.qbit()
+	q := c.qbitFor(h.Client)
 	end := time.Now().Add(timeout)
 	for time.Now().Before(end) {
 		files, err := q.Files(h.ID)
