@@ -13,6 +13,7 @@
   import Bilan from './Bilan.svelte';
   import Settings from './Settings.svelte';
   import Tools from './Tools.svelte';
+  import Programs from './Programs.svelte';
 
   let { snap = null, upd = null } = $props();
 
@@ -64,7 +65,7 @@
 
   const NODES = [
     ['act', 'teal', '↯', 'Activity'], ['med', 'purple', '▦', 'Media library'], ['hist', 'coral', '↺', 'History'],
-    ['res', 'green', '▥', 'Results'], ['mot', 'gray', '⚙︎', 'Engine and journal'], ['set', 'blue', '☰', 'Settings'],
+    ['res', 'green', '▥', 'Results'], ['prog', 'coral', '⧉', 'Programs'], ['mot', 'gray', '⚙︎', 'Engine and journal'], ['set', 'blue', '☰', 'Settings'],
     ['san', 'pink', '✚', 'Health and tools'],
   ];
   function go2(id) { current = id; show(id); }
@@ -133,6 +134,10 @@
         <Pill value={n(sumDay?.nothing)} label="already at best" />
       {/snippet}
       {#if open.res}<Bilan />{/if}
+    </Node>
+
+    <Node id="prog" color="coral" icon="⧉" title={t('Programs')} sub="Radarr, Sonarr, Prowlarr…" open={open.prog} ontoggle={() => toggle('prog')}>
+      {#if open.prog}<Programs />{/if}
     </Node>
 
     <Node id="mot" color="gray" icon="⚙︎" title={t('Engine and journal')} open={open.mot} ontoggle={() => toggle('mot')}>

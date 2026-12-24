@@ -8,13 +8,27 @@
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
   import Bilan from './lib/Bilan.svelte';
-  import { applyColors } from './lib/colors.js';
+  import Wizard from './lib/Wizard.svelte';
+  import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
+  setAccent();
 
   let shell = $state();
   let door = $state(null); // null = not known yet; { needed, inside, user }
   addEventListener('ag-login', () => { door = { ...(door ?? {}), needed: true, inside: false }; });
   fetch('/api/session').then((r) => r.json()).then((d) => (door = d)).catch(() => (door = { needed: false, inside: true }));
+  // the assistant: by itself on a new installation only, otherwise when it is asked for
+  let wizard = $state(null); // { fresh }
+  async function assistant(ask) {
+    try {
+      const s = await api('/api/setup');
+      let open = ask || s.needed;
+      try { open ||= sessionStorage.getItem('ag-wizard') !== null; } catch { /* private mode */ }
+      if (open) wizard = { fresh: s.needed };
+    } catch { /* the page works without it */ }
+  }
+  addEventListener('ag-assistant', () => assistant(true));
+  $effect(() => { if (door && (!door.needed || door.inside)) assistant(false); });
   let snap = $state(null);
   let offline = $state(false);
   let upd = $state(null);
@@ -155,8 +169,12 @@
 </header>
 
 <main>
-  <ServerBar />
-  <Shell bind:this={shell} {snap} {upd} />
+  {#if wizard}
+    <Wizard fresh={wizard.fresh} onclose={() => { wizard = null; refresh(); }} />
+  {:else}
+    <ServerBar />
+    <Shell bind:this={shell} {snap} {upd} />
+  {/if}
 </main>
 {/if}
 

@@ -163,6 +163,36 @@ func (c *Ctx) Prowlarr() *clients.Prowlarr {
 	return clients.NewProwlarr(config.Str(cfg, "prowlarr.url"), config.Str(cfg, "prowlarr.api_key"))
 }
 
+// Indexers are the ones to ask: those of Prowlarr and those typed in Audiograft, without the ones left out by hand.
+func (c *Ctx) indexers() *clients.Indexers {
+	cfg := c.Config()
+	x := &clients.Indexers{Own: DirectIndexers(cfg), Skip: map[string]bool{}}
+	if hasProwlarr(cfg) {
+		x.P = c.Prowlarr()
+	}
+	for _, n := range strList(config.At(cfg, "search.indexers_off")) {
+		x.Skip[n] = true
+	}
+	return x
+}
+
+// DirectIndexers are those asked without Prowlarr.
+func DirectIndexers(cfg config.Map) (out []*clients.Direct) {
+	l, _ := cfg["indexers"].([]any)
+	for i, v := range l {
+		m, _ := v.(config.Map)
+		u, _ := m["url"].(string)
+		if u == "" || m["enabled"] == false {
+			continue
+		}
+		name, _ := m["name"].(string)
+		key, _ := m["api_key"].(string)
+		proto, _ := m["protocol"].(string)
+		out = append(out, &clients.Direct{ID: -1000 - i, Name: or(name, u), URL: u, Key: key, Proto: or(proto, "usenet")})
+	}
+	return out
+}
+
 // Parse is how Radarr/Sonarr read a release name (cached; nil when they could not say).
 func (c *Ctx) Parse(app, title string) *arr.ParseResult {
 	k := app + "\x00" + title

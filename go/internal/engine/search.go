@@ -377,14 +377,18 @@ func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg co
 	return out
 }
 
-// UsesProwlarr is true when searches go through Prowlarr (settings: source auto/prowlarr, and Prowlarr is set up).
+// UsesProwlarr is true when Audiograft asks the indexers itself: through Prowlarr, or those typed in its own settings
+// (settings: source auto/prowlarr). Otherwise Radarr/Sonarr search.
 func UsesProwlarr(cfg config.Map) bool {
 	src := config.Str(cfg, "search.source")
 	if src == "" {
 		src = "auto"
 	}
-	have := config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != "" && config.Str(cfg, "prowlarr.api_key") != ""
-	return have && (src == "auto" || src == "prowlarr")
+	return (hasProwlarr(cfg) || len(DirectIndexers(cfg)) > 0) && (src == "auto" || src == "prowlarr")
+}
+
+func hasProwlarr(cfg config.Map) bool {
+	return config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != "" && config.Str(cfg, "prowlarr.api_key") != ""
 }
 
 // FrankensteinScoring: predicting the Radarr/Sonarr score of the combined file needs the new file to carry a
@@ -438,13 +442,13 @@ func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err 
 
 // askIndexers asks those that pass the choice (nil = all of them).
 func (c *Ctx) askIndexers(key, q string, tv bool, pick func(clients.Indexer) bool) (out []Rel, answered int, err error) {
-	pr := c.Prowlarr()
+	pr := c.indexers()
 	cfg := c.Config()
 	tmo := time.Duration(config.Int(cfg, "search.indexer_timeout")) * time.Second
 	if tmo <= 0 {
 		tmo = 40 * time.Second
 	}
-	idx, err := pr.Indexers()
+	idx, err := pr.List()
 	if away := awayOr("Prowlarr", err); AsAway(away) {
 		return nil, 0, away
 	}
@@ -453,7 +457,10 @@ func (c *Ctx) askIndexers(key, q string, tv bool, pick func(clients.Indexer) boo
 		idx = nil
 	}
 	if len(idx) == 0 {
-		res, err := pr.Search(q, tv, 200)
+		if pr.P == nil {
+			return nil, 0, nil
+		}
+		res, err := pr.P.Search(q, tv, 200)
 		if err != nil {
 			c.Err(key, "  no answer (%s)", short(err.Error(), 90))
 			return nil, 0, nil
@@ -508,7 +515,7 @@ func (c *Ctx) askIndexers(key, q string, tv bool, pick func(clients.Indexer) boo
 				limit = 1000
 			}
 			t0 := time.Now()
-			res, err := pr.SearchOne(ix.ID, q, tv, limit, tmo)
+			res, err := pr.Ask(ix.ID, q, tv, limit, tmo)
 			c.noteAnswer(ix.Name, time.Since(t0), len(res), err != nil)
 			ch <- answer{ix, res, err}
 		}(ix)
@@ -716,7 +723,7 @@ wait:
 		if p == nil || p.raw == nil || !a.IsSameItem(p.raw, item.Arr()) {
 			continue
 		}
-		r.Prowlarr = true // r is a copy: the list the readers look at is never changed
+		r.Prowlarr = r.IndexerID == nil || *r.IndexerID >= 0 // (a direct indexer has a negative number) r is a copy: the list the readers look at is never changed
 		r.CFScore = p.score
 		r.CustomFormats = p.formats
 		r.Languages = p.languages
@@ -1256,6 +1263,8 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	var out []*Cand
 	var refused []string
 	stays := onePerMeasuredRelease(twins())
+	// "only add the sound and the languages": the picture is replaced only when it is damaged, or when you ask for it
+	ownPicture := config.Bool(cfg, "preferences.video.keep_mine") && !c.Damaged(item) && c.replaceAsked(item) == ""
 	for n, k := range keep { // EVERY version found is judged: no cut-off (copies of a measured one count once)
 		if !stays[n] {
 			continue
@@ -1266,6 +1275,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		ps := penaltySettings(cfg)
 		prel := penalties.Release{Title: r.Title, CustomFormats: r.CustomFormats, Score: &score}
 		blocked := penalties.VideoBlockReasons(ps, prel, view, fmtScores)
+		if ownPicture {
+			blocked = append(blocked, "you keep the picture you have")
+		}
 		dvPending := penalties.DVFallbackPending(ps, prel, fmtScores)
 		hdrPending := penalties.HDRPending(ps, prel, view)
 		if len(blocked) > 0 {

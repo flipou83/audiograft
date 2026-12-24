@@ -94,6 +94,8 @@ func (s *Server) Handler() http.Handler {
 	s.loginRoutes(mux)
 	s.extraRoutes(mux)
 	s.moreRoutes(mux)
+	s.setupRoutes(mux)
+	s.programRoutes(mux)
 	mux.Handle("GET /", pageFiles())
 	return limited(s.auth(sameSite(mux)))
 }
@@ -104,7 +106,9 @@ func (s *Server) EndStreams() { s.once.Do(func() { close(s.closing) }) }
 // limited refuses a request of more than 8 MB: nothing the page sends comes near it.
 func limited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		if r.URL.Path != backupPath { // (the backup of another program is bigger, and has its own limit)
+			r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -292,7 +296,7 @@ func sameURL(a, b string) bool {
 func friendly(err error, url string) string {
 	m := err.Error()
 	switch {
-	case strings.Contains(m, "401") || strings.Contains(m, "403"):
+	case strings.Contains(m, "401") || strings.Contains(m, "403") || strings.Contains(m, "API Key"):
 		return "The address answers, but the API key is refused. Check the API key."
 	case strings.Contains(m, "connection refused"):
 		return "Nothing answers at " + url + ": wrong port, or the program is stopped."

@@ -48,7 +48,11 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 		}
 		return ok(m)
 	case "sabnzbd":
-		v, err := clients.NewSAB(u, str(sec["api_key"])).Version()
+		sab := clients.NewSAB(u, str(sec["api_key"]))
+		v, err := sab.Version()
+		if err == nil { // (it gives its version to anybody: only another question says whether the key is right)
+			_, err = sab.Speed()
+		}
 		if err != nil {
 			return no(friendly(err, u))
 		}
@@ -156,7 +160,7 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 			writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown app"})
 			return
 		}
-		writeJSON(w, 200, e.ImportFromArr(app, r.URL.Query().Get("apply") != "0"))
+		writeJSON(w, 200, e.ImportProfile(app, toInt(r.URL.Query().Get("profile")), r.URL.Query().Get("apply") != "0"))
 	})
 	var advMu sync.Mutex
 	var advRes any

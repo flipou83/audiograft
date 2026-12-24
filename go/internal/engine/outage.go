@@ -304,6 +304,14 @@ func (c *Ctx) ping(service string) bool {
 			_, err = c.qbitFor(client).Version()
 		}
 	case "Prowlarr":
+		if own := DirectIndexers(c.Config()); !hasProwlarr(c.Config()) && len(own) > 0 { // one of them is enough
+			for _, d := range own {
+				if _, err = d.Test(); err == nil {
+					break
+				}
+			}
+			break
+		}
 		_, err = c.Prowlarr().Status()
 	case "Radarr", "Sonarr":
 		_, err = c.Arr(strings.ToLower(service)).Status()

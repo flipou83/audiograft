@@ -261,7 +261,34 @@ func (s *Settings) Masked() Map {
 			}
 		}
 	}
+	for _, x := range direct(d) {
+		if v, _ := x["api_key"].(string); v != "" {
+			x["api_key"] = Mask
+		}
+	}
 	return d
+}
+
+// AllSecrets are the passwords and keys of the settings.
+func AllSecrets(m Map) (out []string) {
+	for _, sk := range Secrets {
+		out = append(out, Str(m, sk[0]+"."+sk[1]))
+	}
+	for _, x := range direct(m) {
+		out = append(out, str(x["api_key"]))
+	}
+	return out
+}
+
+// direct are the indexers asked without Prowlarr: a list, each with its own key.
+func direct(m Map) (out []Map) {
+	l, _ := m["indexers"].([]any)
+	for _, v := range l {
+		if x, ok := v.(Map); ok {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // Update merges new values into the settings and saves the file. A masked value coming back from the page means "unchanged".
@@ -278,6 +305,16 @@ func (s *Settings) Update(nw Map) error {
 		if sec, ok := merged[sk[0]].(Map); ok && sec[sk[1]] == Mask {
 			old, _ := section(s.data, sk[0])[sk[1]].(string)
 			sec[sk[1]] = old
+		}
+	}
+	for _, x := range direct(merged) { // a key hidden on the page is the one saved for the same address, never for another
+		if x["api_key"] == Mask {
+			x["api_key"] = ""
+			for _, o := range direct(s.data) {
+				if o["url"] == x["url"] && x["api_key"] == "" {
+					x["api_key"], _ = o["api_key"].(string)
+				}
+			}
 		}
 	}
 	b, err := json.MarshalIndent(merged, "", "  ")

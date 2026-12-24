@@ -152,9 +152,7 @@ var (
 // scrub blanks everything that opens a door: the passwords and keys of the settings, and anything that looks like one.
 func scrub(text string, cfg config.Map, extra ...string) string {
 	secrets := append([]string(nil), extra...)
-	for _, sk := range config.Secrets {
-		secrets = append(secrets, config.Str(cfg, sk[0]+"."+sk[1]))
-	}
+	secrets = append(secrets, config.AllSecrets(cfg)...)
 	for _, s := range secrets {
 		if s = strings.TrimSpace(s); len(s) >= 4 && s != config.Mask {
 			inJSON, _ := json.Marshal(s)

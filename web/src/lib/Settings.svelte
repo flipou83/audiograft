@@ -114,6 +114,7 @@
     {/if}
 
     <div class="pane">
+      <div class="row as"><button onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button><span class="hint">{t('Questions, steps and backups to set everything up. Nothing changes before the end.')}</span></div>
       {@render hd('conn')}
       <div class="sec" class:hide={hide('conn')}>
         <div class="grid">
@@ -195,11 +196,12 @@
 {/if}
 
 <style>
-  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 1.2em; align-items: start; --accent: #5eead4; }
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 1.2em; align-items: start; --accent: var(--acc, #5eead4); }
   .nav { position: sticky; top: 4.5em; border: 1px solid #1e1e1e; border-radius: 12px; padding: 8px; display: grid; gap: 2px; }
   .nav input { margin-bottom: .4em; }
   .nav button { text-align: left; background: transparent; border: 1px solid transparent; border-radius: 99px; color: #8a928f; padding: 6px 12px; }
   .nav button.on { color: var(--accent); border-color: var(--accent); }
+  .as { margin-bottom: .8em; }
   .sec.hide { display: none; }
   .layout.acc { display: block; }
   .sechd { display: flex; justify-content: space-between; width: 100%; margin: 0 0 .5em; padding: .7em 1em; border-radius: 10px; background: #000; border: 1px solid #1a1a1a; color: var(--text); text-align: left; }

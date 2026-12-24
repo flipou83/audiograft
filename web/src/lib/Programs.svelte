@@ -1,0 +1,149 @@
+<script>
+  // One page for each program Audiograft works with: what was read from it, and the choices that are Audiograft's own.
+  import { api } from './api.js';
+  import { t, dec, unit, locale } from './i18n.svelte.js';
+  import { fromMBs } from './names.js';
+
+  const P = [['radarr', 'Radarr', '#fcd34d'], ['sonarr', 'Sonarr', '#7dd3fc'], ['prowlarr', 'Prowlarr', '#f0997b'], ['sabnzbd', 'SABnzbd', '#86efac'], ['qbittorrent', 'qBittorrent', '#a5b4fc'], ['tdarr', 'Tdarr', '#f9a8d4']];
+  let svc = $state((() => { try { return localStorage.getItem('ag-program') ?? 'radarr'; } catch { return 'radarr'; } })());
+  let d = $state(null);
+  let err = $state('');
+  let msg = $state('');
+  let open = $state(null);
+  let q = $state('');
+  let items = $state([]);
+  let ticket = 0;
+  const tab = $derived(P.find((p) => p[0] === svc) ?? P[0]);
+  const n = (v) => (v ?? 0).toLocaleString(locale());
+  const gb = (x) => (x >= 1024 ? dec(x / 1024, 1) + ' ' + unit('TB') : Math.round(x) + ' ' + unit('GB'));
+
+  async function load() {
+    const mine = ++ticket;
+    err = '';
+    try { const r = await api('/api/programs/' + svc, 'GET', undefined, 60000); if (mine === ticket) d = r; } catch (e) { if (mine === ticket) err = e.message; }
+  }
+  $effect(() => { void svc; d = null; msg = ''; open = null; load(); });
+  function pick(k) { svc = k; try { localStorage.setItem('ag-program', k); } catch { /* ok */ } }
+
+  $effect(() => {
+    if (svc !== 'radarr' && svc !== 'sonarr') return;
+    const p = new URLSearchParams({ app: svc, filter: 'all', q, offset: '0', limit: '20' });
+    const id = setTimeout(async () => { try { items = (await api('/api/items?' + p)).items; } catch { /* keep */ } }, 250);
+    return () => clearTimeout(id);
+  });
+
+  async function follow(p) {
+    if (!confirm(t('Your video and audio wishes are replaced by those of the profile. Go on?'))) return;
+    msg = '…';
+    try {
+      const r = await api(`/api/import/${svc}?profile=${p.id}`, 'POST', {}, 60000);
+      msg = r.ok ? '✓ ' + t('Your wishes now follow this profile') + ' : ' + p.name : '✗ ' + r.message;
+      dispatchEvent(new Event('ag-settings'));
+    } catch (e) { msg = '✗ ' + e.message; }
+  }
+  async function toggle(x) {
+    if (x.on && d.indexers.filter((i) => i.on).length < 2) { msg = t('At least one indexer must stay on'); return; }
+    x.on = !x.on;
+    msg = '';
+    try { await api('/api/programs/indexer', 'POST', { key: x.key, on: x.on }); } catch (e) { x.on = !x.on; msg = '✗ ' + e.message; }
+  }
+  const until = (s) => new Date(s * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+</script>
+
+<div class="p" style="--c:{tab[2]}">
+  <div class="tabs" role="group" aria-label={t('Programs')}>
+    {#each P as [k, name, c]}<button class:on={svc === k} aria-pressed={svc === k} style="--c:{c}" onclick={() => pick(k)}>{name}</button>{/each}
+  </div>
+  {#if err}<p class="bad">{err}</p>
+  {:else if !d}<p class="hint">…</p>
+  {:else}
+    {#if d.error}<p class="bad">{d.error}</p>{/if}
+    {#if !d.on && !(d.indexers?.length)}
+      <p class="hint">{t('not connected')}</p>
+      <button onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button>
+    {:else}
+      {#if d.url && d.on}<p class="hint"><a href={d.url} target="_blank" rel="noreferrer">{d.url}</a>{d.version ? ' · ' + d.version : ''}</p>{/if}
+      {#if msg}<p class:ok={msg.startsWith('✓')} class:bad={msg.startsWith('✗')} aria-live="polite">{msg}</p>{/if}
+
+      {#if d.profiles}
+        <div class="m">
+          <div><b>{n(d.files)}</b>{svc === 'radarr' ? t('movies') : t('episodes')}</div>
+          <div><b>{n(d.best)}</b>{t('already at best')}</div>
+          <div><b>{n(d.profiles.length)}</b>{t('quality profiles')}</div>
+          <div><b>{n(d.formats)}</b>{t('custom formats')}</div>
+        </div>
+        <div class="cols">
+          <div>
+            <h3>{t('Quality profiles')}</h3>
+            {#each d.profiles as p (p.id)}
+              <div class="r"><button class="nm" aria-expanded={open === p.id} onclick={() => (open = open === p.id ? null : p.id)}>{open === p.id ? '▾' : '▸'} {p.name}</button>
+                <span>{n(p.files)} {t('files')}</span></div>
+              {#if open === p.id}
+                <div class="in">
+                  <button onclick={() => follow(p)}>{t('Take my wishes from this profile')}</button>
+                  <div class="r"><span>{t('Minimum score')}</span><span>{p.min}</span></div>
+                  {#each p.formats as f}<div class="r"><span>{f.name}</span><span class:ok={f.value > 0} class:bad={f.value < 0}>{f.value > 0 ? '+' : ''}{f.value}</span></div>{/each}
+                </div>
+              {/if}
+            {:else}<p class="hint">{t('Nothing here yet.')}</p>{/each}
+          </div>
+          <div>
+            <h3>{svc === 'radarr' ? t('Movies') : t('Series')}</h3>
+            <input placeholder={t('Search')} bind:value={q} />
+            {#each items as it (it.key)}<div class="r"><span>{it.title}</span><span>{it.arr_score ?? '–'}</span></div>{/each}
+          </div>
+        </div>
+      {:else if d.indexers}
+        <div class="m">
+          <div><b>{n(d.indexers.filter((i) => i.on).length)}</b>{t('indexers asked')}</div>
+          <div><b>{n(d.indexers.filter((i) => i.until).length)}</b>{t('put aside by Prowlarr')}</div>
+          {#if d.used}<div><b>{d.best_pct} %</b>{t('of the versions used come from')} {d.best.join(' + ')}</div>{/if}
+        </div>
+        <h3>{t('Indexers, the most useful first')}</h3>
+        <p class="hint">{t('Off: Audiograft no longer asks it. Nothing changes in Prowlarr.')}</p>
+        {#each d.indexers as x (x.key)}
+          <label class="r ix" class:off={!x.on}>
+            <input type="checkbox" checked={x.on} onclick={(e) => { e.preventDefault(); toggle(x); }} />
+            <span class="nm">{x.key}<small>{x.protocol}{x.own ? ' · ' + t('without Prowlarr') : ''}{x.until ? ' · ' + t('resting until') + ' ' + until(x.until) : ''}</small></span>
+            <span>{#if x.asked}{n(x.had)} {t('versions used')} · {dec(x.secs, 1)} s{#if x.fails} · <i class="bad">{n(x.fails)} {t('failures')}</i>{/if}{:else}{t('not asked yet')}{/if}</span>
+          </label>
+        {/each}
+      {:else}
+        <div class="m">
+          {#if d.speed != null}<div><b>{fromMBs(d.speed)}</b>{t('at this moment')}</div>{/if}
+          {#if d.now}<div><b>{n(d.now.length)}</b>{t('in progress')}</div>{/if}
+          {#if d.finished != null}<div><b>{n(d.finished)}</b>{t('finished')}</div>{/if}
+          {#if d.free_gb != null}<div><b>{gb(d.free_gb)}</b>{t('free')}</div>{/if}
+          {#if d.network === false}<div><b class="bad">✗</b>{t('no connection to the other peers')}</div>{/if}
+        </div>
+        <div class="cols">
+          {#if d.lines}<div><h3>{t('Read from the program')}</h3>{#each d.lines as l}<div class="r"><span>{l.name}</span><span class="path">{l.value}</span></div>{/each}</div>{/if}
+          {#if d.now}<div><h3>{t('In progress')}</h3>{#each d.now.slice(0, 20) as x}<div class="r"><span class="path">{x}</span></div>{:else}<p class="hint">{t('Nothing at the moment.')}</p>{/each}</div>{/if}
+        </div>
+      {/if}
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .tabs { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .8em; }
+  .tabs button { border-radius: 99px; background: #000; color: var(--dim); min-height: 38px; }
+  .tabs .on { background: var(--c); border-color: var(--c); color: #000; }
+  .m { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6em; margin: .8em 0 1em; }
+  .m div { border: 1px solid #2b3338; border-radius: 10px; padding: .55em .8em; font-size: .85em; color: var(--dim); }
+  .m b { display: block; font-size: 1.6em; font-weight: 500; color: var(--c); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 1.6em; align-items: start; }
+  h3 { font-size: .9em; color: var(--dim); font-weight: 500; margin: .8em 0 .3em; }
+  .r { display: flex; justify-content: space-between; align-items: center; gap: .8em; border-top: 1px solid #1b2023; padding: .5em .1em; min-width: 0; }
+  .r > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .r > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  button.nm { background: transparent; border: 0; padding: .2em 0; text-align: left; color: var(--c); }
+  .in { border-left: 2px solid var(--c); padding: .3em 0 .3em .9em; margin-bottom: .6em; }
+  .ix { cursor: pointer; min-height: 46px; }
+  .ix input { width: 1.2em; height: 1.2em; accent-color: var(--c); flex: none; }
+  .ix .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ix.off .nm { color: var(--dim); text-decoration: line-through; }
+  .ix > span:last-child { font-size: .88em; color: var(--dim); }
+  small { display: block; color: var(--dim); font-size: .8em; text-decoration: none; }
+  i { font-style: normal; }
+  .path { overflow-wrap: anywhere; }
+</style>

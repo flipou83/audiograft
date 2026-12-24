@@ -22,3 +22,12 @@ export function resetColors() {
   try { localStorage.removeItem(KEY); } catch { /* nothing kept */ }
   for (const [, l] of LEGEND) for (const [k] of l) document.documentElement.style.removeProperty(k);
 }
+
+// The main colour of the page (the assistant asks for it).
+export const ACCENTS = { teal: ['#2dd4bf', '#7ee8d8'], violet: ['#a78bfa', '#cfc1ff'], blue: ['#60a5fa', '#a9cdfd'], coral: ['#fb8f72', '#ffc2b0'] };
+export function accent() { try { return localStorage.getItem('ag_accent') ?? 'teal'; } catch { return 'teal'; } }
+export function setAccent(k = accent()) {
+  const st = document.documentElement.style;
+  ['--gold', '--gold2', '--acc'].forEach((n, i) => (k !== 'teal' && ACCENTS[k] ? st.setProperty(n, ACCENTS[k][i ? 1 : 0]) : st.removeProperty(n)));
+  try { localStorage.setItem('ag_accent', k); } catch { /* private mode */ }
+}

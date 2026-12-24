@@ -165,6 +165,11 @@ func MostUsedProfile(items []Item) int {
 // ImportFromArr reads the most used profile of an app and turns it into a suggested menu; with apply the suggestion is
 // saved (it can still be edited).
 func (c *Ctx) ImportFromArr(app string, apply bool) map[string]any {
+	return c.ImportProfile(app, 0, apply)
+}
+
+// ImportProfile does it for the profile chosen (0 = the most used one).
+func (c *Ctx) ImportProfile(app string, pid int, apply bool) map[string]any {
 	cfg := c.Config()
 	a := c.Arr(app)
 	var items []Item
@@ -173,7 +178,9 @@ func (c *Ctx) ImportFromArr(app string, apply bool) map[string]any {
 			items = append(items, i)
 		}
 	}
-	pid := MostUsedProfile(items)
+	if pid == 0 {
+		pid = MostUsedProfile(items)
+	}
 	if pid == 0 {
 		return map[string]any{"ok": false, "message": fmt.Sprintf("no %s item with a quality profile found yet", app)}
 	}
