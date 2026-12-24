@@ -110,7 +110,7 @@ func (c *Ctx) checkDisk() (sweep bool) {
 		st.Low = false
 	case free < keep:
 		st.Low = true
-	case free >= keep*1.25: // not at the limit itself: it would stop and start with each file
+	case free >= keep*1.25, free >= keep && now-was.Since > 1800: // not at once at the limit itself: it would stop and start with each file
 		st.Low = false
 	}
 	if st.Low != was.Low {

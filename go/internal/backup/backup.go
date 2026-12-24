@@ -20,6 +20,11 @@ func Make(db Copier, dir string, keep int, now time.Time) (string, error) {
 	}
 	dest := filepath.Join(dir, "audiograft-"+now.Format("20060102-150405")+".db")
 	tmp := dest + ".part"
+	if old, err := filepath.Glob(filepath.Join(dir, "audiograft-*.db.part*")); err == nil {
+		for _, f := range old { // left by a copy that a restart or a power cut interrupted
+			_ = os.Remove(f)
+		}
+	}
 	if err := db.Backup(tmp); err != nil {
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("backup: %w", err)

@@ -38,7 +38,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/items/{key}/search", func(w http.ResponseWriter, r *http.Request) {
 		if it := item(w, r); it != nil {
-			ok := e.Worker.Submit("process", it.Key)
+			// a second job on a file being assembled could remove the downloads the first one is using
+			ok := !e.Worker.Assembling(it.Key) && e.Worker.Submit("process", it.Key)
 			writeJSON(w, 200, map[string]any{"ok": true, "queued": ok})
 		}
 	})

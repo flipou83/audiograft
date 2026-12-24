@@ -437,6 +437,18 @@ func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
 	tried := 0
 	files := append([]File(nil), z.Files...)
 	sort.SliceStable(files, func(i, j int) bool { return likely(files[i]) < likely(files[j]) })
+	size := func(f File) (n int64) {
+		for _, s := range f.Segments {
+			n += s.Bytes
+		}
+		return
+	}
+	var largest int64
+	for _, f := range files {
+		if !reRepair.MatchString(f.Subject) {
+			largest = max(largest, size(f))
+		}
+	}
 	for _, f := range files {
 		if reRepair.MatchString(f.Subject) || len(f.Segments) < 2 {
 			continue
@@ -458,6 +470,9 @@ func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
 			if in.Encrypted {
 				return in, nil, err
 			}
+			continue
+		}
+		if in.Kind == "raw" && size(f) < largest/4 { // a trailer or an extra
 			continue
 		}
 		if !in.First {

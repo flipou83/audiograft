@@ -176,7 +176,7 @@ func (w *Worker) OnlyDownloading() bool {
 	w.mu.Unlock()
 	for _, k := range keys {
 		it := w.c.DB.GetItem(k)
-		if it == nil || !strings.HasPrefix(it.Step, "Downloading") && !strings.HasPrefix(it.Step, StepTorrentQueued) {
+		if it == nil || !strings.HasPrefix(it.Step, "Downloading") && !strings.HasPrefix(it.Step, StepTorrentQueued) && !strings.HasPrefix(it.Step, StepQueued) {
 			return false
 		}
 	}
@@ -239,6 +239,13 @@ func (w *Worker) Submit(kind, key string) bool {
 		w.q2 <- t
 	}
 	return true
+}
+
+// Assembling says whether the file is in the assembly line (waiting or being built).
+func (w *Worker) Assembling(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.queued[tag{"finalize", key}] || w.running[tag{"finalize", key}]
 }
 
 // SubmitAgain puts a file back in line from inside its own job, which is about to end: the job is counted as over now.
@@ -451,7 +458,7 @@ func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
 	switch t.Kind {
-	case "process", "prepare":
+	case "process", "prepare", "house":
 	case "finalize": // several files may be assembled together, but never while the inventory runs
 		w.heavy.RLock()
 		defer w.heavy.RUnlock()

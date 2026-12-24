@@ -147,7 +147,7 @@ func (c *Ctx) RetryForUnwantedLanguages() []string {
 		var raw struct {
 			Audio []media.AudioTrack `json:"audio"`
 		}
-		if it.Current == "" || json.Unmarshal([]byte(it.Current), &raw) != nil || len(raw.Audio) == 0 {
+		if LeftByOwner(it) || it.Current == "" || json.Unmarshal([]byte(it.Current), &raw) != nil || len(raw.Audio) == 0 {
 			continue
 		}
 		P := c.EffectivePrefs(it)

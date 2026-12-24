@@ -231,7 +231,7 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 				continue
 			}
 		}
-		home, _, _ := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return ix.Local })
+		home, _, homeErr := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return ix.Local })
 		if len(home) > 0 && enough != nil {
 			if good := c.matchResults(key, item, home, true); enough(good) {
 				c.Logf(key, "Found at home (local indexers) for: %s", q)
@@ -240,9 +240,15 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 			}
 		}
 		c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
-		r, _, _ := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return !ix.Local })
+		r, _, err := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return !ix.Local })
 		r = append(home, r...)
-		if tv {
+		if err == nil {
+			err = homeErr
+		}
+		if err != nil {
+			c.searchStopped(key, err)
+		}
+		if tv && err == nil {
 			c.tierC.Set(ck, seasonHit{Now(), r})
 		}
 		found = append(found, r...)

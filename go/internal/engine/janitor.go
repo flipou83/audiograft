@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -328,6 +329,12 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 	}
 	// 2) folders left on the disk although the client forgot the job
+	var fetching []string // releases being fetched (again): the folder of that name may be the new one
+	for _, r := range c.DB.DlRows() {
+		if !r.IsReleased && protected(r.Client, r.ID, 0, false) {
+			fetching = append(fetching, r.Title)
+		}
+	}
 	for _, r := range c.DB.DlRows() {
 		if protected(r.Client, r.ID, 0, false) {
 			continue
@@ -336,6 +343,9 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if r.Root != "" {
 			_, err := os.Stat(r.Root)
 			exists = err == nil
+		}
+		if exists && r.IsReleased && slices.ContainsFunc(fetching, func(t string) bool { return sameRelease(t, r.Title) }) {
+			continue
 		}
 		if exists && inUse(hold, r.Root) {
 			continue // the same place belongs to a download still there (the same release fetched again, for example)
@@ -390,7 +400,11 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			continue
 		}
 		// the category folder is the parent of the job folder, or its grandparent when the place written down is a file
-		for _, d := range []string{filepath.Dir(filepath.Clean(r.Root)), filepath.Dir(filepath.Dir(filepath.Clean(r.Root)))} {
+		up := []string{filepath.Dir(filepath.Clean(r.Root))}
+		if fi, err := os.Stat(r.Root); err == nil && !fi.IsDir() || err != nil && isVideo(r.Root) {
+			up = append(up, filepath.Dir(up[0]))
+		}
+		for _, d := range up {
 			if cats[strings.ToLower(filepath.Base(d))] {
 				dirs[d] = true
 			}
@@ -450,6 +464,9 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		stashAge := 21 * 24 * time.Hour
 		if aggressive && c.diskLow() {
 			stashAge = 24 * time.Hour
+		}
+		for _, it := range c.DB.ItemsWithStatus("awaiting_approval") {
+			busy[it.Key] = true
 		}
 		done = append(done, c.sweepStash(stashAge, busy)...)
 	}

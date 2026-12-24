@@ -727,8 +727,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			}
 		}
 	}
+	videoCheck := false // the downloads may have been removed on purpose before that check
 	if len(problems) == 0 {
 		problems = c.checkNew(key, plan, nw, tmp, donorPos)
+		videoCheck = len(problems) > 0
 	}
 	if len(problems) > 0 {
 		// whatever was read is read again next time: a disk that answered wrongly once must not count twice
@@ -743,7 +745,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			sources = append(sources, d.Path)
 		}
 		for _, p := range sources {
-			if _, e := os.Stat(p); e != nil {
+			if _, e := os.Stat(p); e != nil && !videoCheck {
 				c.Err(key, "A downloaded file disappeared while the new file was being checked: %s", p)
 				return nil, skipf("a downloaded file disappeared during the check (%s) - your original file was NOT touched; try this file again", short(filepath.Base(p), 80))
 			}
@@ -868,7 +870,11 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	// written down before anything moves: if the program stops in the middle, the next start knows exactly where each
 	// file is, instead of guessing from the names in the folder
 	note := func(b string) { c.DB.KVSet(swapKey+key, swapNote{Target: target, Final: final, Backup: b, Tmp: tmp}) }
-	defer c.DB.KVDel(swapKey + key)
+	defer func() { // a roll-back that failed too: the note stays, it is what will repair the film
+		if failed == nil || exists(target) {
+			c.DB.KVDel(swapKey + key)
+		}
+	}()
 	if keepBackup || forceBackup {
 		if bd := config.Str(cfg, "after.backup_dir"); keepBackup && bd != "" {
 			_ = os.MkdirAll(bd, 0o755)
@@ -954,9 +960,10 @@ func (c *Ctx) finishSwaps() int {
 				c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, n.Final)})
 			}
 		default: // the original never moved
-			if exists(n.Target) {
-				removeQuiet(n.Tmp)
+			if !exists(n.Target) {
+				continue // nothing can be seen (share not mounted?): look again later
 			}
+			removeQuiet(n.Tmp)
 		}
 		c.DB.KVDel(k)
 	}
@@ -1431,6 +1438,7 @@ func (c *Ctx) Housekeeping() {
 		}
 		c.DB.DelBackup(p)
 	}
+	c.finishSwaps()
 	c.DB.Prune(14, 20000)
 }
 
@@ -1530,7 +1538,8 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 			}
 		}
 		// Radarr/Sonarr (or you) put another file in place meanwhile: nothing failed, the new one is simply looked at in turn
-		moved := strings.Contains(e.Msg, "the file changed since the plan") || strings.Contains(e.Msg, "changed during the download")
+		moved := strings.Contains(e.Msg, "the file changed since the plan") || strings.Contains(e.Msg, "changed during the download") ||
+			strings.Contains(e.Msg, "changed while the new one was being built")
 		if moved {
 			status, fields["checked"] = "wanted", 0
 		}

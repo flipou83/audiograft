@@ -22,10 +22,40 @@
   let tests = $state({ radarr: '', sonarr: '' });
   let busy = $state({ radarr: false, sonarr: false });
   let more = $state({}); // the lists of settings of each section: the one button saves them too
+  let read = null; // what the server said when the page was opened: only what was changed since is sent back
 
   $effect(() => {
-    api('/api/settings').then((s) => { s.after ??= {}; form = s; }).catch((e) => (message = String(e)));
+    api('/api/settings').then((s) => { s.after ??= {}; read = copy(s); form = s; }).catch((e) => (message = String(e)));
   });
+
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  const num = (v) => (v === '' || v == null ? undefined : Number(v)); // an emptied box changes nothing (it is not a 0)
+
+  // what this page edits: the server keeps everything else as it is
+  const edited = (f) => ({
+    radarr: f.radarr,
+    sonarr: f.sonarr,
+    search: {
+      avoid_penalized_video: f.search.avoid_penalized_video,
+      penalty_block_at: num(f.search.penalty_block_at),
+      avoid_fake_4k: f.search.avoid_fake_4k,
+    },
+    after: {
+      name_tag: f.after.name_tag || 'AudioGraft',
+      tag_manage: f.after.tag_manage !== false,
+      tag_score: num(f.after.tag_score ?? 1000),
+    },
+    scoring: { use_local: f.scoring.use_local, refresh_hours: num(f.scoring.refresh_hours) },
+  });
+
+  function changed(now, was) {
+    const out = {};
+    for (const [k, v] of Object.entries(now)) {
+      if (v === undefined || JSON.stringify(v) === JSON.stringify(was?.[k])) continue;
+      out[k] = v && typeof v === 'object' && !Array.isArray(v) ? changed(v, was?.[k]) : v;
+    }
+    return out;
+  }
 
   async function save() {
     message = '';
@@ -34,22 +64,10 @@
       if (wrong) { message = wrong; return; }
     }
     try {
-      // only what this page edits is sent: the server keeps everything else as it is
-      await api('/api/settings', 'POST', {
-        radarr: form.radarr,
-        sonarr: form.sonarr,
-        search: {
-          avoid_penalized_video: form.search.avoid_penalized_video,
-          penalty_block_at: Number(form.search.penalty_block_at),
-          avoid_fake_4k: form.search.avoid_fake_4k,
-        },
-        after: {
-          name_tag: form.after.name_tag || 'AudioGraft',
-          tag_manage: form.after.tag_manage !== false,
-          tag_score: Number(form.after.tag_score ?? 1000),
-        },
-        scoring: { use_local: form.scoring.use_local, refresh_hours: Number(form.scoring.refresh_hours) },
-      });
+      // only what was changed here is sent: a page left open for days must not put back old values
+      const now = copy(form);
+      await api('/api/settings', 'POST', changed(edited(now), edited(read)));
+      read = now;
       message = t('Saved');
     } catch (e) {
       message = String(e.message ?? e);

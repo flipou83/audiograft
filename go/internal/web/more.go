@@ -379,6 +379,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			if !match || (str(b["app"]) != "" && it.App != str(b["app"])) {
 				continue
 			}
+			if sp.kind == "process" && (engine.LeftByOwner(it) || e.Worker.Assembling(it.Key)) {
+				continue
+			}
 			if sp.kind == "process" {
 				e.DB.ClearAttempts(it.Key)
 				e.DB.AddHistory(it.Key, "manual_search", "started by you (all)")

@@ -64,3 +64,21 @@ func TestNeverBackByItself(t *testing.T) {
 		}
 	}
 }
+
+// The starts of the program before must not count against the one just installed.
+func TestInstallForgetsTheEarlierStarts(t *testing.T) {
+	dir := t.TempDir()
+	fakeGitHub(t, "#!/bin/sh\necho 2026-12-15-abc1234\n")
+	if _, err := Install(dir, "image-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bootFile(dir), []byte("2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(dir, "image-1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := bootCount(dir); n != 0 {
+		t.Fatalf("still %d starts counted", n)
+	}
+}

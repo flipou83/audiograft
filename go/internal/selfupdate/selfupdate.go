@@ -206,6 +206,7 @@ func Install(configDir, builtIn string) (string, error) {
 	if err := os.Rename(tmp, bin); err != nil {
 		return "", fail("Cannot put the new program in place: %v", err)
 	}
+	_ = os.Remove(bootFile(configDir)) // the starts counted so far were those of the program before
 	return version, nil
 }
 

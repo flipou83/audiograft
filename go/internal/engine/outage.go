@@ -299,14 +299,19 @@ func (c *Ctx) ping(service string) bool {
 func (c *Ctx) WaitingFor() string {
 	c.out.mu.Lock()
 	o := c.out.now
+	var service string
+	var until time.Time
+	if o != nil { // copied under the lock: another job may be noting the same outage
+		service, until = o.service, o.until
+	}
 	c.out.mu.Unlock()
 	if o == nil {
 		return ""
 	}
-	if time.Now().Before(o.until) {
-		return o.service
+	if time.Now().Before(until) {
+		return service
 	}
-	ok := c.ping(o.service)
+	ok := c.ping(service)
 	c.out.mu.Lock()
 	defer c.out.mu.Unlock()
 	if c.out.now != o {
@@ -358,7 +363,7 @@ func (c *Ctx) onAway(key string, e *Away) {
 	}
 	c.serviceAway(e)
 	status := "wanted"
-	if it := c.DB.GetItem(key); it != nil && it.LastNames > 0 && Now()-it.LastNames < 48*3600 && len(c.DB.ListReleases(key)) > 0 {
+	if it := c.DB.GetItem(key); it != nil && (c.DB.DlHeld(key) > 0 || it.LastNames > 0 && Now()-it.LastNames < 48*3600) && len(c.DB.ListReleases(key)) > 0 {
 		status = "ready" // its search is done: only its download waits
 	}
 	c.DB.UpdateItem(key, F{"status": status, "note": short(e.Error(), 200), "step": "", "progress": 0})

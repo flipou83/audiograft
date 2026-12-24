@@ -372,7 +372,7 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		}
 		switch {
 		case err != nil:
-			c.Warn(key, "The integrity check could not run: %v", err)
+			problems = append(problems, fmt.Sprintf("%s: the video check could not run (%v)", notRead, err))
 		case r.State == "damaged":
 			problems = append(problems, "video data: damaged file, "+r.Detail)
 		default:

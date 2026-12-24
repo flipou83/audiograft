@@ -497,10 +497,18 @@ func (c *Ctx) askIndexers(key, q string, tv bool, pick func(clients.Indexer) boo
 	}
 	ch := make(chan answer, len(idx))
 	sem := make(chan struct{}, 8)
+	stop := make(chan struct{})
+	defer close(stop) // those still waiting for their turn are not asked any more
+	var began sync.Map
 	for _, ix := range idx {
 		go func(ix clients.Indexer) {
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-stop:
+				return
+			}
 			defer func() { <-sem }()
+			began.Store(ix.ID, true)
 			limit := 200
 			if ix.Local {
 				limit = 1000
@@ -562,7 +570,9 @@ loop:
 		for _, ix := range idx {
 			if n, late := pending[ix.ID]; late {
 				names = append(names, n)
-				saw(ix, false)
+				if _, asked := began.Load(ix.ID); asked {
+					saw(ix, false)
+				}
 			}
 		}
 		c.Err(key, "Skipped (too slow or failing): %s", joinSorted(names))
@@ -888,7 +898,12 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			return nil, e
 		}
 		rels = c.WithLanguageTiers(key, item, rels, NeededLanguages(P, cur, orig), orig)
-		c.takeStopped(key) // (the extra searches only add to the first one)
+		if e := c.takeStopped(key); e != nil {
+			need := NeededLanguages(P, cur, orig)
+			if !slices.ContainsFunc(rels, func(r Rel) bool { return HasNeededLanguage(r, orig, need) }) {
+				return nil, e // the language was not really looked for: this says nothing about the film
+			}
+		}
 	} else {
 		label := "Asking indexers through " + capital(item.App)
 		c.Step(key, label, 0)
@@ -896,7 +911,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			raw, err := a.Releases(item.Arr())
 			if err != nil {
 				c.Err(key, "%s did not answer the search: %v", capital(item.App), err)
-				if !c.ping(capital(item.App)) {
+				if c.ping(capital(item.App)) { // it is there, this one search failed: this file waits, the others go on
+					c.searchStopped(key, skipf("%s: no answer for the search of this file (%s)", capital(item.App), short(err.Error(), 160)))
+				} else {
 					c.searchStopped(key, &Away{capital(item.App), short(err.Error(), 160)})
 				}
 				return nil

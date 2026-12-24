@@ -66,7 +66,7 @@ func main() {
 	}
 	web.ConfigDir, web.BuiltIn = dir, builtIn
 	go func() { // the program has run long enough: a bad update would have stopped by now
-		time.Sleep(90 * time.Second)
+		time.Sleep(15 * time.Minute) // well past the first update check and the resumed work
 		selfupdate.MarkHealthy(dir)
 	}()
 	tools.Use(dir)

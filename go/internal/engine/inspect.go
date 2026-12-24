@@ -151,6 +151,12 @@ func (c *Ctx) Inspect(key string) *Inspection {
 // leftAlone is the note of a file set aside by its owner: it is not a problem to fix.
 const leftAlone = "left alone because you asked"
 
+// leftAsIs is the note of a file set aside with the "ignore" button of the files to fix.
+const leftAsIs = "Left as it is, by you"
+
+// LeftByOwner says the owner asked to leave this file alone: no group command puts it back in line.
+func LeftByOwner(it Item) bool { return it.Note == leftAlone || it.Note == leftAsIs }
+
 // Act does what the person chose on a file's card. It returns a sentence saying what happened.
 //
 //	retry  : forget the failures and search again now, before the others

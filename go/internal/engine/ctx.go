@@ -138,7 +138,7 @@ func NewCtx(cfg *config.Settings, db *DB, sc *scoring.Store) *Ctx {
 	c.parsed = NewBounded[string, *arr.ParseResult](20000)
 	c.RelCache = NewBounded[string, []Rel](6)
 	c.seasonC = NewBounded[string, seasonHit](8)
-	c.tierC = NewBounded[string, seasonHit](40)
+	c.tierC = NewBounded[string, seasonHit](400)
 	c.metaC = NewBounded[string, metaHit](200)
 	c.story = NewBounded[string, []StoryLine](400)
 	c.Preflight = Preflight{State: "pending"}

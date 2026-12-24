@@ -65,7 +65,8 @@ type door struct {
 	mu    sync.Mutex
 	key   []byte
 	wrong map[string]*tries
-	good  sync.Map // the last Basic password that was right (checking a fingerprint takes a tenth of a second)
+	one   sync.Mutex // one password checked at a time: tries sent together cannot all pass the limit
+	good  sync.Map   // the last Basic password that was right (checking a fingerprint takes a tenth of a second)
 }
 
 type tries struct {
@@ -182,6 +183,8 @@ func (s *Server) inside(r *http.Request) bool {
 		return true
 	}
 	who := addrOf(r)
+	s.door.one.Lock()
+	defer s.door.one.Unlock()
 	if s.door.waitFor(who) > 0 {
 		return false
 	}
@@ -223,12 +226,14 @@ func (s *Server) loginRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		who := addrOf(r)
+		var b struct{ Username, Password string }
+		_ = json.NewDecoder(r.Body).Decode(&b) // read before the lock: a slow sender must not hold the others
+		s.door.one.Lock()
+		defer s.door.one.Unlock()
 		if d := s.door.waitFor(who); d > 0 {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "message": fmt.Sprintf("Too many wrong passwords: try again in %d s", int(d.Seconds())+1)})
 			return
 		}
-		var b struct{ Username, Password string }
-		_ = json.NewDecoder(r.Body).Decode(&b)
 		ok := s.loginOK(b.Username, b.Password)
 		s.door.result(who, ok)
 		if !ok {

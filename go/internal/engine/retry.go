@@ -24,7 +24,7 @@ func (c *Ctx) RetryForLanguages() int {
 	_ = json.Unmarshal(b, &P)
 	n := 0
 	for _, it := range c.DB.ItemsWithStatus("failed", "no_source", "skipped", "up_to_date") {
-		if it.Current == "" {
+		if it.Current == "" || LeftByOwner(it) {
 			continue
 		}
 		var cur media.Info
@@ -78,7 +78,7 @@ func (c *Ctx) RetryFalseFailures() int {
 				bad++
 			}
 		}
-		if bad == 0 {
+		if bad == 0 || LeftByOwner(it) {
 			continue
 		}
 		switch it.Status {

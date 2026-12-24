@@ -785,6 +785,26 @@ func UnwantedLanguages(p Prefs, orig string, tracks []media.AudioTrack) []string
 	return out
 }
 
+// narrower is true when a language of the file has a lossless track with more channels than any the result keeps.
+func narrower(current, result []media.AudioTrack) bool {
+	widest := func(tracks []media.AudioTrack) map[string]int {
+		m := map[string]int{}
+		for i := range tracks {
+			if t := &tracks[i]; media.Lossless[t.Cls] && !Never[t.Cls] && !extra(t) {
+				m[t.Lang] = max(m[t.Lang], t.Channels)
+			}
+		}
+		return m
+	}
+	have := widest(result)
+	for lg, n := range widest(current) {
+		if ch, ok := have[lg]; ok && ch < n {
+			return true
+		}
+	}
+	return false
+}
+
 // ImplicitKeeps are the languages the current file has and that were not asked to be removed.
 func ImplicitKeeps(p Prefs, orig string, current *Source) []Wish {
 	rml := map[string]bool{}
@@ -841,7 +861,7 @@ func EstSizeGB(V *Source, final []Pair, duration float64) float64 {
 }
 
 // pickFor is the best audio track among the donors for one requirement.
-func pickFor(r Wish, donors []*Source, orig string) (*Source, *media.AudioTrack) {
+func pickFor(r Wish, donors []*Source, orig string, filmOnly bool) (*Source, *media.AudioTrack) {
 	type key struct{ a, b, c, d int }
 	var best *key
 	var bd *Source
@@ -849,7 +869,7 @@ func pickFor(r Wish, donors []*Source, orig string) (*Source, *media.AudioTrack)
 	for _, d := range donors {
 		for i := range d.Tracks {
 			t := &d.Tracks[i]
-			if media.Satisfies(*t, r.req(), orig) {
+			if !(filmOnly && extra(t)) && media.Satisfies(*t, r.req(), orig) {
 				c := 0
 				if t.Confirmed {
 					c = 1
@@ -1179,6 +1199,15 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 		return false
 	}
+	// a commentary or an audio description is not the film's sound in that language
+	realSat := func(tracks []media.AudioTrack, r Wish) bool {
+		for i := range tracks {
+			if !extra(&tracks[i]) && media.Satisfies(tracks[i], r.req(), orig) {
+				return true
+			}
+		}
+		return false
+	}
 	var curSat []Wish
 	for _, r := range allReqs {
 		if satisfiedBy(current.Tracks, r) {
@@ -1283,7 +1312,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			for _, r := range order {
 				have := false
 				for _, pr := range final {
-					if media.Satisfies(*pr.T, r.req(), orig) {
+					if !(!p.Audio.NoCodecPolicy && extra(pr.T)) && media.Satisfies(*pr.T, r.req(), orig) {
 						have = true
 						break
 					}
@@ -1291,7 +1320,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				if have {
 					continue
 				}
-				if d, t := pickFor(r, donors, orig); t != nil {
+				if d, t := pickFor(r, donors, orig, !p.Audio.NoCodecPolicy); t != nil {
 					final = append(final, Pair{d, t})
 					used[d.ID] = true
 				}
@@ -1368,7 +1397,11 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) {
 				var more map[string]bool
 				var gone []int
-				final, more, gone = KeepBestLossy(final, donors, current, V, rm, !p.Audio.NoUniversalFallback)
+				lender := current
+				if o.CurrentBad { // the damaged file lends nothing
+					lender = nil
+				}
+				final, more, gone = KeepBestLossy(final, donors, lender, V, rm, !p.Audio.NoUniversalFallback)
 				dropped = append(dropped, gone...)
 				still := map[string]bool{}
 				for _, pr := range final {
@@ -1462,10 +1495,14 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			}
 			lost := false
 			for _, r := range curSat {
-				if !o.CurrentBad && !satisfiedBy(tracks, r) {
+				if !o.CurrentBad && (!satisfiedBy(tracks, r) || !p.Audio.NoCodecPolicy && realSat(current.Tracks, r) && !realSat(tracks, r)) {
 					lost = true
 					break
 				}
+			}
+			// fewer channels in lossless is a loss too (7.1 must not become 5.1)
+			if !p.Audio.NoCodecPolicy && !o.CurrentBad && V.Video.Edition == curEd && narrower(current.Tracks, tracks) {
+				lost = true
 			}
 			if lost {
 				if _, has := in.vreason[V.ID]; !has {

@@ -249,6 +249,12 @@ func or(a, b string) string {
 	return b
 }
 
+// killed: ended by a signal (out of memory, container stopping) rather than by the file.
+func killed(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && (!ee.Exited() || ee.ExitCode() == 255)
+}
+
 const maxLooks = 6
 
 // lookAgain has the processor decode half a minute around the places the graphics chip complained about, and keeps the
@@ -294,6 +300,9 @@ func lookAgain(ctx context.Context, path string, times []float64, sample string,
 		for _, l := range strings.Split(out.String(), "\n") {
 			p.read(l)
 		}
+		if p.trouble || killed(err) {
+			return nil, "", fmt.Errorf("%w: the check could not read the file (%v)", ErrMedia, err)
+		}
 		var here []float64
 		for _, x := range p.times {
 			if from > 0 && x < 1 || from == 0 && x == 0 && t >= 1 && p.end > 1 {
@@ -316,6 +325,12 @@ func lookAgain(ctx context.Context, path string, times []float64, sample string,
 // not a damage in the middle.
 func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 	end, err := VideoEnd(path, mi.Duration)
+	if err == nil && mi.Duration-end > math.Max(20, mi.Duration/100) {
+		// "cut short" is only said of a file that can be read: a failing share gives the same short answer
+		if _, se, e := run(30*time.Minute, "ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"); e != nil || readTrouble(se) {
+			return IntegrityResult{}, fmt.Errorf("%w: the file could not be read to the end", ErrMedia)
+		}
+	}
 	if err != nil {
 		if _, e := os.Stat(path); e != nil {
 			return IntegrityResult{}, e
@@ -340,6 +355,9 @@ func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 		}
 		if late {
 			return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
+		}
+		if readTrouble(out.String()) || killed(err) {
+			return IntegrityResult{}, fmt.Errorf("%w: the check could not read the file (%v)", ErrMedia, err)
 		}
 		if err != nil && from == 0 && out.Len() == 0 {
 			return IntegrityResult{}, fmt.Errorf("%w: the check could not run (%v)", ErrMedia, err)
@@ -392,6 +410,8 @@ type pass struct {
 	sample string // the first complaint, after the first second
 	first  string // the first one of all
 	soft   string // the graphics chip refused this film: ffmpeg would go on with the processor without a word
+
+	trouble bool // a disk or network error
 }
 
 var refused = regexp.MustCompile(`(?i)failed setup for format|hwaccel initiali[sz]ation|no support for codec|no usable (encoding|decoding)|impossible to convert between|device creation failed`)
@@ -413,6 +433,7 @@ func (p *pass) read(line string) bool {
 	if i := strings.IndexByte(line, '='); (i >= 0 && !strings.Contains(line[:i], " ")) || strings.TrimSpace(line) == "" || harmless.MatchString(line) {
 		return false
 	}
+	p.trouble = p.trouble || readTrouble(line)
 	if p.soft == "" && refused.MatchString(line) {
 		p.soft = trimTo(strings.TrimSpace(line), 140)
 	}
@@ -525,6 +546,12 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	}
 	if err != nil && p.end == 0 {
 		return p, fmt.Errorf("%w: the check could not run (%v) %s", ErrMedia, err, p.first)
+	}
+	if p.trouble { // it says nothing about the film
+		return p, fmt.Errorf("%w: the file could not be read to the end (disk or network error)", ErrMedia)
+	}
+	if killed(err) {
+		return p, fmt.Errorf("%w: the decoder was stopped from outside (%v)", ErrMedia, err)
 	}
 	return p, nil
 }

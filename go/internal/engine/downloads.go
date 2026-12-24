@@ -48,6 +48,8 @@ func PostSub(msg string) string {
 	return "post"
 }
 
+var dupSuffix = regexp.MustCompile(`^\.\d+$`)
+
 var pctRe = regexp.MustCompile(`(\d{1,3})\s*%`)
 
 // PostPct reads the percentage of SABnzbd's action line ("Unpacking 3/12 file.rar 45%"), when there is one.
@@ -412,10 +414,16 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		if nzb := takeNZB(url); nzb != nil {
 			if id, err = c.sab().AddNZB(nzb, config.Str(cfg, "sabnzbd.category"), title); err != nil && !errors.Is(err, clients.ErrRefused) {
 				// the answer was lost, the film may well be in SABnzbd: sending it again would download it twice
-				id, _ = c.sab().FindByName(func(n string) bool { return sameRelease(n, title) }, float64(time.Now().Unix()), 20*time.Second)
+				jobs, _ := c.sab().Jobs(config.Str(cfg, "sabnzbd.category"))
+				for _, j := range jobs {
+					if j.Where == "queue" && sameRelease(j.Name, title) {
+						id = j.ID
+					}
+				}
 				if id == "" {
 					return Handle{}, awayOr("SABnzbd", err)
 				}
+				err = nil
 			}
 		}
 		if id == "" {
@@ -690,7 +698,10 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				c.noteRoot(h, f)
 				return f, nil
 			}
-			return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+			if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+				return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+			}
+			// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
 		}
 		c.noteRoot(h, root)
 		type file struct {
@@ -827,8 +838,8 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 // waitStorageFile waits a little for a file that SABnzbd announced (it may still be moving it) and says if it is there.
 func waitStorageFile(p string, tries int, wait func()) (string, bool) {
 	for i := 0; i < tries; i++ {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p, true
+		if fi, err := os.Stat(p); err == nil {
+			return p, !fi.IsDir()
 		}
 		if i < tries-1 {
 			wait()
@@ -858,7 +869,13 @@ func resolveFolder(root string) string {
 	var hit []string
 	for _, e := range ents {
 		n := strings.ToLower(e.Name())
-		if e.IsDir() && (strings.HasPrefix(n, name) || strings.HasPrefix(name, strings.TrimRight(n, ". "))) {
+		short := strings.TrimRight(n, ". ")
+		longer, shorter := name, short
+		if len(n) > len(name) {
+			longer, shorter = n, name
+		}
+		// "X.1" is SABnzbd's name for ANOTHER job called X: never one for the other
+		if e.IsDir() && len(shorter) >= 20 && !dupSuffix.MatchString(strings.TrimPrefix(longer, shorter)) && (strings.HasPrefix(n, name) || strings.HasPrefix(name, short)) {
 			hit = append(hit, e.Name())
 		}
 	}
@@ -973,7 +990,15 @@ func (c *Ctx) ResumeSabAfterUpdate() {
 			c.Log("update", "SABnzbd downloads resumed")
 			return
 		} else if i == 19 {
-			c.Log("update", "SABnzbd could not be started again: press resume in SABnzbd ("+err.Error()+")", "warn")
+			c.Log("update", "SABnzbd could not be started again yet, it will be asked again: "+err.Error(), "warn")
+			every := 10 * sabResumeEvery
+			go func() {
+				for c.sab().Resume() != nil {
+					time.Sleep(every)
+				}
+				c.DB.KVSet(kvSabPaused, false)
+				c.Log("update", "SABnzbd downloads resumed")
+			}()
 		}
 		time.Sleep(sabResumeEvery)
 	}

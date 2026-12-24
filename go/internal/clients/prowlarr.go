@@ -59,7 +59,7 @@ func (p *Prowlarr) req(method, path string, q url.Values, body any, timeout time
 	resp, err := c.Do(r)
 	if err != nil {
 		err = fmt.Errorf("%w: %v", ErrProwlarr, err)
-		if path != "search" { // a search can be slow because of one indexer: that is not Prowlarr being away
+		if path != "search" || method != "GET" { // a search can be slow because of one indexer: that is not Prowlarr being away
 			err = away(err)
 		}
 		return nil, err

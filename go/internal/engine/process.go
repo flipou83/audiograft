@@ -23,6 +23,26 @@ import (
 	"github.com/flipou83/audiograft/internal/titles"
 )
 
+// libraryAway: not one of the files of the same library kept in other folders can be reached either. Each folder counts
+// once: the files of one deleted folder must not look like a whole library that is gone.
+func (c *Ctx) libraryAway(cfg config.Map, item Item) bool {
+	seen := map[string]bool{filepath.Dir(item.Path): true}
+	n := 0
+	for _, o := range c.DB.ListItems() {
+		if o.App != item.App || o.Path == "" || seen[filepath.Dir(o.Path)] {
+			continue
+		}
+		seen[filepath.Dir(o.Path)] = true
+		if _, e := os.Stat(LocalPath(cfg, o.Path, "arr")); e == nil {
+			return false
+		}
+		if n++; n == 20 {
+			break
+		}
+	}
+	return n >= 3
+}
+
 // PlanTrack is one audio track lent by a donor.
 type PlanTrack struct {
 	Ordinal int     `json:"ordinal"`
@@ -232,6 +252,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	c.DB.UpdateItem(key, F{"status": "running", "note": "", "progress": 0})
 	path := LocalPath(cfg, item.Path, "arr")
 	if _, e := os.Stat(path); e != nil {
+		if c.libraryAway(cfg, item) {
+			return &Away{"the library folder", short(e.Error(), 160)}
+		}
 		if c.HealMissing(item) == "removed" {
 			return nil
 		}
@@ -259,7 +282,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	failed := c.DB.TriedGuids(key)
 	real := map[string]*Real{}
 	var realOrder []string
-	dlFailures, inARow, nTry := 0, 0, 0
+	dlFailures, inARow, nTry, later := 0, 0, 0, 0
 	told := map[string]bool{}
 	looked := map[string]bool{} // versions whose start was read (or could not be)
 	lastSig := ""
@@ -335,7 +358,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				return err
 			}
 		}
-		failed = c.DB.TriedGuids(key)
+		for g := range c.DB.TriedGuids(key) { // added to, never replaced: what was set aside in this run stays aside
+			failed[g] = true
+		}
 		var kept []*Cand
 		for _, x := range cands {
 			if !failed[x.S.ID] {
@@ -402,6 +427,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		plan, why := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(item, cfg, scorer, weight, caps, minScore, &trace))
 		c.RecordDecision(key, trace)
 		if plan == nil {
+			if later > 0 {
+				return skipf("the indexer asked to wait: no answer for this one yet (%s)", why)
+			}
 			if len(real) == 0 && dlFailures == 0 {
 				return &UpToDate{why}
 			}
@@ -532,6 +560,13 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					hard = sk // not this version's fault: the disk is full, try again later
 					continue
 				}
+				if sk.Later {
+					c.Warn(key, "'%s' is put off: %v", short(cd.S.Title, 60), sk)
+					failed[g] = true // for this run only
+					later++
+					dlFailures++
+					continue
+				}
 				c.Warn(key, "Skipping '%s': %v", short(cd.S.Title, 60), sk)
 				c.Tell(key, "fail", short(sk.Msg, 100))
 				c.DB.AddAttempt(key, g, cd.S.Title, "failed", sk.Msg)
@@ -544,6 +579,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					for _, o := range cands {
 						if o.S.ID != g && sameRelease(o.S.Title, cd.S.Title) && !failed[o.S.ID] {
 							c.DB.MarkRelease(key, o.S.ID, "failed")
+							c.DB.AddAttempt(key, o.S.ID, o.S.Title, "failed", sk.Msg)
 							failed[o.S.ID] = true
 						}
 					}
@@ -596,7 +632,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			nRel = len(r)
 		}
 		ab, _ := json.Marshal(AvailableSummary(curSrc, plan, cands, nRel))
-		c.DB.UpdateItem(key, F{"plan": string(sb), "progress": 100, "last_detail": Now(), "fail_count": 0, "available": string(ab)})
+		c.DB.UpdateItem(key, F{"plan": string(sb), "progress": 100, "last_detail": Now(), "available": string(ab)})
 		c.DB.AddHistory(key, "checked_detail", "a plan was prepared")
 		c.Tell(key, "ready")
 		if !config.Bool(cfg, "after.keep_unused_versions") {
@@ -977,7 +1013,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				release()
 				return c.downloadSource(key, item, &again, cur, onPct)
 			}
-			return nil, &Skip{Msg: e.Error()}
+			return nil, &Skip{Msg: e.Error(), Later: AsFetchWait(e)}
 		}
 		p, handle = path, h
 	}
@@ -1072,6 +1108,9 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	real map[string]*Real, orig, curPath string) (*StoredPlan, bool, error) {
 	cfg := c.Config()
 	plan = renumberForStash(plan, real)
+	for _, rl := range real { // from here the planner sees the small file and its own numbers
+		rl.OrdMap = nil
+	}
 	srcPath := func(sid string) string {
 		if sid == "existing" {
 			return curPath
