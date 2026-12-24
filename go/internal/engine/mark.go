@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/config"
 )
 
@@ -183,5 +182,3 @@ func (c *Ctx) markedScore(item Item, name string) *int {
 	}
 	return p.Score
 }
-
-var _ = arr.Item{}

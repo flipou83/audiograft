@@ -218,6 +218,14 @@ func (d *DB) UpdateItem(key string, f F) {
 	_ = d.x("UPDATE items SET "+strings.Join(cols, ", ")+" WHERE key=?", args...)
 }
 
+// SetStep records where the work on a file is. It is called at every look at a download, many times a minute: the row is
+// written only when something changed, or once a minute as a sign of life, which spares the drive.
+func (d *DB) SetStep(key, step string, pct float64) {
+	now := Now()
+	_ = d.x("UPDATE items SET step=?, progress=?, updated=? WHERE key=? AND (step IS NOT ? OR progress IS NOT ? OR updated IS NULL OR updated < ?)",
+		step, pct, now, key, step, pct, now-60)
+}
+
 // DeleteItem removes an item (its releases and history stay until Prune).
 func (d *DB) DeleteItem(key string) { _ = d.x("DELETE FROM items WHERE key=?", key) }
 

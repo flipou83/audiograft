@@ -289,7 +289,7 @@ func (c *Ctx) Step(key, step string, pct float64) {
 	if c.IsCancelled(key) {
 		panic(Cancelled{})
 	}
-	c.DB.UpdateItem(key, F{"step": step, "progress": pct})
+	c.DB.SetStep(key, step, pct)
 	now := time.Now()
 	c.mu.Lock()
 	si := c.steps[key]

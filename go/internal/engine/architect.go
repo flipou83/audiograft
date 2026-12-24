@@ -327,7 +327,7 @@ func (c *Ctx) Architect() AuditReport {
 	}
 	chk()
 	stuck := 0
-	for _, it := range c.DB.ItemsWithStatus("running", "queued") {
+	for _, it := range c.DB.ItemsWithStatus("running") { // a file waiting in line for days is normal
 		if it.Updated > 0 && Now()-it.Updated > 6*3600 {
 			stuck++
 		}

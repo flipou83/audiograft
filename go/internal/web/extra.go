@@ -11,7 +11,6 @@ import (
 
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
-	"github.com/flipou83/audiograft/internal/engine"
 	"github.com/flipou83/audiograft/internal/inflight"
 	"github.com/flipou83/audiograft/internal/selfupdate"
 	"github.com/flipou83/audiograft/internal/tools"
@@ -158,5 +157,4 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"pending": advBusy, "profiles": advRes})
 	})
 	mux.HandleFunc("POST /api/import-clients", s.importClients)
-	_ = engine.Item{}
 }
