@@ -152,7 +152,7 @@ func (c *Client) HasFile(it Item) (bool, error) {
 	}
 	var f map[string]any
 	err := c.Req("GET", "episodefile/"+strconv.Itoa(it.ArrID), nil, nil, 0, &f)
-	if err != nil && strings.Contains(err.Error(), "404") {
+	if notFound(err) {
 		return false, nil
 	}
 	return len(f) > 0, err
@@ -448,7 +448,7 @@ func (c *Client) FileRecordOf(it Item) (FileRecord, error) {
 	}
 	var f map[string]any
 	err := c.Req("GET", "episodefile/"+strconv.Itoa(it.ArrID), nil, nil, 0, &f)
-	if err != nil && strings.Contains(err.Error(), "404") {
+	if notFound(err) {
 		return FileRecord{}, nil
 	}
 	if err != nil || len(f) == 0 {

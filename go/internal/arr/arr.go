@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/flipou83/audiograft/internal/inflight"
 	"io"
@@ -16,9 +17,21 @@ import (
 )
 
 // Error means Radarr or Sonarr could not be reached or answered with an error.
-type Error struct{ Msg string }
+type Error struct {
+	Msg  string
+	Code int // the HTTP status, 0 when there was no answer
+}
 
 func (e *Error) Error() string { return e.Msg }
+
+// notFound says Radarr/Sonarr answered "there is no such thing" (and not that something else went wrong).
+func notFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == 404
+}
+
+// every client shares these connections: one is made for each question, and each would otherwise open its own
+var sharedTransport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}
 
 // Client is a Radarr ("radarr") or Sonarr ("sonarr") connection.
 type Client struct {
@@ -29,7 +42,7 @@ type Client struct {
 
 // New builds a client. The address is whatever the user typed: "http://192.168.1.20:7878" or with a path prefix.
 func New(kind, baseURL, apiKey string) *Client {
-	h := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}}
+	h := &http.Client{Transport: sharedTransport}
 	inflight.Wrap(h, strings.ToUpper(kind[:1])+kind[1:])
 	return &Client{Kind: kind, Base: strings.TrimRight(strings.TrimSpace(baseURL), "/"), Key: apiKey,
 		Timeout: 60 * time.Second, HTTP: h}
@@ -56,7 +69,7 @@ func (c *Client) Req(method, path string, params url.Values, body any, timeout t
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
-		return &Error{fmt.Sprintf("%s: %v", c.Kind, err)}
+		return &Error{Msg: fmt.Sprintf("%s: %v", c.Kind, err)}
 	}
 	req.Header.Set("X-Api-Key", c.Key)
 	if body != nil {
@@ -64,19 +77,19 @@ func (c *Client) Req(method, path string, params url.Values, body any, timeout t
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return &Error{fmt.Sprintf("%s: %v", c.Kind, err)}
+		return &Error{Msg: fmt.Sprintf("%s: %v", c.Kind, err)}
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return &Error{fmt.Sprintf("%s: %v", c.Kind, err)}
+		return &Error{Msg: fmt.Sprintf("%s: %v", c.Kind, err)}
 	}
 	if resp.StatusCode >= 400 {
-		return &Error{fmt.Sprintf("%s: %d %s for %s", c.Kind, resp.StatusCode, http.StatusText(resp.StatusCode), path)}
+		return &Error{fmt.Sprintf("%s: %d %s for %s", c.Kind, resp.StatusCode, http.StatusText(resp.StatusCode), path), resp.StatusCode}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return &Error{fmt.Sprintf("%s: answer unreadable: %v", c.Kind, err)}
+			return &Error{Msg: fmt.Sprintf("%s: answer unreadable: %v", c.Kind, err)}
 		}
 	}
 	return nil
