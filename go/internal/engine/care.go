@@ -279,18 +279,23 @@ func (c *Ctx) verifyCleaned(key string, plan StoredPlan, want *media.Info, path,
 		return nil, fmt.Errorf("the new file lasts %.0f s, its source %.0f s", nw.Duration, want.Duration)
 	}
 	c.Step(key, "Verifying the cleaned file", 60)
-	same := func(kind string, from, to int) bool {
-		a, e1 := media.StreamMD5Progress(path, kind, from, 0, want.Duration, func(float64) { c.TouchStep(key) })
-		b, e2 := media.StreamMD5Progress(tmp, kind, to, 0, want.Duration, func(float64) { c.TouchStep(key) })
-		return e1 == nil && e2 == nil && a == b
+	touch := func(float64) { c.TouchStep(key) }
+	src, err := media.Probe(path, media.Options{})
+	if err != nil {
+		return nil, err
 	}
-	if !same("v", 0, 0) {
+	old, e1 := media.Digests(path, src, touch)
+	made, e2 := media.Digests(tmp, nw, touch)
+	if e := errors.Join(e1, e2); e != nil {
+		return nil, e
+	}
+	if old.Video != made.Video {
 		if ok, _, known, e := media.SameVideoData(want.Video.Codec, path, tmp, nil); !ok || !known || e != nil {
 			return nil, errors.New("video data is not identical")
 		}
 	}
 	for to, from := range plan.Keep {
-		if !same("a", from, to) {
+		if from >= len(old.Audio) || old.Audio[from] != made.Audio[to] {
 			return nil, fmt.Errorf("sound track %d is not identical", from+1)
 		}
 	}

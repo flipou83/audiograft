@@ -836,4 +836,7 @@ export default [
   ["the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s", "le lien du torrent a répondu HTTP {1} (l'indexeur ou Prowlarr l'a refusé) : {2}"],
   ["the torrent link redirected too many times", "le lien du torrent redirige trop de fois"],
   ["Keeping your video and adding the best sound found: rated %d by Radarr/Sonarr %s", "Garder ta vidéo et ajouter le meilleur son trouvé : noté {1} par Radarr/Sonarr {2}"],
+  ["the file in your library changed during the download - it is looked at again before anything is done", "le fichier de ta bibliothèque a changé pendant le téléchargement - il est réexaminé avant de faire quoi que ce soit"],
+  ["kept track %d is stored differently in the new file (same length: usually harmless)", "la piste gardée {1} est rangée autrement dans le nouveau fichier (même longueur : généralement sans conséquence)"],
+  ["kept track %d changed (%d bytes before, %d after)", "la piste gardée {1} a changé ({2} octets avant, {3} après)"],
 ];

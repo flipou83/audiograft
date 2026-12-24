@@ -157,7 +157,7 @@
   </section>
 
   <section class="det" class:raised>
-    <button class="shut small" onclick={() => (raised = false)}>✕</button>
+    <div class="shut"><b>{sel?.title ?? ''}</b><button class="small" aria-label={t('Close')} onclick={() => (raised = false)}>✕</button></div>
     {#if sel}{#key sel.key}<Details item={sel} />{/key}{/if}
   </section>
 </div>
@@ -189,5 +189,5 @@
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .rail, .mid { position: static; max-height: none; }
     .det { display: none; }
     .det.raised { display: block; position: fixed; inset: auto 0 0 0; top: auto; z-index: 35; max-height: 82vh; overflow: auto; background: #000; border-top: 1px solid #333; border-radius: 16px 16px 0 0; padding: .8em; box-shadow: 0 -20px 60px #000; }
-    .shut { display: block; position: sticky; top: 0; margin-left: auto; z-index: 1; } }
+    .shut { display: flex; justify-content: space-between; align-items: center; gap: 1em; position: sticky; top: -.8em; background: #000; padding: .3em 0; z-index: 1; } }
 </style>

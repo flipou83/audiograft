@@ -225,7 +225,7 @@ func Probe(path string, o Options) (*Info, error) {
 		info.Video.Kbps = k
 	}
 	if o.Exact && info.Duration > 0 {
-		sizes := ExactSizes(path)
+		sizes := sizesOf(path, info)
 		for i := range info.Audio {
 			if s := sizes[info.Audio[i].Index]; s != 0 {
 				info.Audio[i].Bitrate = int(float64(s) * 8 / info.Duration)

@@ -46,6 +46,8 @@ func runProgress(timeout time.Duration, dur float64, cb Progress, args ...string
 			if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
 				cb(min(1, us/1e6/dur))
 			}
+		} else if strings.Contains(line, "Input stream #") { // the count of what was read comes last: never cut
+			errText.WriteString(line + "\n")
 		} else if i := strings.IndexByte(line, '='); (i < 0 || strings.Contains(line[:i], " ")) && errText.Len() < 4000 {
 			errText.WriteString(line + "\n")
 		}

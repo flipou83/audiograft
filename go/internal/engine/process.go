@@ -1189,6 +1189,11 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 				SizeGB: roundTo(cd.S.SizeGB, 1), Gives: gives})
 		}
 	}
+	// everything was decided from the file read hours ago, before the download: if Radarr/Sonarr replaced it since, the
+	// new one was never looked at and must not be replaced on that basis
+	if cur.Size > 0 && cur.ModTime > 0 && (st.Size() != cur.Size || absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
+		return nil, false, skipf("the file in your library changed during the download - it is looked at again before anything is done")
+	}
 	sp := &StoredPlan{Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}

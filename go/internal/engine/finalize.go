@@ -596,9 +596,12 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	if config.Bool(cfg, "checks.verify_video_hash") && len(problems) == 0 {
 		const vs = "Verifying the video is bit-for-bit identical"
 		c.part(key, vs, 0, 50, "Verifying")
-		a, e1 := media.StreamMD5Progress(basePath, "v", 0, 0, base.Duration, c.partRead(key, vs, 0, 50, 65, basePath))
-		b, e2 := media.StreamMD5Progress(tmp, "v", 0, 0, base.Duration, c.partRead(key, vs, 0, 65, 80, tmp))
-		if e1 != nil || e2 != nil || a != b {
+		// one reading of each file gives the proof for the picture and for every sound track
+		old, e1 := media.Digests(basePath, base, c.partRead(key, vs, 0, 50, 65, basePath))
+		made, e2 := media.Digests(tmp, nw, c.partRead(key, vs, 0, 65, 80, tmp))
+		if e1 != nil || e2 != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", notRead, short(fmt.Sprint(errors.Join(e1, e2)), 100)))
+		} else if old.Video != made.Video {
 			if same, units, known, e := media.SameVideoData(base.Video.Codec, basePath, tmp, c.partRead(key, vs, 0, 80, 100, basePath)); known && same && e == nil {
 				c.Logf(key, "Video identical: the %d pieces of picture data are all there, bit for bit (only headers were written again)", units)
 			} else
@@ -608,6 +611,20 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				c.Warn(key, "the video packets are stored differently but the pictures are identical (%s)", detail)
 			} else {
 				problems = append(problems, "video data is not identical ("+detail+")")
+			}
+		}
+		if e1 == nil && e2 == nil {
+			for i, o := range keep { // your own tracks, that nothing should have touched
+				j := keepPos[i]
+				if o >= len(old.Audio) || old.Audio[o] == made.Audio[j] {
+					continue
+				}
+				was, is := old.Bytes[base.Audio[o].Index], made.Bytes[nw.Audio[j].Index]
+				if was > 0 && is > 0 && absf(float64(is-was)) > 0.005*float64(was) {
+					problems = append(problems, fmt.Sprintf("kept track %d changed (%d bytes before, %d after)", o, was, is))
+				} else {
+					c.Warn(key, "kept track %d is stored differently in the new file (same length: usually harmless)", o)
+				}
 			}
 		}
 	}
@@ -620,7 +637,11 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, as, 1+j, 60, "Verifying")
-				b, e2 := media.StreamMD5Progress(tmp, "a", j, 0, nw.Duration, c.partRead(key, as, 1+j, 60, 75, tmp))
+				b := ""
+				made, e2 := media.Digests(tmp, nw, c.partRead(key, as, 1+j, 60, 75, tmp))
+				if e2 == nil {
+					b = made.Audio[j]
+				}
 				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor, nw.Duration, c.partRead(key, as, 1+j, 75, 90, d.Path))
 				c.part(key, as, 1+j, 90, "Waiting for the alignment check")
 				if same && cut > 0 {
@@ -731,8 +752,15 @@ func aboutThePicture(p string) bool {
 func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool, dur float64, cb media.Progress) (same bool, cut, shift int, err error) {
 	shift = int(math.RoundToEven(t.DelayMS))
 	if shift >= 0 || !mkvDonor {
-		a, e := media.StreamMD5Progress(donorPath, "a", t.Ordinal, 0, dur, cb)
-		return e == nil && a == newMD5, 0, shift, e
+		mi, e := media.Probe(donorPath, media.Options{})
+		if e != nil {
+			return false, 0, shift, e
+		}
+		d, e := media.Digests(donorPath, mi, cb) // (already known: it was read when the download was measured)
+		if e != nil {
+			return false, 0, shift, e
+		}
+		return t.Ordinal < len(d.Audio) && d.Audio[t.Ordinal] == newMD5, 0, shift, nil
 	}
 	skips, e := media.CutCandidates(donorPath, t.Ordinal, shift, t.Scale)
 	if e != nil {
@@ -1452,6 +1480,11 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 				c.Logf(key, "Verification failed %d times (%s): waiting before trying again", tries, cause)
 			}
 		}
+		// Radarr/Sonarr (or you) put another file in place meanwhile: nothing failed, the new one is simply looked at in turn
+		moved := strings.Contains(e.Msg, "the file changed since the plan") || strings.Contains(e.Msg, "changed during the download")
+		if moved {
+			status, fields["checked"] = "wanted", 0
+		}
 		fields["status"] = status
 		c.DB.UpdateItem(key, fields)
 		c.DB.AddHistory(key, "checked_detail", short(e.Msg, 200))
@@ -1460,6 +1493,9 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		kind := ""
 		if fx := Classify(status, e.Msg); fx != nil {
 			kind = fx.Kind
+		}
+		if moved {
+			kind = "unsupported" // (not counted as a failure)
 		}
 		switch kind {
 		case "nothing":
