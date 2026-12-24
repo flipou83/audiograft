@@ -426,7 +426,7 @@ type JobView struct {
 func (c *Ctx) JobOf(it Item) JobView {
 	parts, reading := c.Parts(it.Key)
 	return JobView{Parts: parts, Reading: reading, Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
-		Downloads: c.DlPlan(it.Key), Attempts: len(c.DB.Attempts(it.Key))}
+		Downloads: c.DlPlan(it.Key), Attempts: c.DB.AttemptCount(it.Key)}
 }
 
 // Jobs are the files being worked on right now (queued, running, waiting for approval), by key.

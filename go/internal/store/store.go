@@ -238,13 +238,14 @@ func (s *Store) Sync(app string, items []arr.Item) (added, removed, changed int)
 	_ = s.db.Tx(func(tx *sqlite.Tx) error {
 		added, removed, changed = 0, 0, 0
 		have := map[string]Entry{}
+		stored := map[string]string{} // the text in the database, to leave unchanged lines alone
 		rows, err := s.db.QueryLocked("SELECT data FROM entries WHERE app=?", app)
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
 			if e, ok := decode(r, 0); ok {
-				have[e.Key] = e
+				have[e.Key], stored[e.Key] = e, r.Str(0)
 			}
 		}
 		seen := map[string]bool{}
@@ -264,6 +265,11 @@ func (s *Store) Sync(app string, items []arr.Item) (added, removed, changed int)
 				changed++
 			default:
 				old.Item = it // title, score, profile may have changed
+				// Most files did not change at all: writing the whole library again each time would wear the disk and
+				// hold the database for nothing.
+				if b, err := json.Marshal(old); err == nil && string(b) == stored[it.Key] {
+					continue
+				}
 				if err := putTx(tx, old); err != nil {
 					return err
 				}

@@ -244,7 +244,7 @@ func (d *DB) items(q string, a ...any) []Item {
 	return out
 }
 
-// ItemsWhere returns items matching a status list.
+// ItemsWithStatus returns the items in one of these states, the longest untouched first.
 func (d *DB) ItemsWithStatus(statuses ...string) []Item {
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
 	a := make([]any, len(statuses))
@@ -408,9 +408,7 @@ type Dl struct {
 
 // DlAdd writes down a download that was just started.
 func (d *DB) DlAdd(client, id, itemKey, title string, sizeGB float64, guid string) {
-	if len(title) > 200 {
-		title = title[:200]
-	}
+	title = short(title, 200) // by characters: cutting bytes could split an accented letter in two
 	_ = d.x("INSERT OR REPLACE INTO downloads(ref,client,dl_id,item_key,title,root,size_gb,started,released,guid) VALUES(?,?,?,?,?,?,?,?,NULL,?)",
 		client+":"+id, client, id, itemKey, title, "", sizeGB, Now(), guid)
 }
@@ -425,7 +423,6 @@ func (d *DB) DlRelease(client, id string) {
 	_ = d.x("UPDATE downloads SET released=? WHERE ref=?", Now(), client+":"+id)
 }
 
-// DlForget drops a written-down download for good.
 // DlHeld is how many downloads of this file are already kept (the earlier versions fetched for it).
 func (d *DB) DlHeld(itemKey string) int {
 	r := d.q("SELECT COUNT(*) FROM downloads WHERE item_key=? AND released IS NULL", itemKey)
@@ -435,6 +432,7 @@ func (d *DB) DlHeld(itemKey string) int {
 	return int(r[0].Int(0))
 }
 
+// DlForget drops a written-down download for good.
 func (d *DB) DlForget(ref string) { _ = d.x("DELETE FROM downloads WHERE ref=?", ref) }
 
 func dlOf(r sqlite.Row) Dl {
@@ -526,9 +524,7 @@ func (d *DB) Logs(key string, after, limit int) []LogLine {
 
 // AddSource writes the long-term memory of which release gave what (never the file itself).
 func (d *DB) AddSource(key, title, release, indexer, protocol string, sizeGB float64, gives []string, outcome, note string) {
-	if len(note) > 300 {
-		note = note[:300]
-	}
+	note = short(note, 300)
 	g, _ := json.Marshal(gives)
 	_ = d.x("INSERT INTO sources_used(item_key,title,ts,release,indexer,protocol,size_gb,gives,outcome,note) VALUES(?,?,?,?,?,?,?,?,?,?)",
 		key, title, Now(), release, indexer, protocol, sizeGB, string(g), outcome, note)
@@ -570,10 +566,7 @@ func (d *DB) AddChange(key, outcome string, c Change) {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	note := c.Note
-	if len(note) > 300 {
-		note = note[:300]
-	}
+	note := short(c.Note, 300)
 	src := c.Sources
 	if src == nil {
 		src = []any{}
@@ -764,6 +757,14 @@ func (d *DB) Syncs(key string) []map[string]any {
 		out = append(out, map[string]any{"title": r.Str(0), "ok": r.Int(1) != 0, "reason": r.Str(2), "data": json.RawMessage(r.Str(3)), "ts": r.Float(4)})
 	}
 	return out
+}
+
+// AttemptCount is how many versions were tried for an item (the page asks every few seconds: the rows are not read).
+func (d *DB) AttemptCount(key string) int {
+	if r := d.q("SELECT COUNT(*) FROM attempts WHERE item_key=?", key); len(r) > 0 {
+		return int(r[0].Int(0))
+	}
+	return 0
 }
 
 // ClearAttempts forgets the attempts of an item.
