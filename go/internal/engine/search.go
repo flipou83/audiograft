@@ -531,14 +531,27 @@ func (c *Ctx) matchResults(key string, item Item, found []Rel, have bool) []Rel 
 		i int
 		p *parsedRel
 	}
+	// three readers share the list; "stop" ends them when this function leaves, so that a slow Radarr/Sonarr is not
+	// asked about hundreds of names nobody waits for any more
 	ch := make(chan res, total)
-	sem := make(chan struct{}, 3)
-	for i, r := range found {
-		go func(i int, title string) {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			ch <- res{i, c.parseRel(item.App, title)}
-		}(i, r.Title)
+	jobs := make(chan int, total)
+	stop := make(chan struct{})
+	defer close(stop)
+	for i := range found {
+		jobs <- i
+	}
+	close(jobs)
+	for w := 0; w < 3; w++ {
+		go func() {
+			for i := range jobs {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				ch <- res{i, c.parseRel(item.App, found[i].Title)}
+			}
+		}()
 	}
 	infos := map[int]*parsedRel{}
 	done := 0
@@ -569,7 +582,7 @@ wait:
 		if p == nil || p.raw == nil || !a.IsSameItem(p.raw, item.Arr()) {
 			continue
 		}
-		r.Prowlarr = true
+		r.Prowlarr = true // r is a copy: the list the readers look at is never changed
 		r.CFScore = p.score
 		r.CustomFormats = p.formats
 		r.Languages = p.languages
@@ -1225,26 +1238,21 @@ func AvailableSummary(cur *planner.Source, plan *planner.Combo, cands []*Cand, n
 			gains = append(gains, Gain{"lang", fmt.Sprintf("+ language %s (%s)", a.Lang, pretty(a.Cls))})
 		}
 	}
-	curBest, newBest := 0, 0
+	curBest := 0
 	for _, t := range cur.Tracks {
 		curBest = max(curBest, planner.ClassRank[t.Cls])
 	}
-	var bestCls string
+	bestCls := "" // the best kind of sound of the result
 	for _, a := range plan.FinalAudio {
-		if r := planner.ClassRank[a.Cls]; r > newBest || bestCls == "" {
-			if r > newBest {
-				newBest = r
-			}
-			if bestCls == "" || r > planner.ClassRank[bestCls] {
-				bestCls = a.Cls
-			}
+		if bestCls == "" || planner.ClassRank[a.Cls] > planner.ClassRank[bestCls] {
+			bestCls = a.Cls
 		}
 	}
 	anyAudio := false
 	for _, g := range gains {
 		anyAudio = anyAudio || g.K == "audio"
 	}
-	if newBest > curBest && !anyAudio {
+	if planner.ClassRank[bestCls] > curBest && !anyAudio {
 		gains = append(gains, Gain{"audio", "better audio: " + pretty(bestCls)})
 	}
 	sc, sc0 := plan.ArrScore, plan.ArrScoreCur

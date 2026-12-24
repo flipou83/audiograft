@@ -58,6 +58,9 @@ func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 			continue
 		}
 		it := c.DB.GetItem(r.Key)
+		if it == nil {
+			continue // removed while we were working on the list
+		}
 		cl := c.Arr(it.App)
 		rec, err := cl.FileRecordOf(it.Arr())
 		switch {
@@ -133,7 +136,7 @@ func (c *Ctx) RetryForUnwantedLanguages() []string {
 			continue
 		}
 		P := c.EffectivePrefs(it)
-		if len(plannerUnwanted(P, it.OrigLang, raw.Audio)) == 0 {
+		if len(planner.UnwantedLanguages(P, it.OrigLang, raw.Audio)) == 0 {
 			continue
 		}
 		c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0,
@@ -146,11 +149,3 @@ func (c *Ctx) RetryForUnwantedLanguages() []string {
 	}
 	return out
 }
-
-func plannerUnwanted(P planner.Prefs, orig string, tracks []media.AudioTrack) []string {
-	return planner.UnwantedLanguages(P, orig, tracks)
-}
-
-type mediaTrack = media.AudioTrack
-
-func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }

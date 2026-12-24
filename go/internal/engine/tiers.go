@@ -191,13 +191,18 @@ func languageTiers(item Item, m *arr.Meta) []tier {
 	return []tier{{"by identifier (IMDb/TMDb/TVDB)", byID}, {"by the other titles", titles}, {"with language words (MULTI, TRUEFRENCH, VFF)", words}}
 }
 
+// tierKey names one kept answer: the series and the question (which already carries the season). It must only hold
+// values: it once held the season's memory address, so two episodes never shared an answer and the indexers were asked
+// again for every episode.
+func tierKey(item Item, q string) string { return fmt.Sprintf("%d:%s", item.SeriesID, q) }
+
 // tierSearch runs the queries of one step and keeps the results that are this movie/episode. For a series the answer
 // is kept a while, because the other episodes of the season need the same one.
 func (c *Ctx) tierSearch(key string, item Item, t tier) []Rel {
 	tv := item.App == "sonarr"
 	var found []Rel
 	for _, q := range t.queries {
-		ck := fmt.Sprintf("%d:%v:%s", item.SeriesID, item.Season, q)
+		ck := tierKey(item, q)
 		if tv {
 			if h, ok := c.tierC.Get(ck); ok && Now()-h.t < seasonTTL {
 				found = append(found, h.r...)

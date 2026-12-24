@@ -3,7 +3,10 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
 	"os"
 	"sort"
 	"strings"
@@ -48,12 +51,12 @@ func (c *Ctx) unwantedLanguageItems() []Item {
 	var out []Item
 	for _, it := range c.DB.ItemsWithStatus("up_to_date", "skipped", "no_source", "failed", "applied") {
 		var raw struct {
-			Audio []mediaTrack `json:"audio"`
+			Audio []media.AudioTrack `json:"audio"`
 		}
-		if it.Current == "" || jsonUnmarshal(it.Current, &raw) != nil || len(raw.Audio) == 0 {
+		if it.Current == "" || json.Unmarshal([]byte(it.Current), &raw) != nil || len(raw.Audio) == 0 {
 			continue
 		}
-		if len(plannerUnwanted(c.EffectivePrefs(it), it.OrigLang, raw.Audio)) > 0 {
+		if len(planner.UnwantedLanguages(c.EffectivePrefs(it), it.OrigLang, raw.Audio)) > 0 {
 			out = append(out, it)
 		}
 	}
