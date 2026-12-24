@@ -233,7 +233,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			}
 			out = append(out, engine.Row{What: str(p["what"]), OK: p["ok"] == true, Message: m})
 		}
-		for n, v := range tools.Versions() {
+		versions := tools.Versions()
+		for _, n := range []string{"ffmpeg", "ffprobe", "mkvmerge", "mediainfo"} {
+			v := versions[n]
 			out = append(out, engine.Row{What: n, OK: !strings.HasPrefix(v, "missing") && !strings.HasPrefix(v, "error"), Message: v})
 		}
 		if s.Engine != nil {
@@ -409,6 +411,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			return
 		}
 		n := 0
+		var rescan []engine.Item
 		for _, it := range todo {
 			k := it.Key
 			switch action {
@@ -432,16 +435,18 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 				e.DB.DeleteItem(k)
 				n++
 			case "rescan":
-				go func(item engine.Item) {
-					if e.HealMissing(item) == "still" {
-						return
-					}
-					if e.DB.GetItem(item.Key) != nil {
-						e.Worker.Submit("process", item.Key)
-					}
-				}(it)
+				rescan = append(rescan, it)
 				n++
 			}
+		}
+		if len(rescan) > 0 {
+			go func() { // one after the other: hundreds at once would flood Radarr/Sonarr
+				for _, item := range rescan {
+					if e.HealMissing(item) != "still" && e.DB.GetItem(item.Key) != nil {
+						e.Worker.Submit("process", item.Key)
+					}
+				}
+			}()
 		}
 		writeJSON(w, 200, map[string]any{"done": n})
 	})

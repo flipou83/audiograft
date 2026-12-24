@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/media"
@@ -174,8 +175,13 @@ func UpdateMKVToolNix() (string, error) {
 	return "MKVToolNix / MediaInfo: update check done", nil
 }
 
+// one update at a time: the weekly one and the button on the page share the same working folder
+var updating sync.Mutex
+
 // UpdateAll updates every tool; one message per tool.
 func UpdateAll(configDir string) []string {
+	updating.Lock()
+	defer updating.Unlock()
 	var msgs []string
 	if m, err := UpdateFFmpeg(configDir); err != nil {
 		msgs = append(msgs, "update ffmpeg: failed ("+err.Error()+")")
