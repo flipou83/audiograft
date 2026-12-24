@@ -1010,6 +1010,21 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		lb = append(lb, t.Label())
 	}
 	c.Log(key, "  really contains: "+strings.Join(lb, ", "))
+	for _, r := range c.DB.ListReleases(key) { // was its start read before? then it is known now whether it told the truth
+		if v := viewOf(r); r.Guid == cd.S.ID && r.Probed == 2 && !v.Video.Exact && v.Video.Source == "probe" && len(v.Audio) > 0 {
+			same := tracksText(v.Audio) == tracksText(mi.Audio)
+			c.noteLook(func(s *LookStat) {
+				if same {
+					s.Right++
+				} else {
+					s.Wrong++
+				}
+			})
+			if !same {
+				c.Warn(key, "the start of '%s' had said %s, the whole file has %s", short(cd.S.Title, 60), tracksText(v.Audio), tracksText(mi.Audio))
+			}
+		}
+	}
 	c.remember(key, cd, mi)
 	return &Real{Path: p, Handle: handle, MI: mi, Src: src}, nil
 }

@@ -1,7 +1,7 @@
 <script>
   // The toolbox: everything that helps to understand or repair, each in its own folded card that loads when opened.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, dec } from './i18n.svelte.js';
 
   let open = $state({});
   let res = $state({});
@@ -34,6 +34,7 @@
     advice: () => loadAdvice(false),
     selfcheck: () => run('selfcheck', '/api/selfcheck', 'POST'),
     penalties: () => run('penalties', '/api/penalties'),
+    indexers: () => run('indexers', '/api/indexers'),
     testsearch: () => run('testsearch', '/api/test-search', 'POST'),
     paths: () => run('paths', '/api/check-paths', 'POST'),
     tools: () => run('tools', '/api/tools'),
@@ -340,9 +341,24 @@
   <div class="card sc">
     {@render head('tools', 'Software tools', t('ffmpeg, mkvmerge and the others: versions and update'))}
     {#if open.tools}
-      {#each Object.entries(res.tools && !res.tools.error ? res.tools : {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{v}</span></div>{/each}
-      <button class="small" onclick={() => run('toolsUp', '/api/tools/update', 'POST')}>{t('Update the tools now')}</button>
+      {#each Object.entries(res.tools?.versions ?? {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{v}</span></div>{/each}
+      {#if res.tools?.check}<p class="hint">{t('Checked once a day, and updated by themselves')} · {res.tools.check.running ? t('Under way') : res.tools.check.at ? t('last check') + ' ' + new Date(res.tools.check.at * 1000).toLocaleString() : t('not checked yet')}{#each res.tools.check.messages ?? [] as m}<br />{m}{/each}</p>{/if}
+      <button class="small" onclick={async () => { await run('toolsUp', '/api/tools/update', 'POST'); setTimeout(() => run('tools', '/api/tools'), 1500); }}>{t('Update the tools now')}</button>
       {#if res.toolsUp}<p class="hint">{say(res.toolsUp)}</p>{/if}
+    {/if}
+  </div>
+  <div class="card sc">
+    {@render head('indexers', 'Indexers', t('Which ones are really useful, and how fast they answer'))}
+    {#if open.indexers && res.indexers}
+      {#if res.indexers.used}
+        <p class="hint">{res.indexers.used} {t('versions really used were compared with what each indexer had.')} {t('The smallest useful group')} : <b>{res.indexers.best.join(' + ')}</b> ({res.indexers.best_pct} %)</p>
+      {:else}<p class="hint">{t('Nothing here yet.')}</p>{/if}
+      {#each (res.indexers.rows ?? []).filter((x) => x.had || x.asked) as x}
+        <div class="ln ix"><span><b>{x.name}</b> <span class="hint">{x.asked ? `${dec(x.secs, 1)} s · ${Math.round(x.results)} ${t('results')}${x.fails ? ` · ${x.fails} ${t('failures')}` : ''}` : ''}</span></span><b>{x.pct} %{x.only ? ` · ${x.only} ${t('only there')}` : ''}</b></div>
+      {/each}
+      {#if res.indexers.looks.ok + res.indexers.looks.failed + res.indexers.looks.useless}
+        <p class="hint">{t('Start of the Usenet versions')} : {res.indexers.looks.ok} {t('read')} · {res.indexers.looks.useless} {t('unusable, avoided')} · {res.indexers.looks.failed} {t('not readable, downloaded as before')} · {Math.round(res.indexers.looks.saved_gb)} {t('GB not downloaded')}</p>
+      {/if}
     {/if}
   </div>
   <div class="card sc">

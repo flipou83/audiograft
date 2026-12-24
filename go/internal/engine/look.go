@@ -212,6 +212,21 @@ func (u *uselessVersion) Error() string { return u.why }
 
 // LookUsenet reads the start of a version. A *uselessVersion error means "do not download it"; any other error, "unknown".
 func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error) {
+	defer func() {
+		var u *uselessVersion
+		c.noteLook(func(s *LookStat) {
+			switch {
+			case err == nil:
+				s.OK++
+			case errors.As(err, &u):
+				s.Useless++
+				s.SavedGB += float64(row.Size) / GB
+			default:
+				s.Failed++
+				s.Why[lookReason(err)]++
+			}
+		})
+	}()
 	defer func() { // a damaged post must never stop the work: it is only "unknown"
 		if r := recover(); r != nil {
 			if IsCancelled(r) {
@@ -312,6 +327,7 @@ func (c *Ctx) measure(key string, item Item, row Release) (releases.View, error)
 		c.DB.AddTiming("dl:look", time.Since(t0).Seconds())
 		var u *uselessVersion
 		if err == nil {
+			c.noteLook(func(s *LookStat) { s.SavedGB += float64(row.Size) / GB })
 			c.Logf(key, "  read at the start only (%d MB instead of %.1f GB): '%s'", lookMB, float64(row.Size)/GB, short(row.Title, 70))
 			return v, nil
 		}

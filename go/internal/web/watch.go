@@ -177,6 +177,9 @@ func (s *Server) journal(extra ...string) string {
 		wait, _ := st["torrent_wait"].([]string)
 		fmt.Fprintf(&b, "paused: %v · running: %v · waiting for a torrent: %d · prepared: %v · next: %v\n", st["paused"], st["running"], len(wait), st["ready"], st["next_total"])
 	}
+	sv := e.Server()
+	fmt.Fprintf(&b, "server: cpu %s · disks %s · gpu %s · download drive %+v · check %+v · steps %v · blocks %v\n", pctText(sv.CPU), pctText(sv.IOWait), pctText(sv.GPU), sv.Disk, sv.Check, sv.Steps, sv.Blocks)
+	b.WriteString(e.Indexers().Text())
 	b.WriteString(e.Diagnose().Text(Version))
 	logs := e.DB.Logs("", 0, 3000)
 	var bad []engine.LogLine
@@ -253,4 +256,11 @@ func (s *Server) StartWatch() {
 			time.Sleep(5 * time.Minute)
 		}
 	}()
+}
+
+func pctText(p *float64) string {
+	if p == nil {
+		return "?"
+	}
+	return fmt.Sprintf("%.0f %%", *p)
 }

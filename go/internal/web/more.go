@@ -135,6 +135,8 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, out)
 	})
+	mux.HandleFunc("GET /api/indexers", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.Indexers()) })
+	mux.HandleFunc("GET /api/server", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.Server()) })
 	mux.HandleFunc("POST /api/check-paths", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.pathsReport()) })
 	mux.HandleFunc("POST /api/tdarr/libraries", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)

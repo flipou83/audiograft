@@ -1,4 +1,5 @@
 <script>
+  import ServerBar from './lib/ServerBar.svelte';
   import { unsaved } from './lib/live.svelte.js';
   import { api, localize, every } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
@@ -153,6 +154,7 @@
 </header>
 
 <main>
+  <ServerBar />
   <Shell bind:this={shell} {snap} {upd} />
 </main>
 {/if}

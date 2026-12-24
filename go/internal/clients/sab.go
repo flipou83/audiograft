@@ -168,6 +168,15 @@ type NewsServer struct {
 	SSL        bool
 }
 
+// Speed is what SABnzbd receives now, in MB/s.
+func (s *SAB) Speed() (float64, error) {
+	j, err := s.get(map[string]string{"mode": "queue", "limit": "1"})
+	if err != nil {
+		return 0, err
+	}
+	return toFloat(sub(j, "queue")["kbpersec"]) * 1024 / 1e6, nil
+}
+
 // NewsServers are the news servers SABnzbd uses.
 func (s *SAB) NewsServers() ([]NewsServer, error) {
 	j, err := s.get(map[string]string{"mode": "get_config", "section": "servers"})

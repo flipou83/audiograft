@@ -317,7 +317,16 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if media.GPUReads(nw.Video) {
 			dev = c.gpuDevice()
 		}
-		if dev == "" && c.Worker != nil && c.Worker.Improving(key) {
+		title := key
+		if it := c.DB.GetItem(key); it != nil {
+			title = it.Title
+		}
+		quick := dev == "" && c.Worker != nil && c.Worker.Improving(key)
+		if !quick && !c.checks.enter(c, key, title, dev != "") {
+			quick = true
+			c.Logf(key, "The integrity check has been busy for %.0f minutes: this file goes on with a quick check", maxCheckWait.Minutes())
+		}
+		if quick {
 			// needs the processor while other films wait: the picture was already read to its end and compared with its source,
 			// the full check comes when the work is done
 			r, err := media.QuickCheck(tmp, nw)
@@ -328,12 +337,13 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 				r.State = "light"
 				c.newState(key, r)
 			}
-			c.Log(key, "Integrity: start and end checked for now (the processor is kept for the films to improve)")
+			c.Log(key, "Integrity: start and end checked for now, the whole film is read later")
 			return nil
 		}
-		checkGate <- struct{}{}
-		r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev}, say)
-		<-checkGate
+		r, err := func() (media.IntegrityResult, error) {
+			defer c.checks.free() // also when the work is cancelled
+			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev}, say)
+		}()
 		switch {
 		case err != nil:
 			c.Warn(key, "The integrity check could not run: %v", err)
@@ -351,17 +361,13 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 	if len(added) == 0 {
 		return nil
 	}
-	checkGate <- struct{}{}
+	// sound alone: quick, and it does not use the graphics chip: no line
 	r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Audio: added}, say)
-	<-checkGate
 	if err == nil && r.State == "damaged" {
 		problems = append(problems, "added audio is damaged: "+r.Detail)
 	}
 	return problems
 }
-
-// checkGate: one full check at a time, whoever asks for it.
-var checkGate = make(chan struct{}, 1)
 
 var newStates sync.Map // file key -> media.IntegrityResult of the file being put in place
 
@@ -604,13 +610,15 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 	}
 	now := &CareNow{Key: it.Key, Title: it.Title, What: "integrity", GPU: dev != ""}
 	w.setCare(now)
-	checkGate <- struct{}{}
-	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Stop: w.Paused}, func(p float64) {
+	if c.checks.wanted() || !c.checks.try(it.Title, dev != "") {
+		return false // the new files first
+	}
+	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Stop: func() bool { return w.Paused() || c.checks.wanted() }}, func(p float64) {
 		n := *now
 		n.Pct = p * 100
 		w.setCare(&n)
 	})
-	<-checkGate
+	c.checks.free()
 	if err != nil {
 		if !errors.Is(err, media.ErrStopped) {
 			c.Warn(it.Key, "The integrity check could not run: %v", err)

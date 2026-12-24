@@ -439,6 +439,11 @@ func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
 
 // askProwlarr also says how many indexers answered, and the error when Prowlarr itself could not be asked.
 func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err error) {
+	return c.askIndexers(key, q, tv, nil)
+}
+
+// askIndexers asks those that pass the choice (nil = all of them).
+func (c *Ctx) askIndexers(key, q string, tv bool, pick func(clients.Indexer) bool) (out []Rel, answered int, err error) {
 	pr := c.Prowlarr()
 	cfg := c.Config()
 	tmo := time.Duration(config.Int(cfg, "search.indexer_timeout")) * time.Second
@@ -470,6 +475,19 @@ func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err 
 		kind = "id"
 	}
 	idx, aside := c.offTopic(key, idx, tv)
+	idx, other := c.oneProtocol(key, idx)
+	aside += other
+	if pick != nil {
+		var some []clients.Indexer
+		for _, ix := range idx {
+			if pick(ix) {
+				some = append(some, ix)
+			}
+		}
+		if idx = some; len(idx) == 0 {
+			return nil, 0, nil
+		}
+	}
 	idx = c.usableIndexers(key, kind, idx)
 	got := map[string]int{}
 	type answer struct {
@@ -483,7 +501,13 @@ func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err 
 		go func(ix clients.Indexer) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res, err := pr.SearchOne(ix.ID, q, tv, 200, tmo)
+			limit := 200
+			if ix.Local {
+				limit = 1000
+			}
+			t0 := time.Now()
+			res, err := pr.SearchOne(ix.ID, q, tv, limit, tmo)
+			c.noteAnswer(ix.Name, time.Since(t0), len(res), err != nil)
 			ch <- answer{ix, res, err}
 		}(ix)
 	}
@@ -543,6 +567,7 @@ loop:
 		}
 		c.Err(key, "Skipped (too slow or failing): %s", joinSorted(names))
 	}
+	c.saveSpeeds()
 	if kind == "" { // (many cannot be asked by identifier: that says nothing of what they have)
 		c.yielded(got)
 	}

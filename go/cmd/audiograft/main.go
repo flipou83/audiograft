@@ -123,12 +123,7 @@ func main() {
 			time.Sleep(6 * time.Hour)
 		}
 	}()
-	go func() { // keep ffmpeg and the other tools recent, once a week
-		for {
-			time.Sleep(7 * 24 * time.Hour)
-			tools.UpdateAll(dir)
-		}
-	}()
+	go tools.KeepRecent(dir, ectx.FinalizeRunning)
 	defer worker.Stop()
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx

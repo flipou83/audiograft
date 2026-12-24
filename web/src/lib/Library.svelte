@@ -7,6 +7,7 @@
   import Chips from './Chips.svelte';
   import { soundName, codecName, HDR } from './names.js';
   import Details from './Details.svelte';
+  import Actions from './Actions.svelte';
   import Dashboard from './Dashboard.svelte';
 
   let { snap } = $props();
@@ -108,6 +109,7 @@
   const gb = (n) => dec(n / 1e9) + ' ' + unit('GB');
 </script>
 
+<Actions {snap} />
 <div class="layout">
   <aside class="rail">
     <input placeholder={t('Search')} bind:value={query} />

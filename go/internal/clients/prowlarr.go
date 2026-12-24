@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -158,6 +159,29 @@ type Indexer struct {
 	Name   string `json:"name"`
 	Movies bool   `json:"movies"` // it says it has films (true when it does not say what it has)
 	TV     bool   `json:"tv"`
+	Proto  string `json:"protocol"` // usenet, torrent ("" = not said)
+	Local  bool   `json:"local"`    // it runs at home (bitmagnet, Spottarr...): quick, and without any limit
+}
+
+// atHome says whether an address is one of the local network.
+func atHome(addr string) bool {
+	u, err := url.Parse(strings.TrimSpace(addr))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+	}
+	if !strings.Contains(h, ".") { // the name of a container
+		return true
+	}
+	for _, end := range []string{".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost"} {
+		if strings.HasSuffix(h, end) {
+			return true
+		}
+	}
+	return false
 }
 
 // DisabledTill lists the indexers Prowlarr has put aside itself (an indexer that asked to wait, or that fails) and until
@@ -196,7 +220,12 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 		ID     int     `json:"id"`
 		Name   *string `json:"name"`
 		Enable *bool   `json:"enable"`
-		Caps   struct {
+		Proto  string  `json:"protocol"`
+		Fields []struct {
+			Name  string `json:"name"`
+			Value any    `json:"value"`
+		} `json:"fields"`
+		Caps struct {
 			Categories []struct {
 				ID int `json:"id"`
 			} `json:"categories"`
@@ -214,7 +243,13 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 		if i.Name != nil {
 			n = *i.Name
 		}
-		x := Indexer{ID: i.ID, Name: n, Movies: len(i.Caps.Categories) == 0, TV: len(i.Caps.Categories) == 0}
+		home := false
+		for _, fd := range i.Fields {
+			if v, ok := fd.Value.(string); ok && strings.EqualFold(fd.Name, "baseUrl") && atHome(v) {
+				home = true
+			}
+		}
+		x := Indexer{Proto: strings.ToLower(i.Proto), Local: home, ID: i.ID, Name: n, Movies: len(i.Caps.Categories) == 0, TV: len(i.Caps.Categories) == 0}
 		for _, k := range i.Caps.Categories {
 			x.Movies = x.Movies || k.ID/1000 == 2 || k.ID >= 100000 // (its own categories: unknown, so it is asked)
 			x.TV = x.TV || k.ID/1000 == 5 || k.ID >= 100000

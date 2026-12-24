@@ -88,21 +88,6 @@
     catch (e) { msg = String(e?.message ?? e); }
   }
 
-  async function retryAllFailed() {
-    if (!confirm(t('Try again every file that failed or has no source?'))) return;
-    try { const r = await api('/api/retry-failed', 'POST', {}); msg = `${r.queued ?? 0} ${t('files put back in line')}`; loadBilan(); }
-    catch (e) { msg = String(e?.message ?? e); }
-  }
-  async function reanalyseAll() {
-    if (!confirm(t('Start ALL the analyses again, finished files included? Files being worked on right now are left alone.'))) return;
-    try { const r = await api('/api/reanalyse-all', 'POST', {}); msg = `${r.queued ?? 0} ${t('files put back in line')}`; loadBilan(); }
-    catch (e) { msg = String(e?.message ?? e); }
-  }
-  async function cleanLanguages() {
-    if (!confirm(t('Search again every file that holds a language you did not ask for?'))) return;
-    try { const r = await api('/api/retry-unwanted-languages', 'POST', {}); msg = `${r.queued ?? 0} ${t('files with unwanted languages put back in line')}`; }
-    catch (e) { msg = String(e?.message ?? e); }
-  }
 
   // colours of the legend for the text of a codec / sound / language
   function pill(s) {
@@ -212,13 +197,7 @@
         <button class:on={cause === k && view === 'repair'} style="--c:var(--c-err)" onclick={() => { view = 'repair'; cause = cause === k ? '' : k; }}><span><i class="dot"></i>{t(CAUSES[k] ?? k)}</span><b>{n}</b></button>
       {/each}
     {/if}
-    <div class="sp">
-      <button class="primary small" onclick={retryAllFailed}>{t('Try again ALL the failures')}</button>
-      <button class="small" onclick={reanalyseAll}>{t('Analyse EVERYTHING again')}</button>
-      <button class="small" onclick={cleanLanguages}>{t('Clean the unwanted languages')}</button>
-      <div class="hint">{t('Optional: Audiograft already tries again by itself.')}</div>
-      {#if msg}<div class="hint">{msg}</div>{/if}
-    </div>
+    {#if msg}<div class="hint" role="status">{msg}</div>{/if}
   </div>
 
   <div class="list">

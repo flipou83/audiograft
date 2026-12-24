@@ -130,7 +130,7 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 		go s.restartWhenQuiet()
 	})
 	mux.HandleFunc("GET /api/tools", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, tools.Versions())
+		writeJSON(w, 200, map[string]any{"versions": tools.Versions(), "check": tools.Last(ConfigDir)})
 	})
 	mux.HandleFunc("POST /api/tools/update", func(w http.ResponseWriter, r *http.Request) {
 		go tools.UpdateAll(ConfigDir)

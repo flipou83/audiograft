@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/flipou83/audiograft/internal/arr"
+	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
@@ -217,7 +218,9 @@ func tierKey(item Item, q string) string { return fmt.Sprintf("%d:%s", item.Seri
 
 // tierSearch runs the queries of one step and keeps the results that are this movie/episode. For a series the answer
 // is kept a while, because the other episodes of the season need the same one.
-func (c *Ctx) tierSearch(key string, item Item, t tier) []Rel {
+// enough (may be nil) says whether the answers of the indexers at home already have what is looked for: the sites on
+// the Internet, slower and limited, are then not asked at all.
+func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool) []Rel {
 	tv := item.App == "sonarr"
 	var found []Rel
 	for _, q := range t.queries {
@@ -228,8 +231,17 @@ func (c *Ctx) tierSearch(key string, item Item, t tier) []Rel {
 				continue
 			}
 		}
+		home, _, _ := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return ix.Local })
+		if len(home) > 0 && enough != nil {
+			if good := c.matchResults(key, item, home, true); enough(good) {
+				c.Logf(key, "Found at home (local indexers) for: %s", q)
+				found = append(found, home...)
+				break
+			}
+		}
 		c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
-		r := c.ProwlarrSearchAll(key, q, tv)
+		r, _, _ := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return !ix.Local })
+		r = append(home, r...)
 		if tv {
 			c.tierC.Set(ck, seasonHit{Now(), r})
 		}
@@ -265,9 +277,16 @@ func (c *Ctx) WithLanguageTiers(key string, item Item, rels []Rel, need []string
 	if v := config.At(c.Config(), "search.language_tiers"); v != nil && v != true {
 		return rels
 	}
+	can := map[string]bool{}
+	for _, p := range UsableProtocols(c.Config(), c.Arr(item.App), item) {
+		can[p] = true
+	}
 	has := func(l []Rel) int {
 		n := 0
 		for _, r := range l {
+			if len(can) > 0 && r.Protocol != "" && !can[r.Protocol] {
+				continue // a torrent does not help someone who only downloads from Usenet
+			}
 			if HasNeededLanguage(r, orig, need) {
 				n++
 			}
@@ -284,7 +303,7 @@ func (c *Ctx) WithLanguageTiers(key string, item Item, rels []Rel, need []string
 			continue
 		}
 		c.Logf(key, "No version with %s yet: step %d, %s", strings.Join(need, ", "), i+1, t.name)
-		more := c.tierSearch(key, item, t)
+		more := c.tierSearch(key, item, t, func(l []Rel) bool { return has(l) > 0 })
 		before := len(rels)
 		rels = mergeRels(rels, more)
 		if n := has(rels); n > 0 {

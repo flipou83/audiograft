@@ -1,0 +1,331 @@
+//go:build cgo
+
+package engine
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// What the server is doing right now (processor, disks, network of the library, graphics chip), and what the work is
+// waiting for. Read from the kernel, only when a page asks for it.
+
+// ServerState is the answer of /api/server. A nil figure = this machine does not say it.
+type ServerState struct {
+	CPU      *float64   `json:"cpu"`       // percent of all the cores
+	IOWait   *float64   `json:"iowait"`    // percent of the time spent waiting for the disks
+	Cores    int        `json:"cores"`     //
+	MemUsed  float64    `json:"mem_used"`  // GB
+	MemTotal float64    `json:"mem_total"` // GB
+	Down     *float64   `json:"down"`      // Mbps received by the download programs
+	LibRead  *float64   `json:"lib_read"`  // Mbps read from the library over the network (NFS)
+	LibWrite *float64   `json:"lib_write"` // Mbps written to it
+	GPU      *float64   `json:"gpu"`       // percent of the time the graphics chip is awake, or its video part for our checks
+	GPUOn    bool       `json:"gpu_on"`    // the chip is used for the checks
+	GPUSpeed float64    `json:"gpu_speed"` // times the normal speed, for the check under way (0 = unknown)
+	Disk     *DiskState `json:"disk"`      //
+	Check    CheckState `json:"check"`     //
+	Steps    []StepNow  `json:"steps"`     // what the files being assembled are doing
+	Blocks   []Block    `json:"blocks"`    // what the work is waiting for, the most important first
+	TS       float64    `json:"ts"`
+}
+
+// StepNow is how many files are at one step of the assembly.
+type StepNow struct {
+	Name string `json:"name"`
+	N    int    `json:"n"`
+	Wait bool   `json:"wait"`
+}
+
+// Block is one thing that slows the work down. Level: ok, wait, bad.
+type Block struct {
+	Level string `json:"level"`
+	Text  string `json:"text"`
+	Tip   string `json:"tip,omitempty"`
+}
+
+type rawSample struct {
+	at               time.Time
+	busy, idle, wait float64
+	nfsR, nfsW       float64
+	hasNFS           bool
+	rc6              float64
+	hasRC6           bool
+	video            map[string]float64 // process:client -> ns of the video part
+}
+
+type serverProbe struct {
+	mu   sync.Mutex
+	prev rawSample
+	last ServerState
+	down *float64
+	dAt  time.Time
+}
+
+func readCPU(s *rawSample) (cores int) {
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) > 5 && f[0] == "cpu" {
+			var v [9]float64
+			for i := 1; i < len(f) && i < 9; i++ {
+				v[i], _ = strconv.ParseFloat(f[i], 64)
+			}
+			s.idle, s.wait = v[4], v[5]
+			s.busy = v[1] + v[2] + v[3] + v[6] + v[7] + v[8]
+		} else if len(f) > 0 && strings.HasPrefix(f[0], "cpu") {
+			cores++
+		}
+	}
+	return cores
+}
+
+// nfsBytes adds up what was read from and written to the NFS servers (the same mount shown twice counts once).
+func nfsBytes(text string) (r, w float64, ok bool) {
+	seen, dev, nfs := map[string]bool{}, "", false
+	sc := bufio.NewScanner(strings.NewReader(text))
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) > 7 && f[0] == "device" {
+			dev, nfs = f[1], strings.HasPrefix(f[7], "nfs")
+		} else if nfs && len(f) > 6 && f[0] == "bytes:" {
+			k := dev + strings.Join(f, " ")
+			if seen[k] {
+				continue
+			}
+			seen[k], ok = true, true
+			a, _ := strconv.ParseFloat(f[5], 64)
+			b, _ := strconv.ParseFloat(f[6], 64)
+			r, w = r+a, w+b
+		}
+	}
+	return
+}
+
+func readGPU(s *rawSample) {
+	for _, g := range []string{"/sys/class/drm/card*/gt/gt0/rc6_residency_ms", "/sys/class/drm/card*/power/rc6_residency_ms"} {
+		l, _ := filepath.Glob(g)
+		for _, p := range l {
+			if b, err := os.ReadFile(p); err == nil {
+				if v, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
+					s.rc6, s.hasRC6 = v, true
+					break
+				}
+			}
+		}
+		if s.hasRC6 {
+			break
+		}
+	}
+	s.video = map[string]float64{}
+	procs, _ := filepath.Glob("/proc/[0-9]*/comm")
+	for _, p := range procs {
+		if b, _ := os.ReadFile(p); strings.TrimSpace(string(b)) != "ffmpeg" {
+			continue
+		}
+		fds, _ := filepath.Glob(filepath.Join(filepath.Dir(p), "fdinfo", "*"))
+		for _, fd := range fds {
+			b, err := os.ReadFile(fd)
+			if err != nil || !strings.Contains(string(b), "drm-engine-video") {
+				continue
+			}
+			client, ns := "", 0.0
+			for _, l := range strings.Split(string(b), "\n") {
+				k, v, _ := strings.Cut(l, ":")
+				switch v = strings.TrimSpace(v); k {
+				case "drm-client-id":
+					client = v
+				case "drm-engine-video":
+					ns, _ = strconv.ParseFloat(strings.Fields(v + " 0")[0], 64)
+				}
+			}
+			s.video[filepath.Base(filepath.Dir(p))+":"+client] = ns
+		}
+	}
+}
+
+func memory() (used, total float64) {
+	b, _ := os.ReadFile("/proc/meminfo")
+	free := 0.0
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		v, _ := strconv.ParseFloat(f[1], 64)
+		switch f[0] {
+		case "MemTotal:":
+			total = v / (1 << 20)
+		case "MemAvailable:":
+			free = v / (1 << 20)
+		}
+	}
+	return total - free, total
+}
+
+func pctOf(v float64) *float64 { v = max(0, min(100, v)); return &v }
+
+// Server measures the machine. Two pages open at once share the same measure.
+func (c *Ctx) Server() ServerState {
+	p := &c.server
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if time.Since(p.prev.at) < 2*time.Second && p.last.TS > 0 {
+		return p.last
+	}
+	s := rawSample{at: time.Now()}
+	st := ServerState{TS: Now(), Cores: readCPU(&s), Disk: c.Disk(), Check: c.checks.state()}
+	st.MemUsed, st.MemTotal = memory()
+	if b, err := os.ReadFile("/proc/self/mountstats"); err == nil {
+		s.nfsR, s.nfsW, s.hasNFS = nfsBytes(string(b))
+	}
+	readGPU(&s)
+	o := p.prev
+	if dt := s.at.Sub(o.at).Seconds(); !o.at.IsZero() && dt < 120 {
+		if all := s.busy + s.idle + s.wait - o.busy - o.idle - o.wait; all > 0 {
+			st.CPU, st.IOWait = pctOf((s.busy-o.busy)/all*100), pctOf((s.wait-o.wait)/all*100)
+		}
+		if s.hasNFS && o.hasNFS && s.nfsR >= o.nfsR && s.nfsW >= o.nfsW {
+			r, w := (s.nfsR-o.nfsR)*8/1e6/dt, (s.nfsW-o.nfsW)*8/1e6/dt
+			st.LibRead, st.LibWrite = &r, &w
+		}
+		if s.hasRC6 && o.hasRC6 && s.rc6 >= o.rc6 {
+			st.GPU = pctOf(100 - (s.rc6-o.rc6)/(dt*10))
+		}
+		ours := 0.0
+		for k, v := range s.video {
+			if was, ok := o.video[k]; ok && v > was {
+				ours += v - was
+			}
+		}
+		if v := ours / (dt * 1e7); v > 0 && (st.GPU == nil || v > *st.GPU) {
+			st.GPU = pctOf(v)
+		}
+	}
+	p.prev = s
+	st.GPUOn = c.gpuDevice() != ""
+	if time.Since(p.dAt) > 5*time.Second {
+		p.dAt = time.Now()
+		p.down = c.downSpeed()
+	}
+	st.Down = p.down
+	st.Steps = c.assemblySteps()
+	st.Blocks = c.blocks(st)
+	p.last = st
+	return st
+}
+
+// downSpeed is what the download programs receive now, from the lines of the page (nothing more is asked of them).
+func (c *Ctx) downSpeed() *float64 {
+	v, err := c.sab().Speed()
+	if err != nil {
+		return nil
+	}
+	m := v * 8
+	return &m
+}
+
+// assemblySteps counts the files at each step of the assembly.
+func (c *Ctx) assemblySteps() []StepNow {
+	if c.Worker == nil {
+		return nil
+	}
+	count := map[string]*StepNow{}
+	var order []string
+	add := func(name string, wait bool) {
+		if count[name] == nil {
+			count[name] = &StepNow{Name: name, Wait: wait}
+			order = append(order, name)
+		}
+		count[name].N++
+	}
+	w := c.Worker
+	w.mu.Lock()
+	var keys []string
+	queued := 0
+	for t := range w.running {
+		if t.Kind == "finalize" {
+			keys = append(keys, t.Key)
+		}
+	}
+	for t := range w.queued {
+		if t.Kind == "finalize" && !w.running[t] {
+			queued++
+		}
+	}
+	w.mu.Unlock()
+	c.mu.Lock()
+	for _, k := range keys {
+		text := ""
+		if s := c.steps[k]; s != nil {
+			text = s.text
+		}
+		switch {
+		case strings.HasPrefix(text, "Waiting for the integrity check"):
+			add("Waiting for the integrity check", true)
+		case strings.HasPrefix(text, "Checking the integrity"):
+			add("Integrity check", false)
+		case strings.HasPrefix(text, "Verifying"), strings.HasPrefix(text, "Comparing"):
+			add("Verification of the result", false)
+		case strings.HasPrefix(text, "Assembling"):
+			add("Assembly of the tracks", false)
+		case strings.HasPrefix(text, "Cleaning"):
+			add("Cleaning", false)
+		case strings.Contains(text, "disk") || strings.Contains(text, "space"):
+			add("Waiting for disk space", true)
+		default:
+			add("Putting the file in place", false)
+		}
+	}
+	c.mu.Unlock()
+	if queued > 0 {
+		add("Waiting for their turn", true)
+		count["Waiting for their turn"].N = queued
+	}
+	out := []StepNow{}
+	for _, k := range order {
+		out = append(out, *count[k])
+	}
+	return out
+}
+
+func (c *Ctx) blocks(s ServerState) []Block {
+	out := []Block{}
+	add := func(level, tip, f string, a ...any) {
+		out = append(out, Block{Level: level, Text: fmt.Sprintf(f, a...), Tip: tip})
+	}
+	if x := c.WaitingFor(); x != "" {
+		add("bad", "The work goes on by itself as soon as it is back.", "%s does not answer", x)
+	}
+	if s.Disk != nil && s.Disk.Low {
+		add("bad", "Nothing to do: the files being assembled give their room back.", "%s", s.Disk.text())
+	}
+	if n := s.Check.Waiting; n > 0 {
+		who := "the processor"
+		if s.Check.GPU {
+			who = "the graphics chip"
+		}
+		add("wait", "One film at a time: two together would each go half as fast. After 15 minutes a file goes on with a quick check, and is read in full later.",
+			"%d files wait for the integrity check: %s is reading '%s' for %.0f min", n, who, short(s.Check.Title, 50), (Now()-s.Check.Since)/60)
+	}
+	if s.IOWait != nil && *s.IOWait >= 25 {
+		add("wait", "The files are bigger than what the disks can give at once.", "The disks are the limit: the processor waits for them %.0f %% of the time", *s.IOWait)
+	}
+	if s.CPU != nil && *s.CPU >= 90 {
+		add("wait", "Fewer preparations at the same time would help (Settings > Engine).", "The processor is at its limit (%.0f %%)", *s.CPU)
+	}
+	if s.LibRead != nil && *s.LibRead+*s.LibWrite >= 8000 {
+		add("wait", "", "The network to the library is at its limit (%.0f Mbps)", *s.LibRead+*s.LibWrite)
+	}
+	return out
+}

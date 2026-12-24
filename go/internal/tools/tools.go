@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -215,5 +217,39 @@ func UpdateAll(configDir string) []string {
 		msgs = append(msgs, m)
 	}
 	Use(configDir)
+	b, _ := json.Marshal(LastCheck{At: float64(time.Now().Unix()), Messages: msgs})
+	_ = os.WriteFile(filepath.Join(Dir(configDir), "last-check.json"), b, 0o644)
 	return msgs
+}
+
+// LastCheck is when the tools were last compared with the published versions, and what came of it.
+type LastCheck struct {
+	At       float64  `json:"at"` // 0 = never
+	Messages []string `json:"messages"`
+	Running  bool     `json:"running"`
+}
+
+// Last reads it.
+func Last(configDir string) (l LastCheck) {
+	b, _ := os.ReadFile(filepath.Join(Dir(configDir), "last-check.json"))
+	_ = json.Unmarshal(b, &l)
+	if updating.TryLock() {
+		updating.Unlock()
+	} else {
+		l.Running = true
+	}
+	return l
+}
+
+// KeepRecent checks the tools once a day, whatever the restarts, and only while no file is being assembled.
+func KeepRecent(configDir string, busy func() bool) {
+	time.Sleep(10 * time.Minute)
+	for {
+		if time.Since(time.Unix(int64(Last(configDir).At), 0)) > 24*time.Hour && !busy() {
+			for _, m := range UpdateAll(configDir) {
+				log.Print("tools: ", m)
+			}
+		}
+		time.Sleep(15 * time.Minute)
+	}
 }

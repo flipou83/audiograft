@@ -85,7 +85,7 @@ function translated(s) {
 
 // the fields of the server's answers that hold sentences meant to be read
 const TEXT = new Set(['msg', 'message', 'note', 'step', 'detail', 'details', 'proposal', 'title', 'hypotheses', 'try_first', 'explain', 'why',
-  'story', 'said', 'text', 'what', 'name', 'label', 'reason', 'error', 'log', 'journal', 'advice', 'decision', 'lines', 'notes', 'err', 'done', 'release_note', 'cause_text', 'gpu_problem']);
+  'story', 'said', 'text', 'what', 'name', 'label', 'reason', 'error', 'log', 'journal', 'advice', 'decision', 'lines', 'notes', 'err', 'done', 'release_note', 'cause_text', 'gpu_problem', 'tip', 'messages']);
 // never translated: the person's own files and settings
 const SKIP = new Set(['path', 'release', 'settings', 'preferences', 'item_key', 'key']);
 

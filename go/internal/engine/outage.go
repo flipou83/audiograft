@@ -84,6 +84,7 @@ type indexerHealth struct {
 	fails  map[string]int
 	until  map[string]time.Time
 	yields map[string]*yield
+	speeds map[string]*ixSpeed
 	usual  float64 // how many indexers answer in an ordinary search
 }
 
@@ -164,13 +165,14 @@ func yieldName(ix clients.Indexer, tv bool) string {
 }
 
 // offTopic leaves out the indexers that say they have no films (or no series), and those that never gave anything.
+// An indexer at home is never judged on its results: asking it costs nothing.
 func (c *Ctx) offTopic(key string, all []clients.Indexer, tv bool) (out []clients.Indexer, left int) {
 	c.health.mu.Lock()
 	defer c.health.mu.Unlock()
 	y, now := c.yields(), Now()
 	var names []string
 	for _, ix := range all {
-		if x := y[yieldName(ix, tv)]; (tv && !ix.TV) || (!tv && !ix.Movies) || (x != nil && x.Rest > now) {
+		if x := y[yieldName(ix, tv)]; (tv && !ix.TV) || (!tv && !ix.Movies) || (x != nil && x.Rest > now && !ix.Local) {
 			names = append(names, ix.Name)
 			continue
 		}
@@ -183,6 +185,40 @@ func (c *Ctx) offTopic(key string, all []clients.Indexer, tv bool) (out []client
 		c.Logf(key, "  %d indexers are left out (nothing for films or series there): %s", len(names), short(joinSorted(names), 200))
 	}
 	return out, len(names)
+}
+
+// oneProtocol leaves out the torrent sites when no torrent may be downloaded (or the Usenet ones the other way round):
+// their answers would be thrown away. Those at home stay: they are quick, and tell the size of the Remux.
+func (c *Ctx) oneProtocol(key string, all []clients.Indexer) (out []clients.Indexer, left int) {
+	it := c.DB.GetItem(key)
+	if it == nil {
+		return all, 0
+	}
+	can := map[string]bool{}
+	for _, p := range UsableProtocols(c.Config(), c.Arr(it.App), *it) {
+		can[p] = true
+	}
+	if len(can) == 0 {
+		return all, 0
+	}
+	useful := 0
+	for _, ix := range all {
+		if ix.Proto != "" && !can[ix.Proto] && !ix.Local {
+			left++
+			continue
+		}
+		if ix.Proto == "" || can[ix.Proto] {
+			useful++
+		}
+		out = append(out, ix)
+	}
+	if useful == 0 {
+		return all, 0
+	}
+	if left > 0 {
+		c.Logf(key, "  %d indexers are left out: they only have what you do not download (torrent or Usenet)", left)
+	}
+	return out, left
 }
 
 // yielded notes what the ordinary searches gave. Only when the search found something somewhere: a film nobody has

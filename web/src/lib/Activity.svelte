@@ -346,9 +346,6 @@
   <div class="card">
     <h2>{t('Engine')}</h2>
     <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>{#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
-    {#if act?.worker?.disk}{@const d = act.worker.disk}
-      <p class="hint" class:bad={d.low}>{t('Download drive')} : {t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(d.free_gb)).replace('{b}', Math.round(d.total_gb)).replace('{c}', Math.round(d.keep_gb))}</p>
-    {/if}
     <div class="row">
       {#if !act.confirmed || !act.auto_search}
         <button class="primary" onclick={() => post('/api/start-search', { order: act.order || order })}>{t('Start searching')}</button>
