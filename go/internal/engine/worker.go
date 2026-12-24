@@ -63,6 +63,9 @@ type Worker struct {
 	NextTotal  int
 	CycleTotal int
 	Feeder     Feeder
+	nextAt     time.Time // when NextKeys was last computed (zero = compute it again)
+
+	lastRetry time.Time
 
 	lastTools, lastHouse, lastScoring, lastJanitor, lastDoctor, lastBackup time.Time
 	janitored                                                              bool
@@ -70,6 +73,9 @@ type Worker struct {
 	stop                                                                   chan struct{}
 	tick                                                                   time.Duration
 }
+
+// nextEvery is how often the preview of the next files is recomputed while no file needs to be chosen.
+const nextEvery = 30 * time.Second
 
 // Feeder says why nothing starts (shown on the page).
 type Feeder struct {
@@ -113,7 +119,7 @@ func (w *Worker) Pinned() []string {
 
 func (w *Worker) SetPinned(v []string) {
 	w.mu.Lock()
-	w.pinned = v
+	w.pinned, w.nextAt = v, time.Time{}
 	w.mu.Unlock()
 	w.c.DB.KVSet("pinned", v)
 }
@@ -641,13 +647,18 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	}
 }
 
+// orderKey is where a file stands in the chosen order (smaller = first). Reading the description of the file (JSON) is
+// only done for the orders that need it.
 func orderKey(mode string, it Item) [2]float64 {
 	var cur struct {
 		Video *media.Video       `json:"video"`
 		Audio []media.AudioTrack `json:"audio"`
 	}
-	if it.Current != "" {
-		_ = json.Unmarshal([]byte(it.Current), &cur)
+	switch mode {
+	case "worst_video", "lossy_only", "one_language", "bitrate_high", "bitrate_low":
+		if it.Current != "" {
+			_ = json.Unmarshal([]byte(it.Current), &cur)
+		}
 	}
 	b2f := func(b bool) float64 {
 		if b {
@@ -710,16 +721,34 @@ func (w *Worker) DueItems() []Item {
 func (w *Worker) order(todo []Item, cluster bool) []Item {
 	cfg := w.c.Config()
 	mode := or(config.Str(cfg, "search_order"), "oldest")
-	sort.SliceStable(todo, func(i, j int) bool {
+	// each file's key is computed once, not at every comparison (thousands of files are sorted several times a minute)
+	type ranked struct {
+		key   [2]float64
+		title string
+		it    Item
+	}
+	list := make([]ranked, len(todo))
+	for i, it := range todo {
+		list[i].it = it
 		if mode == "alphabetical" {
-			return strings.ToLower(todo[i].Title) < strings.ToLower(todo[j].Title)
+			list[i].title = strings.ToLower(it.Title)
+		} else {
+			list[i].key = orderKey(mode, it)
 		}
-		a, b := orderKey(mode, todo[i]), orderKey(mode, todo[j])
-		if a != b {
-			return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := &list[i], &list[j]
+		if mode == "alphabetical" {
+			return a.title < b.title
 		}
-		return todo[i].Checked < todo[j].Checked
+		if a.key != b.key {
+			return a.key[0] < b.key[0] || (a.key[0] == b.key[0] && a.key[1] < b.key[1])
+		}
+		return a.it.Checked < b.it.Checked
 	})
+	for i := range list {
+		todo[i] = list[i].it
+	}
 	if first := map[string]string{"movies": "radarr", "series": "sonarr"}[config.Str(cfg, "search_priority")]; first != "" {
 		sort.SliceStable(todo, func(i, j int) bool { return (todo[i].App == first) && (todo[j].App != first) })
 	}
@@ -791,16 +820,27 @@ func (w *Worker) afterScan() {
 func (w *Worker) feed(cfg config.Map) Feeder {
 	w.mu.Lock()
 	noScan := w.lastScan.IsZero()
+	stale := time.Since(w.nextAt) >= nextEvery
 	w.mu.Unlock()
-	if !noScan && !w.scanPending() {
-		nxt := w.DueItems()
+	// Reading and sorting all the due files is the expensive part, and this runs every few seconds: it is done only
+	// when a file is about to be chosen, and otherwise twice a minute for the "next in line" shown on the page.
+	var due []Item
+	loaded := false
+	loadDue := func() {
+		if loaded {
+			return
+		}
+		due, loaded = w.DueItems(), true
 		keys := []string{}
-		for _, i := range nxt[:min(8, len(nxt))] {
+		for _, i := range due[:min(8, len(due))] {
 			keys = append(keys, i.Key)
 		}
 		w.mu.Lock()
-		w.NextKeys, w.NextTotal = keys, len(nxt)
+		w.NextKeys, w.NextTotal, w.nextAt = keys, len(due), time.Now()
 		w.mu.Unlock()
+	}
+	if !noScan && stale && !w.scanPending() {
+		loadDue()
 	}
 	switch {
 	case !config.Bool(cfg, "auto_search"):
@@ -846,9 +886,15 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		}
 	}
 	w.mu.Unlock()
-	due := w.DueItems()
 	ready := w.order(w.c.DB.ReadyItems(), false)
-	if pin := w.Pinned(); len(pin) > 0 {
+	freeP := 2*w.prepareWorkers() - nPrep
+	if len(ready)+nPrep >= w.readyAhead() {
+		freeP = 0
+	}
+	if freeP > 0 {
+		loadDue()
+	}
+	if pin := w.Pinned(); len(pin) > 0 && loaded {
 		var keep []string
 		for _, k := range pin {
 			for _, i := range append(append([]Item{}, due...), ready...) {
@@ -885,11 +931,10 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 			busySeason[sk{it.SeriesID, *it.Season}] = true
 		}
 	}
-	freeP := 2*w.prepareWorkers() - nPrep
-	if len(ready)+nPrep >= w.readyAhead() {
-		freeP = 0
+	if len(ready) == 0 && nPrep+nDown+nFin == 0 {
+		loadDue()
 	}
-	if len(due) == 0 && len(ready) == 0 && nPrep+nDown+nFin == 0 {
+	if loaded && len(due) == 0 && len(ready) == 0 && nPrep+nDown+nFin == 0 {
 		days := config.Int(cfg, "recheck_days")
 		if days == 0 {
 			days = 30
@@ -917,7 +962,10 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 	if started > 0 {
 		why = "started"
 	}
-	return Feeder{Why: why, Text: "Searching", Due: len(due)}
+	w.mu.Lock()
+	waiting := w.NextTotal
+	w.mu.Unlock()
+	return Feeder{Why: why, Text: "Searching", Due: waiting}
 }
 
 func (w *Worker) scheduler() {
@@ -967,7 +1015,10 @@ func (w *Worker) schedule() {
 	if w.readyToResume() {
 		w.resume()
 	}
-	w.autoRetry(cfg)
+	if now.Sub(w.lastRetry) >= time.Minute { // retries are due after hours: once a minute is plenty
+		w.lastRetry = now
+		w.autoRetry(cfg)
+	}
 	w.tuneQueues(cfg)
 	if now.Sub(w.lastDoctor) > 10*time.Minute {
 		w.lastDoctor = now
