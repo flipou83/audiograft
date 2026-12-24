@@ -28,8 +28,6 @@ type Hooks struct {
 	Scan func() error
 	// Entries are the files of the inventory (after a scan).
 	Entries func(app string) []store.Entry
-	// RefreshScoring renews the local copy of the scoring system.
-	RefreshScoring func()
 	// Backup makes a copy of the databases (nil = none).
 	Backup func() error
 }
@@ -688,8 +686,8 @@ func (w *Worker) resume() {
 	c.DB.AddHistory("", "resume", text)
 }
 
-// givenUpDays: a file that failed every time is left alone for a week.
-const givenUpDays = 7
+// givenUpDays: a file that failed every time is left alone for a month (the owner's choice).
+const givenUpDays = 30
 
 // recheckDays is how many days pass before a file without anything better is looked at again.
 func recheckDays(cfg config.Map) float64 {
@@ -1217,15 +1215,6 @@ func (w *Worker) schedule() {
 			c.Sweep(first, room, false)
 		}()
 	}
-	hrs := config.Int(cfg, "scoring.refresh_hours")
-	if hrs == 0 && config.At(cfg, "scoring.refresh_hours") == nil {
-		hrs = 24
-	}
-	due := w.lastScoring.IsZero() || (hrs > 0 && now.Sub(w.lastScoring) > time.Duration(hrs)*time.Hour)
-	if due && (config.Bool(cfg, "radarr.enabled") || config.Bool(cfg, "sonarr.enabled")) && w.Hooks.RefreshScoring != nil {
-		w.lastScoring = now
-		go w.Hooks.RefreshScoring()
-	}
 	if now.Sub(w.lastHouse) > time.Hour {
 		w.lastHouse = now
 		w.Submit("house", "")
@@ -1523,6 +1512,19 @@ func (w *Worker) Frozen() bool {
 	return len(keys) > 0
 }
 
+// mediaToolRuns looks for a media program at work (the image has no pgrep).
+func mediaToolRuns() bool {
+	l, _ := filepath.Glob("/proc/[0-9]*/comm")
+	for _, p := range l {
+		b, _ := os.ReadFile(p)
+		switch strings.TrimSpace(string(b)) {
+		case "mkvmerge", "ffmpeg", "ffprobe", "mediainfo":
+			return true
+		}
+	}
+	return false
+}
+
 // watchdog looks at every running file: one that has shown nothing for too long is reported once, with a first
 // diagnosis (is a media tool still working on it, or is everything silent?).
 func (w *Worker) watchdog() {
@@ -1556,7 +1558,7 @@ func (w *Worker) watchdog() {
 			step = it.Step
 		}
 		diag := "no media tool is running: it looks jammed (the button Cancel starts it again from zero)"
-		if out, err := exec.Command("pgrep", "-l", "-f", "mkvmerge|ffmpeg|ffprobe|mediainfo").Output(); err == nil && len(out) > 0 {
+		if mediaToolRuns() {
 			diag = "a media tool is still working (a slow disk or a very large file?)"
 		}
 		w.c.Warn(t.Key, "No progress for %d min in the %s step '%s': %s", int(d.Minutes()), t.Kind, short(step, 60), diag)

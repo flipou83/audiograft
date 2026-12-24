@@ -153,7 +153,7 @@
     <Node id="set" color="blue" icon="☰" title={t('Settings')} open={open.set} ontoggle={() => toggle('set')}>
       {#snippet preview()}
         <Pill value={snap?.release ?? ''} label="version" />
-        <Pill value={upd?.newer ? t('Update available') : t('Up to date')} label="" tone={upd?.newer ? 'y' : 'g'} />
+        <Pill value={upd?.newer ? t('Update available') : !upd || upd.error ? t('Update not checked') : t('Up to date')} label="" tone={upd?.newer ? 'y' : !upd || upd.error ? '' : 'g'} />
         <Pill value={snap?.mode === 'auto' ? t('automatic') : t('with approval')} label="mode" />
       {/snippet}
       {#if open.set}<Settings acc />{/if}

@@ -392,15 +392,3 @@ func ClientURL(c DownloadClient) string {
 	}
 	return scheme + "://" + c.Host + port + base
 }
-
-// WaitFor calls find() until it returns something or the time is up.
-func WaitFor(find func() string, timeout, every time.Duration) string {
-	end := time.Now().Add(timeout)
-	for time.Now().Before(end) {
-		if got := find(); got != "" {
-			return got
-		}
-		time.Sleep(every)
-	}
-	return ""
-}

@@ -43,9 +43,6 @@ func qbitFrom(cfg config.Map, section string) *clients.QBit {
 	return clients.NewQBit(config.Str(cfg, section+".url"), config.Str(cfg, section+".username"), config.Str(cfg, section+".password"))
 }
 
-// qbit is the main torrent client.
-func (c *Ctx) qbit() *clients.QBit { return c.qbitFor(torrentMain) }
-
 // qbitFor is the client a download lives in.
 func (c *Ctx) qbitFor(client string) *clients.QBit { return qbitFrom(c.Config(), qbitSection(client)) }
 

@@ -6,7 +6,7 @@
   import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone } from './names.js';
 
   const PAGE = 200;
-  const PERIODS = [['hour', '1 h'], ['day', "Aujourd'hui"], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
+  const PERIODS = [['hour', '1 h'], ['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
   let period = $state('day');
   let bilan = $state(null);

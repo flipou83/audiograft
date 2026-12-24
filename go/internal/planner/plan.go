@@ -762,6 +762,9 @@ func UnwantedLanguages(p Prefs, orig string, tracks []media.AudioTrack) []string
 	if !p.Audio.DropOtherLanguages || len(p.Audio.Languages) == 0 {
 		return nil
 	}
+	if (orig == "und" || orig == "") && contains(p.Audio.Languages, "original") && p.Audio.AnySound {
+		return nil // the original language is wanted but not known: any of these could be it
+	}
 	allowed := map[string]bool{"und": true, "": true}
 	for _, lg := range p.Audio.Languages {
 		if lg == "original" {

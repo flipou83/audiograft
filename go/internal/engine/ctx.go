@@ -109,6 +109,7 @@ type Ctx struct {
 	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
 	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
 	cancelled  map[string]bool
+	skipped    map[string]bool // cancelled by "Skip": not taken again when the work resumes
 	restart    map[string]bool
 	backups    map[string]string
 
@@ -368,6 +369,17 @@ func (c *Ctx) Cancel(key string, restart bool) {
 		c.restart[key] = true
 	}
 	c.mu.Unlock()
+}
+
+// Skip cancels a file at work and leaves it for its next turn.
+func (c *Ctx) Skip(key string) {
+	c.mu.Lock()
+	if c.skipped == nil {
+		c.skipped = map[string]bool{}
+	}
+	c.skipped[key] = true
+	c.mu.Unlock()
+	c.Cancel(key, false)
 }
 
 // IsCancelled says whether a Cancel is pending for a file.

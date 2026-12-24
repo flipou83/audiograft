@@ -1520,6 +1520,12 @@ func (c *Ctx) HealMissing(item Item) string {
 		c.DB.DeleteItem(item.Key)
 		return "removed"
 	}
+	// Radarr/Sonarr may have renamed or replaced it since the last inventory
+	if rec, err := c.Arr(item.App).FileRecordOf(item.Arr()); err == nil && rec.Exists && strings.ContainsAny(rec.Path, `/\\`) && rec.Path != item.Path && exists(LocalPath(c.Config(), rec.Path, "arr")) {
+		c.Logf(item.Key, "The file has another name since the last inventory: %s", filepath.Base(rec.Path))
+		c.DB.UpdateItem(item.Key, F{"path": rec.Path})
+		return "moved"
+	}
 	return "missing"
 }
 
@@ -1638,6 +1644,13 @@ func (c *Ctx) onCancelled(key string) {
 	c.DB.UpdateItem(key, F{"status": "wanted", "note": "Cancelled by you", "step": "", "progress": 0, "checked": Now(), "fail_count": 0})
 	if !wasRestart && c.Worker != nil && c.Worker.Paused() { // "Stop everything": the file comes back when the work resumes
 		c.DB.UpdateItem(key, F{"checked": 0, "note": "Stopped: goes on when you resume"})
+	}
+	c.mu.Lock()
+	skip := c.skipped[key]
+	delete(c.skipped, key)
+	c.mu.Unlock()
+	if skip {
+		c.DB.UpdateItem(key, F{"checked": Now(), "note": "Skipped by you"})
 	}
 	c.DB.AddHistory(key, "cancelled", "cancelled by you")
 	c.Log(key, "Cancelled by you: downloads removed")

@@ -74,7 +74,7 @@ func PhaseOf(text string) string {
 }
 
 // VideoExt are the file types taken for the movie inside a download.
-var VideoExt = []string{".mkv", ".mp4", ".m4v", ".m2ts", ".ts"}
+var VideoExt = []string{".mkv", ".mp4", ".m4v", ".m2ts", ".ts", ".avi"}
 
 func isVideo(name string) bool {
 	n := strings.ToLower(name)
@@ -685,6 +685,9 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				best, lastMove = st.Progress, time.Now()
 			}
 			if time.Since(lastMove) > stall {
+				if !s.Downloading() && !c.wentWellSince(stall) { // nothing at all comes in, for anybody: the news server or the Internet
+					return "", &Away{"the news server", "no download receives anything"}
+				}
 				return "", dlErr("Usenet download stalled")
 			}
 			if time.Since(start) > maxWait {

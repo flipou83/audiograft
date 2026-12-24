@@ -61,7 +61,7 @@ var signatures = []signature{
 	{"verify_kept", "high", "Verification: a track that was kept «changed»", regexp.MustCompile(`kept track \d+ changed`),
 		[]string{"The check looked at the wrong track of the new file (the plan reorders the sound, e.g. French first), not a real change.",
 			"Fixed in the version that has outputPositions(); if it still happens, the track order written by mkvmerge differs from the plan."},
-		[]string{"Update, then use 'Retry the failures now'.", "If it persists: copy one failure's full note and the plan's order."}},
+		[]string{"Update, then use 'Retry the failures' (Media library > Actions).", "If it persists: copy one failure's full note and the plan's order."}},
 	{"verify_added", "high", "Verification: an added lossless track «became» lossy", regexp.MustCompile(`added track .* became `),
 		[]string{"Same cause as above (checking the wrong position), unless the donor really only holds a lossy track.",
 			"Atmos / DTS:X carried inside a core + extension: ffprobe may report only the core."},
@@ -121,6 +121,35 @@ func genericKey(note string) string {
 	return strings.TrimSpace(n)
 }
 
+// lastDays keeps the lines of the last days only (what older versions of the program did says nothing any more), and
+// counts by file: one file that is tried five times is one problem, and none once it succeeded.
+func lastDays(fails, wins []Change, days float64) (f []Change, bad map[string]bool, w []Change, good map[string]bool) {
+	recent := func(l []Change) (out []Change, keys map[string]bool) {
+		keys = map[string]bool{}
+		for _, ch := range l {
+			if Now()-ch.TS < days*86400 {
+				out = append(out, ch)
+				keys[ch.Key] = true
+			}
+		}
+		return out, keys
+	}
+	f, bad = recent(fails)
+	w, good = recent(wins)
+	for k := range good {
+		delete(bad, k)
+	}
+	return f, bad, w, good
+}
+
+// failedFiles counts the files that failed and did not succeed since, and all those that were worked on.
+func (c *Ctx) failedFiles(days float64) (bad, all int) {
+	_, fails := c.DB.Changes("failed", "", 3000, 0)
+	_, wins := c.DB.Changes("applied", "", 3000, 0)
+	_, b, _, g := lastDays(fails, wins, days)
+	return len(b), len(b) + len(g)
+}
+
 // Diagnose reads the state and the History and returns what looks wrong, the most urgent first.
 func (c *Ctx) Diagnose() DoctorReport {
 	now := Now()
@@ -131,25 +160,8 @@ func (c *Ctx) Diagnose() DoctorReport {
 	rep.Results = c.DB.ChangeCounts()
 	_, fails := c.DB.Changes("failed", "", 3000, 0)
 	_, wins := c.DB.Changes("applied", "", 3000, 0)
-	// the last 7 days only: what older versions of the program did says nothing any more; and by file, because one file
-	// that is tried five times is one problem
-	recent := func(l []Change) ([]Change, map[string]bool) {
-		var out []Change
-		keys := map[string]bool{}
-		for _, ch := range l {
-			if now-ch.TS < 7*86400 {
-				out = append(out, ch)
-				keys[ch.Key] = true
-			}
-		}
-		return out, keys
-	}
-	var badFiles, goodFiles map[string]bool
-	fails, badFiles = recent(fails)
-	wins, goodFiles = recent(wins)
-	for k := range goodFiles {
-		delete(badFiles, k)
-	}
+	fails, badFiles, wins, goodFiles := lastDays(fails, wins, 7)
+	_ = wins
 	if n := len(goodFiles) + len(badFiles); n > 0 {
 		rep.FailRate = float64(len(badFiles)) / float64(n)
 	}
@@ -203,7 +215,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 		rep.Findings = append(rep.Findings, Finding{ID: "janitor_cause", Severity: "high", Title: "The disk cleanup removed a download the file still needed",
 			Count: janitor, Recent: janitorDay, Examples: janitorEx,
 			Hypotheses: []string{"These failures follow, for the same file, a removal by the janitor: it judged the download a leftover while the work still used it."},
-			TryFirst:   []string{"Update to the version that keeps what a running job holds, then retry the failures.", "Meanwhile, raise the cleanup delay or stop the cleanup (Settings > After the download)."}})
+			TryFirst:   []string{"Update to the version that keeps what a running job holds, then retry the failures."}})
 	}
 	for _, ch := range fails {
 		note := strings.ReplaceAll(ch.Note, "\\n", " ")

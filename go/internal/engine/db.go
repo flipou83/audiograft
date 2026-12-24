@@ -448,6 +448,7 @@ func (d *DB) Prune(logDays, keepLogs int) {
 	_ = d.x("DELETE FROM syncs WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items) OR (item_key IS NULL AND (ts < ? OR id < (SELECT COALESCE(MAX(id),0) - 20000 FROM history)))", Now()-180*86400)
 	_ = d.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
+	_ = d.x("DELETE FROM releases WHERE last_seen < ? AND status<>'failed' AND COALESCE(probed,0)<=0", Now()-200*86400) // not offered any more, and never read
 	_ = d.x("DELETE FROM care WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")
 }
@@ -856,6 +857,11 @@ func (d *DB) AttemptCount(key string) int {
 		return int(r[0].Int(0))
 	}
 	return 0
+}
+
+// ForgetTries forgets the attempts of an item, but not the versions its owner refused.
+func (d *DB) ForgetTries(key string) {
+	_ = d.x("DELETE FROM attempts WHERE item_key=? AND result<>'rejected'", key)
 }
 
 // ClearAttempts forgets the attempts of an item.

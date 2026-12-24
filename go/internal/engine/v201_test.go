@@ -56,15 +56,15 @@ func TestAScanKeepsTheWaitsOfTheFailures(t *testing.T) {
 	if it := c.DB.GetItem("radarr:3"); it.Status == "failed" {
 		t.Error("a file that can be seen again must be judged again")
 	}
-	// a week later the one given up gets another chance
-	_ = c.DB.x("UPDATE items SET updated=? WHERE key='radarr:2'", Now()-8*86400)
+	// a month later the one given up gets another chance
+	_ = c.DB.x("UPDATE items SET updated=? WHERE key='radarr:2'", Now()-31*86400)
 	_ = c.Cfg.Update(config.Map{"auto_search": true, "search_confirmed": true})
 	c.setPreflight(Preflight{State: "ok"})
 	w := NewWorker(c, Hooks{})
 	w.lastScan = time.Now()
 	w.autoRetry(c.Config())
 	if it := c.DB.GetItem("radarr:2"); it.Status != "wanted" || it.FailCount != 0 {
-		t.Errorf("after a week: %s %d", it.Status, it.FailCount)
+		t.Errorf("after a month: %s %d", it.Status, it.FailCount)
 	}
 }
 

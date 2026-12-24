@@ -5,6 +5,7 @@
   import SettingsMore from './SettingsMore.svelte';
   import PointsCalc from './PointsCalc.svelte';
   import Colors from './Colors.svelte';
+  import { unsaved } from './live.svelte.js';
 
   // Two columns: the sections on the left, the settings of the chosen section on the right
   const SECTIONS = [
@@ -56,6 +57,10 @@
     }
     return out;
   }
+
+  // the page must not reload itself on what was typed here and not saved
+  const waiting = () => { try { return !!(form && read && Object.values(changed(edited(copy(form)), edited(read))).some((v) => Object.keys(v).length)); } catch { return true; } };
+  $effect(() => { unsaved.add(waiting); return () => unsaved.delete(waiting); });
 
   async function save() {
     message = '';

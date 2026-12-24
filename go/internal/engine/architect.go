@@ -143,7 +143,7 @@ func (c *Ctx) Architect() AuditReport {
 	if len(langs) == 0 {
 		add(AuditFinding{ID: "no_languages", Category: "config", Severity: "medium", Title: "No wanted language is set",
 			Detail:   "Without a wanted language, the unwanted languages are never taken out and no missing language is looked for.",
-			Proposal: "Settings > Audio: tick the languages you want (e.g. English, French, original)."})
+			Proposal: "Settings > Search and wishes: write the languages you want (e.g. eng, fra, original)."})
 	}
 	chk()
 	if config.At(cfg, "after.protect") == "never" || config.At(cfg, "after.protect") == nil {
@@ -219,10 +219,10 @@ func (c *Ctx) Architect() AuditReport {
 
 	// ---- 3. what you asked for against what was done
 	chk()
-	if a, f := c.DB.CountSince("applied", Now()-7*86400), c.DB.CountSince("failed", Now()-7*86400); a+f >= 30 && float64(f)/float64(a+f) > 0.5 {
-		add(AuditFinding{ID: "fail_rate", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d %% of the results of the last 7 days are failures", f*100/(a+f)),
-			Count: f, Detail: "More attempts fail than succeed: the work done is mostly wasted downloads.",
-			Proposal: "Read the Doctor's first cause and fix it before anything else, then 'Try again ALL the failures'."})
+	if bad, all := c.failedFiles(7); all >= 30 && float64(bad)/float64(all) > 0.5 { // files, like the Doctor: ten tries of one film are one film
+		add(AuditFinding{ID: "fail_rate", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d %% of the files of the last 7 days ended in a failure", bad*100/all),
+			Count: bad, Detail: "More files fail than succeed.",
+			Proposal: "Read the Doctor's first cause and fix it before anything else, then 'Retry the failures' (Media library > Actions)."})
 	}
 	chk()
 	_, applied := c.DB.Changes("applied", "", 500, 0)
@@ -253,12 +253,12 @@ func (c *Ctx) Architect() AuditReport {
 	if up := c.UpscaledApplied(); len(up) > 0 {
 		add(AuditFinding{ID: "upscaled_files", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d files were built from an 'upscale'", len(up)),
 			Count: len(up), Detail: "You asked never to use them; they were taken before the exclusion existed.",
-			Proposal: "Health and tools > 'upscale': delete them and search again from zero."})
+			Proposal: "Health and tools > 'upscale': look for a real version (the present one stays until then)."})
 	}
 	chk()
 	if un := c.unwantedLanguageItems(); len(un) > 0 {
 		add(AuditFinding{ID: "unwanted_langs", Category: "intent", Severity: "medium", Title: fmt.Sprintf("%d files hold languages you did not ask for", len(un)),
-			Count: len(un), Detail: "Their sound still has tracks in other languages.", Proposal: "History > 'Clean the unwanted languages'."})
+			Count: len(un), Detail: "Their sound still has tracks in other languages.", Proposal: "Media library > Actions > 'Remove the unwanted languages'."})
 	}
 
 	// ---- 4. speed

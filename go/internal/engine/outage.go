@@ -395,6 +395,13 @@ func (c *Ctx) wentWell(key string) {
 	delete(c.out.strikes, key)
 }
 
+// wentWellSince says whether anything went well lately.
+func (c *Ctx) wentWellSince(d time.Duration) bool {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	return time.Since(c.out.okAt) < d
+}
+
 // tooManyAways: this file met "does not answer" three times although other files went well in between: then the trouble
 // is with this file, not with the service.
 func (c *Ctx) tooManyAways(key string) bool {

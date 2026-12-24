@@ -258,15 +258,21 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		if c.libraryAway(cfg, item) {
 			return &Away{"the library folder", short(e.Error(), 160)}
 		}
-		if c.HealMissing(item) == "removed" {
+		switch c.HealMissing(item) {
+		case "removed":
 			return nil
+		case "moved":
+			item = *c.DB.GetItem(key)
+			path = LocalPath(cfg, item.Path, "arr")
+		default:
+			return skipf("file not found - check path mapping")
 		}
-		return skipf("file not found - check path mapping")
 	}
 	cur, e := c.readCurrent(item, path, media.DefaultOptions)
 	if e != nil {
 		return e
 	}
+	cur.Audio = media.MarkFrench(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), cur.Audio)
 	orig := item.OrigLang
 	if orig == "" {
 		orig = "und"
@@ -1202,7 +1208,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		var tracks []PlanTrack
 		marked := media.MarkFrench(donorTitle(d.Source, title, curPath), dmi.Audio) // the new file must go on saying "VFQ"
 		for _, o := range d.Tracks {
-			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: dmi.Audio[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
+			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: marked[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
 		}
 		donorsOut = append(donorsOut, PlanDonor{ID: d.Source, Path: srcPath(d.Source), Tracks: tracks, Ref: [2]int{bt.Ordinal, dt.Ordinal}, Sync: res})
 	}

@@ -13,6 +13,7 @@ var frenchVariant = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vff|vfi|vf2)($|[^a
 
 // VFQ marks: in the title of a track, then in the name of a release.
 var (
+	frenchTitle = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vff|vfi|vf2|truefrench|french|fran[çc]ais)($|[^a-z0-9])`)
 	quebecTitle = regexp.MustCompile(`(?i)qu[ée]b[ée]c|canad`)
 	vfqName     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|qu[ée]b[ée]cois)($|[^a-z0-9])`)
 	otherFrench = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vff|vfi|vf2|truefrench)($|[^a-z0-9])`)
@@ -44,6 +45,11 @@ func NameSaysVFQ(name string) bool {
 func MarkFrench(name string, tracks []AudioTrack) []AudioTrack {
 	out := append([]AudioTrack(nil), tracks...)
 	film := []int{}
+	for i := range out {
+		if l := out[i].Lang; (l == "" || l == "und") && frenchTitle.MatchString(out[i].Title) {
+			out[i].Lang = "fra" // no language tag, but the title says it
+		}
+	}
 	for i, t := range out {
 		low := strings.ToLower(t.Title)
 		if langs.Norm(t.Lang) != "fra" || t.Comment || strings.Contains(low, "comment") || strings.Contains(low, "descri") {

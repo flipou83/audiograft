@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/flipou83/audiograft/internal/arr"
@@ -216,6 +217,9 @@ func languageTiers(item Item, m *arr.Meta) []tier {
 // again for every episode.
 func tierKey(item Item, q string) string { return fmt.Sprintf("%d:%s", item.SeriesID, q) }
 
+// tierAtOnce: how many questions of one step are asked at the same time.
+const tierAtOnce = 3
+
 // tierSearch runs the queries of one step and keeps the results that are this movie/episode. For a series the answer
 // is kept a while, because the other episodes of the season need the same one.
 // enough (may be nil) says whether the answers of the indexers at home already have what is looked for: the sites on
@@ -223,6 +227,15 @@ func tierKey(item Item, q string) string { return fmt.Sprintf("%d:%s", item.Seri
 func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool) []Rel {
 	tv := item.App == "sonarr"
 	var found []Rel
+	// first what is known already and what the indexers at home have, one question after the other...
+	type ask struct {
+		q, ck   string
+		home    []Rel
+		homeErr error
+		got     []Rel
+		err     error
+	}
+	var asks []*ask
 	for _, q := range t.queries {
 		ck := tierKey(item, q)
 		if tv {
@@ -235,21 +248,36 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 		if len(home) > 0 && enough != nil {
 			if good := c.matchResults(key, item, home, true); enough(good) {
 				c.Logf(key, "Found at home (local indexers) for: %s", q)
-				found = append(found, home...)
+				found, asks = append(found, home...), nil
 				break
 			}
 		}
-		c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
-		r, _, err := c.askIndexers(key, q, tv, func(ix clients.Indexer) bool { return !ix.Local })
-		r = append(home, r...)
+		asks = append(asks, &ask{q: q, ck: ck, home: home, homeErr: homeErr})
+	}
+	// ...then the sites on the Internet, a few questions at the same time: they are all asked anyway
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, tierAtOnce)
+	for _, a := range asks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			c.Logf(key, "Asking Prowlarr (all indexers) for: %s", a.q)
+			a.got, _, a.err = c.askIndexers(key, a.q, tv, func(ix clients.Indexer) bool { return !ix.Local })
+		}()
+	}
+	wg.Wait()
+	for _, a := range asks {
+		r, err := append(a.home, a.got...), a.err
 		if err == nil {
-			err = homeErr
+			err = a.homeErr
 		}
 		if err != nil {
 			c.searchStopped(key, err)
 		}
 		if tv && err == nil {
-			c.tierC.Set(ck, seasonHit{Now(), r})
+			c.tierC.Set(a.ck, seasonHit{Now(), r})
 		}
 		found = append(found, r...)
 	}

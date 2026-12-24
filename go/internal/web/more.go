@@ -383,7 +383,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 				continue
 			}
 			if sp.kind == "process" {
-				e.DB.ClearAttempts(it.Key)
+				e.DB.ForgetTries(it.Key)
 				e.DB.AddHistory(it.Key, "manual_search", "started by you (all)")
 			}
 			if e.Worker.Submit(sp.kind, it.Key) {
@@ -444,7 +444,11 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			case "retry", "fresh":
 				how := "another version"
 				if action == "fresh" {
-					e.DB.ClearAttempts(k)
+					if key != "" {
+						e.DB.ClearAttempts(k)
+					} else { // a whole group: what was refused by hand, file by file, stays refused
+						e.DB.ForgetTries(k)
+					}
 					e.DB.UnfailReleases(k)
 					how = "from zero"
 				}
@@ -520,7 +524,11 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			if it := e.DB.GetItem(k); it != nil && it.Status == "ready" { // prepared: it would be downloaded all the same
 				f["status"], f["available"], f["note"] = "wanted", nil, "Skipped by you"
 			}
-			e.DB.UpdateItem(k, f)
+			if it := e.DB.GetItem(k); it != nil && (it.Status == "running" || it.Status == "queued") {
+				e.Skip(k)
+			} else {
+				e.DB.UpdateItem(k, f)
+			}
 			var keep []string
 			for _, x := range e.Worker.Pinned() {
 				if x != k {
