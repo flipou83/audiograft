@@ -85,13 +85,19 @@
   let jobs = $derived(act?.jobs ?? []);
   let preps = $derived(jobs.filter((j) => j.stage === 'prepare'));
   let finals = $derived(jobs.filter((j) => j.stage === 'finalize' || j.status === 'awaiting_approval'));
-  let dls = $derived(jobs.filter((j) => j.stage === 'process'));
+  let dls = $derived(jobs.filter((j) => j.stage === 'process' && !j.torrent));
+  // the files that only wait for a torrent have their own list: they can take days and hold no download worker
+  let torrents = $derived(jobs.filter((j) => j.torrent).sort((a, b) => b.progress - a.progress));
+  const speedOf = (j) => (j.job?.downloads?.items ?? []).find((i) => i.state === 'run')?.speed;
   // one box per download worker; the files being unpacked, which no longer hold a worker, come after
   let boxes = $derived.by(() => {
     const n = act?.worker?.concurrency ?? 1;
     const out = [];
     for (let i = 1; i <= n; i++) out.push({ n: i, job: dls.find((j) => j.slot === i) ?? null });
-    dls.filter((j) => !j.slot || j.slot > n).forEach((j, i) => out.push({ n: 100 + i, job: j, extra: true }));
+    // a file whose box number is beyond the workers (torrents took the lower ones) fills a free box
+    const rest = dls.filter((j) => !j.slot || j.slot > n);
+    for (const b of out) if (!b.job && rest.length) b.job = rest.shift();
+    rest.forEach((j, i) => out.push({ n: 100 + i, job: j, extra: true }));
     return out;
   });
   const KEYS = ['prepare', 'ready', 'download', 'assemble'];
@@ -181,7 +187,7 @@
     return out;
   });
   // ---- under "right now": three closed lines (ready, queue, finished) with their number; touch one to see the titles ----
-  let grp = $state({ ready: false, next: false, done: false });
+  let grp = $state({ ready: false, torrent: false, next: false, done: false });
   let win = $state('day');
   const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
   const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
@@ -267,6 +273,23 @@
       </div>
     {/if}
   </div>
+
+  {#if torrents.length}
+    <div class="grp" class:open={grp.torrent} style="--c: var(--c-dl)">
+      <button class="gh" aria-expanded={grp.torrent} onclick={() => (grp.torrent = !grp.torrent)}>
+        <span class="gt"><b>{t('Waiting for a torrent')}</b><span class="sub">{t('slow: the other files go on')}</span></span>
+        <span class="cnt">{n(torrents.length)}</span><span class="chev" aria-hidden="true">▾</span>
+      </button>
+      {#if grp.torrent}
+        <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
+          {#each torrents as j (j.key)}
+            <button class="li" onclick={() => (card = j.key)}><span class="lt">{j.title}</span>
+              <span class="lr">{Math.round(j.progress)} % · {t('since')} {clock(j.since)}{speedOf(j) ? ' · ' + dec(speedOf(j), 1) + ' ' + unit('MB/s') : ''}</span></button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <div class="grp" class:open={grp.next} style="--c: var(--c-prep)">
     <button class="gh" aria-expanded={grp.next} onclick={() => (grp.next = !grp.next)}>

@@ -541,11 +541,12 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			Job      *engine.JobView    `json:"job,omitempty"`
 			Plan     map[string]any     `json:"plan,omitempty"`
 			Slot     int                `json:"slot"`
-			Stage    string             `json:"stage"`           // prepare | process | finalize
-			Since    float64            `json:"since"`           // seconds in the current step
-			Stuck    int                `json:"stuck"`           // minutes without any sign of life (only when over the limit)
-			Idle     int                `json:"idle"`            // seconds since something last moved
-			Times    map[string]float64 `json:"times,omitempty"` // seconds each step took (prepare, ready, download, assemble)
+			Stage    string             `json:"stage"`             // prepare | process | finalize
+			Torrent  bool               `json:"torrent,omitempty"` // only waits for a torrent: listed apart
+			Since    float64            `json:"since"`             // seconds in the current step
+			Stuck    int                `json:"stuck"`             // minutes without any sign of life (only when over the limit)
+			Idle     int                `json:"idle"`              // seconds since something last moved
+			Times    map[string]float64 `json:"times,omitempty"`   // seconds each step took (prepare, ready, download, assemble)
 			Chips    map[string]any     `json:"chips,omitempty"`
 		}
 		st0 := e.Worker.Status()
@@ -556,6 +557,11 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			if r[0] == "prepare" || r[0] == "process" || r[0] == "finalize" {
 				stageOf[r[1]] = r[0]
 			}
+		}
+		onTorrent := map[string]bool{}
+		waitKeys, _ := st0["torrent_wait"].([]string)
+		for _, k := range waitKeys {
+			onTorrent[k] = true
 		}
 		mk := func(it engine.Item, full bool) row {
 			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Stage: stageOf[it.Key], Slot: slots[stageOf[it.Key]+"|"+it.Key]}
@@ -588,6 +594,14 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			for _, it := range e.DB.ItemsWithStatus(st) {
 				if st == "queued" {
 					waiting++
+					continue
+				}
+				if onTorrent[it.Key] { // there can be many: only what their line in the list needs
+					x := mk(it, false)
+					x.Torrent = true
+					jv := e.JobOf(it)
+					x.Job = &jv
+					rows = append(rows, x)
 					continue
 				}
 				rows = append(rows, mk(it, true))

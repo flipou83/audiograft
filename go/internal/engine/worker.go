@@ -259,6 +259,7 @@ func (w *Worker) Status() map[string]any {
 	for k, n := range w.slots {
 		slots[k] = n
 	}
+	torrentWait := w.torrentKeysLocked()
 	paused, pinned, next := w.paused, append([]string(nil), w.pinned...), append([]string(nil), w.NextKeys...)
 	cycle, nextTotal, feeder := w.CycleTotal, w.NextTotal, w.Feeder
 	w.mu.Unlock()
@@ -267,7 +268,7 @@ func (w *Worker) Status() map[string]any {
 		cur = run[0]
 	}
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": cycle,
-		"concurrency": w.concurrency(), "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
+		"concurrency": w.concurrency(), "torrent_wait": torrentWait, "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
 		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
 		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead()}
 }
@@ -334,13 +335,17 @@ func (w *Worker) Downloading(key string, torrent bool) (done func()) {
 func (w *Worker) torrentOnly() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	n := 0
+	return len(w.torrentKeysLocked())
+}
+
+func (w *Worker) torrentKeysLocked() []string {
+	var out []string
 	for t := range w.running {
 		if v := w.dls[t.Key]; t.Kind == "process" && !w.post[t.Key] && v[0] == 0 && v[1] > 0 {
-			n++
+			out = append(out, t.Key)
 		}
 	}
-	return n
+	return out
 }
 
 // downloadLimit is the number of files downloading at once: the allowed workers, plus one for each file that is only
