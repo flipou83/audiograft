@@ -395,6 +395,51 @@ func CutPackets(path string, ordinal, shiftMs int, scale *[2]int) (int, error) {
 	return 0, fmt.Errorf("%w: no packet found after the cut", ErrMedia)
 }
 
+// CutCandidates are the numbers of packets that may be missing at the start of a track moved earlier. mkvmerge leaves
+// out the packets that would start before zero and, for TrueHD, also those up to the next "major sync" (a packet that
+// can be decoded on its own, one every 128 in films): both places are tried, one packet either side.
+func CutCandidates(path string, ordinal, shiftMs int, scale *[2]int) ([]int, error) {
+	k, err := CutPackets(path, ordinal, shiftMs, scale)
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	seen := map[int]bool{}
+	add := func(x int) {
+		if x >= 0 && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	add(k)
+	add(k - 1)
+	add(k + 1)
+	if shiftMs >= 0 {
+		return out, nil
+	}
+	secs := int(math.Ceil(float64(-shiftMs)/1000)) + 8
+	txt, _, err := run(10*time.Minute, "ffprobe", "-v", "error", "-select_streams", fmt.Sprintf("a:%d", ordinal), "-show_entries",
+		"packet=flags", "-read_intervals", fmt.Sprintf("%%+%d", secs), "-of", "csv=p=0", path)
+	if err != nil {
+		return out, nil
+	}
+	var keys []int
+	for i, line := range strings.Split(strings.TrimSpace(txt), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "K") {
+			keys = append(keys, i)
+		}
+	}
+	for _, from := range []int{k - 1, k, k + 1} {
+		for _, key := range keys {
+			if key >= from {
+				add(key)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // StreamMD5Skips is StreamMD5 of one audio stream for several numbers of packets left out at the start, all from one
 // reading of the file. skips[i] = 0 hashes the whole stream.
 func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration) ([]string, error) {
@@ -486,15 +531,42 @@ func PacketCount(path string) (int, error) {
 	return n, nil
 }
 
-// PictureMD5 is the MD5 of the DECODED pictures of `dur` seconds of the first video stream, starting at `start`. Two
-// files that carry the same film give the same value even when their packets are stored in a different order or with
-// different time stamps.
-func PictureMD5(path string, start, dur float64) (string, error) {
+// PictureFrames are the MD5 of each DECODED picture of `dur` seconds of the first video stream, starting at `start`.
+func PictureFrames(path string, start, dur float64) ([]string, error) {
 	out, stderr, _ := run(30*time.Minute, "ffmpeg", "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-i", path,
-		"-t", strconv.FormatFloat(dur, 'f', 3, 64), "-map", "0:v:0", "-an", "-sn", "-f", "md5", "-")
-	m := md5Rx.FindStringSubmatch(out)
-	if m == nil {
-		return "", fmt.Errorf("%w: picture hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+		"-t", strconv.FormatFloat(dur, 'f', 3, 64), "-map", "0:v:0", "-an", "-sn", "-f", "framemd5", "-")
+	var res []string
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(line), ",")
+		if len(f) >= 6 && !strings.HasPrefix(f[0], "#") {
+			res = append(res, strings.TrimSpace(f[5]))
+		}
 	}
-	return m[1], nil
+	if len(res) == 0 {
+		return nil, fmt.Errorf("%w: picture hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+	}
+	return res, nil
+}
+
+// SamePictureRun tells whether two short stretches show the same pictures. Time stamps rounded differently by two
+// containers make a stretch start or end a picture or two sooner: up to `slack` pictures at the edges are ignored,
+// every picture in between must be identical.
+func SamePictureRun(a, b []string, slack int) bool {
+	if len(a) == 0 || len(b) == 0 || len(a)-len(b) > slack || len(b)-len(a) > slack {
+		return false
+	}
+	for off := -slack; off <= slack; off++ { // b[i] is matched with a[i+off]
+		lo, hi := max(0, -off), min(len(b), len(a)-off)
+		if hi-lo < min(len(a), len(b))-slack || hi <= lo {
+			continue
+		}
+		same := true
+		for i := lo; i < hi && same; i++ {
+			same = a[i+off] == b[i]
+		}
+		if same {
+			return true
+		}
+	}
+	return false
 }

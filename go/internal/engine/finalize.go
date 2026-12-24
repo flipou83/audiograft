@@ -514,6 +514,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		a, e1 := media.StreamMD5(basePath, "v", 0, 0)
 		b, e2 := media.StreamMD5(tmp, "v", 0, 0)
 		if e1 != nil || e2 != nil || a != b {
+			if same, units, known, e := media.SameVideoData(base.Video.Codec, basePath, tmp); known && same && e == nil {
+				c.Logf(key, "Video identical: the %d pieces of picture data are all there, bit for bit (only headers were written again)", units)
+			} else
 			// the packets are not byte for byte the same (often a file whose time stamps or packet order mkvmerge tidies up):
 			// the pictures themselves are then compared at several places, which is what really matters
 			if ok, detail := c.samePictures(key, basePath, tmp, base.Duration, strings.HasSuffix(strings.ToLower(basePath), ".mkv")); ok {
@@ -570,6 +573,17 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		}
 	}
 	if len(problems) > 0 {
+		// a source that vanished while it was being checked proves nothing against it: it is not set aside
+		sources := []string{basePath}
+		for _, d := range plan.Donors {
+			sources = append(sources, d.Path)
+		}
+		for _, p := range sources {
+			if _, e := os.Stat(p); e != nil {
+				c.Err(key, "A downloaded file disappeared while the new file was being checked: %s", p)
+				return skipf("a downloaded file disappeared during the check (%s) - your original file was NOT touched; try this file again", short(filepath.Base(p), 80))
+			}
+		}
 		for _, p := range problems {
 			c.Err(key, "VERIFICATION FAILED: %s", p)
 		}
@@ -607,15 +621,9 @@ func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bo
 		a, e := media.StreamMD5(donorPath, "a", t.Ordinal, 0)
 		return e == nil && a == newMD5, 0, shift, e
 	}
-	k, e := media.CutPackets(donorPath, t.Ordinal, shift, t.Scale)
+	skips, e := media.CutCandidates(donorPath, t.Ordinal, shift, t.Scale)
 	if e != nil {
 		return false, 0, shift, e
-	}
-	skips := []int{k}
-	for _, x := range []int{k - 1, k + 1} {
-		if x >= 0 {
-			skips = append(skips, x)
-		}
 	}
 	sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0)
 	if e != nil {
@@ -626,7 +634,7 @@ func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bo
 			return true, skips[i], shift, nil
 		}
 	}
-	return false, k, shift, nil
+	return false, skips[0], shift, nil
 }
 
 func sameDev(a, b string) bool {
@@ -1403,9 +1411,9 @@ func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, st
 	c.Step(key, "Comparing the pictures at several places", 40)
 	for i, f := range []float64{0.05, 0.25, 0.5, 0.75, 0.93} {
 		t := f * dur
-		x, e1 := media.PictureMD5(a, t, 12)
-		y, e2 := media.PictureMD5(b, t, 12)
-		if e1 != nil || e2 != nil || x != y {
+		x, e1 := media.PictureFrames(a, t, 12)
+		y, e2 := media.PictureFrames(b, t, 12)
+		if e1 != nil || e2 != nil || !media.SamePictureRun(x, y, 4) {
 			return false, fmt.Sprintf("%s; the pictures differ at %d %% of the film", detail, int(f*100))
 		}
 		c.Step(key, "Comparing the pictures at several places", 40+float64(i+1)*4)

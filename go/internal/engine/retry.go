@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
@@ -58,4 +59,48 @@ func (c *Ctx) retryLanguagesOnce() {
 	}
 	c.DB.KVSet("lang_retry_v", langRetryVersion)
 	c.RetryForLanguages()
+}
+
+// verifyFixVersion goes up each time the check of the new file is found to have refused a good one.
+const verifyFixVersion = 1
+
+// RetryFalseFailures forgives the refusals that older versions made by mistake (video or sound said "not identical"):
+// the versions set aside for that are allowed again and the files still waiting are searched again. Returns how many.
+func (c *Ctx) RetryFalseFailures() int {
+	n := 0
+	for _, it := range c.DB.ListItems() {
+		bad := 0
+		for _, a := range c.DB.Attempts(it.Key) {
+			r, _ := a["reason"].(string)
+			g, _ := a["guid"].(string)
+			if strings.Contains(r, "video data is not identical") || (strings.Contains(r, "added audio") && strings.Contains(r, "not identical")) {
+				c.DB.ForgiveRelease(it.Key, g)
+				bad++
+			}
+		}
+		if bad == 0 {
+			continue
+		}
+		switch it.Status {
+		case "failed", "no_source", "skipped", "up_to_date":
+			c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0,
+				"note": "searched again: an earlier check had refused a good file by mistake"})
+			c.DB.AddHistory(it.Key, "check_retry", "an earlier check was wrong: trying again")
+			n++
+		}
+	}
+	if n > 0 {
+		c.Logf("", "%d files refused by mistake by the old check are searched again", n)
+	}
+	return n
+}
+
+func (c *Ctx) retryFalseFailuresOnce() {
+	var v int
+	c.DB.KVGet("verify_fix_v", &v)
+	if v >= verifyFixVersion {
+		return
+	}
+	c.DB.KVSet("verify_fix_v", verifyFixVersion)
+	c.RetryFalseFailures()
 }

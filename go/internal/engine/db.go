@@ -705,6 +705,12 @@ func (d *DB) MarkRelease(key, guid, status string) {
 	_ = d.x("UPDATE releases SET status=? WHERE item_key=? AND guid=?", status, key, guid)
 }
 
+// ForgiveRelease forgets one failed try and allows that version again.
+func (d *DB) ForgiveRelease(key, guid string) {
+	_ = d.x("DELETE FROM attempts WHERE item_key=? AND guid=?", key, guid)
+	_ = d.x("UPDATE releases SET status='seen' WHERE item_key=? AND guid=? AND status='failed'", key, guid)
+}
+
 // UnfailReleases gives the versions that failed another chance.
 func (d *DB) UnfailReleases(key string) {
 	_ = d.x("UPDATE releases SET status='seen' WHERE item_key=? AND status='failed'", key)

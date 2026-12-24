@@ -5,6 +5,7 @@ package media
 import (
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,9 +25,9 @@ func TestPictureMD5SeesTheSameFilmThroughAnotherContainer(t *testing.T) {
 	if o, err := exec.Command("ffmpeg", "-v", "error", "-y", "-i", a, "-c", "copy", b).CombinedOutput(); err != nil {
 		t.Skipf("cannot remux: %v %s", err, o)
 	}
-	x, e1 := PictureMD5(a, 5, 5)
-	y, e2 := PictureMD5(b, 5, 5)
-	z, e3 := PictureMD5(c, 5, 5)
+	x, e1 := frameSum(a, 5, 5)
+	y, e2 := frameSum(b, 5, 5)
+	z, e3 := frameSum(c, 5, 5)
 	if e1 != nil || e2 != nil || e3 != nil {
 		t.Fatal(e1, e2, e3)
 	}
@@ -40,4 +41,9 @@ func TestPictureMD5SeesTheSameFilmThroughAnotherContainer(t *testing.T) {
 	if err != nil || n != 500 {
 		t.Fatalf("%d %v", n, err)
 	}
+}
+
+func frameSum(path string, start, dur float64) (string, error) {
+	f, err := PictureFrames(path, start, dur)
+	return strings.Join(f, " "), err
 }

@@ -776,6 +776,7 @@ func clusterSeasons(todo []Item) []Item {
 
 func (w *Worker) afterScan() {
 	w.c.retryLanguagesOnce()
+	w.c.retryFalseFailuresOnce()
 	cfg := w.c.Config()
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()
