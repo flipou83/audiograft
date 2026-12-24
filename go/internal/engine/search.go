@@ -497,6 +497,7 @@ func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err 
 			c.Logf(key, "  %s failed %d times in a row: not asked for an hour", ix.Name, indexerFailsMax)
 		}
 	}
+	empty := 0
 loop:
 	for seen < len(idx) {
 		select {
@@ -547,7 +548,6 @@ const seasonTTL = 2 * 3600
 func (c *Ctx) searchFound(key string, item Item, q string, tv bool) []Rel {
 	t0 := time.Now()
 	c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
-	empty := 0
 	found, answered, err := c.askProwlarr(key, q, tv)
 	if err == nil && !c.health.enough(answered) {
 		err = &Away{"Prowlarr", fmt.Sprintf("only %d indexers gave an answer", answered)}
