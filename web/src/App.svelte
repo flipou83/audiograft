@@ -1,4 +1,5 @@
 <script>
+  import { unsaved } from './lib/live.svelte.js';
   import { api, localize, every } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
   import { t, i18n } from './lib/i18n.svelte.js';
@@ -46,7 +47,13 @@
     const v = snap?.version;
     if (!v) return;
     first ||= v;
-    if (v !== first && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) location.reload();
+    if (v !== first && ![...unsaved].some((f) => f()) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      try { // once per version, whatever the server answers afterwards
+        if (sessionStorage.getItem('ag-reload') === v) return;
+        sessionStorage.setItem('ag-reload', v);
+      } catch { return; }
+      location.reload();
+    }
   });
 
   async function scan() {

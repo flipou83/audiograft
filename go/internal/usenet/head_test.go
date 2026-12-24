@@ -260,3 +260,11 @@ func TestEncryptedHeadersRefused(t *testing.T) {
 		_, _ = Locate(c)
 	}
 }
+
+// Sizes that overflow must be refused, not followed.
+func TestAbsurdNameLength(t *testing.T) {
+	h := cat(vint(2), vint(2), vint(10), vint(0), vint(10), vint(0), vint(0), vint(0), vint(1<<63-1), []byte("Film.mkv"))
+	if _, err := Locate(cat([]byte("Rar!\x1a\x07\x01\x00"), block5(h, nil), make([]byte, 100))); err == nil {
+		t.Fatal("accepted")
+	}
+}

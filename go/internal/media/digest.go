@@ -71,6 +71,10 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 	}
 	out, stderr := runProgress(3*time.Hour, mi.Duration, cb, append(args, "-c", "copy", "-f", "streamhash", "-hash", "md5", "-")...)
 	DropCache(path)
+	if readTrouble(stderr) {
+		Forget(path)
+		return nil, fmt.Errorf("%w: the file could not be read to the end (disk or network error)", ErrMedia)
+	}
 	found := hashLine.FindAllStringSubmatch(out, -1)
 	if len(found) != n {
 		tail := strings.TrimSpace(stderr)
@@ -95,17 +99,26 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 	}
 	if again, same := keyOf(path); ok && same && again == k { // (not kept for a file that is still being written)
 		digests.Lock()
-		if _, had := digests.m[k]; !had {
-			digests.line = append(digests.line, k)
-		}
+		digests.line = append(digests.line, k)
 		digests.m[k] = d
-		for len(digests.line) > 300 {
+		for len(digests.line) > 600 {
 			delete(digests.m, digests.line[0])
 			digests.line = digests.line[1:]
 		}
 		digests.Unlock()
 	}
 	return d, nil
+}
+
+// Forget drops what is known of a file: the next question reads it again.
+func Forget(path string) {
+	digests.Lock()
+	defer digests.Unlock()
+	for k := range digests.m {
+		if k.path == path {
+			delete(digests.m, k)
+		}
+	}
 }
 
 // sizesOf gives the real bytes of each stream, from the one reading that also gives the digests.

@@ -409,7 +409,13 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	if raw.Protocol == "usenet" {
 		id, err := "", error(nil)
 		if nzb := takeNZB(url); nzb != nil {
-			id, err = c.sab().AddNZB(nzb, config.Str(cfg, "sabnzbd.category"), title)
+			if id, err = c.sab().AddNZB(nzb, config.Str(cfg, "sabnzbd.category"), title); err != nil && !errors.Is(err, clients.ErrRefused) {
+				// the answer was lost, the film may well be in SABnzbd: sending it again would download it twice
+				id, _ = c.sab().FindByName(func(n string) bool { return sameRelease(n, title) }, float64(time.Now().Unix()), 20*time.Second)
+				if id == "" {
+					return Handle{}, awayOr("SABnzbd", err)
+				}
+			}
 		}
 		if id == "" {
 			id, err = c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)

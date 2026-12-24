@@ -620,10 +620,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 					continue
 				}
 				was, is := old.Bytes[base.Audio[o].Index], made.Bytes[nw.Audio[j].Index]
-				if was > 0 && is > 0 && absf(float64(is-was)) > 0.005*float64(was) {
+				if matroska(basePath) && was > 0 && is > 0 && absf(float64(is-was)) > 0.005*float64(was) {
 					problems = append(problems, fmt.Sprintf("kept track %d changed (%d bytes before, %d after)", o, was, is))
 				} else {
-					c.Warn(key, "kept track %d is stored differently in the new file (same length: usually harmless)", o)
+					c.Warn(key, "kept track %d is stored differently in the new file (usually harmless)", o)
 				}
 			}
 		}
@@ -632,8 +632,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		const as = "Verifying the added audio is bit-for-bit identical"
 		c.part(key, as, 0, 100, "Verified")
 		for n, d := range plan.Donors {
-			ext := strings.ToLower(filepath.Ext(d.Path))
-			mkvDonor := ext == ".mkv" || ext == ".mka"
+			mkvDonor := matroska(d.Path)
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, as, 1+j, 60, "Verifying")
@@ -695,6 +694,12 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		problems = c.checkNew(key, plan, nw, tmp, donorPos)
 	}
 	if len(problems) > 0 {
+		// whatever was read is read again next time: a disk that answered wrongly once must not count twice
+		media.Forget(basePath)
+		media.Forget(tmp)
+		for _, d := range plan.Donors {
+			media.Forget(d.Path)
+		}
 		// a source that vanished while it was being checked proves nothing against it: it is not set aside
 		sources := []string{basePath}
 		for _, d := range plan.Donors {
@@ -740,6 +745,12 @@ const notRead = "a file could not be read to the end during the checks"
 
 // aboutThePicture: the problem comes from the version that gives the picture (and the tracks kept with it), so the
 // versions that only lend their sound are not set aside for it.
+func matroska(p string) bool {
+	// only these keep a track byte for byte: from a .ts, mkvmerge removes the wrapping of each AAC packet, for example
+	ext := strings.ToLower(filepath.Ext(p))
+	return ext == ".mkv" || ext == ".mka"
+}
+
 func aboutThePicture(p string) bool {
 	return strings.Contains(p, "video data") || strings.HasPrefix(p, "expected") || strings.HasPrefix(p, "video properties") ||
 		strings.HasPrefix(p, "subtitles/chapters") || strings.HasPrefix(p, "kept track")

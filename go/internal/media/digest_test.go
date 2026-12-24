@@ -1,6 +1,7 @@
 package media
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -44,5 +45,44 @@ func TestDigestsEqualTheOldWay(t *testing.T) {
 		if again, _ := Digests(f, mi, nil); again != d {
 			t.Fatal("read twice")
 		}
+	}
+}
+
+// After a disk error ffmpeg prints the digest of the part it read and ends as if all was well: this answer must be
+// refused, and never remembered as the digest of the file.
+func TestDigestsRefuseAHalfReadFile(t *testing.T) {
+	real, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	dir := t.TempDir()
+	f := filepath.Join(dir, "film.mkv")
+	if out, err := exec.Command(real, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=4", "-c:a", "ac3", f).CombinedOutput(); err != nil {
+		t.Skip(string(out))
+	}
+	mi, err := Probe(f, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ToolDir
+	ToolDir = dir
+	defer func() { ToolDir = old }()
+	fake := filepath.Join(dir, "ffmpeg")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho 'size=       0kB speed=N/A    [in#0/matroska,webm @ 0x1] Error during demuxing: Input/output error' >&2\nexec "+real+" -t 1 \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, cb := range []Progress{nil, func(float64) {}} {
+		if d, err := Digests(f, mi, cb); err == nil {
+			t.Fatalf("accepted: %+v", d)
+		}
+	}
+	_ = os.Remove(fake)
+	d, err := Digests(f, mi, nil)
+	if want, _ := StreamMD5(f, "a", 0, 0); err != nil || d.Audio[0] != want {
+		t.Fatalf("the bad answer was kept: %+v %v", d, err)
+	}
+	Forget(f)
+	if again, _ := Digests(f, mi, nil); again == d {
+		t.Fatal("not forgotten")
 	}
 }

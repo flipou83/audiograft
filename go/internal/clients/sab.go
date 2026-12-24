@@ -124,6 +124,9 @@ func (s *SAB) AddURL(link, category, name string) (string, error) {
 	return str(ids[0]), nil
 }
 
+// ErrRefused: SABnzbd answered, and said no.
+var ErrRefused = errors.New("refused")
+
 // AddNZB gives SABnzbd an NZB already fetched (asking the indexer for it again would count twice in its daily limit).
 func (s *SAB) AddNZB(nzb []byte, category, name string) (string, error) {
 	var body bytes.Buffer
@@ -148,8 +151,12 @@ func (s *SAB) AddNZB(nzb []byte, category, name string) (string, error) {
 		Status bool     `json:"status"`
 		IDs    []string `json:"nzo_ids"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&j) != nil || !j.Status || len(j.IDs) == 0 {
-		return "", fmt.Errorf("%w refused the NZB", ErrSab)
+	txt, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", away(fmt.Errorf("%w: %v", ErrSab, Redact(err.Error())))
+	}
+	if json.Unmarshal(txt, &j) != nil || !j.Status || len(j.IDs) == 0 {
+		return "", fmt.Errorf("%w: %w the NZB", ErrSab, ErrRefused)
 	}
 	return j.IDs[0], nil
 }

@@ -46,7 +46,7 @@ func runProgress(timeout time.Duration, dur float64, cb Progress, args ...string
 			if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
 				cb(min(1, us/1e6/dur))
 			}
-		} else if strings.Contains(line, "Input stream #") { // the count of what was read comes last: never cut
+		} else if strings.Contains(line, "Input stream #") || readTrouble(line) { // the count of what was read comes last: never cut
 			errText.WriteString(line + "\n")
 		} else if i := strings.IndexByte(line, '='); (i < 0 || strings.Contains(line[:i], " ")) && errText.Len() < 4000 {
 			errText.WriteString(line + "\n")
@@ -55,4 +55,17 @@ func runProgress(timeout time.Duration, dur float64, cb Progress, args ...string
 	_ = cmd.Wait()
 	done = true
 	return out.String(), errText.String()
+}
+
+// readTrouble: ffmpeg says that the file could not be read to the end (a disk or network error). It still gives a result
+// for the part it read, and ends as if all was well.
+func readTrouble(text string) bool {
+	// (a damaged file, "Invalid data found", always reads the same way: that is not trouble)
+	for _, x := range []string{"Read error", "Input/output error", "Stale file handle", "Transport endpoint", "Connection timed out", "Connection reset",
+		"No such device", "Host is down", "Remote I/O error"} {
+		if strings.Contains(text, x) {
+			return true
+		}
+	}
+	return false
 }

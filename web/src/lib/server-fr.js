@@ -837,7 +837,7 @@ export default [
   ["the torrent link redirected too many times", "le lien du torrent redirige trop de fois"],
   ["Keeping your video and adding the best sound found: rated %d by Radarr/Sonarr %s", "Garder ta vidéo et ajouter le meilleur son trouvé : noté {1} par Radarr/Sonarr {2}"],
   ["the file in your library changed during the download - it is looked at again before anything is done", "le fichier de ta bibliothèque a changé pendant le téléchargement - il est réexaminé avant de faire quoi que ce soit"],
-  ["kept track %d is stored differently in the new file (same length: usually harmless)", "la piste gardée {1} est rangée autrement dans le nouveau fichier (même longueur : généralement sans conséquence)"],
+  ["kept track %d is stored differently in the new file (usually harmless)", "la piste gardée {1} est rangée autrement dans le nouveau fichier (généralement sans conséquence)"],
   ["kept track %d changed (%d bytes before, %d after)", "la piste gardée {1} a changé ({2} octets avant, {3} après)"],
   ["read at the start only (%d MB instead of %.1f GB): '%s'", "lu au début seulement ({1} Mo au lieu de {2} Go) : « {3} »"],
   ["the start of '%s' could not be read (%v): downloading it to know", "le début de « {1} » n'a pas pu être lu ({2}) : téléchargement pour savoir"],

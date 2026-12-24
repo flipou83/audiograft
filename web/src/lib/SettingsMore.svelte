@@ -2,6 +2,7 @@
   // Every other setting, drawn from one list: a title per card, then one line per setting.
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
+  import { unsaved } from './live.svelte.js';
 
   // only: show just these cards (by title); flat: cards are always open, without the folding header; the section's own button calls save()
   let { only = null, flat = false } = $props();
@@ -241,6 +242,9 @@
     }
     return n ? body : null;
   }
+  // the page must not reload itself on what was typed and not saved
+  const waiting = () => { try { return !!(vals && changes()); } catch { return true; } };
+  $effect(() => { unsaved.add(waiting); return () => unsaved.delete(waiting); });
   // save sends them; the answer is '' or what went wrong
   export async function save() {
     try {

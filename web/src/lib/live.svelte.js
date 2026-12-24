@@ -32,3 +32,6 @@ export async function loadSum() {
 export async function loadDoctor() {
   try { live.doctor = await api('/api/doctor', 'GET', undefined, 30000); } catch { /* keep */ }
 }
+
+// what still holds changes that were typed and not saved (each entry answers yes or no)
+export const unsaved = new Set();

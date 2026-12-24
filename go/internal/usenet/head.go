@@ -356,7 +356,7 @@ func rar5(b []byte) (Inner, error) {
 			comp := r.v()
 			r.v()
 			nl := int64(r.v())
-			if r.bad || nl < 0 || r.p+nl > end {
+			if r.bad || nl < 0 || nl > end-r.p {
 				return in, errors.New("rar5: damaged name")
 			}
 			name := string(b[r.p : r.p+nl])

@@ -211,7 +211,15 @@ type uselessVersion struct{ why string }
 func (u *uselessVersion) Error() string { return u.why }
 
 // LookUsenet reads the start of a version. A *uselessVersion error means "do not download it"; any other error, "unknown".
-func (c *Ctx) LookUsenet(key string, row Release) (releases.View, error) {
+func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error) {
+	defer func() { // a damaged post must never stop the work: it is only "unknown"
+		if r := recover(); r != nil {
+			if IsCancelled(r) {
+				panic(r)
+			}
+			view, err = releases.View{}, fmt.Errorf("the start of the post is damaged (%v)", r)
+		}
+	}()
 	none := releases.View{}
 	raw := relOf(row)
 	if raw.Protocol != "usenet" || raw.DownloadURL == "" {
@@ -236,7 +244,7 @@ func (c *Ctx) LookUsenet(key string, row Release) (releases.View, error) {
 	n, nc, err := dialNews(a, 90*time.Second)
 	if err != nil {
 		var r *usenet.Refusal
-		if errors.As(err, &r) && strings.HasPrefix(r.Line, "48") { // the account is refused, or has no connection left
+		if errors.As(err, &r) && (strings.HasPrefix(r.Line, "48") || strings.HasPrefix(r.Line, "50") || strings.HasPrefix(r.Line, "400")) { // the account is refused, or has no connection left
 			lookOff.Lock()
 			lookOff.until = time.Now().Add(time.Hour)
 			lookOff.Unlock()
@@ -248,7 +256,7 @@ func (c *Ctx) LookUsenet(key string, row Release) (releases.View, error) {
 	// articles missing for good: the download would end in "cannot be completed". Only said when SABnzbd has this one
 	// server (another one could have what is missing here).
 	if a.servers == 1 {
-		if gone, repair, e := usenet.Holes(n, z, 40); e == nil && gone > repair+0.12 {
+		if gone, repair, e := usenet.Holes(n, z, 60); e == nil && gone > max(repair, 0.10)+0.15 {
 			return none, &uselessVersion{fmt.Sprintf("about %.0f %% of it is no longer on the news server, more than it can repair", gone*100)}
 		}
 	}
