@@ -45,9 +45,15 @@ func trunc(s string, n int) string {
 
 var resRank = map[string]int{"2160p": 4, "1080p": 3, "720p": 2, "576p": 1, "480p": 1, "360p": 1}
 
+// the marks added to a name by those who post the same files again
+var repost = regexp.MustCompile(`(?i)(?:[-.](?:ftp|xpost|postbot|obfuscated|obfuscation|obfuscate|scrambled|nzbgeek|gerov|buymore|asrequested|alternativetorequested|whiterev|chamele0n|z0ids3n|rakuv[a-z0-9]*|sample)|\[(?:rarbg|rartv|eztv|ettv)\])+$`)
+
+// PlainTitle is the name of a release without the mark of a repost: "Film-GRP-FTP" holds the files of "Film-GRP".
+func PlainTitle(t string) string { return repost.ReplaceAllString(strings.TrimSpace(t), "") }
+
 // DupeName is the same release name (punctuation ignored) and size: the same files, whichever indexer offers them.
 func DupeName(c *Source) (string, float64) {
-	return nonAlnum.ReplaceAllString(strings.ToLower(c.Title), ""), roundHalf1(c.SizeGB)
+	return nonAlnum.ReplaceAllString(strings.ToLower(PlainTitle(c.Title)), ""), roundHalf1(c.SizeGB)
 }
 
 // roundHalf1 is round(x, 1).

@@ -514,13 +514,20 @@ loop:
 				for _, r := range a.res {
 					out = append(out, relFromProwlarr(r))
 				}
-				c.Logf(key, "  %s: %d results", a.ix.Name, len(a.res))
+				if len(a.res) == 0 { // one line for all of them: there are often forty
+					empty++
+				} else {
+					c.Logf(key, "  %s: %d results", a.ix.Name, len(a.res))
+				}
 			}
 			c.Stage(key, "prowlarr", "", "run", fmt.Sprintf("%d/%d indexers answered · %d results so far", seen, len(idx), len(out)),
 				float64(100*seen/len(idx)))
 		case <-deadline:
 			break loop
 		}
+	}
+	if empty > 0 {
+		c.Logf(key, "  %d indexers found nothing", empty)
 	}
 	if len(pending) > 0 {
 		var names []string
@@ -540,6 +547,7 @@ const seasonTTL = 2 * 3600
 func (c *Ctx) searchFound(key string, item Item, q string, tv bool) []Rel {
 	t0 := time.Now()
 	c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
+	empty := 0
 	found, answered, err := c.askProwlarr(key, q, tv)
 	if err == nil && !c.health.enough(answered) {
 		err = &Away{"Prowlarr", fmt.Sprintf("only %d indexers gave an answer", answered)}

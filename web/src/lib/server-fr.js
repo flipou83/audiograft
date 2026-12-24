@@ -854,4 +854,5 @@ export default [
   ["SABnzbd has no news server: type the address of yours", "SABnzbd n'a pas de serveur Usenet : tape l'adresse du tien"],
   ["the indexer answered %d", "l'indexeur a répondu {1}"],
   ["the NZB cannot be read: %v", "le NZB est illisible : {1}"],
+  ["%d indexers found nothing", "{1} indexeurs n'ont rien trouvé"],
 ];

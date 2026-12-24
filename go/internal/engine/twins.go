@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 
+	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/releases"
 )
 
@@ -12,7 +13,7 @@ import (
 
 // sameFiles: indexers announce slightly different sizes for the same files: same name and size within 15 %.
 func sameFiles(titleA string, sizeA float64, titleB string, sizeB float64) bool {
-	return sameRelease(titleA, titleB) && (sizeA == 0 || sizeB == 0 || math.Abs(sizeA-sizeB) <= 0.15*math.Max(sizeA, sizeB))
+	return sameRelease(planner.PlainTitle(titleA), planner.PlainTitle(titleB)) && (sizeA == 0 || sizeB == 0 || math.Abs(sizeA-sizeB) <= 0.15*math.Max(sizeA, sizeB))
 }
 
 type twinRow struct {
