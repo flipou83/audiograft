@@ -97,6 +97,7 @@ type StoredPlan struct {
 	ArrScore    *int                `json:"arr_score"`
 	ArrScoreCur *int                `json:"arr_score_cur"`
 	NewTitle    string              `json:"new_title"`
+	Subs        *PlanSubs           `json:"subs,omitempty"`
 	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
 	CleanOnly bool   `json:"clean_only,omitempty"`
 	Was       string `json:"was,omitempty"`
@@ -121,6 +122,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	_ = json.Unmarshal(b, &P)
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
+	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false   // "only the VFQ when it exists"
 	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
 		return P
 	}
@@ -1065,6 +1067,14 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	return &Real{Path: p, Handle: handle, MI: mi, Src: src}, nil
 }
 
+// donorTitle is the name a version is judged by: the release, or your file.
+func donorTitle(id, release, curPath string) string {
+	if id == "existing" {
+		return strings.TrimSuffix(filepath.Base(curPath), filepath.Ext(curPath))
+	}
+	return release
+}
+
 // pickRef chooses the pair of audio tracks (one of the current file, one of the donor) that carry the same sound.
 func pickRef(base, donor []media.AudioTrack, orig string) (*media.AudioTrack, *media.AudioTrack) {
 	order := []string{orig}
@@ -1189,13 +1199,22 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		}
 		c.Log(key, fmt.Sprintf("'%s' lines up (delay %v ms, %.2f match, %d checkpoints)", title, res.DelayMS, res.Confidence, len(res.Points)))
 		var tracks []PlanTrack
+		marked := media.MarkFrench(donorTitle(d.Source, title, curPath), dmi.Audio) // the new file must go on saying "VFQ"
 		for _, o := range d.Tracks {
-			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: dmi.Audio[o].Lang, Cls: dmi.Audio[o].Cls, Name: dmi.Audio[o].Label()})
+			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: dmi.Audio[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
 		}
 		donorsOut = append(donorsOut, PlanDonor{ID: d.Source, Path: srcPath(d.Source), Tracks: tracks, Ref: [2]int{bt.Ordinal, dt.Ordinal}, Sync: res})
 	}
+	var subs *PlanSubs
 	if baseID != "existing" { // when we also change the video source, the base must carry the same film as the old file
-		c.Log(key, "Video comes from another version; embedded subtitles/chapters of the old file are not kept")
+		c.Log(key, "Video comes from another version; the chapters of the old file are not kept")
+		var known *SyncResult
+		for i := range donorsOut {
+			if donorsOut[i].ID == "existing" {
+				known = &donorsOut[i].Sync
+			}
+		}
+		subs = c.keepSubs(key, orig, curPath, srcPath(baseID), cur, baseMI, known)
 	}
 	keep := plan.KeepBase
 	if keep == nil {
@@ -1252,7 +1271,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	if cur.Size > 0 && cur.ModTime > 0 && (st.Size() != cur.Size || absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
 		return nil, false, skipf("the file in your library changed during the download - it is looked at again before anything is done")
 	}
-	sp := &StoredPlan{Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
+	sp := &StoredPlan{Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
 	if donorsOut == nil {

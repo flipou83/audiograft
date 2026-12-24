@@ -1485,6 +1485,27 @@ func (w *Worker) StuckFor(kind, key string) time.Duration {
 	return 0
 }
 
+// FrozenAfter: an assembly without any movement for that long will not end by itself.
+const FrozenAfter = 2 * time.Hour
+
+// Frozen is true when files are being assembled and none of them has moved for a very long time.
+func (w *Worker) Frozen() bool {
+	w.mu.Lock()
+	var keys []string
+	for t := range w.running {
+		if t.Kind == "finalize" {
+			keys = append(keys, t.Key)
+		}
+	}
+	w.mu.Unlock()
+	for _, k := range keys {
+		if _, moved, ok := w.c.StepClock(k); !ok || time.Since(moved) < FrozenAfter {
+			return false
+		}
+	}
+	return len(keys) > 0
+}
+
 // watchdog looks at every running file: one that has shown nothing for too long is reported once, with a first
 // diagnosis (is a media tool still working on it, or is everything silent?).
 func (w *Worker) watchdog() {

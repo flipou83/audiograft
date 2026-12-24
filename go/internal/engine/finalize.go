@@ -305,8 +305,20 @@ func (c *Ctx) Finalize(key string) (err error) {
 			}
 		}
 		spec.BaseNames = map[int]string{}
-		for _, t := range baseInfo.Audio {
+		baseName := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+		if plan.Base.ID != "existing" {
+			baseName = ""
+			for _, s := range plan.Sources {
+				if s.GUID == plan.Base.ID {
+					baseName = s.Release
+				}
+			}
+		}
+		for _, t := range media.MarkFrench(baseName, baseInfo.Audio) {
 			spec.BaseNames[t.Ordinal] = t.StandardName()
+		}
+		if plan.Subs != nil && plan.Base.ID != "existing" {
+			spec.Subs = []mux.SubDonor{{Path: target, IDs: plan.Subs.IDs, DelayMs: plan.Subs.DelayMS, Scale: plan.Subs.Scale}}
 		}
 		cmd, e := mux.BuildCommand(spec)
 		if e != nil {
@@ -319,6 +331,15 @@ func (c *Ctx) Finalize(key string) (err error) {
 		_, warns, e := mux.Run(cmd, func(p int) {
 			c.part(key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
 		})
+		if e != nil && len(spec.Subs) > 0 && !errors.Is(e, mux.ErrStalled) { // the film matters more than its subtitles
+			c.Warn(key, "The subtitles of the present file could not be added, the file is assembled without them: %v", e)
+			spec.Subs = nil
+			if cmd, e = mux.BuildCommand(spec); e == nil {
+				_, warns, e = mux.Run(cmd, func(p int) {
+					c.part(key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
+				})
+			}
+		}
 		if e != nil {
 			return e
 		}
@@ -329,6 +350,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if spec.Clean.Any() {
 			expected.NSub -= spec.Clean.DropSubs
 			expected.NCover -= spec.Clean.DropPosters
+		}
+		for _, d := range spec.Subs {
+			expected.NSub += len(d.IDs)
 		}
 		built, e = c.verify(key, plan, &expected, basePath, tmp, cfg)
 		if e != nil {

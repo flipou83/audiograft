@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/media"
@@ -123,6 +124,7 @@ type Spec struct {
 	Donors    []Donor
 	Order     [][2]int // (file index, track id) of the audio tracks, best first; empty = untouched
 	BaseNames map[int]string
+	Subs      []SubDonor
 	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
 }
 
@@ -207,6 +209,9 @@ func BuildCommand(s Spec) ([]string, error) {
 		}
 		cmd = append(cmd, d.Path)
 	}
+	for _, d := range s.Subs {
+		cmd = append(cmd, d.args()...)
+	}
 	if len(s.Order) > 0 {
 		vids, err := VideoIDs(s.Base)
 		if err != nil {
@@ -252,6 +257,12 @@ func joinInts(l []int) string {
 	return strings.Join(p, ",")
 }
 
+// StallAfter is how long mkvmerge may show no progress at all before it is stopped (the file is assembled again later).
+var StallAfter = 2 * time.Hour
+
+// ErrStalled: mkvmerge did not move any more.
+var ErrStalled = fmt.Errorf("%w was stopped: no progress at all", ErrMux)
+
 var progressRx = regexp.MustCompile(`^#GUI#progress (\d+)%`)
 
 // Run runs mkvmerge and reports its progress. Exit code 2 (error) gives an error with the last lines; 1 (warnings) is
@@ -269,6 +280,13 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 		return 0, nil, fmt.Errorf("%w: %v", ErrMux, err)
 	}
 	w.Close()
+	var stalled atomic.Bool
+	idle := time.AfterFunc(StallAfter, func() { // a dead disk or share: without this the place would be taken for ever
+		stalled.Store(true)
+		_ = c.Process.Kill()
+		_ = r.SetReadDeadline(time.Now()) // the pipe stays open while the system cannot end the program
+	})
+	defer idle.Stop()
 	ended := false
 	defer func() {
 		// "Cancel" reaches us as a panic out of the progress callback: mkvmerge must not be left running (or stuck on
@@ -284,6 +302,7 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
 		line := sc.Text()
+		idle.Reset(StallAfter)
 		if m := progressRx.FindStringSubmatch(line); m != nil && progress != nil {
 			n, _ := strconv.Atoi(m[1])
 			progress(n)
@@ -296,6 +315,10 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 	}
 	r.Close()
 	ended = true
+	if stalled.Load() {
+		go func() { _ = c.Wait() }()
+		return 0, nil, fmt.Errorf("%w for %s", ErrStalled, StallAfter)
+	}
 	code := 0
 	if err := c.Wait(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

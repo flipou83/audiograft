@@ -126,6 +126,49 @@ func judge(times []float64, end, dur float64, sample string) IntegrityResult {
 	return IntegrityResult{State: "damaged", Detail: fmt.Sprintf("%d damaged places, the first at %s: %s", n, clock(first), sample)}
 }
 
+// maxHole is how many seconds of pictures may be missing in all (your choice): beyond, the film is damaged.
+const maxHole = 2.0
+
+// withHoles looks for missing pictures in a film that gave at least one error: a big hole is one error only, and was
+// taken for a small glitch.
+func withHoles(path string, r IntegrityResult, times []float64) (IntegrityResult, error) {
+	if n, _ := glitches(times); r.State == "damaged" || n == 0 {
+		return r, nil
+	}
+	secs, at, err := holes(path)
+	if err != nil {
+		return IntegrityResult{}, err
+	}
+	if secs > maxHole {
+		return IntegrityResult{State: "damaged", GPU: r.GPU, Detail: fmt.Sprintf("%.0f s of pictures are missing, the first at %s", secs, clock(at))}, nil
+	}
+	return r, nil
+}
+
+// holes adds up the places where no picture is stored for more than a second.
+func holes(path string) (secs, first float64, err error) {
+	out, se, err := run(time.Hour, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", path)
+	if err != nil || readTrouble(se) {
+		return 0, 0, fmt.Errorf("%w: the file could not be read to the end", ErrMedia)
+	}
+	var ts []float64
+	for _, l := range strings.Split(out, "\n") {
+		if t, e := strconv.ParseFloat(strings.Trim(l, ", \r"), 64); e == nil {
+			ts = append(ts, t)
+		}
+	}
+	sort.Float64s(ts)
+	for i := 1; i < len(ts); i++ {
+		if d := ts[i] - ts[i-1]; d > 1 {
+			if secs == 0 {
+				first = ts[i-1]
+			}
+			secs += d
+		}
+	}
+	return secs, first, nil
+}
+
 func clock(s float64) string {
 	t := int(s)
 	return fmt.Sprintf("%d:%02d:%02d", t/3600, t/60%60, t%60)
@@ -159,7 +202,11 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		if err != nil {
 			return IntegrityResult{}, err
 		}
-		return judge(p.times, p.end, mi.Duration, p.sample), nil
+		r := judge(p.times, p.end, mi.Duration, p.sample)
+		if o.Audio != nil {
+			return r, nil
+		}
+		return withHoles(path, r, p.times)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -225,8 +272,7 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		end = max(pic.end, snd.p.end)
 		all := append(pic.times, snd.p.times...)
 		sort.Float64s(all)
-		r := judge(all, end, mi.Duration, or(pic.sample, snd.p.sample))
-		return r, nil
+		return withHoles(path, judge(all, end, mi.Duration, or(pic.sample, snd.p.sample)), all)
 	}
 	n, _ := glitches(pic.times)
 	real, sample := pic.times, pic.sample
@@ -239,7 +285,7 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 	sort.Float64s(all)
 	r := judge(all, end, mi.Duration, or(sample, snd.p.sample))
 	r.GPU = true
-	return r, nil
+	return withHoles(path, r, append(append([]float64(nil), pic.times...), all...))
 }
 
 func or(a, b string) string {

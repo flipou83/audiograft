@@ -84,7 +84,7 @@ func vidOfGuess(g releases.VideoGuess) planner.Vid {
 func SourceFromMedia(id, kind, title string, mi *media.Info) *planner.Source {
 	video := vidOf(mi.Video)
 	video.FELBaked = releases.IsFELBaked(title) || nfoSaysBaked(mi.Path)
-	return &planner.Source{ID: id, Kind: kind, Title: title, Video: video, Tracks: mi.Audio,
+	return &planner.Source{ID: id, Kind: kind, Title: title, Video: video, Tracks: media.MarkFrench(title, mi.Audio),
 		SizeGB: float64(mi.Size) / GB, Duration: mi.Duration}
 }
 
@@ -1284,7 +1284,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			pen = 0
 		}
 		cf := r.CFScore
-		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: view.Audio, SizeGB: float64(r.Size) / GB,
+		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: announcedVFQ(r.Title, k.row.Probed, view.Audio), SizeGB: float64(r.Size) / GB,
 			Penalty: pen, Here: cache != nil, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
 		if cur != nil && !r.FullSeason {
 			if e := estimateKbps(r.Size, cur.Duration, view.Audio); e != nil {
@@ -1300,6 +1300,22 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		}
 	}
 	return out, nil
+}
+
+// announcedVFQ marks the Québec track of a version, and adds the one its name announces beside another language
+// ("MULTi VFQ") when the file was not read yet: it is read before it is used, like any guess.
+func announcedVFQ(name string, probed int, tracks []media.AudioTrack) []media.AudioTrack {
+	out := media.MarkFrench(name, tracks)
+	if probed > 0 || !media.NameSaysVFQ(name) {
+		return out
+	}
+	for _, t := range out {
+		if t.Lang == "fra" {
+			return out
+		}
+	}
+	return append(out, media.AudioTrack{Ordinal: len(out), Index: -1, Codec: "ac3", Cls: "ac3", Channels: 6, Lang: "fra", Title: "VFQ",
+		Features: media.FeaturesOf("ac3")})
 }
 
 // curiosityMax is only a safety stop for the search of a missing language (it is not meant to be reached).

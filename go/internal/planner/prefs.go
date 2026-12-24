@@ -117,6 +117,8 @@ type AudioPrefs struct {
 	// NoCodecPolicy switches off the lossless rules (one lossless track per family, FLAC only without TrueHD / DTS, never
 	// PCM, ALAC, WavPack or Monkey's Audio).
 	NoCodecPolicy bool `json:"no_codec_policy"`
+	// PreferVFQ: only the Québec French voices when a version has them (set by the server).
+	PreferVFQ bool `json:"-"`
 }
 
 // Prefs is the whole menu.

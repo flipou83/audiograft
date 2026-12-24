@@ -81,7 +81,7 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 		}
 	}
 	deadline := time.Now().Add(autoMaxWait)
-	calm, onlyDl := 0, 0
+	calm, onlyDl, still, frozen := 0, 0, 0, false
 	for {
 		if !autoUpdateOn(s.Cfg.Get()) {
 			release()
@@ -105,6 +105,16 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 			s.logUpdate("Only downloads were running: the update starts now, the downloads go on after the restart")
 			break
 		}
+		if w != nil && w.Frozen() {
+			still++
+		} else {
+			still = 0
+		}
+		if still >= 15 { // 5 minutes in a row (one that has just begun may show an old clock): waiting longer would block everything for ever
+			frozen = true
+			s.logUpdate("An assembly has not moved for 2 hours: it is dropped, the update is installed and the file is assembled again later (the original is untouched)", "warn")
+			break
+		}
 		if calm >= 2 || time.Now().After(deadline) && (s.Engine == nil || !s.Engine.FinalizeRunning()) {
 			break // quiet twice in a row, 20 s apart: nothing slipped in between
 		}
@@ -126,7 +136,7 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 		return false
 	}
 	selfupdate.SetAutoTried(ConfigDir, info.Published)
-	for end := time.Now().Add(3 * time.Hour); s.Engine != nil && s.Engine.FinalizeRunning() && time.Now().Before(end); {
+	for end := time.Now().Add(3 * time.Hour); !frozen && s.Engine != nil && s.Engine.FinalizeRunning() && time.Now().Before(end); {
 		time.Sleep(5 * time.Second) // a download that ended during the installation may have started an assembly
 	}
 	s.logUpdate("Updated to " + v + ": restarting, the work resumes by itself")

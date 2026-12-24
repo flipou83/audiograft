@@ -930,6 +930,7 @@ type Combo struct {
 	tracks         []Pair
 	switchEd, pref bool
 	isKeep         bool
+	vfq            bool    // it has the Québec voices
 	toFetch        float64 // GB still to download
 }
 
@@ -1226,6 +1227,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	var pool map[string]bool
 	if len(sources) > PoolAbove {
 		pool = DonorPool(sources, current, order, orig)
+		if p.Audio.PreferVFQ {
+			addVFQ(pool, sources)
+		}
 	}
 	rm := map[string]bool{}
 	for _, c := range p.Audio.RemoveCodecs {
@@ -1236,6 +1240,8 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		rml[c] = true
 	}
 	rmlBase := rml
+	quebec := newQuebec(p)
+	curVFQ := quebec.in(current.Tracks) && !o.CurrentBad
 	for _, V := range sources {
 		if V == current && o.CurrentBad {
 			continue
@@ -1305,10 +1311,31 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 		for _, donors := range donorSets {
 			var final []Pair
+			var dropped []int
+			// one of these versions has the Québec voices: the other French ones are left out
+			mine := V != current && curVFQ && curEd == V.Video.Edition // your file can always lend its own
+			vfq := (len(donors) > 0 || V != current) && (mine || quebec.among(V, donors))
+			if vfq {
+				donors = quebec.only(donors)
+			}
 			for i := range V.Tracks {
+				if vfq && otherFrenchVoice(&V.Tracks[i]) {
+					dropped = append(dropped, V.Tracks[i].Ordinal)
+					continue
+				}
 				final = append(final, Pair{V, &V.Tracks[i]})
 			}
 			used := map[string]bool{}
+			if fr := (Wish{"fra", "any", ""}); vfq && !quebec.in(V.Tracks) {
+				from := donors
+				if mine {
+					from = append([]*Source{quebec.view(current)}, donors...)
+				}
+				if d, t := pickFor(fr, from, orig, true); t != nil {
+					final = append(final, Pair{d, t})
+					used[d.ID] = true
+				}
+			}
 			for _, r := range order {
 				have := false
 				for _, pr := range final {
@@ -1379,7 +1406,6 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				used[u] = true
 			}
 			final = DropUnwantedLanguages(p, orig, current, final)
-			var dropped []int
 			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) { // a file is tidied only when it changes anyway
 				var gone []int
 				final, gone = ApplyCodecPolicy(final, V)
@@ -1400,6 +1426,10 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				lender := current
 				if o.CurrentBad { // the damaged file lends nothing
 					lender = nil
+				} else if vfq && V == current { // its tracks are already in the list
+					lender = nil
+				} else if vfq {
+					lender = quebec.view(current)
 				}
 				final, more, gone = KeepBestLossy(final, donors, lender, V, rm, !p.Audio.NoUniversalFallback)
 				dropped = append(dropped, gone...)
@@ -1494,15 +1524,28 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				continue
 			}
 			lost := false
+			curTracks, isVFQ := current.Tracks, quebec.in(tracks)
+			if isVFQ { // the Québec voices take the place of the other French ones, whatever their quality
+				curTracks = quebec.view(current).Tracks
+			}
 			for _, r := range curSat {
+				if isVFQ && !satisfiedBy(curTracks, r) { // only the French track that leaves gave it
+					continue
+				}
 				if !o.CurrentBad && (!satisfiedBy(tracks, r) || !p.Audio.NoCodecPolicy && realSat(current.Tracks, r) && !realSat(tracks, r)) {
 					lost = true
 					break
 				}
 			}
 			// fewer channels in lossless is a loss too (7.1 must not become 5.1)
-			if !p.Audio.NoCodecPolicy && !o.CurrentBad && V.Video.Edition == curEd && narrower(current.Tracks, tracks) {
+			if !p.Audio.NoCodecPolicy && !o.CurrentBad && V.Video.Edition == curEd && narrower(curTracks, tracks) {
 				lost = true
+			}
+			if curVFQ && !isVFQ {
+				lost = true
+				if _, has := in.vreason[V.ID]; !has {
+					in.vreason[V.ID] = "would lose the Québec French voices (VFQ) of your file"
+				}
 			}
 			if lost {
 				if _, has := in.vreason[V.ID]; !has {
@@ -1535,7 +1578,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				BaseTitle: V.Title, FELBaked: V.Video.FELBaked, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final, toFetch: toFetch,
 				switchEd: V.Video.Edition != curEd,
 				pref:     len(edOrder) > 0 && Rank(edOrder, V.Video.Edition) < Rank(edOrder, curEd),
-				isKeep:   V == current}
+				isKeep:   V == current, vfq: isVFQ}
 			if capGB != nil {
 				v := roundHalf1(*capGB)
 				c.SizeCapGB = &v
@@ -1688,14 +1731,25 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best := poolC[0]
 	for _, f := range poolC[1:] {
-		if o.Lightest && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
+		if o.Lightest && f.vfq == best.vfq && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
 			if f.toFetch < 0.95*best.toFetch { // the same result with less to download
 				best = f
 			}
 			continue
 		}
 		if p.Video.VideoFirst {
-			if c := compareSources(p, f.v, best.v); c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
+			c := compareSources(p, f.v, best.v)
+			if c == 0 && f.vfq != best.vfq {
+				c = 1
+				if best.vfq {
+					c = -1
+				}
+			}
+			if c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
+				best = f
+			}
+		} else if f.vfq != best.vfq {
+			if f.vfq {
 				best = f
 			}
 		} else if f.ScoreNew > best.ScoreNew || (f.ScoreNew == best.ScoreNew && !IsUntouchedDisc(best.v.Title, best.v.Video) && dvRank(f.v.Video) > dvRank(best.v.Video)) {
@@ -1707,6 +1761,8 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, orig, current.Tracks)) > 0
 	// video first: a clearly better video is worth taking whatever happens to the score of the sound
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
+	// so are the Québec voices instead of other French ones
+	better = better || best.vfq && !curVFQ
 	if best.ScoreNew < curTotal+MinGain && !cleanup && !better && !o.CurrentBad {
 		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
 	}

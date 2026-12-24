@@ -241,6 +241,17 @@ export default [
   ['2160p without HDR: almost always an upscale of a 1080p source', '2160p sans HDR : presque toujours un upscale d’une source 1080p'],
 
   // explanations
+  ['Video comes from another version; the chapters of the old file are not kept', "La vidéo vient d'une autre version ; les chapitres de l'ancien fichier ne sont pas gardés"],
+  ['Subtitles of the present file kept in the new one: %s (delay %s ms)', "Sous-titres de ton fichier gardés dans le nouveau : {1} (décalage {2} ms)"],
+  ['Subtitles of the present file not taken over (%s): %s', "Sous-titres de ton fichier pas repris ({1}) : {2}"],
+  ['The subtitles of the present file could not be listed, they are not taken over', "Les sous-titres de ton fichier n'ont pas pu être lus, ils ne sont pas repris"],
+  ['The subtitles of the present file could not be added, the file is assembled without them: %s', "Les sous-titres de ton fichier n'ont pas pu être ajoutés, le film est assemblé sans eux : {1}"],
+  ['no common sound to check their timing', 'aucun son commun pour vérifier leur synchronisation'],
+  ['Checking that the subtitles line up', 'Vérification que les sous-titres sont bien calés'],
+  ['%s s of pictures are missing, the first at %s', "il manque {1} s d'images, à partir de {2}"],
+  ['mkvmerge was stopped: no progress at all for %s', "mkvmerge a été arrêté : aucun progrès pendant {1}"],
+  ['would lose the Québec French voices (VFQ) of your file', 'ferait perdre le français québécois (VFQ) de ton fichier'],
+  ['An assembly has not moved for 2 hours: it is dropped, the update is installed and the file is assembled again later (the original is untouched)', "Un assemblage n'a pas bougé depuis 2 heures : il est abandonné, la mise à jour s'installe et le fichier sera assemblé plus tard (l'original n'est pas touché)"],
   ['Video comes from another version; embedded subtitles/chapters of the old file are not kept', "La vidéo vient d'une autre version ; les sous-titres et chapitres intégrés de l'ancien fichier ne sont pas gardés"],
   ['Video: %s kb/s from %s', 'Vidéo : {1} kb/s, de {2}'],
   ['Video: %s -> %s, taken from %s', 'Vidéo : {1} -> {2}, prise de {3}'],

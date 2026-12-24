@@ -11,6 +11,57 @@ import (
 // because the language code is the same for both and the title is the only place that tells them apart.
 var frenchVariant = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vff|vfi|vf2)($|[^a-z0-9])`)
 
+// VFQ marks: in the title of a track, then in the name of a release.
+var (
+	quebecTitle = regexp.MustCompile(`(?i)qu[ée]b[ée]c|canad`)
+	vfqName     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|qu[ée]b[ée]cois)($|[^a-z0-9])`)
+	otherFrench = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vff|vfi|vf2|truefrench)($|[^a-z0-9])`)
+)
+
+// IsVFQ is true for a French track voiced in Québec (see MarkFrench).
+func (t AudioTrack) IsVFQ() bool {
+	m := frenchVariant.FindStringSubmatch(t.Title)
+	return langs.Norm(t.Lang) == "fra" && m != nil && strings.EqualFold(m[2], "vfq")
+}
+
+// FrenchVoice is the mark of a French track (VFQ, VFF, VFI, VF2), "" without one.
+func (t AudioTrack) FrenchVoice() string {
+	if m := frenchVariant.FindStringSubmatch(t.Title); langs.Norm(t.Lang) == "fra" && m != nil {
+		return strings.ToUpper(m[2])
+	}
+	return ""
+}
+
+// NameSaysVFQ: the name of the release announces the Québec voices, and no other French ones.
+func NameSaysVFQ(name string) bool {
+	return vfqName.MatchString(name) && !otherFrench.MatchString(name)
+}
+
+// MarkFrench gives the tracks with "VFQ" written in the title of those that are voiced in Québec but say it otherwise:
+// "Français (Canada)", or a release named VFQ with a single French track that says nothing. name is the release (or the
+// file). A track that Audiograft named itself without a mark is not guessed from the name: its sound may come from
+// another version than the one the file is named after.
+func MarkFrench(name string, tracks []AudioTrack) []AudioTrack {
+	out := append([]AudioTrack(nil), tracks...)
+	film := []int{}
+	for i, t := range out {
+		low := strings.ToLower(t.Title)
+		if langs.Norm(t.Lang) != "fra" || t.Comment || strings.Contains(low, "comment") || strings.Contains(low, "descri") {
+			continue
+		}
+		film = append(film, i)
+		if !frenchVariant.MatchString(t.Title) && quebecTitle.MatchString(t.Title) {
+			out[i].Title += " VFQ"
+		}
+	}
+	if len(film) == 1 && NameSaysVFQ(name) {
+		if t := &out[film[0]]; !frenchVariant.MatchString(t.Title) && t.Title != t.StandardName() {
+			t.Title = strings.TrimSpace(t.Title + " VFQ")
+		}
+	}
+	return out
+}
+
 // StandardName is the name written on every audio track of a file that is built: language, codec (with Atmos or
 // DTS:X when there), channels. A French track is named in French ("Français DD+ 5.1"), every other one in English
 // ("English TrueHD Atmos 7.1", "Chinese DD 5.1"). A commentary or description track keeps saying so.
