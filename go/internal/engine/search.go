@@ -157,12 +157,24 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 		func(t string) { c.Step(key, t, 0) }, 600*time.Second, 20); err != nil {
 		return releases.View{}, err
 	}
-	h, err := c.StartDownload(raw, item, row.Title, fmt.Sprintf("audiograft-scan-%d", hashOf(row.Guid)), "")
-	if err != nil {
-		if h.ID != "" {
+	start := func() (Handle, error) {
+		h, err := c.StartDownload(raw, item, row.Title, fmt.Sprintf("audiograft-scan-%d", hashOf(row.Guid)), "")
+		if err != nil && h.ID != "" {
 			c.DeleteDownloads([]Handle{h}, "measuring this version failed")
 		}
-		return releases.View{}, err
+		return h, err
+	}
+	// after a restart (an update) this version may already be downloading or finished: pick it up, never fetch it twice
+	var h Handle
+	old := c.Reattach(item, row.Guid)
+	if old != nil {
+		h = *old
+		c.Log(key, fmt.Sprintf("Picking up the download that was already under way: '%s'", short(row.Title, 70)))
+	} else {
+		var err error
+		if h, err = start(); err != nil {
+			return releases.View{}, err
+		}
 	}
 	ok := false
 	defer func() {
@@ -174,9 +186,20 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 			c.DeleteDownloads([]Handle{h}, why)
 		}
 	}()
-	p, err := c.WaitDone(h, item, func(pct float64, txt string) {
-		c.Step(key, fmt.Sprintf("%s (measuring %s)", txt, short(row.Title, 36)), pct)
-	}, time.Duration(config.Int(cfg, "download.stall_minutes"))*time.Minute, time.Duration(config.Float(cfg, "download.max_hours")*3600)*time.Second)
+	wait := func() (string, error) {
+		return c.WaitDone(h, item, func(pct float64, txt string) {
+			c.Step(key, fmt.Sprintf("%s (measuring %s)", txt, short(row.Title, 36)), pct)
+		}, time.Duration(config.Int(cfg, "download.stall_minutes"))*time.Minute, time.Duration(config.Float(cfg, "download.max_hours")*3600)*time.Second)
+	}
+	p, err := wait()
+	if err != nil && old != nil && !AsFetchWait(err) { // the earlier download is no good any more: once more from the start
+		c.DeleteDownloads([]Handle{h}, "earlier download unusable: "+err.Error())
+		var e error
+		if h, e = start(); e != nil {
+			return releases.View{}, e
+		}
+		p, err = wait()
+	}
 	if err != nil {
 		if AsFetchWait(err) {
 			c.CoolIndexer(row.Indexer)

@@ -114,6 +114,18 @@ func safeRoot(root string, lib []string) bool {
 	return true
 }
 
+// inUse says whether a path is one of those held, holds one of them, or lies inside one.
+func inUse(hold map[string]bool, p string) bool {
+	p = filepath.Clean(p)
+	sep := string(os.PathSeparator)
+	for k := range hold {
+		if k == p || strings.HasPrefix(k, p+sep) || strings.HasPrefix(p, k+sep) {
+			return true
+		}
+	}
+	return false
+}
+
 // Sweep is one cleanup pass; safe to call from several places (one sweep at a time). Returns what was removed.
 func (c *Ctx) Sweep(startup, aggressive, dry bool) []string {
 	if !sweepLock.TryLock() {
@@ -183,42 +195,61 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 		return finished == 0 || now-finished > minAge // still in the queue, or finished a while ago
 	}
-	drop := func(client, id, label string) {
+	// The folders and files that must not be touched on the disk: those of the downloads still needed, and those the
+	// download clients still list. A written-down place can be a FILE inside its folder (SABnzbd gives the file itself for
+	// a single-file job): the folder around it is then in use too.
+	hold := map[string]bool{}
+	use := func(p string) {
+		if p != "" {
+			hold[filepath.Clean(p)] = true
+		}
+	}
+	for _, r := range c.DB.DlRows() {
+		if r.Root != "" && protected(r.Client, r.ID, 0, false) {
+			use(r.Root)
+		}
+	}
+	blind := false // a client that did not answer: what it holds is unknown, so no unknown folder is removed this time
+	drop := func(client, id, label string) (gone bool) {
 		held := c.heldDownloads() // last look, right before deleting: a job may have taken it since this pass began
 		for _, name := range sameDownload(client) {
 			if held[clientID{name, id}] {
-				return
+				return false
 			}
 		}
 		if dry {
 			done = append(done, "[would remove] "+label)
-			return
+			return false
 		}
 		if len(c.DeleteDownloads([]Handle{{Client: client, ID: id}}, "disk cleanup (janitor): "+short(label, 60))) > 0 {
-			return
+			return false
 		}
 		delete(firstSeen, clientID{client, id})
 		done = append(done, label)
+		return true
 	}
 	// 1) what the download clients still hold in Audiograft's own category
 	if cat := ownCategory(config.Str(cfg, "sabnzbd.category")); config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && cat != "" {
-		if jobs, err := c.sab().Jobs(cat); err == nil {
-			for _, j := range jobs {
-				fin := 0.0
-				if j.Done != nil {
-					fin = *j.Done
+		jobs, err := c.sab().Jobs(cat)
+		blind = blind || err != nil
+		for _, j := range jobs {
+			fin, path := 0.0, ""
+			if j.Done != nil {
+				fin = *j.Done
+			}
+			if j.Path != nil && *j.Path != "" {
+				path = resolveFolder(c.DownloadLocal(*j.Path))
+			}
+			if !protected("sab", j.ID, fin, j.Where == "queue") && oldEnough("sab", j.ID, fin) {
+				name := j.Name
+				if name == "" {
+					name = j.ID
 				}
-				if protected("sab", j.ID, fin, j.Where == "queue") {
+				if drop("sab", j.ID, "SABnzbd: "+short(name, 70)) {
 					continue
 				}
-				if oldEnough("sab", j.ID, fin) {
-					name := j.Name
-					if name == "" {
-						name = j.ID
-					}
-					drop("sab", j.ID, "SABnzbd: "+short(name, 70))
-				}
 			}
+			use(path)
 		}
 	}
 	for _, client := range TorrentClients(cfg) {
@@ -228,10 +259,20 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 		ts, err := c.qbitFor(client).Torrents(cat)
 		if err != nil {
+			// (the address is filled in even for someone who has no qBittorrent: it only matters when a torrent of ours
+			// is written down as being there)
+			for k, r := range rows {
+				blind = blind || (isTorrent(k.client) && !r.IsReleased)
+			}
 			continue
 		}
 		for _, t := range ts {
+			path := ""
+			if t.ContentPath != "" {
+				path = resolveFolder(c.DownloadLocal(t.ContentPath))
+			}
 			if protected(client, t.Hash, t.CompletionOn, t.CompletionOn == 0) {
+				use(path)
 				continue
 			}
 			fin := 0.0
@@ -243,8 +284,11 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 				if name == "" {
 					name = t.Hash
 				}
-				drop(client, t.Hash, "qBittorrent: "+short(name, 70))
+				if drop(client, t.Hash, "qBittorrent: "+short(name, 70)) {
+					continue
+				}
 			}
+			use(path)
 		}
 	}
 	// 2) folders left on the disk although the client forgot the job
@@ -258,6 +302,9 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if r.Root != "" {
 			_, err := os.Stat(r.Root)
 			exists = err == nil
+		}
+		if exists && inUse(hold, r.Root) {
+			continue // the same place belongs to a download still there (the same release fetched again, for example)
 		}
 		if exists {
 			if !r.IsReleased && now-r.Started < grace {
@@ -307,16 +354,15 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 	}
 	known := len(dirs)
-	keep := map[string]bool{}
 	for _, r := range c.DB.DlRows() {
 		if r.Root == "" {
 			continue
 		}
-		if d := filepath.Dir(filepath.Clean(r.Root)); cats[strings.ToLower(filepath.Base(d))] {
-			dirs[d] = true
-		}
-		if protected(r.Client, r.ID, 0, false) {
-			keep[filepath.Clean(r.Root)] = true
+		// the category folder is the parent of the job folder, or its grandparent when the place written down is a file
+		for _, d := range []string{filepath.Dir(filepath.Clean(r.Root)), filepath.Dir(filepath.Dir(filepath.Clean(r.Root)))} {
+			if cats[strings.ToLower(filepath.Base(d))] {
+				dirs[d] = true
+			}
 		}
 	}
 	if len(dirs) != known && !dry {
@@ -334,7 +380,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		for _, e := range ents {
 			p := filepath.Join(dir, e.Name())
 			fi, err := e.Info()
-			if err != nil || keep[p] || now-float64(fi.ModTime().UnixNano())/1e9 < 1800 {
+			if err != nil || blind || inUse(hold, p) || now-float64(fi.ModTime().UnixNano())/1e9 < 1800 {
 				continue
 			}
 			if !libOK {
