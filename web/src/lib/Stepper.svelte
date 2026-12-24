@@ -12,8 +12,9 @@
     if (Number.isFinite(n) && clamp(n) !== value) onchange?.(clamp(n));
   }
   function step(d) {
+    const typed = parseInt(text, 10);
+    const n = clamp((editing && Number.isFinite(typed) ? typed : value) + d); // count from what is typed, if anything
     editing = false;
-    const n = clamp((editing ? parseInt(text, 10) : value) + d);
     if (n !== value) onchange?.(n);
   }
 </script>

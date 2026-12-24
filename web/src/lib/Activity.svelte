@@ -3,7 +3,6 @@
   import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
-  import Capsule from './Capsule.svelte';
   import Chips from './Chips.svelte';
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
@@ -109,7 +108,6 @@
     for (const k of [...seen.keys()]) if (!here.has(k)) seen.delete(k);
     for (const j of list) if (!seen.has(j.key)) seen.set(j.key, arrived++);
   }
-  const firstMissing = (r) => { const i = KEYS.findIndex((k) => r.times?.[k] == null); return i < 0 ? 3 : i; };
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
   async function retryLang() {
@@ -150,7 +148,7 @@
     for (const j of finals) {
       const ap = j.status === 'awaiting_approval';
       out.push({ id: j.key, kind: 'asm', key: j.key, title: j.title, color: 'var(--c-asm)', stage: ap ? t('to approve') : t('Assembly'), sub: stepText(j), pct: pct(j.progress), time: clock(j.since),
-        live: !ap, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: j, phase: 3, failed: false } });
+        live: !ap, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     remember(jobs);
     const busy = boxes.filter((b) => b.job).sort((a, b) => steady(a.job, b.job));
@@ -163,25 +161,24 @@
       const p = dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
       out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
-        live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) }, cap: { row: { ...j, progress: run ? run.pct : j.progress }, phase: 2, failed: false } });
+        live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const j of [...preps].sort(steady)) {
       out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
-        live: true, bar: 'sweep', warn: warnOf(j), job: j, cap: { row: j, phase: 0, failed: false } });
+        live: true, bar: 'sweep', warn: warnOf(j), job: j });
     }
     const rd = act.ready ?? [];
     rd.slice(0, 8).forEach((n) => out.push({ id: 'r' + n.key, kind: 'ready', key: n.key, title: n.title, color: 'var(--c-ready)', stage: t('Prepared'), sub: t('waiting for a download worker'), pct: 100,
-      time: n.times?.ready_at ? clock(Date.now() / 1000 - n.times.ready_at) : '', cap: { row: n, phase: 1, failed: false } }));
+      time: n.times?.ready_at ? clock(Date.now() / 1000 - n.times.ready_at) : '' }));
     if ((act.worker.ready ?? 0) > 8) out.push({ id: 'rmore', kind: 'more', n: act.worker.ready - 8 });
-    (act.next ?? []).slice(0, 8).forEach((n, i) => out.push({ id: 'n' + n.key, kind: 'next', key: n.key, title: n.title, color: 'var(--c-prep)', stage: t('Queue') + ' n° ' + (i + 1), sub: '', pct: 0, time: '',
-      cap: { row: n, phase: 0, failed: false } }));
+    (act.next ?? []).slice(0, 8).forEach((n, i) => out.push({ id: 'n' + n.key, kind: 'next', key: n.key, title: n.title, color: 'var(--c-prep)', stage: t('Queue') + ' n° ' + (i + 1), sub: '', pct: 0, time: '' }));
     if ((act.worker.next_total ?? 0) > 8) out.push({ id: 'nmore', kind: 'more', n: act.worker.next_total - 8 });
     for (const [i, r] of (act.recent ?? []).entries()) {
       const bad = r.status === 'failed';
       const d = dsize(r);
       out.push({ id: 'd' + i + r.key, kind: bad ? 'fail' : 'done', key: r.key, title: r.title, color: bad ? 'var(--c-err)' : 'var(--c-done)', stage: bad ? t('Failed') : t('Done'),
         sub: d != null && d !== 0 ? (d < 0 ? '−' : '+') + dec((Math.abs(d) / 1e9), 1) + ' ' + unit('GB') : '', pct: 100, time: clock(sumTimes(r)),
-        chips: { cur: { video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }, delta: d }, cap: { row: r, phase: r.status === 'applied' ? 4 : firstMissing(r), failed: bad } });
+        chips: { cur: { video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }, delta: d } });
     }
     return out;
   });

@@ -3,7 +3,6 @@
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
   import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
-  import Capsule from './Capsule.svelte';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', "Aujourd'hui"], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
