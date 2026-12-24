@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,7 +35,7 @@ func FetchTorrent(link string) (string, []byte, error) {
 		if err != nil {
 			return "url", []byte(cur), nil
 		}
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20)) // a .torrent file is far smaller
 		resp.Body.Close()
 		loc := resp.Header.Get("Location")
 		switch resp.StatusCode {
@@ -80,9 +82,40 @@ func FetchTorrent(link string) (string, []byte, error) {
 // QBit is a minimal qBittorrent Web API client.
 type QBit struct {
 	Base, User, PW string
-	c              *http.Client
-	logged         bool
+	s              *qbitSession
 	Every          time.Duration // pause between two looks (2 s; shortened by tests)
+}
+
+// qbitSession is one login to qBittorrent (its cookie and its connections). Every QBit made with the same address, name
+// and password shares it: otherwise each look at a torrent would open a new connection and log in again.
+type qbitSession struct {
+	c      *http.Client
+	logged atomic.Bool
+	mu     sync.Mutex // one login at a time
+	// a refused password is remembered for a moment: qBittorrent bans an address after a few failed logins
+	refused   error
+	refusedAt time.Time
+}
+
+// refusedPause is how long a refused password is not tried again (shortened by tests).
+var refusedPause = 30 * time.Second
+
+var (
+	sessionsMu sync.Mutex
+	sessions   = map[[3]string]*qbitSession{}
+)
+
+func sessionFor(base, user, password string) *qbitSession {
+	sessionsMu.Lock()
+	defer sessionsMu.Unlock()
+	k := [3]string{base, user, password}
+	s := sessions[k]
+	if s == nil {
+		s = &qbitSession{c: withCookies()}
+		s.c.Timeout = 60 * time.Second
+		sessions[k] = s
+	}
+	return s
 }
 
 // NewQBit accepts "192.168.1.5:8080" and strips "/api/v2", "/api" or "/index.html" from the end.
@@ -97,18 +130,20 @@ func NewQBit(u, user, password string) *QBit {
 			u = u[:len(u)-len(tail)]
 		}
 	}
-	c := withCookies()
-	c.Timeout = 60 * time.Second
-	return &QBit{Base: strings.TrimRight(u, "/"), User: strings.TrimSpace(user), PW: password, c: c, Every: 2 * time.Second}
+	base, user := strings.TrimRight(u, "/"), strings.TrimSpace(user)
+	return &QBit{Base: base, User: user, PW: password, s: sessionFor(base, user, password), Every: 2 * time.Second}
 }
 
 func (q *QBit) post(path string, form url.Values, hdr map[string]string) (*http.Response, string, error) {
-	r, _ := http.NewRequest("POST", q.Base+path, strings.NewReader(form.Encode()))
+	r, err := http.NewRequest("POST", q.Base+path, strings.NewReader(form.Encode()))
+	if err != nil { // an address with a space or another typing mistake
+		return nil, "", err
+	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for k, v := range hdr {
 		r.Header.Set(k, v)
 	}
-	resp, err := q.c.Do(r)
+	resp, err := q.s.c.Do(r)
 	if err != nil {
 		return nil, "", err
 	}
@@ -116,6 +151,39 @@ func (q *QBit) post(path string, form url.Values, hdr map[string]string) (*http.
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b), nil
 }
+
+// ensureLogin logs in once, however many goroutines ask at the same time.
+func (q *QBit) ensureLogin() error {
+	if q.User == "" && q.PW == "" {
+		return nil
+	}
+	s := q.s
+	if s.logged.Load() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.logged.Load() {
+		return nil
+	}
+	if s.refused != nil && time.Since(s.refusedAt) < refusedPause {
+		return s.refused
+	}
+	err := q.login()
+	s.refused = nil
+	if errors.Is(err, errRefused) {
+		s.refused, s.refusedAt = err, time.Now()
+	}
+	return err
+}
+
+// errRefused marks a login that counts against the ban: asking again at once would only make it worse.
+var errRefused = errors.New("login refused")
+
+type refusedError struct{ error }
+
+func (e refusedError) Is(target error) bool { return target == errRefused }
+func (e refusedError) Unwrap() error        { return e.error }
 
 func (q *QBit) login() error {
 	var last *http.Response
@@ -127,16 +195,16 @@ func (q *QBit) login() error {
 		}
 		body = strings.TrimSpace(body)
 		if body == "Ok." {
-			q.logged = true
+			q.s.logged.Store(true)
 			return nil
 		}
 		last, lastBody = resp, body
 		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-			if v, err := q.c.Get(q.Base + "/api/v2/app/version"); err == nil {
+			if v, err := q.s.c.Get(q.Base + "/api/v2/app/version"); err == nil {
 				vb, _ := io.ReadAll(v.Body)
 				v.Body.Close()
 				if v.StatusCode == 200 && strings.TrimSpace(string(vb)) != "" {
-					q.logged = true
+					q.s.logged.Store(true)
 					return nil
 				}
 			}
@@ -148,9 +216,9 @@ func (q *QBit) login() error {
 	body := lastBody
 	switch {
 	case strings.Contains(strings.ToLower(body), "banned"):
-		return qerr("qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)")
+		return refusedError{qerr("qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)")}
 	case body == "Fails.":
-		return qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW)))
+		return refusedError{qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW)))}
 	case last.StatusCode == 401 || last.StatusCode == 403:
 		return qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base)
 	case last.StatusCode == 404:
@@ -169,10 +237,8 @@ type fileUpload struct {
 
 // call is one API call with automatic login and one retry after a 403 (expired session).
 func (q *QBit) call(method, path string, params url.Values, form url.Values, file *fileUpload, retry bool) ([]byte, error) {
-	if !q.logged && (q.User != "" || q.PW != "") {
-		if err := q.login(); err != nil {
-			return nil, err
-		}
+	if err := q.ensureLogin(); err != nil {
+		return nil, err
 	}
 	u := q.Base + "/api/v2/" + path
 	if len(params) > 0 {
@@ -198,18 +264,21 @@ func (q *QBit) call(method, path string, params url.Values, form url.Values, fil
 	} else if form != nil {
 		body, ctype = strings.NewReader(form.Encode()), "application/x-www-form-urlencoded"
 	}
-	r, _ := http.NewRequest(method, u, body)
+	r, err := http.NewRequest(method, u, body)
+	if err != nil {
+		return nil, qerr("the address '%s' is not valid: check it in Settings", q.Base)
+	}
 	if ctype != "" {
 		r.Header.Set("Content-Type", ctype)
 	}
-	resp, err := q.c.Do(r)
+	resp, err := q.s.c.Do(r)
 	if err != nil {
 		return nil, qerr("%v", err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode == 403 && retry {
-		q.logged = false
+		q.s.logged.Store(false)
 		return q.call(method, path, params, form, file, false)
 	}
 	if (resp.StatusCode == 401 || resp.StatusCode == 403) && q.User == "" && q.PW == "" {
@@ -297,7 +366,12 @@ func (q *QBit) Add(link, category, tag, savePath string) error {
 }
 
 // Info lists the torrents carrying a tag.
-func (q *QBit) Info(tag string) ([]Torrent, error) { return q.torrentList(url.Values{"tag": {tag}}) }
+func (q *QBit) Info(tag string) ([]Torrent, error) {
+	if tag == "" { // an empty tag would mean "every torrent without a tag": never what is asked
+		return nil, nil
+	}
+	return q.torrentList(url.Values{"tag": {tag}})
+}
 
 // WaitHash waits until the torrent just added shows up (by its tag) and returns its hash.
 func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
@@ -413,6 +487,9 @@ func (q *QBit) FreeGB() *float64 {
 
 // One returns a torrent by hash, or nil if qBittorrent no longer has it.
 func (q *QBit) One(h string) (*Torrent, error) {
+	if h == "" { // an empty hash would answer with somebody else's torrent
+		return nil, nil
+	}
 	l, err := q.torrentList(url.Values{"hashes": {h}})
 	if err != nil || len(l) == 0 {
 		return nil, err
@@ -422,6 +499,9 @@ func (q *QBit) One(h string) (*Torrent, error) {
 
 // Delete deletes a torrent, and its downloaded files unless files is false.
 func (q *QBit) Delete(h string, files bool) error {
+	if h == "" || h == "all" { // "all" is qBittorrent's word for every torrent
+		return nil
+	}
 	_, err := q.postForm("torrents/delete", url.Values{"hashes": {h}, "deleteFiles": {strconv.FormatBool(files)}})
 	return err
 }

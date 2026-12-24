@@ -2,7 +2,6 @@ package clients
 
 import (
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -72,5 +71,3 @@ func SameName(a, b string) bool {
 	x, y := Norm(a), Norm(b)
 	return x != "" && y != "" && (x == y || Ratio(x, y) >= 0.93)
 }
-
-var _ = sort.Ints
