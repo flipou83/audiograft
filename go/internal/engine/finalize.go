@@ -168,6 +168,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	}
 	basePath := plan.Base.Path
 	var finalPath string
+	var built *media.Info // what the new file contains, read while verifying it
 	nameNote := ""
 	defer func() {
 		for _, p := range []string{tmp, localTmp} {
@@ -193,7 +194,8 @@ func (c *Ctx) Finalize(key string) (err error) {
 		c.startParts(key, plan, basePath, donorCh)
 		c.Step(key, "Assembling the new file", c.partsMean(key))
 		spec := mux.Spec{Out: tmp, Base: basePath}
-		baseInfo, e := media.Probe(basePath, media.Options{})
+		// read once, used twice (assembly and verification): each reading costs ffprobe, mediainfo and a look at frames
+		baseInfo, e := media.Probe(basePath, media.DefaultOptions)
 		if e != nil {
 			return e
 		}
@@ -272,7 +274,8 @@ func (c *Ctx) Finalize(key string) (err error) {
 		for _, w := range warns {
 			c.Warn(key, "mkvmerge: %s", w)
 		}
-		if e := c.verify(key, plan, basePath, tmp, cfg); e != nil {
+		built, e = c.verify(key, plan, baseInfo, basePath, tmp, cfg)
+		if e != nil {
 			return e
 		}
 		c.part(key, "Replacing the file", -1, 95, "Putting in place")
@@ -282,11 +285,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 			if title == "" {
 				title = strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
 			}
-			if ti, e := media.Probe(tmp, media.DefaultOptions); e == nil && ti != nil {
-				if nm, _, note := c.bestName(item, title, strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), ti.Audio, plan); note != "" {
-					title, nameNote = nm, note
-					c.Logf(key, "%s", note)
-				}
+			if nm, _, note := c.bestName(item, title, strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), built.Audio, plan); note != "" {
+				title, nameNote = nm, note
+				c.Logf(key, "%s", note)
 			}
 			cand := filepath.Join(filepath.Dir(target), title+".mkv")
 			if filepath.Base(cand) != filepath.Base(target) && !exists(cand) && len(filepath.Base(cand)) <= 240 {
@@ -294,11 +295,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 			}
 		}
 		if newTarget == "" && !strings.HasSuffix(strings.ToLower(target), ".mkv") { // .mp4/.avi/... become .mkv
-			cand := strings.TrimSuffix(target, filepath.Ext(target)) + ".mkv"
-			if !exists(cand) {
-				newTarget = cand
-				c.Logf(key, "The file is %s: the improved version is saved as .mkv", filepath.Ext(target))
-			}
+			// never write Matroska under an .mp4 name: when "Film.mkv" is already another file, a free name is taken
+			newTarget = freeName(strings.TrimSuffix(target, filepath.Ext(target)), ".mkv")
+			c.Logf(key, "The file is %s: the improved version is saved as .mkv", filepath.Ext(target))
 		}
 		finalPath, e = c.replace(key, target, tmp, cfg, newTarget, requireNotLower)
 		if e != nil {
@@ -348,7 +347,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 		n = after.Score
 	}
 	if requireNotLower && backup != "" && b != nil && n != nil && *n < *b {
-		c.revertSwap(key, item, finalPath, target, backup)
+		if !c.revertSwap(key, item, finalPath, target, backup) {
+			return skipf("%s rates the new file %d, lower than the original %d, and the original could not be put back (it is kept here: %s)", capital(item.App), *n, *b, backup)
+		}
 		return skipf("%s rates the new file %d, lower than the original %d: the original file was put back", capital(item.App), *n, *b)
 	}
 	if backup != "" && !config.Bool(cfg, "after.keep_backup") {
@@ -360,10 +361,8 @@ func (c *Ctx) Finalize(key string) (err error) {
 		c.protectAfterSwap(key, item, cfg, &before, renamed, after)
 	}
 	c.archiveCopy(key, finalPath)
-	nw, e := media.Probe(finalPath, media.DefaultOptions)
-	if e != nil {
-		return e
-	}
+	nw := *built // the very file that was verified, now under its final name
+	nw.Path = finalPath
 	c.rememberSources(key, &plan, "applied", "")
 	var bc struct {
 		Audio []media.AudioTrack `json:"audio"`
@@ -377,7 +376,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		kept[o] = true
 	}
 	ch := Change{SizeBefore: intPtr(st.Size()), ScoreBefore: b, ScoreAfter: n, VideoBefore: labVideo(bc.Video), VideoAfter: labVideo(nw.Video),
-		Note: c.whyLines(item, plan, bc.Video, nw, target, finalPath, b, n) + or2(nameNote), Sources: plan.Sources}
+		Note: c.whyLines(item, plan, bc.Video, &nw, target, finalPath, b, n) + or2(nameNote), Sources: plan.Sources}
 	if fi, e := os.Stat(finalPath); e == nil {
 		ch.SizeAfter = intPtr(fi.Size())
 	}
@@ -387,9 +386,14 @@ func (c *Ctx) Finalize(key string) (err error) {
 	for _, t := range nw.Audio {
 		ch.AudioAfter = append(ch.AudioAfter, labTrack(t))
 	}
-	for _, d := range plan.Donors {
-		for _, t := range d.Tracks {
-			ch.Added = append(ch.Added, t.Name)
+	_, donorPos := outputPositions(plan)
+	for n, d := range plan.Donors {
+		for i, t := range d.Tracks {
+			name := t.Name
+			if j := donorPos[n][i]; j < len(nw.Audio) && nw.Audio[j].Title != "" {
+				name = nw.Audio[j].Title // the name as it is really written in the file
+			}
+			ch.Added = append(ch.Added, name)
 		}
 	}
 	if plan.Base.ID == "existing" {
@@ -408,10 +412,12 @@ func (c *Ctx) Finalize(key string) (err error) {
 	c.DB.AddHistory(key, "modified", hist)
 	now := Now()
 	c.DB.UpdateItem(key, F{"last_modified": now, "checked": now, "last_detail": now, "available": nil, "fail_count": 0})
-	fi, _ := os.Stat(finalPath)
-	c.DB.UpdateItem(key, F{"status": "done", "step": "Done", "progress": 100, "size": fi.Size(),
-		"mtime": float64(fi.ModTime().UnixNano()) / 1e9, "current": string(nw.Summary()), "plan": nil, "path": arrPath,
-		"note": "Updated: " + expl})
+	done := F{"status": "done", "step": "Done", "progress": 100, "current": string(nw.Summary()), "plan": nil, "path": arrPath,
+		"note": "Updated: " + expl}
+	if fi, e := os.Stat(finalPath); e == nil { // Radarr/Sonarr may already have renamed it: the next scan finds it
+		done["size"], done["mtime"] = fi.Size(), float64(fi.ModTime().UnixNano())/1e9
+	}
+	c.DB.UpdateItem(key, done)
 	c.DB.ClearAttempts(key)
 	c.Log(key, "Done. New file in place and verified.")
 	return nil
@@ -491,15 +497,12 @@ func outputPositions(plan StoredPlan) (keepPos []int, donorPos [][]int) {
 }
 
 // verify checks the assembled file BEFORE it replaces anything. Any problem aborts: the original file is untouched.
-func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg config.Map) error {
+// base is what the source video file contains; the result is what the new file contains.
+func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tmp string, cfg config.Map) (*media.Info, error) {
 	c.Step(key, "Verifying the result", c.partsMean(key))
-	base, err := media.Probe(basePath, media.DefaultOptions)
-	if err != nil {
-		return err
-	}
 	nw, err := media.Probe(tmp, media.DefaultOptions)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var problems []string
 	if !media.SameVideo(base.Video, nw.Video) {
@@ -609,7 +612,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		for _, p := range sources {
 			if _, e := os.Stat(p); e != nil {
 				c.Err(key, "A downloaded file disappeared while the new file was being checked: %s", p)
-				return skipf("a downloaded file disappeared during the check (%s) - your original file was NOT touched; try this file again", short(filepath.Base(p), 80))
+				return nil, skipf("a downloaded file disappeared during the check (%s) - your original file was NOT touched; try this file again", short(filepath.Base(p), 80))
 			}
 		}
 		for _, p := range problems {
@@ -633,10 +636,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
 		}
 		c.verifyForensics(key, plan, basePath, tmp, problems)
-		return skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
+		return nil, skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
-	return nil
+	return nw, nil
 }
 
 // addedAudioMatches tells whether the track written in the new file is the donor's track, bit for bit. When the sound is
@@ -755,6 +758,19 @@ func (c *Ctx) keepOlder(backup string) error {
 	return nil
 }
 
+// freeName is stem+ext, or the first "stem.AudioGraft[.n]+ext" that no file uses.
+func freeName(stem, ext string) string {
+	name := stem + ext
+	for n := 1; exists(name); n++ {
+		if n == 1 {
+			name = stem + ".AudioGraft" + ext
+		} else {
+			name = fmt.Sprintf("%s.AudioGraft.%d%s", stem, n, ext)
+		}
+	}
+	return name
+}
+
 // renamedPath is the Radarr/Sonarr path of a file that took a new name in the same folder (either separator).
 func renamedPath(arrPath, finalPath string) string {
 	sep := "/"
@@ -783,6 +799,7 @@ func (c *Ctx) archiveCopy(key, finalPath string) {
 			return fmt.Errorf("not enough free space in the archive folder")
 		}
 		if err := copyFile(finalPath, dest+".part"); err != nil {
+			removeQuiet(dest + ".part")
 			return err
 		}
 		if err := os.Rename(dest+".part", dest); err != nil {
@@ -803,8 +820,11 @@ func (c *Ctx) notify(key string, item Item, cfg config.Map, target string, befor
 	var after *arr.FileScore
 	func() {
 		defer func() {
-			if r := recover(); r != nil && IsCancelled(r) {
-				panic(r)
+			if r := recover(); r != nil {
+				if IsCancelled(r) {
+					panic(r)
+				}
+				c.Warn(key, "Telling %s about the new file failed: %v", item.App, r)
 			}
 		}()
 		id, err := a.Rescan(item.Arr())
@@ -833,12 +853,21 @@ func (c *Ctx) notify(key string, item Item, cfg config.Map, target string, befor
 	return after
 }
 
-// revertSwap puts the original file back (Radarr/Sonarr rated the new one lower) and tells them.
-func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string) {
+// revertSwap puts the original file back (Radarr/Sonarr rated the new one lower) and tells them. It says whether
+// the original is in place again.
+func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string) bool {
 	err := func() error {
-		removeQuiet(finalPath)
+		// The original comes back first and the new file is removed only then: at no moment is the film missing.
+		// One exception: a backup kept on another disk has to be copied back, and if there is not room for both, the new
+		// file goes first (the backup stays until the copy is complete).
+		if fi, e := os.Stat(backup); e == nil && !sameDev(filepath.Dir(backup), filepath.Dir(target)) && freeBytes(filepath.Dir(target)) < float64(fi.Size())+float64(1<<30) {
+			removeQuiet(finalPath)
+		}
 		if err := moveFile(backup, target); err != nil {
 			return err
+		}
+		if finalPath != target {
+			removeQuiet(finalPath)
 		}
 		c.DB.DelBackup(backup)
 		c.Warn(key, "The original file was put back")
@@ -851,8 +880,10 @@ func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string
 	}()
 	if err != nil {
 		c.Err(key, "Could not fully put the original back: %v. Backup: %s", err, backup)
+		return false
 	}
 	c.DB.UpdateItem(key, F{"path": item.Path})
+	return true
 }
 
 // protectAfterSwap: Radarr/Sonarr re-rate the file after a rescan. If the new file would be rated worse than the old
