@@ -76,6 +76,21 @@ missing, or when a name is unclear, it can let the real file decide.
 Different cuts (theatrical, extended, director's cut) have different running times, so sound is only taken from a version
 whose length matches the video.
 
+## Torrents
+
+Torrents are slow, so they wait in their own line (Settings > Engine, "Torrent line"): other films and series keep going
+through Usenet meanwhile. A torrent that receives nothing is dropped after 15 minutes, one that stalls after 24 hours and
+one that is not finished after 7 days (all adjustable). The time SABnzbd is downloading does not count as silence. A
+dropped torrent is deleted **with its files**. A second qBittorrent can be set as a backup, and both can be imported from
+Radarr/Sonarr (type each password once: Radarr/Sonarr never give it back).
+
+## Watch by Claude (optional, off by default)
+
+Audiograft can write its journal (failures, warnings, queue) to a **private** GitHub repository of yours every few hours,
+so that Claude can read it while you are away (Settings > Folders and access). Passwords and keys are removed, nothing is
+sent to a public repository, and nothing in the repository can change your settings. To stop it, untick the box or put a
+file named `STOP` in the repository.
+
 ## Safety
 
 * The new file is built next to the old one under a temporary name, **verified**, then swapped in:
