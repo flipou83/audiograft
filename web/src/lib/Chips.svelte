@@ -1,9 +1,8 @@
 <script>
   import { dec, unit } from './i18n.svelte.js';
-  import { SOUND, codecName, langName } from './names.js';
+  import { SOUND, codecName, langName, soundTone } from './names.js';
   // Small filled bubbles, black text on the colour of the codec / language. Colours come from the legend (Settings > Colors).
   let { cur = null, delta = null, extra = [] } = $props();
-  const A = { truehd: 'truehd', truehd_atmos: 'truehd', ddp: 'ddp', ddp_atmos: 'ddp', ac3: 'ac3', dtshd_ma: 'dtshd', dts_x: 'dtsx', dts: 'dts', flac: 'flac', aac: 'aac', opus: 'opus' };
   const V = { av1: 'av1', hevc: 'hevc', h265: 'hevc', h264: 'h264', avc: 'h264' };
   const L = { fra: 'fr', fre: 'fr', fr: 'fr', eng: 'en', en: 'en' };
   let items = $derived.by(() => {
@@ -12,7 +11,7 @@
     if (v) out.push([`var(--v-${V[v] ?? 'other'})`, codecName(v)]);
     const seen = new Set();
     for (const a of cur?.audio ?? []) {
-      if (a.cls && !seen.has(a.cls)) { seen.add(a.cls); out.push([`var(--a-${A[a.cls] ?? 'other'})`, SOUND[a.cls] ?? a.cls]); }
+      if (a.cls && !seen.has(a.cls)) { seen.add(a.cls); out.push([soundTone(a.cls), SOUND[a.cls] ?? a.cls]); }
     }
     const lg = new Set();
     for (const a of cur?.audio ?? []) {

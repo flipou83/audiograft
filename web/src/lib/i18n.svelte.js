@@ -12,7 +12,7 @@ const FR = {
   "Remove the posters stuck to the file": "Retirer les pochettes collées au fichier",
   "Remove the commentary tracks": "Retirer les pistes de commentaires",
   "Clean the whole library, little by little": "Nettoyer toute la bibliothèque, petit à petit",
-  'Download versions until the best sound is found (TrueHD Atmos, DTS:X, DD+ Atmos)': 'Télécharger des versions jusqu\'à trouver le meilleur son (TrueHD Atmos, DTS:X, DD+ Atmos)',
+  'Download versions until the best sound is found (Dolby TrueHD Atmos, DTS:X, Dolby Digital Plus Atmos)': 'Télécharger des versions jusqu\'à trouver le meilleur son (Dolby TrueHD Atmos, DTS:X, Dolby Digital Plus Atmos)',
   'Each version that could bring a better sound is downloaded and measured, the most promising first, until every wanted language has the best of the list. This can download a lot of data. Each version is checked only once.': 'Chaque version qui pourrait apporter un meilleur son est téléchargée et mesurée, la plus prometteuse d\'abord, jusqu\'à ce que chaque langue voulue ait le meilleur de la liste. Cela peut télécharger beaucoup de données. Chaque version n\'est vérifiée qu\'une fois.',
   'Verification of': 'Vérification de',
   'Repair of': 'Réparation de',
@@ -647,6 +647,11 @@ const FR = {
   "For a format that punishes a name and not a file, like \"No Audio\". It is done once per profile, and Audiograft ignores these formats.": "Pour un format qui punit un nom et non un fichier, comme « No Audio ». C'est fait une fois par profil, et Audiograft ignore ces formats.",
   "Download drive": "Disque de téléchargement",
   "{a} GB free of {b}, limit {c}": "{a} Go libres sur {b}, limite {c}",
+  "Picture taken from": "Image prise de",
+  "failed attempts": "essais ratés",
+  "Read files": "Fichiers lus",
+  "Waiting to be read": "Pas encore lus",
+  "Unreadable": "Illisibles",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

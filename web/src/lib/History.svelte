@@ -3,7 +3,7 @@
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
   import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
-  import { tidy, mbps, codecName, langName } from './names.js';
+  import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', "Aujourd'hui"], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
@@ -87,10 +87,6 @@
     try { for (const k of keys) await api(`/api/items/${encodeURIComponent(k)}/search`, 'POST', {}); msg = t('Search started'); }
     catch (e) { msg = String(e?.message ?? e); }
   }
-  async function retryVerifications() {
-    try { const r = await api('/api/retry-verifications', 'POST', {}); msg = `${r.queued ?? 0} ${t('files put back in line')}`; loadBilan(); }
-    catch (e) { msg = String(e?.message ?? e); }
-  }
 
   async function retryAllFailed() {
     if (!confirm(t('Try again every file that failed or has no source?'))) return;
@@ -113,8 +109,8 @@
     const u = String(s).toUpperCase();
     const V = [['AV1', 'av1'], ['HEVC', 'hevc'], ['H265', 'hevc'], ['X265', 'hevc'], ['H264', 'h264'], ['X264', 'h264'], ['AVC', 'h264']];
     for (const [k, c] of V) if (u.startsWith(k)) return `var(--v-${c})`;
-    const A = [['DDP', 'ddp'], ['DD+', 'ddp'], ['PLUS', 'ddp'], ['ATMOS', 'truehd'], ['TRUEHD', 'truehd'], ['DTSHD', 'dtshd'], ['DTS_X', 'dtsx'], ['E-AC', 'ddp'], ['DTS-HD', 'dtshd'], ['DTS:X', 'dtsx'], ['DTS', 'dts'], ['FLAC', 'flac'], ['AAC', 'aac'], ['OPUS', 'opus'], ['AC3', 'ac3'], ['AC-3', 'ac3']];
-    for (const [k, c] of A) if (u.includes(k)) return `var(--a-${c})`;
+    const c = soundTone(s);
+    if (c !== 'var(--a-other)') return c;
     if (/\b(FR|FRA|FRE|FRENCH)\b/.test(u)) return 'var(--l-fr)';
     if (/\b(EN|ENG|ENGLISH)\b/.test(u)) return 'var(--l-en)';
     return 'var(--a-other)';
@@ -124,7 +120,6 @@
   const when = (ts) => new Date(ts * 1000).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const delta = (r) => (r.size_before != null && r.size_after != null ? r.size_after - r.size_before : null);
   const dtxt = (d) => (d == null ? '' : (d < 0 ? '−' : '+') + gb(Math.abs(d)));
-  const FAMILY = { Atmos: 'Dolby Atmos', TrueHD: 'Dolby TrueHD', 'DD+': 'Dolby Digital Plus', DD: 'Dolby Digital', AC3: 'Dolby Digital', 'DTS-HD': 'DTS-HD MA' };
   const pct = (a, b) => { const p = (b / a - 1) * 100; return (p < 0 ? '−' : '+') + dec(Math.abs(p), Math.abs(p) < 10 ? 1 : 0) + '\u00a0%'; };
   const dpct = (r) => (r.size_before > 0 && r.size_after != null ? ' · ' + pct(r.size_before, r.size_after) : '');
   // the comparison with the biggest Remux, which is the limit; older lines only have it as a sentence in their note
@@ -135,7 +130,23 @@
   }
   const isRemuxLine = (l) => /^Vid[eé]o :? ?[\d.,]+ M/.test(l);
   const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : dec((s / 3600), 1) + ' h'; };
+  // the table above already gives the picture before and after: only where it comes from is worth a line, once
+  function whyOf(note) {
+    let video = false;
+    const out = [];
+    for (const l of note.split('\n')) {
+      if (!l.trim() || isRemuxLine(l)) continue;
+      if (/^Vid[eé]o ?: /.test(l)) {
+        if (video) continue;
+        video = true;
+        const m = / -> .*, (?:taken from|prise de) ([\s\S]+)$/.exec(l);
+        out.push(m ? `${t('Picture taken from')} ${m[1]}` : l);
+      } else out.push(l);
+    }
+    return out;
+  }
   function plain(line) {
+    line = line.replace(/ -> /g, ' → ').replace(/ \((?:delay|décalage) 0 ms\)/, '');
     const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
     return m ? `${t('Best combination found')} : ${m[1]} · ${t('your file today')} : ${m[2]}. ${t('Gain needed to change anything')} : +1.` : line;
   }
@@ -169,12 +180,12 @@
         <div class="arrow">→</div>
         <div><div class="lab">{t('After')}</div><div class="num">{big(bilan.size_after)}</div></div>
       </div>
-      <div class="hint"><span class="sm-g">−{big(bilan.gained)}</span> {t('gained')}{#if bilan.bigger} · {bilan.bigger} {t('bigger files')} (+{big(bilan.lost)}){/if}</div>
+      <div class="hint"><span class="sm-g">−{big(bilan.gained)}</span> {t('gained')}{#if bilan.bigger}{' · '}{bilan.bigger} {t('bigger files')} (+{big(bilan.lost)}){/if}</div>
     </div>
     <div class="box" style="--c:var(--c-dl)">
       <h3><span>{t('Video')}</span></h3>
       {#each vids as k}
-        <div class="vb"><span class="vn">{k}</span>
+        <div class="vb"><span class="vn">{codecName(k)}</span>
           <span class="bars"><i style="background:var(--v-{VK(k)});opacity:.4;width:{(bilan.video_from?.[k] ?? 0) / vmax * 100}%"></i><i style="background:var(--v-{VK(k)});width:{(bilan.video_to?.[k] ?? 0) / vmax * 100}%"></i></span>
           <span class="hint">{bilan.video_from?.[k] ?? 0} → <b style="color:var(--v-{VK(k)})">{bilan.video_to?.[k] ?? 0}</b></span></div>
       {:else}<div class="hint">—</div>{/each}
@@ -184,7 +195,7 @@
       <div class="hint">{t('Tracks added over the period')}</div>
       <div class="chips">
         {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="chip" style="--cc:{pill(l)}">{langName(l) || l} +{n}</span>{/each}
-        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{FAMILY[k] ?? k} +{n}</span>{/each}
+        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{familyTone(k)}">{familyName(k)} +{n}</span>{/each}
       </div>
     </div>
   </div>
@@ -205,7 +216,6 @@
       <button class="primary small" onclick={retryAllFailed}>{t('Try again ALL the failures')}</button>
       <button class="small" onclick={reanalyseAll}>{t('Analyse EVERYTHING again')}</button>
       <button class="small" onclick={cleanLanguages}>{t('Clean the unwanted languages')}</button>
-      <button class="small" onclick={retryVerifications}>{t('Retry the failed checks now')}</button>
       <div class="hint">{t('Optional: Audiograft already tries again by itself.')}</div>
       {#if msg}<div class="hint">{msg}</div>{/if}
     </div>
@@ -315,7 +325,7 @@
         </table>
         {#if selRow.note}
           <div class="lab">{t('Why')}</div>
-          {#each selRow.note.split('\n') as line}{#if line.trim() && !isRemuxLine(line)}<div class="hint">{plain(line)}</div>{/if}{/each}
+          {#each whyOf(selRow.note) as line}<div class="hint why">{plain(line)}</div>{/each}
         {/if}
         <div class="act"><button class="small primary" onclick={() => again([selRow.item_key])}>{t('Search again')}</button></div>
       </div>
@@ -326,6 +336,7 @@
 </div>
 
 <style>
+  .why { overflow-wrap: anywhere; margin-bottom: .35em; }
   .bar { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin-bottom: .6em; }
   .p { border-radius: 99px; padding: .15em .9em; }
   .p.on { background: var(--accent, var(--c-dl)); color: #000; border-color: transparent; }

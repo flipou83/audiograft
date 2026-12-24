@@ -1,4 +1,5 @@
 <script>
+  import { size } from './names.js';
   import { every } from './api.js';
   // The unified page: every part of the software is one folding line with its main figures visible when closed.
   // A left bar (wide screens) jumps to a line and opens it.
@@ -43,10 +44,7 @@
   });
 
   const n = (v) => (v ?? 0).toLocaleString(locale());
-  const go = (v) => {
-    const x = Math.abs(v ?? 0) / 1e9;
-    return dec(x, x >= 100 ? 0 : 1) + ' ' + unit('GB');
-  };
+  const go = size;
   // where the files of the library stand now, counted by the server
   const files = $derived(snap?.files ?? {});
   const total = $derived(snap?.items ?? 0);
@@ -139,7 +137,7 @@
 
     <Node id="mot" color="gray" icon="⚙︎" title={t('Engine and journal')} open={open.mot} ontoggle={() => toggle('mot')}>
       {#snippet preview()}
-        <Pill value={act?.worker?.paused ? t('Paused') : t('Running')} label="" tone={act?.worker?.paused ? 'y' : 'g'} />
+        <Pill value={act?.worker?.paused ? t('Paused') : running ? t('Running') : t('Idle')} label="" tone={act?.worker?.paused ? 'y' : 'g'} />
         <Pill value={(lane('prepare').running ?? 0) + ' / ' + (act?.worker?.workers?.prepare ?? 0)} label="Preparation" />
         <Pill value={(lane('process').running ?? 0) + ' / ' + (act?.worker?.workers?.process ?? 0)} label="Download" />
       {/snippet}

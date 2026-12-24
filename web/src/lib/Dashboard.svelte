@@ -1,4 +1,5 @@
 <script>
+  import { codecName } from './names.js';
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
 
@@ -11,19 +12,20 @@
   });
 
   const R = 44, C = 2 * Math.PI * R;
-  const CODEC_COLORS = { h264: '#d9b45b', hevc: '#6fbf73', av1: '#5a8fd9' };
+  const CODEC_COLORS = { av1: 'var(--v-av1)', hevc: 'var(--v-hevc)', h265: 'var(--v-hevc)', h264: 'var(--v-h264)' };
   // turns {a: n, b: m} into ring segments: [{key, color, dash, offset}]
   function segments(parts, colors, total) {
     let acc = 0;
     return parts.filter(([, n]) => n > 0 && total > 0).map(([key, n]) => {
       const len = (n / total) * C;
-      const seg = { key, color: colors[key] ?? '#4a4533', dash: `${len} ${C - len}`, offset: -acc };
+      const seg = { key, color: colors[key] ?? '#444', dash: `${len} ${C - len}`, offset: -acc };
       acc += len;
       return seg;
     });
   }
   let codecSegs = $derived(stats ? segments(Object.entries(stats.codecs), CODEC_COLORS, stats.total) : []);
-  const STATUS_COLORS = { analysed: '#9be0a0', error: '#e0675a', new: '#4a4533' };
+  const STATUS_COLORS = { analysed: 'var(--c-done)', error: 'var(--c-err)', new: '#333' };
+  const NAMES = { analysed: 'Read files', error: 'Unreadable', new: 'Waiting to be read' };
   let statusSegs = $derived(stats ? segments(Object.entries(stats.status), STATUS_COLORS, stats.total) : []);
 </script>
 
@@ -32,15 +34,15 @@
     {#each [[t('Codecs'), codecSegs, CODEC_COLORS], [t('Progress'), statusSegs, STATUS_COLORS]] as [name, segs, colors]}
       <div class="ring">
         <svg width="120" height="120" viewBox="0 0 130 130" role="img" aria-label={name}>
-          <circle cx="65" cy="65" r={R} fill="none" stroke="#2c281c" stroke-width="16" />
+          <circle cx="65" cy="65" r={R} fill="none" stroke="#1a1a1a" stroke-width="16" />
           {#each segs as s (s.key)}
             <circle cx="65" cy="65" r={R} fill="none" stroke={s.color} stroke-width="16" stroke-dasharray={s.dash}
               stroke-dashoffset={s.offset} transform="rotate(-90 65 65)" />
           {/each}
-          <text x="65" y="69" text-anchor="middle" fill="#ece6d6" font-size="12">{name}</text>
+          <text x="65" y="69" text-anchor="middle" fill="#eee" font-size="12">{name}</text>
         </svg>
         <div class="legend">
-          {#each segs as s (s.key)}<span><i style="background:{s.color}"></i>{s.key.toUpperCase()}</span>{/each}
+          {#each segs as s (s.key)}<span><i style="background:{s.color}"></i>{NAMES[s.key] ? t(NAMES[s.key]) : codecName(s.key)}</span>{/each}
         </div>
       </div>
     {/each}

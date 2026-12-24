@@ -864,4 +864,5 @@ export default [
   ["%s, profile '%v': put at 0 (before: %s)", "{1}, profil « {2} » : mis à 0 (avant : {3})"],
   ["The profiles of %s could not be read: %v", "Les profils de {1} n'ont pas pu être lus : {2}"],
   ["%s refused the change of its profile: %v", "{1} a refusé le changement de son profil : {2}"],
+  ["no gain", "aucun gain"],
 ];

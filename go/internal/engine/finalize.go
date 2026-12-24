@@ -1592,7 +1592,11 @@ func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *medi
 	if before != nil && nw.Video != nil && before.Kbps > 0 && nw.Video.Kbps > 0 && absf(float64(nw.Video.Kbps-before.Kbps)) > float64(before.Kbps)/10 {
 		l = append(l, fmt.Sprintf("The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most", float64(before.Kbps)/1000, float64(nw.Video.Kbps)/1000))
 	}
-	l = append(l, plan.Explain...)
+	for _, x := range plan.Explain {
+		if !strings.HasPrefix(x, "Video: ") { // said by the first line
+			l = append(l, x)
+		}
+	}
 	var dec []string
 	if it := c.DB.GetItem(item.Key); it != nil && it.Decision != "" {
 		_ = json.Unmarshal([]byte(it.Decision), &dec)
