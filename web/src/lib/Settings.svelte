@@ -102,7 +102,7 @@
             </div>
           {/each}
         </div>
-        <SettingsMore flat only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'Tdarr']} />
+        <SettingsMore flat only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'qBittorrent (backup)', 'Tdarr']} />
       </div>
 
       {@render hd('engine')}

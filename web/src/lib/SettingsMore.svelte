@@ -54,6 +54,14 @@
       { k: 'qbittorrent.category', adv: true, kind: 'text', label: 'Category' },
       { k: 'qbittorrent.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
     ] },
+    // the backup: used only when the main qBittorrent does not answer
+    { title: 'qBittorrent (backup)', sum: (v) => v['qbittorrent2.url'] || t('non configuré'), test: 'qbittorrent2', fields: [
+      { k: 'qbittorrent2.url', kind: 'text', label: 'Address (with the port)' },
+      { k: 'qbittorrent2.username', kind: 'text', label: 'User name' },
+      { k: 'qbittorrent2.password', kind: 'pass', label: 'Password' },
+      { k: 'qbittorrent2.category', adv: true, kind: 'text', label: 'Category' },
+      { k: 'qbittorrent2.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
+    ] },
     { title: 'Tdarr', sum: (v) => onoff(v['tdarr.enabled'], v['tdarr.url']), test: 'tdarr', fields: [
       { k: 'tdarr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'tdarr.url', kind: 'text', label: 'Address (with the port)' },
@@ -83,6 +91,7 @@
       { k: 'download.cache_max_gb', adv: true, kind: 'num', label: 'Most space for kept versions, in GB (0 = no limit)' },
       { k: 'download.max_hours', kind: 'num', label: 'Give up a download after N hours' },
       { k: 'download.stall_minutes', adv: true, kind: 'int', label: 'A stuck download is abandoned after N minutes' },
+      { k: 'download.torrent_slots', kind: 'int', label: 'Torrents downloaded at the same time' },
       { k: 'download.torrent_start_minutes', adv: true, kind: 'int', label: 'A torrent must start within N minutes' },
       { k: 'download.torrent_max_minutes', adv: true, kind: 'int', label: 'A torrent must finish within N minutes' },
     ] },
