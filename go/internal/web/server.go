@@ -243,7 +243,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Jobs.ImportFrom(svc, c)
 		writeJSON(w, 200, map[string]any{"ok": true, "message": msg})
-	case "prowlarr", "qbittorrent", "sabnzbd", "tdarr":
+	case "prowlarr", "qbittorrent", "qbittorrent2", "sabnzbd", "tdarr":
 		writeJSON(w, 200, s.testOther(svc, sec))
 	default:
 		writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})

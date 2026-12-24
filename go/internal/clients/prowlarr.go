@@ -226,6 +226,7 @@ type DownloadClient struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	APIKey   string `json:"api_key"`
+	Priority int    `json:"priority"` // lower = used first by the program it comes from
 }
 
 func clean(v any) string {
@@ -268,7 +269,13 @@ func (p *Prowlarr) DownloadClients() ([]DownloadClient, error) {
 	if err != nil || b == nil {
 		return nil, err
 	}
+	return ParseDownloadClients(b)
+}
+
+// ParseDownloadClients reads the "downloadclient" list of Prowlarr, Radarr or Sonarr (they share the format).
+func ParseDownloadClients(b []byte) ([]DownloadClient, error) {
 	var l []struct {
+		Priority       int    `json:"priority"`
 		Name           string `json:"name"`
 		Implementation string `json:"implementation"`
 		Enable         *bool  `json:"enable"`
@@ -278,7 +285,7 @@ func (p *Prowlarr) DownloadClients() ([]DownloadClient, error) {
 		} `json:"fields"`
 	}
 	if err := json.Unmarshal(b, &l); err != nil {
-		return nil, fmt.Errorf("%w: unexpected download client answer", ErrProwlarr)
+		return nil, errors.New("unexpected download client answer")
 	}
 	var out []DownloadClient
 	for _, c := range l {
@@ -307,13 +314,8 @@ func (p *Prowlarr) DownloadClients() ([]DownloadClient, error) {
 		if truthy(f["urlBase"]) {
 			base = clean(f["urlBase"])
 		}
-		var port any
-		if truthy(f["port"]) {
-			port = f["port"]
-		} else {
-			port = f["port"]
-		}
-		out = append(out, DownloadClient{Name: c.Name, Kind: kind, Enabled: c.Enable == nil || *c.Enable, Host: host, Port: port,
+		port := f["port"]
+		out = append(out, DownloadClient{Priority: c.Priority, Name: c.Name, Kind: kind, Enabled: c.Enable == nil || *c.Enable, Host: host, Port: port,
 			SSL: truthy(f["useSsl"]), Base: base, Category: cat, Username: clean(f["username"]), Password: clean(f["password"]), APIKey: clean(f["apiKey"])})
 	}
 	return out, nil

@@ -44,7 +44,7 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 			return no(friendly(err, u))
 		}
 		return ok("SABnzbd " + v)
-	case "qbittorrent":
+	case "qbittorrent", "qbittorrent2":
 		v, err := clients.NewQBit(u, str(sec["username"]), str(sec["password"])).Version()
 		if err != nil {
 			return no(friendly(err, u))
@@ -157,39 +157,6 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"pending": advBusy, "profiles": advRes})
 	})
-	mux.HandleFunc("POST /api/import-clients", func(w http.ResponseWriter, r *http.Request) {
-		cfg := e.Config()
-		p := e.Prowlarr()
-		if p == nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "message": "Prowlarr is not set up."})
-			return
-		}
-		l, err := p.DownloadClients()
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "message": err.Error()})
-			return
-		}
-		patch := config.Map{}
-		var found []string
-		for _, c := range l {
-			if !c.Enabled {
-				continue
-			}
-			switch c.Kind {
-			case "sabnzbd":
-				patch["sabnzbd"] = config.Map{"url": clients.ClientURL(c), "api_key": c.APIKey, "category": c.Category}
-			case "qbittorrent":
-				patch["qbittorrent"] = config.Map{"url": clients.ClientURL(c), "username": c.Username, "password": c.Password, "category": c.Category}
-			default:
-				continue
-			}
-			found = append(found, c.Name)
-		}
-		_ = cfg
-		if len(patch) > 0 {
-			_ = s.Cfg.Update(patch)
-		}
-		writeJSON(w, 200, map[string]any{"ok": len(found) > 0, "found": found})
-	})
+	mux.HandleFunc("POST /api/import-clients", s.importClients)
 	_ = engine.Item{}
 }

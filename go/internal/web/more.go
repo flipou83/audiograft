@@ -199,8 +199,8 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/selfcheck", func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.Cfg.Get()
 		out := []engine.Row{}
-		for _, sv := range [][2]string{{"radarr", "Radarr"}, {"sonarr", "Sonarr"}, {"prowlarr", "Prowlarr"}, {"qbittorrent", "qBittorrent"}, {"sabnzbd", "SABnzbd"}, {"tdarr", "Tdarr"}} {
-			if !config.Bool(cfg, sv[0]+".enabled") && !(sv[0] == "qbittorrent" && config.Str(cfg, "qbittorrent.url") != "" && config.Str(cfg, "prowlarr.url") != "") {
+		for _, sv := range [][2]string{{"radarr", "Radarr"}, {"sonarr", "Sonarr"}, {"prowlarr", "Prowlarr"}, {"qbittorrent", "qBittorrent"}, {"qbittorrent2", "qBittorrent (backup)"}, {"sabnzbd", "SABnzbd"}, {"tdarr", "Tdarr"}} {
+			if !config.Bool(cfg, sv[0]+".enabled") && !(strings.HasPrefix(sv[0], "qbittorrent") && config.Str(cfg, sv[0]+".url") != "") {
 				continue
 			}
 			sec, _ := cfg[sv[0]].(config.Map)

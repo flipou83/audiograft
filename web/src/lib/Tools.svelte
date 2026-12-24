@@ -304,11 +304,11 @@
   <div class="card sc">
     {@render head('import', 'Import settings', t('Copy settings from Radarr, Sonarr and Prowlarr'))}
     {#if open.import}
-      <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Prowlarr.')}</p>
+      <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Radarr, Sonarr and Prowlarr.')}</p>
       <div class="row">
         <button class="small" onclick={() => run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
         <button class="small" onclick={() => run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
-        <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Downloaders from Prowlarr')}</button>
+        <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Import the downloaders')}</button>
       </div>
       {#if res.imp}<p class="hint">{say(res.imp)}</p>{/if}
     {/if}
