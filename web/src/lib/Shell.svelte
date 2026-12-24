@@ -3,7 +3,7 @@
   // The unified page: every part of the software is one folding line with its main figures visible when closed.
   // A left bar (wide screens) jumps to a line and opens it.
   import { t, locale, unit, dec } from './i18n.svelte.js';
-  import { live, per, PERIODS, loadAct, loadSum, loadDoctor } from './live.svelte.js';
+  import { live, per, PERIODS, loadAct, loadLast, loadSum, loadDoctor } from './live.svelte.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';
   import Activity from './Activity.svelte';
@@ -32,13 +32,14 @@
 
   // live figures
   $effect(() => {
-    loadAct(); loadSum(); loadDoctor();
+    loadAct(); loadLast(); loadSum(); loadDoctor();
+    const l = every(loadLast, 15000);
     const a = every(loadAct, 4000);
     const b = every(loadSum, 60000);
     const c = every(loadDoctor, 300000);
     const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const d = calm ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
-    return () => { a(); b(); c(); if (d) clearInterval(d); };
+    return () => { a(); b(); c(); l(); if (d) clearInterval(d); };
   });
 
   const n = (v) => (v ?? 0).toLocaleString(locale());
@@ -46,20 +47,20 @@
     const x = Math.abs(v ?? 0) / 1e9;
     return dec(x, x >= 100 ? 0 : 1) + ' ' + unit('GB');
   };
-  const st = $derived(snap?.by_status ?? {});
+  // where the files of the library stand now, counted by the server
+  const files = $derived(snap?.files ?? {});
   const total = $derived(snap?.items ?? 0);
-  const applied = $derived(st.applied ?? 0);
-  const nothing = $derived(st.nothing ?? 0);
-  const failed = $derived(st.failed ?? 0);
-  const todo = $derived(Math.max(0, total - applied - nothing - failed));
+  const nothing = $derived((files.best ?? 0) + (files.improved ?? 0));
+  const failed = $derived(files.failed ?? 0);
+  const todo = $derived(files.todo ?? 0);
   const act = $derived(live.act);
   const jobs = $derived(act?.jobs ?? []);
   const running = $derived(jobs.filter((j) => j.job?.status === 'running').length);
   const lane = (k) => act?.worker?.lanes?.[k] ?? {};
   const waiting = $derived((act?.worker?.ready ?? 0) + (act?.worker?.next_total ?? 0));
-  const bucket = (p) => live.sum[p]?.series?.[0];
+  const bucket = (p) => { const w = live.sum[p]?.windows?.[p]; return w && { n: w.changed ?? 0, audio: w.audio ?? 0, net: w.net ?? 0 }; };
   const perOf = (f) => PERIODS.map((p) => { const b = bucket(p); return b ? f(b) : '–'; });
-  const netOf = (b) => (b.net <= 0 ? '−' : '+') + go(b.net);
+  const netOf = (b) => (Math.abs(b.net) < 5e7 ? '' : b.net < 0 ? '−' : '+') + go(b.net);
   const sumDay = $derived(live.sum.day);
   const findings = $derived((live.doctor?.report?.findings ?? live.doctor?.report?.Findings ?? []).length);
 

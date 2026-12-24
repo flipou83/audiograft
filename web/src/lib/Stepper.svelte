@@ -17,10 +17,12 @@
     editing = false;
     if (n !== value) onchange?.(n);
   }
+  // pressing a button must not first take the cursor out of the box: that alone would send what is typed
+  const hold = (e) => e.preventDefault();
 </script>
 
 <span class="st">
-  <button type="button" class="b" onclick={() => step(-1)} disabled={value <= min} aria-label="−">−</button>
+  <button type="button" class="b" onpointerdown={hold} onmousedown={hold} onclick={() => step(-1)} disabled={value <= min} aria-label="−">−</button>
   <input
     inputmode="numeric"
     value={shown}
@@ -29,7 +31,7 @@
     onblur={commit}
     onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { editing = false; e.currentTarget.blur(); } }}
   />
-  <button type="button" class="b" onclick={() => step(1)} disabled={value >= max} aria-label="+">+</button>
+  <button type="button" class="b" onpointerdown={hold} onmousedown={hold} onclick={() => step(1)} disabled={value >= max} aria-label="+">+</button>
 </span>
 
 <style>

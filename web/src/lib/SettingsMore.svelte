@@ -3,7 +3,7 @@
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
 
-  // only: show just these cards (by title); flat: cards are always open, without the folding header
+  // only: show just these cards (by title); flat: cards are always open, without the folding header; the section's own button calls save()
   let { only = null, flat = false } = $props();
 
   const ORDERS = ['worth', 'worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
@@ -22,19 +22,17 @@
       { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'With my approval: you accept each change. Automatic: Audiograft applies it by itself.' },
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
       { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
-      { k: 'prepare_workers', kind: 'int', label: 'Preparation workers (1 to 6)', hint: 'They search and plan ahead, so downloads can start at once.' },
-      { k: 'finalize_workers', adv: true, kind: 'int', label: 'Most assemblies at the same time (0 = as many as files)' },
-      { k: 'search_priority', kind: 'sel', label: 'Prepare first', opts: ['any', 'movies', 'series'] },
-      { k: 'search.ready_ahead', adv: true, kind: 'int', label: 'Prepared files kept ready in advance' },
-      { k: 'search.reuse_hours', adv: true, kind: 'int', label: 'Reuse a search made less than N hours ago' },
-      { k: 'download.parallel', adv: true, kind: 'int', label: 'Versions downloaded at once for one film' },
+      { k: 'prepare_workers', def: 4, kind: 'int', label: 'Preparation workers (1 to 6)', hint: 'They search and plan ahead, so downloads can start at once.' },
+      { k: 'finalize_workers', def: 0, adv: true, kind: 'int', label: 'Most assemblies at the same time (0 = as many as files)' },
+      { k: 'search_priority', def: 'any', kind: 'sel', label: 'Prepare first', opts: ['any', 'movies', 'series'] },
+      { k: 'search.ready_ahead', def: 24, adv: true, kind: 'int', label: 'Prepared files kept ready in advance' },
+      { k: 'search.reuse_hours', def: 48, adv: true, kind: 'int', label: 'Reuse a search made less than N hours ago' },
+      { k: 'download.parallel', def: 4, adv: true, kind: 'int', label: 'Versions downloaded at once for one film' },
       { k: 'download.extract_audio', kind: 'bool', label: 'Keep only the sound of a version taken for its sound (needs the work folder)', hint: 'Once downloaded, the wanted audio tracks are copied into a small file in the work folder and the big version is deleted, so the cleaner has nothing left to delete by mistake and the disk frees up at once. Nothing is deleted before the small file has been read back.' },
-      { k: 'watchdog_minutes', adv: true, kind: 'int', label: 'Warn when a step has not moved for N minutes' },
+      { k: 'watchdog_minutes', def: 30, adv: true, kind: 'int', label: 'Warn when a step has not moved for N minutes' },
       { k: 'search_order', kind: 'sel', label: 'Order of the files', opts: ORDERS },
       { k: 'scan_interval_minutes', adv: true, kind: 'int', label: 'Scan the libraries every N minutes (0 = never by itself)' },
-      { k: 'max_items_per_run', adv: true, kind: 'int', label: 'Most files per round (0 = no limit)' },
       { k: 'recheck_days', adv: true, kind: 'int', label: 'Look again at a finished file after N days' },
-      { k: 'retry_days', adv: true, kind: 'int', label: 'Retry a failed file after N days' },
     ] },
     { title: 'Prowlarr', sum: (v) => onoff(v['prowlarr.enabled'], v['prowlarr.url']), test: 'prowlarr', fields: [
       { k: 'prowlarr.enabled', kind: 'bool', label: 'Enabled' },
@@ -68,11 +66,10 @@
       { k: 'tdarr.library_movies', adv: true, kind: 'text', label: 'Movies library (identifier)' },
       { k: 'tdarr.library_tv', adv: true, kind: 'text', label: 'TV library (identifier)' },
     ] },
-    { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'] + ' · ' + v['search.max_candidates'] + t(' versions par fichier'), fields: [
+    { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'], fields: [
       { k: 'search.source', kind: 'sel', label: 'Where to search', opts: ['auto', 'prowlarr', 'arr'] },
       { k: 'search.grab_via', adv: true, kind: 'sel', label: 'How to download', opts: ['direct', 'auto', 'prowlarr'] },
       { k: 'search.protocol_priority', kind: 'sel', label: 'Usenet or torrent', opts: ['arr', 'usenet', 'torrent', 'usenet_only', 'torrent_only'] },
-      { k: 'search.max_candidates', kind: 'int', label: 'Versions tried per file' },
       { k: 'search.full_scan_max', adv: true, kind: 'int', label: 'Versions downloaded in full to be measured, at most' },
       { k: 'search.min_seeders', adv: true, kind: 'int', label: 'Fewest seeders for a torrent' },
       { k: 'search.indexer_timeout', adv: true, kind: 'int', label: 'Time allowed to an indexer (seconds)' },
@@ -100,12 +97,11 @@
       { k: 'download.torrent_keep_free_gb', kind: 'int', label: 'Free space that torrents must leave on the drive (GB)' },
     ] },
     { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? t('copie gardée') : t('sans copie')) + ' · ' + (v['after.rename_to_match'] ? t('renommage pour le score') : t('nom inchangé')), fields: [
-      { k: 'after.protect', kind: 'sel', label: 'Protect the original file', opts: ['auto', 'never', 'always'] },
+      { k: 'after.protect', kind: 'sel', label: 'Stop Sonarr from replacing the improved file', opts: ['auto', 'never', 'always'], hint: 'When the improved episode would be rated lower than another version, Audiograft stops watching it in Sonarr so that it is not replaced. This does not keep a copy of your original: that is the next box.' },
       { k: 'after.keep_backup', kind: 'bool', label: 'Keep a copy of the original file' },
       { k: 'after.backup_dir', adv: true, kind: 'text', label: 'Folder for those copies' },
       { k: 'after.work_dir', adv: true, kind: 'text', label: 'Work folder (fast disk)' },
       { k: 'after.archive_dir', adv: true, kind: 'text', label: 'Archive folder' },
-      { k: 'after.delete_donor', kind: 'bool', label: 'Delete the downloaded versions once used' },
       { k: 'after.rename_to_match', kind: 'bool', label: 'Rename the file so Radarr/Sonarr scores it well' },
       { k: 'after.require_score_not_lower', kind: 'bool', label: 'Refuse a change that lowers the Radarr/Sonarr score' },
       { k: 'after.keep_unused_versions', adv: true, kind: 'bool', label: 'Keep versions that were not used' },
@@ -113,7 +109,7 @@
     ] },
     { title: 'Updates', sum: (v) => (v['update.auto'] === false ? t('manuelles') : t('automatiques')), hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
       { k: 'update.auto', kind: 'bool', def: true, label: 'Update by itself when a new version is published' },
-      { k: 'update.check_minutes', adv: true, kind: 'int', label: 'Look for a new version every N minutes (at least 10)' },
+      { k: 'update.check_minutes', def: 30, adv: true, kind: 'int', label: 'Look for a new version every N minutes (at least 10)' },
     ] },
     { title: 'Checks', sum: (v) => (v['checks.verify_video_hash'] ? t('vidéo vérifiée') : t('vidéo non vérifiée')) + t(' · synchro ±') + v['checks.sync_tolerance_ms'] + ' ms', fields: [
       { k: 'checks.verify_video_hash', kind: 'bool', label: 'Check that the video was not altered' },
@@ -146,12 +142,12 @@
       { k: 'preferences.video.hdr_order', adv: true, kind: 'list', label: 'HDR order' },
       { k: 'preferences.video.edition_order', adv: true, kind: 'list', label: 'Edition order (theatrical, special, ...)' },
       { k: 'preferences.video.edition_level', adv: true, kind: 'sel', label: 'Importance of the edition', opts: LEVELS },
-      { k: 'preferences.video.kbps_pick', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'Which bit rate earns the bonus. The middle means the middle of your bit rate window.' },
+      { k: 'preferences.video.kbps_pick', def: 'highest', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'Which bit rate earns the bonus. The middle means the middle of your bit rate window.' },
       { k: 'preferences.video.bitrate_level', adv: true, kind: 'sel', label: 'Importance of the bit rate wish (empty = small bonus of 2 points)', opts: ['', ...LEVELS] },
-      { k: 'preferences.level_points.nice', adv: true, kind: 'num', label: 'Points of "nice" (0 = default 5)' },
-      { k: 'preferences.level_points.important', adv: true, kind: 'num', label: 'Points of "important" (0 = default 20)' },
-      { k: 'preferences.level_points.required', adv: true, kind: 'num', label: 'Points of "required" (0 = default 30)' },
-      { k: 'preferences.level_points.critical', adv: true, kind: 'num', label: 'Points of "critical" (0 = default 50)' },
+      { k: 'preferences.level_points.nice', def: 0, adv: true, kind: 'num', label: 'Points of "nice" (0 = default 5)' },
+      { k: 'preferences.level_points.important', def: 0, adv: true, kind: 'num', label: 'Points of "important" (0 = default 20)' },
+      { k: 'preferences.level_points.required', def: 0, adv: true, kind: 'num', label: 'Points of "required" (0 = default 30)' },
+      { k: 'preferences.level_points.critical', def: 0, adv: true, kind: 'num', label: 'Points of "critical" (0 = default 50)' },
       { k: 'preferences.video.hdr_level', adv: true, kind: 'sel', label: 'Importance of HDR', opts: LEVELS },
       { k: 'preferences.video.max_gb', adv: true, kind: 'num', label: 'Largest file in GB (0 = no limit)' },
       { k: 'preferences.video.min_mbps', adv: true, kind: 'num', label: 'Lowest video bit rate in Mbps (0 = none)' },
@@ -164,7 +160,6 @@
       { k: 'preferences.audio.languages', kind: 'list', label: 'Languages wanted' },
       { k: 'preferences.audio.remove_languages', adv: true, kind: 'list', label: 'Languages to remove' },
       { k: 'preferences.audio.remove_codecs', adv: true, kind: 'list', label: 'Audio codecs to remove' },
-      { k: 'preferences.audio.pair_lossless', adv: true, kind: 'bool', label: 'Pair a lossless track with a compatible one' },
     ] },
     { title: 'Folders seen differently', sum: (v) => v['path_maps.arr'] === '[]' && v['path_maps.download'] === '[]' ? t('aucune équivalence') : t('équivalences définies'), hint: 'Only if Audiograft and Radarr/Sonarr/your downloader do not see the same folder names. A JSON list, for example [{"from":"/data/movies","to":"/movies"}].', fields: [
       { k: 'path_maps.arr', kind: 'json', label: 'Radarr/Sonarr folders' },
@@ -197,43 +192,60 @@
     cur[ks[ks.length - 1]] = v;
   }
 
-  $effect(() => {
-    api('/api/settings').then((s) => {
+  let was = {}; // the values as the server has them: only what differs is sent
+  async function read(keep = false) {
+    try {
+      const s = await api('/api/settings');
       const out = {};
       for (const c of CARDS) for (const f of c.fields) {
         let v = get(s, f.k);
         if (f.kind === 'list') v = (v ?? []).join(', ');
         else if (f.kind === 'json') v = JSON.stringify(v ?? []);
-        out[f.k] = v ?? (f.kind === 'bool' ? (f.def ?? false) : '');
+        v = v ?? f.def ?? (f.kind === 'bool' ? false : ''); // def: what the program does when nothing is set
+        // a box changed here and not saved yet keeps what was typed
+        out[f.k] = keep && vals && vals[f.k] !== was[f.k] ? vals[f.k] : v;
+        was[f.k] = v;
       }
       vals = out;
-    }).catch((e) => (msg = String(e)));
+    } catch (e) { msg = String(e.message ?? e); }
+  }
+  $effect(() => {
+    read();
+    // the same settings can be changed elsewhere (the Engine line, an import, another window)
+    const again = () => read(true);
+    addEventListener('ag-settings', again);
+    return () => removeEventListener('ag-settings', again);
   });
 
-  // Several of these blocks are on the page at the same time, each with the values read when it opened: each one saves
-  // ONLY the cards it shows, so that saving one section never puts back the old values of another.
   const mine = () => CARDS.filter((c) => !only || only.includes(c.title));
-  async function save() {
-    msg = '';
+  // what was changed in the cards shown here, ready to send (null = nothing)
+  function changes() {
     const body = {};
-    try {
-      for (const c of mine()) for (const f of c.fields) {
-        let v = vals[f.k];
-        if (f.kind === 'int') v = Math.round(Number(v) || 0);
-        else if (f.kind === 'num') v = Number(v) || 0;
-        else if (f.kind === 'list') v = String(v).split(',').map((x) => x.trim()).filter(Boolean);
-        else if (f.kind === 'json') v = JSON.parse(v || '[]');
-        put(body, f.k, v);
-      }
-    } catch (e) {
-      msg = t('A list of folders is not valid JSON') + ': ' + e.message;
-      return;
+    let n = 0;
+    for (const c of mine()) for (const f of c.fields) {
+      let v = vals[f.k];
+      if (v === was[f.k]) continue;
+      if (f.kind === 'int' || f.kind === 'num') {
+        if (v === '' || v == null) continue; // an emptied box is not a zero: the value stays
+        v = f.kind === 'int' ? Math.round(Number(v)) : Number(v);
+      } else if (f.kind === 'list') v = String(v).split(',').map((x) => x.trim()).filter(Boolean);
+      else if (f.kind === 'json') v = JSON.parse(v || '[]');
+      put(body, f.k, v);
+      n++;
     }
+    return n ? body : null;
+  }
+  // save sends them; the answer is '' or what went wrong
+  export async function save() {
     try {
+      const body = changes();
+      if (!body) return '';
       await api('/api/settings', 'POST', body);
-      msg = t('Saved');
+      await read();
+      dispatchEvent(new Event('ag-settings'));
+      return '';
     } catch (e) {
-      msg = String(e);
+      return e instanceof SyntaxError ? t('A list of folders is not valid JSON') + ': ' + e.message : String(e.message ?? e);
     }
   }
 
@@ -253,12 +265,14 @@
 {#snippet field(f)}
   {#if f.kind === 'bool'}
     <label class="check"><input type="checkbox" bind:checked={vals[f.k]} /> {t(f.label)}</label>
+    {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else if f.kind === 'sel'}
     <label class="field"><span>{t(f.label)}</span>
       <select bind:value={vals[f.k]}>{#each f.opts as o}<option value={o}>{OPTS[o] ? t(OPTS[o]) : o}</option>{/each}</select></label>
     {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else if f.kind === 'int' || f.kind === 'num'}
     <label class="field"><span>{t(f.label)}</span><input type="number" step={f.kind === 'num' ? 'any' : '1'} bind:value={vals[f.k]} /></label>
+    {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else if f.kind === 'pass'}
     <label class="field"><span>{t(f.label)}</span><input type="password" autocomplete={f.k === 'auth.password' ? 'new-password' : 'off'} bind:value={vals[f.k]} /></label>
   {:else}
@@ -296,10 +310,7 @@
       </div>
     {/each}
   </div>
-  <div class="row">
-    <button class="primary" onclick={save}>{t('Save all these settings')}</button>
-    <span class="hint">{msg}</span>
-  </div>
+  {#if msg}<p class="hint">{msg}</p>{/if}
 {:else}
   <p class="hint">{msg || '...'}</p>
 {/if}

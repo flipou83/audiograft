@@ -10,7 +10,7 @@
   import ActivityCard from './ActivityCard.svelte';
   import Fetches from './Fetches.svelte';
   import { slide } from 'svelte/transition';
-  import { live } from './live.svelte.js';
+  import { live, loadAct } from './live.svelte.js';
 
   const ORDERS = ['worth', 'worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
@@ -21,19 +21,22 @@
   const PRIORITIES = { any: 'Movies and series mixed', movies: 'Movies first', series: 'TV shows first' };
   // part: all (the old page), live (the list of files), engine, journal: the same page cut in pieces for the unified page
   let { part = 'all' } = $props();
-  let act = $state(null);
+  let act = $derived(live.act);
   let lines = $state([]);
-  let order = $state('worst_video');
+  let order = $state('worth');
   let msg = $state('');
 
-  async function load() {
+  let after = 0; // the last line of the journal already here: only the new ones are asked for
+  async function load(now = false) {
+    await loadAct(now === true);
+    if (live.trouble) msg = live.trouble;
+    if (!ordered && live.act) { order = live.act.order || 'worth'; ordered = true; }
+    if (part !== 'all' && part !== 'journal') return;
     try {
-      act = await api('/api/activity');
-      if (!ordered) { order = act.order || 'worst_video'; ordered = true; }
-    } catch (e) { msg = String(e); }
-    try {
-      const [a, b] = await Promise.all([api('/api/engine/logs').catch(() => []), api('/api/logs').catch(() => [])]);
-      lines = [...a, ...b].sort((x, y) => y.ts - x.ts).slice(0, 200);
+      const [a, b] = await Promise.all([api('/api/engine/logs?after=' + after).catch(() => []), api('/api/logs').catch(() => [])]);
+      for (const l of a) after = Math.max(after, l.id ?? 0);
+      const mine = [...a, ...lines.filter((l) => l.id)];
+      lines = [...mine, ...b].sort((x, y) => y.ts - x.ts).slice(0, 300);
     } catch { /* keep what is shown */ }
   }
   let ordered = false;
@@ -43,8 +46,8 @@
   });
 
   async function post(path, body) {
-    try { await api(path, 'POST', body ?? {}); } catch (e) { msg = String(e); }
-    load();
+    try { await api(path, 'POST', body ?? {}); } catch (e) { msg = String(e.message ?? e); }
+    load(true);
   }
   const setWorkers = (n) => post('/api/queue/settings', { concurrency: Number(n) });
   const setPrep = (n) => post('/api/queue/settings', { prepare_workers: Number(n) });
@@ -110,8 +113,8 @@
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
   async function retryLang() {
-    try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('files will be searched again for the missing language'); } catch (e) { msg = String(e); }
-    load();
+    try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('files will be searched again for the missing language'); } catch (e) { msg = String(e.message ?? e); }
+    load(true);
   }
 
   // ---- the single list -------------------------------------------------------------------------------------------
@@ -240,9 +243,9 @@
           <div class="row-actions">
             {#if r.job && r.approve}
               <button class="primary small" onclick={() => post(`/api/items/${enc(r.key)}/approve`)}>{t('Approve')}</button>
-              <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/reject`)}>{t('Reject')}</button>
+              <button class="small" onclick={() => confirm(t('Reject this change? Its downloads are removed.')) && post(`/api/items/${enc(r.key)}/reject`)}>{t('Reject')}</button>
             {:else if r.job}
-              <button class="small" onclick={() => post(`/api/items/${enc(r.key)}/cancel`)}>{t('Cancel')}</button>
+              <button class="small" onclick={() => confirm(t('Cancel the work on this file? Its downloads are removed.')) && post(`/api/items/${enc(r.key)}/cancel`)}>{t('Cancel')}</button>
             {/if}
             {#if r.key}<button class="small" onclick={() => (card = r.key)}>{t('Full card of this file')}</button>{/if}
           </div>
@@ -420,7 +423,7 @@
   .page.one { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
   .strip { display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: baseline; margin: 0 0 .9em; color: var(--dim); font-size: .92em; }
-  .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }
+  .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; margin-left: .35em; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }
   .hd:focus-visible, .gh:focus-visible, .li:focus-visible, .pb:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .gtitle { color: var(--dim); font-size: .8em; margin: 0 0 .2em .2em; letter-spacing: .03em; }
   .grp { border: 1px solid var(--c); border-radius: 14px; padding: .4em .9em .6em; margin-top: .7em; background: #000; }

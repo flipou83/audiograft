@@ -70,7 +70,7 @@ func (s *Server) pathsReport() []map[string]any {
 			seen("arr", strings.Title(app)+" root folder", f.Path)
 		}
 	}
-	if config.Str(cfg, "qbittorrent.url") != "" && config.Bool(cfg, "qbittorrent.enabled") {
+	if config.Str(cfg, "qbittorrent.url") != "" {
 		q := clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
 		if p, err := q.DefaultSavePath(); err != nil {
 			fail("qBittorrent folders", config.Str(cfg, "qbittorrent.url"), err)
@@ -86,6 +86,27 @@ func (s *Server) pathsReport() []map[string]any {
 		}
 	}
 	return out
+}
+
+// goFirst puts a file at the head of the line. One that was finished, or that failed, is put back in line first:
+// otherwise the button would answer "done" and nothing would happen.
+func goFirst(e *engine.Ctx, key string) {
+	if it := e.DB.GetItem(key); it != nil {
+		switch it.Status {
+		case "queued", "running", "ready", "awaiting_approval":
+		case "wanted", "new", "satisfied":
+			e.DB.UpdateItem(key, engine.F{"checked": 0})
+		default:
+			e.DB.UpdateItem(key, engine.F{"status": "wanted", "checked": 0, "fail_count": 0, "step": "", "progress": 0, "note": "searched again because you asked"})
+		}
+	}
+	pin := []string{key}
+	for _, x := range e.Worker.Pinned() {
+		if x != key {
+			pin = append(pin, x)
+		}
+	}
+	e.Worker.SetPinned(pin)
 }
 
 func (s *Server) moreRoutes(mux *http.ServeMux) {
@@ -466,13 +487,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/queue/first", func(w http.ResponseWriter, r *http.Request) {
 		if k := str(body(r)["key"]); k != "" {
-			pin := []string{k}
-			for _, x := range e.Worker.Pinned() {
-				if x != k {
-					pin = append(pin, x)
-				}
-			}
-			e.Worker.SetPinned(pin)
+			goFirst(e, k)
 		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
@@ -496,7 +511,11 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/queue/skip", func(w http.ResponseWriter, r *http.Request) {
 		if k := str(body(r)["key"]); k != "" {
-			e.DB.UpdateItem(k, engine.F{"checked": engine.Now()})
+			f := engine.F{"checked": engine.Now()}
+			if it := e.DB.GetItem(k); it != nil && it.Status == "ready" { // prepared: it would be downloaded all the same
+				f["status"], f["available"], f["note"] = "wanted", nil, "Skipped by you"
+			}
+			e.DB.UpdateItem(k, f)
 			var keep []string
 			for _, x := range e.Worker.Pinned() {
 				if x != k {

@@ -61,6 +61,9 @@ func Classify(status, note string) *Fix {
 	if status != "no_source" && status != "failed" && status != "skipped" {
 		return nil
 	}
+	if note == leftAlone {
+		return nil
+	}
 	note = strings.ToLower(note)
 	kind := "error"
 	for _, r := range fixRules {

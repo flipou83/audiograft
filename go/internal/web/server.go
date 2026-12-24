@@ -6,7 +6,6 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -95,24 +94,7 @@ func (s *Server) Handler() http.Handler {
 	s.loginRoutes(mux)
 	s.extraRoutes(mux)
 	s.moreRoutes(mux)
-	sub, _ := fs.Sub(uiFS, "ui")
-	files := http.FileServerFS(sub)
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/")
-		if p != "" {
-			if f, err := sub.Open(p); err == nil {
-				f.Close()
-				files.ServeHTTP(w, r)
-				return
-			}
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		r.URL.Path = "/"
-		files.ServeHTTP(w, r)
-	})
+	mux.Handle("GET /", pageFiles())
 	return limited(s.auth(sameSite(mux)))
 }
 
@@ -151,7 +133,22 @@ func sameSite(next http.Handler) http.Handler {
 func (s *Server) stateData() map[string]any {
 	c := s.Cfg.Get()
 	total, counts := s.Store.Counts()
-	return map[string]any{"engine": "go", "version": Version, "release": Release, "mode": config.Str(c, "mode"),
+	files := map[string]int{} // where the files stand, for the closed lines of the page
+	if s.Engine != nil {
+		for st, n := range s.Engine.DB.Counts() {
+			switch st {
+			case "done":
+				files["improved"] += n
+			case "up_to_date", "skipped":
+				files["best"] += n
+			case "failed", "no_source":
+				files["failed"] += n
+			default:
+				files["todo"] += n
+			}
+		}
+	}
+	return map[string]any{"files": files, "engine": "go", "version": Version, "release": Release, "mode": config.Str(c, "mode"),
 		"scan": s.Jobs.ScanState(), "items": total, "by_status": counts,
 		"radarr": config.Bool(c, "radarr.enabled"), "sonarr": config.Bool(c, "sonarr.enabled")}
 }

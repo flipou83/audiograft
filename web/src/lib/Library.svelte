@@ -44,7 +44,8 @@
     try {
       const page = await api('/api/items?' + qs, 'GET', undefined, 60000);
       if (mine !== ticket) return;
-      items = append ? items.concat(page.items) : page.items;
+      const here = new Set(append ? items.map((x) => x.key) : []);
+      items = append ? items.concat(page.items.filter((x) => !here.has(x.key))) : page.items;
       total = page.total;
       counts = page.counts;
     } catch {
@@ -73,6 +74,37 @@
     ...(e.audio ?? []).map((a) => soundName(a.cls, a.channels, a.lang)),
   ].filter(Boolean);
 
+  // what to say when no better version is known: only a file that was really searched is "the best"
+  const standing = (e) => {
+    const s = e.job?.status;
+    if (e.status === 'error') return 'Could not be read';
+    if (s === 'done' || s === 'up_to_date') return 'Already the best found';
+    if (s === 'failed') return 'The last attempt failed';
+    if (s === 'no_source') return 'No better version found';
+    if (s === 'skipped') return 'Left alone';
+    return 'Not searched yet';
+  };
+
+  // while the section is open, the files shown follow what happens to them
+  async function refresh() {
+    if (!items.length || loading || document.hidden) return;
+    const mine = ticket;
+    const n = Math.min(items.length, 200);
+    try {
+      const page = await api('/api/items?' + new URLSearchParams({ app, filter, q: query, offset: '0', limit: String(n) }), 'GET', undefined, 60000);
+      if (mine !== ticket) return;
+      const now = new Map(page.items.map((x) => [x.key, x]));
+      items = items.map((x) => now.get(x.key) ?? x);
+      counts = page.counts;
+    } catch { /* keep what is shown */ }
+  }
+  $effect(() => {
+    const id = setInterval(refresh, 10000);
+    return () => clearInterval(id);
+  });
+  // on a phone the details rise from the bottom instead of opening far below the list
+  let raised = $state(false);
+
   const gb = (n) => dec(n / 1e9) + ' ' + unit('GB');
 </script>
 
@@ -98,7 +130,7 @@
       <p class="hint">{t('Nothing here yet.')}</p>
     {/if}
     {#each items as e (e.key)}
-      <button class="r" class:sel={sel?.key === e.key} style="--c:{e.job?.status === 'running' || e.job?.status === 'queued' ? 'var(--c-dl)' : e.status === 'error' ? 'var(--c-err)' : 'var(--c-done)'}" onclick={() => (selected = e)}>
+      <button class="r" class:sel={sel?.key === e.key} style="--c:{e.job?.status === 'running' || e.job?.status === 'queued' ? 'var(--c-dl)' : e.status === 'error' ? 'var(--c-err)' : 'var(--c-done)'}" onclick={() => { selected = e; raised = true; }}>
         <span class="t">{e.title}</span>
         {#if e.job?.attempts > 1}<span class="x">x{e.job.attempts}</span>{/if}
         <span class="chips"><Chips cur={e} /></span>
@@ -117,19 +149,23 @@
         <div class="chips"><Chips cur={sel} /></div>
         <div class="lab">{t('Target')}</div>
         <div class="chips">
-          {#each sel.job?.target ?? [] as c}<Chip label={c.label} kind={c.state} progress={c.progress} />{:else}<span class="hint">{t('Already the best found')}</span>{/each}
+          {#each sel.job?.target ?? [] as c}<Chip label={c.label} kind={c.state} progress={c.progress} />{:else}<span class="hint">{t(standing(sel))}</span>{/each}
         </div>
         {#if sel.job?.step}<div class="step">{t(sel.job.step)}{sel.job.progress != null ? ', ' + Math.max(0, Math.min(100, Math.round(sel.job.progress))) + ' %' : ''}</div>{/if}
       </div>
     {/if}
   </section>
 
-  <section class="det">
+  <section class="det" class:raised>
+    <button class="shut small" onclick={() => (raised = false)}>✕</button>
     {#if sel}{#key sel.key}<Details item={sel} />{/key}{/if}
   </section>
 </div>
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (raised = false)} />
+
 <style>
+  .shut { display: none; }
   .layout { display: grid; grid-template-columns: 240px minmax(0, 1.5fr) minmax(300px, 1fr) minmax(320px, 1.1fr); gap: 1em; align-items: start; }
   .rail, .mid, .det { position: sticky; top: 4.5em; max-height: calc(100vh - 5.5em); overflow: auto; }
   .rail input { margin-bottom: .6em; }
@@ -150,5 +186,8 @@
   .step { font-size: .85em; color: var(--dim); margin-top: .6em; }
   .x { font-size: .78em; color: var(--bad); border: 1px solid #7a2f28; background: #2a1411; border-radius: 99px; padding: 0 .5em; }
   @media (max-width: 1300px) { .layout { grid-template-columns: 220px minmax(0, 1fr) minmax(300px, 1fr); } .mid { display: none; } }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .rail, .mid, .det { position: static; max-height: none; } }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .rail, .mid { position: static; max-height: none; }
+    .det { display: none; }
+    .det.raised { display: block; position: fixed; inset: auto 0 0 0; top: auto; z-index: 35; max-height: 82vh; overflow: auto; background: #000; border-top: 1px solid #333; border-radius: 16px 16px 0 0; padding: .8em; box-shadow: 0 -20px 60px #000; }
+    .shut { display: block; position: sticky; top: 0; margin-left: auto; z-index: 1; } }
 </style>

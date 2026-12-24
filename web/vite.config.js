@@ -5,5 +5,5 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 export default defineConfig({
   plugins: [svelte()],
   server: { proxy: { '/api': 'http://localhost:8201' } },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false, minify: false },
+  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false, minify: true },
 });

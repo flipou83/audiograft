@@ -148,6 +148,9 @@ func (c *Ctx) Inspect(key string) *Inspection {
 	return in
 }
 
+// leftAlone is the note of a file set aside by its owner: it is not a problem to fix.
+const leftAlone = "left alone because you asked"
+
 // Act does what the person chose on a file's card. It returns a sentence saying what happened.
 //
 //	retry  : forget the failures and search again now, before the others
@@ -202,7 +205,7 @@ func (c *Ctx) Act(key, action string) (string, error) {
 		}
 		return "Removed from the report.", nil
 	case "ignore":
-		c.DB.UpdateItem(key, F{"status": "skipped", "step": "", "progress": 0, "note": "left alone because you asked"})
+		c.DB.UpdateItem(key, F{"status": "skipped", "step": "", "progress": 0, "note": leftAlone})
 		c.DB.AddHistory(key, "ignored", "you asked to leave this file alone")
 		return "The file is left alone until you ask again.", nil
 	}

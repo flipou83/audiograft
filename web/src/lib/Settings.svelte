@@ -21,6 +21,7 @@
   let message = $state('');
   let tests = $state({ radarr: '', sonarr: '' });
   let busy = $state({ radarr: false, sonarr: false });
+  let more = $state({}); // the lists of settings of each section: the one button saves them too
 
   $effect(() => {
     api('/api/settings').then((s) => { s.after ??= {}; form = s; }).catch((e) => (message = String(e)));
@@ -28,6 +29,10 @@
 
   async function save() {
     message = '';
+    for (const part of Object.values(more)) {
+      const wrong = await part?.save();
+      if (wrong) { message = wrong; return; }
+    }
     try {
       // only what this page edits is sent: the server keeps everything else as it is
       await api('/api/settings', 'POST', {
@@ -47,7 +52,7 @@
       });
       message = t('Saved');
     } catch (e) {
-      message = String(e);
+      message = String(e.message ?? e);
     }
   }
 
@@ -102,17 +107,17 @@
             </div>
           {/each}
         </div>
-        <SettingsMore flat only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'qBittorrent (backup)', 'Tdarr']} />
+        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'SABnzbd', 'qBittorrent', 'qBittorrent (backup)', 'Tdarr']} />
       </div>
 
       {@render hd('engine')}
       <div class="sec" class:hide={hide('engine')}>
-        <SettingsMore flat only={['Engine', 'Download', 'Torrent line']} />
+        <SettingsMore flat bind:this={more.engine} only={['Engine', 'Download', 'Torrent line']} />
       </div>
 
       {@render hd('search')}
       <div class="sec" class:hide={hide('search')}>
-        <SettingsMore flat only={['Search', 'Video wishes', 'Audio wishes']} />
+        <SettingsMore flat bind:this={more.search} only={['Search', 'Video wishes', 'Audio wishes']} />
         <PointsCalc />
         <div class="card">
           <h3>{t('Penalised versions')}</h3>
@@ -125,7 +130,7 @@
 
       {@render hd('after')}
       <div class="sec" class:hide={hide('after')}>
-        <SettingsMore flat only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files']} />
+        <SettingsMore flat bind:this={more.after} only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files']} />
         <div class="card">
           <h3>{t('Audiograft tag')}</h3>
           <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
@@ -153,10 +158,10 @@
 
       {@render hd('other')}
       <div class="sec" class:hide={hide('other')}>
-        <SettingsMore flat only={['Watch by Claude', 'Folders seen differently', 'Access']} />
+        <SettingsMore flat bind:this={more.other} only={['Access', 'Updates', 'Watch by Claude', 'Folders seen differently']} />
       </div>
 
-      {#if acc ? ['conn', 'search', 'after', 'score'].some((k) => openSec[k]) : ['conn', 'search', 'after', 'score'].includes(section)}
+      {#if acc ? Object.keys(openSec).some((k) => k !== 'colors' && openSec[k]) : section !== 'colors'}
         <div class="row savebar">
           <button class="primary" onclick={save}>{t('Save')}</button>
           <span class="hint">{message}</span>
@@ -177,7 +182,7 @@
   .sechd { display: flex; justify-content: space-between; width: 100%; margin: 0 0 .5em; padding: .7em 1em; border-radius: 10px; background: #000; border: 1px solid #1a1a1a; color: var(--text); text-align: left; }
   .sechd.on { border-color: var(--accent); }
   .sechd .cv { color: var(--dim); }
-  .grid, .pane :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1em; align-items: start; }
-  .savebar { margin-top: 1em; }
+  .grid, .pane :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 1em; align-items: start; }
+  .savebar { margin-top: 1em; position: sticky; bottom: 0; background: #000; padding: .7em 0; z-index: 2; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .nav { position: static; } }
 </style>

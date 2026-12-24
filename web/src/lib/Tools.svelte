@@ -66,6 +66,8 @@
     if (action === 'check_paths') { open.paths = true; LOADERS.paths(); return; }
     if (action === 'logs') return;
     if (action === 'remove' && !confirm(t('Forget all these files? They come back at the next scan if they still exist.'))) return;
+    const g = (res.tofix ?? []).find?.((x) => x.kind === kind);
+    if (['ignore', 'fresh'].includes(action) && !confirm(t(ACTIONS[action]) + ' : ' + (g?.count ?? '') + ' ' + t('files') + ' ?')) return;
     await run('fixed', '/api/fix', 'POST', { action, kind });
     LOADERS.tofix();
   }
@@ -111,7 +113,7 @@
   }
   const CAT = { config: 'Configuration', radarr: 'Radarr / Sonarr', intent: 'Demandé contre fait', risk: 'Risques à venir', speed: 'Vitesse' };
   const SEV = { high: 'var(--c-err)', medium: 'var(--c-prep)', low: 'var(--dim)' };
-  const say = (r) => (r == null ? '' : r.message ?? r.error ?? JSON.stringify(r));
+  const say = (r) => (r == null ? '' : r.message ?? r.error ?? (typeof r.done === 'number' ? `${r.done} ${t('files')} ✓` : r.lines?.length ? r.lines.join(' · ') : r.notes?.length ? r.notes.join(' · ') : r.ok === false ? '✗' : '✓'));
   const sign = (n) => (n > 0 ? '+' + n : String(n));
 </script>
 
@@ -302,7 +304,7 @@
       {/if}
       <div class="row">
         <button class="small" onclick={LOADERS.cleanup} disabled={busy.cleanup}>{t('Look again')}</button>
-        <button class="small primary" onclick={() => run('cleanup', '/api/cleanup', 'POST', { dry: false })} disabled={busy.cleanup}>{t('Clean now')}</button>
+        <button class="small primary" onclick={() => confirm(t('Remove what is listed here from the download drive?')) && run('cleanup', '/api/cleanup', 'POST', { dry: false })} disabled={busy.cleanup}>{t('Clean now')}</button>
       </div>
     {/if}
   </div>
@@ -327,8 +329,8 @@
     {#if open.import}
       <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Radarr, Sonarr and Prowlarr.')}</p>
       <div class="row">
-        <button class="small" onclick={() => run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
-        <button class="small" onclick={() => run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
+        <button class="small" onclick={() => confirm(t('Your video and audio wishes are replaced by those of the profile. Go on?')) && run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
+        <button class="small" onclick={() => confirm(t('Your video and audio wishes are replaced by those of the profile. Go on?')) && run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
         <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Import the downloaders')}</button>
       </div>
       {#if res.imp}<p class="hint">{say(res.imp)}</p>{/if}
@@ -347,7 +349,7 @@
     {@render head('penalties', 'Penalised versions', t('What your profile punishes, and by how much'))}
     {#if open.penalties}
       <p class="hint">{t('A version carrying one of these custom formats is never used as the video of a file; its sound can still be used.')}</p>
-      {#each res.penalties?.error ? [] : (res.penalties ?? []) as p}
+      {#each res.penalties?.profiles ?? [] as p}
         <div class="grp">
           <b>{p.app} · {p.name}</b> <span class="hint">min {p.min} · cutoff {p.cutoff}</span>
           {#each p.formats as f}<div class="ln"><span>{f[0]}</span><b class:bad={f[1] < 0} class:ok={f[1] > 0}>{sign(f[1])}</b></div>{/each}

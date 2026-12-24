@@ -40,6 +40,15 @@
     }
   }
 
+  // after an update the page that is open is still the old one: it loads the new one, but never while something is typed
+  let first = '';
+  $effect(() => {
+    const v = snap?.version;
+    if (!v) return;
+    first ||= v;
+    if (v !== first && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) location.reload();
+  });
+
   async function scan() {
     await api('/api/scan', 'POST');
     refresh();
@@ -91,7 +100,7 @@
       const to = !wk.paused;
       await api('/api/pause', 'POST', { paused: to });
       wk.paused = to;
-    } catch (e) { /* the next refresh shows the real state */ }
+    } catch (e) { updMsg = String(e.message ?? e); }
     ctlBusy = false;
   }
   async function stopAll() {
@@ -100,7 +109,7 @@
     try {
       await api('/api/stop', 'POST', {});
       if (wk) wk.paused = true;
-    } catch (e) { /* the next refresh shows the real state */ }
+    } catch (e) { updMsg = String(e.message ?? e); }
     ctlBusy = false;
   }
 

@@ -9,7 +9,7 @@
   const enc = encodeURIComponent;
 
   async function load() {
-    try { info = await api(`/api/items/${enc(fkey)}/inspect`); } catch (e) { said = String(e); }
+    try { info = await api(`/api/items/${enc(fkey)}/inspect`); } catch (e) { said = String(e.message ?? e); }
   }
   $effect(() => {
     fkey;
@@ -33,7 +33,7 @@
     try {
       if (['cancel', 'approve', 'reject'].includes(a)) { await api(`/api/items/${enc(fkey)}/${a}`, 'POST', {}); said = t(LABELS[a][0]) + ' ✓'; }
       else { const r = await api(`/api/items/${enc(fkey)}/act`, 'POST', { action: a }); said = t(r.said ?? 'Done'); }
-    } catch (e) { said = String(e); }
+    } catch (e) { said = String(e.message ?? e); }
     busy = false;
     await load();
     onchange();
@@ -51,11 +51,12 @@
   let actions = $derived((info?.actions ?? []).map((a) => (a === 'flag' && info?.flagged ? 'unflag' : a)));
 </script>
 
-<div class="back" role="presentation" onclick={onclose} onkeydown={(e) => e.key === 'Escape' && onclose()}></div>
-<div class="card dlg" role="dialog" aria-modal="true">
-  <div class="head"><h2>{info?.item?.title ?? fkey}</h2><button class="small" onclick={onclose}>✕</button></div>
+<div class="back" role="presentation" onclick={onclose}></div>
+<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
+<div class="card dlg" role="dialog" aria-modal="true" aria-label={info?.item?.title ?? fkey}>
+  <div class="head"><h2>{info?.item?.title ?? fkey}</h2><button class="small" aria-label={t('Close')} onclick={onclose}>✕</button></div>
   {#if info}
-    <p class="hint">{t('Status')}: <b>{info.item.status}</b>{#if info.item.step} · {t(info.item.step.replace(/\s*\(.*$/, ''))}{/if}
+    <p class="hint">{t('Status')}: <b>{t(info.item.status)}</b>{#if info.item.step} · {t(info.item.step.replace(/\s*\(.*$/, ''))}{/if}
       {#if info.tries > 0} · {t('tries')}: {info.tries}{/if}</p>
 
     {#if info.failure}

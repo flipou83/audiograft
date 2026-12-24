@@ -33,7 +33,7 @@
   .hd:focus-visible { outline: 2px solid var(--cf); outline-offset: -2px; border-radius: 12px; }
   .ic { color: var(--cf); font-size: 1.25em; width: 1.2em; text-align: center; }
   .t { font-weight: 600; white-space: nowrap; }
-  .t small { font-weight: 400; color: var(--dim); font-size: .8em; }
+  .t small { margin-left: .5em; font-weight: 400; color: var(--dim); font-size: .8em; }
   .sp { flex: 1; }
   .cv { color: #6b6b6b; transition: transform .25s; }
   .open > .hd .cv { transform: rotate(180deg); }

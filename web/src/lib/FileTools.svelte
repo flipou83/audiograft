@@ -23,8 +23,8 @@
   async function act(path, body, ok) {
     msg = '';
     try {
-      await api(path, 'POST', body ?? {});
-      msg = t(ok);
+      const r = await api(path, 'POST', body ?? {});
+      msg = t(r?.queued === false ? 'Already in line, or the work is paused: it starts by itself' : ok);
     } catch (e) {
       msg = String(e.message ?? e);
     }
@@ -40,7 +40,7 @@
       <button class="small primary" onclick={() => act(`/api/items/${enc(item.key)}/search`, {}, 'Search started')}>{t('Search now')}</button>
       <button class="small" onclick={() => act('/api/queue/first', { key: item.key }, 'Moved to the front of the line')}>{t('Put first in line')}</button>
       <button class="small" onclick={() => act('/api/queue/skip', { key: item.key }, 'Skipped for now')}>{t('Skip')}</button>
-      <button class="small" onclick={() => act('/api/item/cancel', { key: item.key, restart: true }, 'Starting again from zero')}>{t('Start again from zero')}</button>
+      <button class="small" onclick={() => confirm(t('Start again from zero? What was found and downloaded for this file is thrown away.')) && act('/api/item/cancel', { key: item.key, restart: true }, 'Starting again from zero')}>{t('Start again from zero')}</button>
     </div>
   </div>
   {#if msg}<p class="hint">{msg}</p>{/if}
@@ -85,7 +85,7 @@
     {#if data.history.error}<p class="hint">{data.history.error}</p>
     {:else if !data.history?.length}<p class="hint">{t('Nothing here yet.')}</p>
     {:else}
-      {#each data.history as h}<div class="hint"><b>{when(h.ts)}</b> · {h.event}{h.detail ? ': ' + h.detail : ''}</div>{/each}
+      {#each data.history as h}<div class="hint"><b>{when(h.ts)}</b> · {t(h.event)}{h.detail ? ': ' + h.detail : ''}</div>{/each}
     {/if}
   {/if}
 </div>

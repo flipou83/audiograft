@@ -1491,6 +1491,9 @@ func (c *Ctx) onFailure(key string, err error) {
 func (c *Ctx) onCancelled(key string) {
 	wasRestart := c.clearCancel(key)
 	c.DB.UpdateItem(key, F{"status": "wanted", "note": "Cancelled by you", "step": "", "progress": 0, "checked": Now(), "fail_count": 0})
+	if !wasRestart && c.Worker != nil && c.Worker.Paused() { // "Stop everything": the file comes back when the work resumes
+		c.DB.UpdateItem(key, F{"checked": 0, "note": "Stopped: goes on when you resume"})
+	}
 	c.DB.AddHistory(key, "cancelled", "cancelled by you")
 	c.Log(key, "Cancelled by you: downloads removed")
 	c.Tell(key, "cancelled")

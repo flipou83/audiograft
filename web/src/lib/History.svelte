@@ -64,7 +64,8 @@
     try {
       const r = await api('/api/changes?' + qs, 'GET', undefined, 30000);
       if (mine !== ticket) return;
-      rows = append ? rows.concat(r.rows ?? []) : (r.rows ?? []);
+      const here = new Set(append ? rows.map((x) => x.id) : []);
+      rows = append ? rows.concat((r.rows ?? []).filter((x) => !here.has(x.id))) : (r.rows ?? []);
       total = r.total ?? 0;
       counts = r.counts ?? {};
       if (!append) { sel = rows[0] ?? null; selG = ''; }
@@ -102,6 +103,7 @@
     catch (e) { msg = String(e?.message ?? e); }
   }
   async function cleanLanguages() {
+    if (!confirm(t('Search again every file that holds a language you did not ask for?'))) return;
     try { const r = await api('/api/retry-unwanted-languages', 'POST', {}); msg = `${r.queued ?? 0} ${t('files with unwanted languages put back in line')}`; }
     catch (e) { msg = String(e?.message ?? e); }
   }

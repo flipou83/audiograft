@@ -81,13 +81,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&d)
 		if d.Action == "first" {
-			pin := []string{it.Key}
-			for _, k := range e.Worker.Pinned() {
-				if k != it.Key {
-					pin = append(pin, k)
-				}
-			}
-			e.Worker.SetPinned(pin)
+			goFirst(e, it.Key)
 			writeJSON(w, 200, map[string]any{"ok": true, "said": "The file goes first in line."})
 			return
 		}
@@ -161,13 +155,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/items/{key}/first", func(w http.ResponseWriter, r *http.Request) {
 		if it := item(w, r); it != nil {
-			pin := []string{it.Key}
-			for _, k := range e.Worker.Pinned() {
-				if k != it.Key {
-					pin = append(pin, k)
-				}
-			}
-			e.Worker.SetPinned(pin)
+			goFirst(e, it.Key)
 			writeJSON(w, 200, map[string]any{"ok": true})
 		}
 	})
@@ -697,7 +685,11 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/engine/logs", func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-		writeJSON(w, 200, e.DB.Logs("", after, 300))
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if lim <= 0 || lim > 300 {
+			lim = 300
+		}
+		writeJSON(w, 200, e.DB.Logs("", after, lim))
 	})
 }
 
