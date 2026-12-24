@@ -68,7 +68,7 @@
     await run('fixed', '/api/fix', 'POST', { action, kind });
     LOADERS.tofix();
   }
-  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'fichier absent du disque (Radarr/Sonarr le croient encore là)', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' }; // shown through t()
+  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'Audiograft ne le voit pas : Radarr/Sonarr vont vérifier, rien ne sera effacé', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' }; // shown through t()
   async function deleteUnreadable() {
     const keys = (res.unreadable?.items ?? []).filter((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere').map((x) => x.key);
     if (!keys.length || !confirm(t('Supprimer {n} fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.').replace('{n}', keys.length))) return;
@@ -226,7 +226,7 @@
       {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
         <button class="small" onclick={deleteUnreadable}>{t('Supprimer ceux que personne ne lit (via Radarr/Sonarr)')}</button>
       {/if}
-      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten').length} {t('handled')}</p>{/if}
+      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten' || x.done === 'rescan').length} {t('handled')}</p>{/if}
     {/if}
   </div>
 

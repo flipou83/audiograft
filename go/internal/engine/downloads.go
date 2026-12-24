@@ -666,7 +666,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		}
 		lastPct = fi.Progress * 100
 		progress(lastPct, StepTorrent)
-		if fi.Progress >= 0.999 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
+		if fi.Progress >= 1 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
 			break
 		}
 		if t.State == "error" || t.State == "missingFiles" {

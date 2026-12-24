@@ -197,6 +197,16 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if e != nil {
 			return e
 		}
+		if plan.Base.ID != "existing" { // a plan may be old (made before a restart, or by an earlier version of Audiograft)
+			cur, e := media.Probe(target, media.Options{})
+			if e != nil {
+				return e
+			}
+			if d, _ := lengthGap(cur.Duration, baseInfo.Duration); cur.Duration <= 0 || d < -c.lengthTolerance() || d > 60 {
+				c.failPlanBase(key, plan, "another length than your file")
+				return skipf("durations too different (%.0fs vs %.0fs): another cut?", cur.Duration, baseInfo.Duration)
+			}
+		}
 		c.startParts(key, plan, baseInfo, donorCh)
 		c.Step(key, "Assembling the new file", c.partsMean(key))
 		spec := mux.Spec{Out: tmp, Base: basePath}
@@ -283,12 +293,15 @@ func (c *Ctx) Finalize(key string) (err error) {
 		newTarget := ""
 		if config.At(cfg, "after.rename_to_match") != false {
 			title := plan.NewTitle
-			if title == "" {
+			if title == "" || !keepsEpisode(item, title, target) {
 				title = strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
 			}
 			if nm, _, note := c.bestName(item, title, strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), built.Audio, plan); note != "" {
 				title, nameNote = nm, note
 				c.Logf(key, "%s", note)
+			}
+			if !keepsEpisode(item, title, target) {
+				title = strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
 			}
 			cand := filepath.Join(filepath.Dir(target), title+".mkv")
 			if filepath.Base(cand) != filepath.Base(target) && !exists(cand) && len(filepath.Base(cand)) <= 240 {
@@ -299,6 +312,12 @@ func (c *Ctx) Finalize(key string) (err error) {
 			// never write Matroska under an .mp4 name: when "Film.mkv" is already another file, a free name is taken
 			newTarget = freeName(strings.TrimSuffix(target, filepath.Ext(target)), ".mkv")
 			c.Logf(key, "The file is %s: the improved version is saved as .mkv", filepath.Ext(target))
+		}
+		// the last look: hours may have passed since the first line of this function
+		if now, e := os.Stat(target); e != nil {
+			return skipf("file not found - check path mapping")
+		} else if now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
+			return skipf("the file changed while the new one was being built - search again")
 		}
 		finalPath, e = c.replace(key, target, tmp, cfg, newTarget, requireNotLower)
 		if e != nil {
@@ -506,6 +525,11 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		return nil, err
 	}
 	var problems []string
+	if end, why := pictureEnd(nw, tmp); why != "" && !(plan.Base.ID == "existing" && sameEnd(basePath, base.Duration, end)) {
+		problems = append(problems, "video data: "+why)
+	} else if base.Duration-nw.Duration > c.lengthTolerance() {
+		problems = append(problems, fmt.Sprintf("video data: the new file lasts %.0f s, its source %.0f s", nw.Duration, base.Duration))
+	}
 	if !media.SameVideo(base.Video, nw.Video) {
 		problems = append(problems, "video properties changed (Dolby Vision / HDR10+ / format)")
 	}
@@ -1072,23 +1096,31 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 		}
 		folder, base := filepath.Dir(target), filepath.Base(target)
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
-		if ents, err := os.ReadDir(folder); err == nil {
-			found := false
-			for _, e := range ents {
-				// only a video counts: subtitles, posters and .nfo files share the name and survive a missing film
-				if strings.HasPrefix(e.Name(), stem) && isVideo(e.Name()) {
-					found = true
-				}
-			}
-			if found {
-				continue // the new file (maybe renamed .mkv) is there
-			}
-		} else {
-			continue
-		}
 		cands := []string{target + ".audiograft-bak", target + ".audiograft-old"}
 		if bdir != "" {
 			cands = append(cands, filepath.Join(bdir, it.Key+"-"+base))
+		}
+		size := int64(0) // of the original waiting to be put back
+		for _, cand := range cands {
+			if fi, err := os.Stat(cand); err == nil && size == 0 {
+				size = fi.Size()
+			}
+		}
+		ents, err := os.ReadDir(folder)
+		if err != nil || size == 0 {
+			continue
+		}
+		found := false
+		for _, e := range ents {
+			// only a film counts: subtitles, posters, .nfo files and trailers share the name and survive a missing film
+			if strings.HasPrefix(e.Name(), stem) && isVideo(e.Name()) {
+				if fi, err := e.Info(); err == nil && fi.Size() > size/5 {
+					found = true
+				}
+			}
+		}
+		if found {
+			continue // the new file (maybe renamed .mkv) is there
 		}
 		for _, cand := range cands {
 			if exists(cand) {

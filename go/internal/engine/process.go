@@ -1042,6 +1042,21 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	baseID := plan.VideoSource
 	baseMI := srcMI(baseID)
 	syn := c.syncer()
+	refuse := func(victim, why string) { // set a version aside, with its download
+		c.Warn(key, "'%s' does not match: %s -> trying another version", nameOf(victim, cands), why)
+		c.failSrc(key, victim, cands, why)
+		if rl := real[victim]; rl != nil {
+			c.Cleanup([]Handle{rl.Handle})
+			delete(real, victim)
+		}
+	}
+	if baseID != "existing" { // first the picture: it must be the same film as the file it replaces
+		c.Step(key, "Checking that it is the same film", 0)
+		if why := c.sameFilm(cur, curPath, baseMI, srcPath(baseID), orig); why != "" {
+			refuse(baseID, why)
+			return nil, true, nil
+		}
+	}
 	var donorsOut []PlanDonor
 	for _, d := range plan.Donors {
 		dmi := srcMI(d.Source)
@@ -1089,6 +1104,10 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	st, err := os.Stat(curPath)
 	if err != nil {
 		return nil, false, err
+	}
+	// the plan was made for the file read at the start, hours ago perhaps: Radarr or Tdarr may have replaced it since
+	if (cur.Size > 0 && st.Size() != cur.Size) || (cur.ModTime > 0 && absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
+		return nil, false, skipf("the file changed since the plan was made - search again")
 	}
 	exp := explainPlan(plan, baseID, baseMI, donorsOut, cands, keep)
 	for _, l := range exp {

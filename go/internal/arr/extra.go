@@ -419,6 +419,7 @@ type FileRecord struct {
 	Exists   bool
 	ReadsIt  bool
 	Resolved string
+	Path     string // where Radarr/Sonarr say it is ("" = they did not say)
 }
 
 func fileRecordOf(m map[string]any) FileRecord {
@@ -426,12 +427,22 @@ func fileRecordOf(m map[string]any) FileRecord {
 	if f, ok := m["id"].(float64); ok {
 		r.ID = int(f)
 	}
+	if r.Path = isStr(m["path"]); r.Path == "" {
+		r.Path = isStr(m["relativePath"])
+	}
 	if mi, ok := m["mediaInfo"].(map[string]any); ok {
 		if vc, _ := mi["videoCodec"].(string); vc != "" {
 			r.ReadsIt = true
 		}
 	}
 	return r
+}
+
+// SameName says whether the record is about the file at this path. A film found by its number may have been replaced by
+// another file since: nothing may then be deleted in the name of the old one.
+func (r FileRecord) SameName(path string) bool {
+	base := func(p string) string { return p[strings.LastIndexAny(p, "/\\")+1:] }
+	return r.Path != "" && base(r.Path) == base(path)
 }
 
 // FileRecordOf looks up the file Radarr/Sonarr have recorded for the item.

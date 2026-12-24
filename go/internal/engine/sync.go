@@ -98,7 +98,9 @@ func FFDecode(path string, ordinal int, start, dur float64) []float32 {
 		start = 0
 	}
 	cmd := exec.Command(media.Exe("ffmpeg"), "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-t",
-		strconv.FormatFloat(dur, 'f', 3, 64), "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-ac", "1", "-ar", strconv.Itoa(SR), "-f", "f32le", "-")
+		strconv.FormatFloat(dur, 'f', 3, 64), "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-ac", "1",
+		// TrueHD can only be read from certain points: the missing start is filled with silence, so positions stay right
+		"-af", fmt.Sprintf("aresample=%d:async=1:first_pts=0", SR), "-f", "f32le", "-")
 	done := make(chan struct{})
 	var out []byte
 	go func() { out, _ = cmd.Output(); close(done) }()
@@ -327,6 +329,8 @@ type MeasureOpts struct {
 	Ratio    *Ratio
 	Progress func(pct float64)
 	Every    float64
+	Same     bool    // both tracks are in one file already checked: only its own drift matters (see coverage)
+	LenDiff  float64 // seconds the donor is longer than the base (set by Measure)
 }
 
 // Measure says whether the donor's sound lines up with the base's, and by how much it must be shifted or stretched.
@@ -351,6 +355,7 @@ func (s *Syncer) Measure(basePath string, baseOrd int, donorPath string, donorOr
 	}
 	var res SyncResult
 	for _, k := range cands {
+		o.LenDiff = donorDur - baseDur*k.F()
 		res = s.measureWith(k, basePath, baseOrd, donorPath, donorOrd, baseDur, o)
 		res.Dur = baseDur
 		if res.OK {
@@ -364,24 +369,8 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 	kf := k.F()
 	slope := kf - 1
 	times := CheckTimes(baseDur, o.Win, o.Every)
-	limit := 6
-	if o.Every != 0 {
-		limit = maxPoints
-	}
-	var points, tried []SyncPoint
-	var prevT, prevD float64
-	havePrev := false
-	for i, t := range times {
-		if t < 0 || t+o.Win > baseDur {
-			continue
-		}
-		ref := s.Decode(basePath, baseOrd, t, o.Win)
-		var expected, margin float64
-		if !havePrev {
-			expected, margin = t, o.MaxShift
-		} else {
-			expected, margin = prevD+(t-prevT)*(1+slope), 6.0
-		}
+	// window is the donor's sound around a time, brought onto the base's time scale
+	window := func(t, expected, margin float64) (float64, []float32) {
 		s0 := math.Max(0, expected-margin*kf)
 		raw := s.Decode(donorPath, donorOrd, s0, (o.Win+2*margin)*kf)
 		if !k.isOne() && len(raw) > 2 { // bring the donor onto the base's time scale before comparing
@@ -399,11 +388,43 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 			}
 			raw = out
 		}
+		return s0, raw
+	}
+	audible := 0              // places with sound in the base
+	var firstT, lastT float64 // first and last places that match
+	var jumps []float64       // places that match only far from where they should be: seconds away
+	var points, tried []SyncPoint
+	var prevT, prevD float64
+	havePrev := false
+	for i, t := range times {
+		if t < 0 || t+o.Win > baseDur {
+			continue
+		}
+		ref := s.Decode(basePath, baseOrd, t, o.Win)
+		var expected, margin float64
+		if !havePrev {
+			expected, margin = t, o.MaxShift
+		} else {
+			expected, margin = prevD+(t-prevT)*(1+slope), 6.0
+		}
+		s0, raw := window(t, expected, margin)
 		lag, conf := NccPeak(ref, raw)
 		if o.Progress != nil {
 			o.Progress(float64(i+1) / float64(len(times)) * 100)
 		}
+		if loud(ref) {
+			audible++
+		}
 		if conf <= 0 {
+			if havePrev && margin < o.MaxShift && loud(ref) {
+				// not where it should be: is it elsewhere? A scene more or less moves everything after it.
+				w0, wide := window(t, expected, o.MaxShift)
+				if l, cf := NccPeak(ref, wide); cf > 0 {
+					if far := w0 + float64(l)*kf/SR - expected; math.Abs(far)*1000 > o.TolMS {
+						jumps = append(jumps, far)
+					}
+				}
+			}
 			if len(tried) < maxPoints {
 				tp := SyncPoint{T: pyRound(t, 1), Base: envelope(ref, envBuckets)}
 				if len(raw) >= len(ref) {
@@ -418,14 +439,22 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		if lag >= 0 && lag+len(ref) <= len(raw) {
 			sp.Donor = envelope(raw[lag:lag+len(ref)], envBuckets)
 		}
+		if len(points) == 0 {
+			firstT = t
+		}
+		lastT = t
 		points = append(points, sp)
 		prevT, prevD, havePrev = t, donorT, true
-		if len(points) >= limit {
-			break
-		}
 	}
 	if len(points) < 3 {
 		return SyncResult{Reason: fmt.Sprintf("could not align the sound (only %d reliable points)", len(points)), Points: points, Tried: tried}
+	}
+	if j, ok := anotherCut(jumps, o.LenDiff); ok {
+		return SyncResult{Reason: fmt.Sprintf("the sound jumps by %.1f s in the film: another cut", j), Points: points, Tried: tried}
+	}
+	// a few matching places at one end say nothing about the rest of the film
+	if !o.Same && baseDur > 300 && (lastT-firstT < 0.45*baseDur || len(points)*3 < audible) {
+		return SyncResult{Reason: fmt.Sprintf("the sound matches at %d places of %d only: not sure enough", len(points), audible), Points: points, Tried: tried}
 	}
 	// donor_time = base_time * k + a
 	avals := make([]float64, len(points))
@@ -454,10 +483,38 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		MaxResidMS: pyRound(maxResid, 1), Confidence: pyRound(cs/float64(len(points)), 2)}
 }
 
+// loud is false for a window with (almost) no sound: nothing can be expected to match there.
+func loud(s []float32) bool {
+	var e float64
+	for _, v := range s {
+		e += float64(v) * float64(v)
+	}
+	return len(s) > 0 && math.Sqrt(e/float64(len(s))) > 0.001
+}
+
+// anotherCut decides from the places found far from where they should be. One alone may be a tune played twice, unless it
+// is off by just what the two lengths differ; two that agree, or three, are another cut.
+func anotherCut(jumps []float64, lenDiff float64) (float64, bool) {
+	for i, a := range jumps {
+		if math.Abs(lenDiff) > 1 && math.Abs(a-lenDiff) < 2 {
+			return a, true
+		}
+		for _, b := range jumps[i+1:] {
+			if math.Abs(a-b) < 1 {
+				return a, true
+			}
+		}
+	}
+	if len(jumps) >= 3 {
+		return jumps[0], true
+	}
+	return 0, false
+}
+
 // CheckAligned: after muxing, the added track must sit at offset ~0 against the base's own track (same file).
 func (s *Syncer) CheckAligned(path string, baseOrd, newOrd int, dur, tolMS float64, every float64) (bool, string) {
 	one := Ratio{1, 1}
-	r := s.Measure(path, baseOrd, path, newOrd, dur, dur, MeasureOpts{MaxShift: 3, TolMS: tolMS, Ratio: &one, Every: every})
+	r := s.Measure(path, baseOrd, path, newOrd, dur, dur, MeasureOpts{MaxShift: 3, TolMS: tolMS, Ratio: &one, Every: every, Same: true})
 	if !r.OK {
 		return false, r.Reason
 	}

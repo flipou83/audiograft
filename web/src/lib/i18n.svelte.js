@@ -604,7 +604,7 @@ const EN = {
   "Supprimer {n} fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.": "Delete {n} file(s) through Radarr/Sonarr? A damaged file on the disk will be erased.",
   "Supprimer {n} fichier(s) construits à partir d'un « upscale » dans Radarr/Sonarr, puis relancer une recherche depuis zéro ? Le fichier actuel sera effacé du disque.": "Delete {n} file(s) built from an “upscale” in Radarr/Sonarr, then search again from zero? The current file will be erased from the disk.",
   "ni Audiograft ni Radarr/Sonarr ne le lisent": "neither Audiograft nor Radarr/Sonarr can read it",
-  "fichier absent du disque (Radarr/Sonarr le croient encore là)": "file missing from the disk (Radarr/Sonarr still think it is there)",
+  "Audiograft ne le voit pas : Radarr/Sonarr vont vérifier, rien ne sera effacé": "Audiograft cannot see it: Radarr/Sonarr will check, nothing will be deleted",
   "Radarr/Sonarr le lisent : gardé": "Radarr/Sonarr can read it: kept",
   "Radarr/Sonarr ne répondent pas": "Radarr/Sonarr do not answer",
   "oublié par Radarr/Sonarr aussi": "forgotten by Radarr/Sonarr too",

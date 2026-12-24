@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=build /out/audiograft /usr/local/bin/audiograft
 # Runs as root by default so an existing /config keeps working. For a non-root run, set the user in your TrueNAS app
 # (e.g. 568) and give that user the /config folder.
-ENV AUDIOGRAFT_CONFIG_DIR=/config AUDIOGRAFT_PORT=8201 TMPDIR=/tmp
+ENV LC_ALL=C.UTF-8 AUDIOGRAFT_CONFIG_DIR=/config AUDIOGRAFT_PORT=8201 TMPDIR=/tmp
 VOLUME /config
 EXPOSE 8201
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/audiograft", "-healthcheck"]

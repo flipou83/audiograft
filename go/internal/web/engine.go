@@ -15,6 +15,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
+	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
 )
 
@@ -716,9 +717,9 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 		case !rec.Exists:
 			status = "gone_everywhere"
 		case statErr != nil:
-			status, fileID = "missing", rec.ID
-		case rec.ReadsIt:
-			status, fileID = "arr_reads", rec.ID
+			status = "missing" // for Audiograft only: a folder that is not mounted looks the same
+		case rec.ReadsIt || !rec.SameName(en.Path):
+			status = "arr_reads" // or it has another file since: the one listed here is not theirs any more
 		default:
 			status, fileID = "both", rec.ID
 		}
@@ -728,8 +729,18 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 			case "gone_everywhere":
 				e.DB.DeleteItem(en.Key)
 				row["done"] = "forgotten"
-			case "missing", "both":
-				if err := e.Arr(en.App).DeleteFile(fileID); err != nil {
+			case "missing":
+				// never a deletion: Radarr/Sonarr may see the file perfectly. They look again, and forget it by themselves
+				// when it is really gone.
+				if _, err := e.Arr(en.App).Rescan(en.Item); err != nil {
+					row["done"] = "failed: " + err.Error()
+				} else {
+					row["done"] = "rescan"
+				}
+			case "both":
+				if _, err := media.Probe(local, media.Options{}); err == nil { // a last look: it can be read now
+					row["done"] = "kept"
+				} else if err := e.Arr(en.App).DeleteFile(fileID); err != nil {
 					row["done"] = "failed: " + err.Error()
 				} else {
 					e.DB.DeleteItem(en.Key)

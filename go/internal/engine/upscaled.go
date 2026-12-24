@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/penalties"
@@ -34,8 +35,9 @@ func (c *Ctx) UpscaledApplied() []UpscaleRow {
 		for _, a := range arr {
 			m, _ := a.(map[string]any)
 			rel, _ := m["release"].(string)
-			if rel != "" && penalties.LooksUpscaled(rel) {
-				if it := c.DB.GetItem(ch.Key); it != nil {
+			if rel != "" && penalties.LooksUpscaled(rel) && givesVideo(m) {
+				// only when the file is still the one that was built then
+				if it := c.DB.GetItem(ch.Key); it != nil && (ch.SizeAfter == nil || it.Size == 0 || *ch.SizeAfter == it.Size) {
 					out = append(out, UpscaleRow{Key: ch.Key, Title: ch.Title, Release: rel, When: ch.TS})
 				}
 				break
@@ -43,6 +45,17 @@ func (c *Ctx) UpscaledApplied() []UpscaleRow {
 		}
 	}
 	return out
+}
+
+// givesVideo says whether a source lent its picture: the sound of an upscale is as good as any other.
+func givesVideo(source map[string]any) bool {
+	l, _ := source["gives"].([]any)
+	for _, g := range l {
+		if s, _ := g.(string); strings.HasPrefix(s, "video") {
+			return true
+		}
+	}
+	return false
 }
 
 // FixUpscaled deletes, in Radarr/Sonarr, the files built from an upscale and asks them to search again, from zero.
@@ -69,6 +82,8 @@ func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 		case !rec.Exists:
 			c.DB.DeleteItem(r.Key)
 			r.Done = "the file was already gone"
+		case !rec.SameName(it.Path):
+			r.Done = "kept: another file has taken its place"
 		default:
 			if err := cl.DeleteFile(rec.ID); err != nil {
 				r.Done = "failed: " + err.Error()

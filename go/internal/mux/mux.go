@@ -282,7 +282,7 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 			return 0, nil, err
 		}
 	}
-	if code == 2 {
+	if code != 0 && code != 1 { // 1 = done with warnings; 2 = error; -1 = stopped from outside (out of memory, restart)
 		return code, nil, fmt.Errorf("%w failed: %s", ErrMux, strings.Join(tail, " | "))
 	}
 	var warns []string

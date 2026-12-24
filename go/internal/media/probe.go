@@ -58,6 +58,12 @@ type DV struct {
 	Compat  *int `json:"compat"`
 }
 
+func init() {
+	// Every tool started by the program inherits this. Without a UTF-8 setting (a bare container has none) mkvmerge cuts
+	// a path at its first accent: it reads nothing, or writes a whole film under the cut name.
+	_ = os.Setenv("LC_ALL", "C.UTF-8")
+}
+
 // Video describes a video stream: codec, resolution, HDR kind and bitrate.
 type Video struct {
 	Index     int    `json:"index"`
@@ -91,6 +97,7 @@ type Info struct {
 	NAttach   int          `json:"n_attach"`
 	NChapters int          `json:"n_chapters"`
 	Container string       `json:"container"`
+	ModTime   float64      `json:"-"` // date of the file when it was read (seconds since 1970)
 }
 
 type ffStream struct {
@@ -134,6 +141,10 @@ var DefaultOptions = Options{MediaInfo: true, ScanFrames: true}
 
 // Probe reads a file with ffprobe (and MediaInfo for Atmos/DTS:X).
 func Probe(path string, o Options) (*Info, error) {
+	mtime := 0.0
+	if fi, err := os.Stat(path); err == nil { // before reading: a file replaced meanwhile must look changed
+		mtime = float64(fi.ModTime().UnixNano()) / 1e9
+	}
 	out, stderr, err := run(180*time.Second, "ffprobe", "-v", "error", "-print_format", "json", "-show_format",
 		"-show_streams", "-show_chapters", path)
 	if err != nil || strings.TrimSpace(out) == "" {
@@ -147,7 +158,7 @@ func Probe(path string, o Options) (*Info, error) {
 	if o.MediaInfo {
 		mi = mediainfoAudio(path)
 	}
-	info := &Info{Path: path, NChapters: len(j.Chapters), Container: j.Format.FormatName, Audio: []AudioTrack{}}
+	info := &Info{Path: path, ModTime: mtime, NChapters: len(j.Chapters), Container: j.Format.FormatName, Audio: []AudioTrack{}}
 	info.Duration, _ = strconv.ParseFloat(j.Format.Duration, 64)
 	info.Size, _ = strconv.ParseInt(j.Format.Size, 10, 64)
 	ordinal := 0
@@ -344,6 +355,36 @@ func ExactSizes(path string) map[int]int64 {
 		return map[int]int64{} // a count that stopped half way would give false bit rates: better none (they are estimated)
 	}
 	return totals
+}
+
+// VideoEnd is the time (seconds) of the last picture really present in the file. The announced length proves nothing: a
+// file cut short still announces the whole film. dur is that announced length; only the end of the file is read.
+func VideoEnd(path string, dur float64) (float64, error) {
+	last := func(interval string) (float64, bool) {
+		args := []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0"}
+		if interval != "" {
+			args = append(args, "-read_intervals", interval)
+		}
+		out, _, _ := run(30*time.Minute, "ffprobe", append(args, path)...)
+		end, ok := 0.0, false
+		for _, line := range strings.Split(out, "\n") {
+			for _, f := range strings.Split(strings.TrimSpace(line), ",") {
+				if v, e := strconv.ParseFloat(strings.TrimSpace(f), 64); e == nil && (!ok || v > end) {
+					end, ok = v, true
+				}
+			}
+		}
+		return end, ok
+	}
+	if dur > 90 {
+		if end, ok := last(strconv.FormatFloat(dur-60, 'f', 3, 64) + "%"); ok {
+			return end, nil
+		}
+	}
+	if end, ok := last(""); ok { // nothing near the announced end: read it all to know where it stops
+		return end, nil
+	}
+	return 0, fmt.Errorf("%w: no picture found in the file", ErrMedia)
 }
 
 var md5Rx = regexp.MustCompile(`MD5=([0-9a-f]{32})`)
