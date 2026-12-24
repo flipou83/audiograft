@@ -332,7 +332,7 @@ func TestSameFilm(t *testing.T) {
 	} {
 		p, mi := mk("n"+x.secs+x.seed+".mkv", x.secs, x.seed)
 		mi.Audio[0].Lang = x.lang
-		if why := c.sameFilm(cur, lib, mi, p, "eng"); (why == "") != x.ok {
+		if why := c.sameFilm(cur, lib, mi, p, "eng", false); (why == "") != x.ok {
 			t.Errorf("%s: %q", x.name, why)
 		}
 	}

@@ -111,12 +111,6 @@ type AudioPrefs struct {
 	KeepOriginalLang *bool               `json:"keep_original_language"`
 	// DropOtherLanguages: the tracks a donor brings along in a language nobody asked for are not added (set by the engine)
 	DropOtherLanguages bool `json:"drop_other_languages"`
-	// NoUniversalFallback switches off the Dolby fallback: by default every language that has only DTS or TrueHD gets a
-	// Dolby (or AAC) track too, and one the file already has is not replaced by DTS/TrueHD alone.
-	NoUniversalFallback bool `json:"no_universal_fallback"`
-	// NoCodecPolicy switches off the lossless rules (one lossless track per family, FLAC only without TrueHD / DTS, never
-	// PCM, ALAC, WavPack or Monkey's Audio).
-	NoCodecPolicy bool `json:"no_codec_policy"`
 	// PreferVFQ: only the Québec French voices when a version has them (set by the server).
 	PreferVFQ bool `json:"-"`
 	// AnySound: a wanted language the file lacks is added whatever the kind of sound (set by the server).
@@ -245,9 +239,9 @@ func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
 	}
 	idx := func(lg string) int {
 		switch {
-		case lg == "eng" && !p.Audio.NoCodecPolicy:
+		case lg == "eng":
 			return -2
-		case (lg == "fra" || lg == "fre") && !p.Audio.NoCodecPolicy:
+		case (lg == "fra" || lg == "fre"):
 			return -1
 		}
 		for i, l := range langs {
@@ -261,9 +255,6 @@ func OrderTracks(p Prefs, orig string, final []Pair) []Pair {
 		lg := pr.T.Lang
 		if lg == "und" {
 			lg = orig
-		}
-		if p.Audio.NoCodecPolicy { // the earlier order: by language, then by codec
-			return idx(lg), -ClassRank[pr.T.Cls], -pr.T.Bitrate
 		}
 		return -ClassRank[pr.T.Cls], idx(lg), -pr.T.Bitrate
 	}

@@ -204,63 +204,6 @@ func AddMissingCores(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
 	return final, used
 }
 
-// addMissingCoresLegacy is the earlier rule (kept for the parity tests with the Python reference and for people who
-// switch the Dolby fallback off): a DTS core, else DD+/DD, only for a DTS-HD MA / DTS:X track with no core of its own.
-func addMissingCoresLegacy(final []Pair, donors []*Source) ([]Pair, map[string]bool) {
-	final = append([]Pair(nil), final...)
-	used := map[string]bool{}
-	langs := map[string]bool{}
-	haveLossy := map[string]bool{}
-	for _, p := range final {
-		t := p.T
-		if extra(t) {
-			continue
-		}
-		if t.NoCore && (t.Cls == "dtshd_ma" || t.Cls == "dts_x") {
-			langs[t.Lang] = true
-		} else if !media.Lossless[t.Cls] || ((t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore) {
-			haveLossy[t.Lang] = true
-		}
-	}
-	var order []string
-	for l := range langs {
-		order = append(order, l)
-	}
-	sort.Strings(order)
-	for _, lg := range order {
-		if haveLossy[lg] {
-			continue
-		}
-		var bd *Source
-		var bt *media.AudioTrack
-		pref := func(t *media.AudioTrack) int {
-			switch t.Cls {
-			case "dts":
-				return 3
-			case "ddp", "ac3":
-				return 2
-			}
-			return 1
-		}
-		for _, d := range donors {
-			for i := range d.Tracks {
-				t := &d.Tracks[i]
-				if t.Lang != lg || extra(t) || media.Lossless[t.Cls] || (t.NoCore && t.Cls != "ac3") {
-					continue
-				}
-				if bt == nil || pref(t) > pref(bt) || (pref(t) == pref(bt) && bestKey(t).gt(bestKey(bt))) {
-					bd, bt = d, t
-				}
-			}
-		}
-		if bt != nil {
-			final = append(final, Pair{bd, bt})
-			used[bd.ID] = true
-		}
-	}
-	return final, used
-}
-
 // LosesUniversal tells whether the plan leaves a language (one that stays in the file) without a track every player can
 // read, where the current file had one: replacing a Dolby track by DTS or TrueHD alone would stop the sound on clients that cannot decode them.
 func LosesUniversal(current *Source, final []Pair) (string, bool) {
@@ -409,11 +352,11 @@ func backupBetter(a, b *media.AudioTrack) bool {
 }
 
 // KeepBestLossy leaves, for each language, the best lossy track there is among the result, the current file and the
-// versions used as donors (and, when that one is a DTS or Opus track, one Dolby or AAC backup unless backup is false).
+// versions used as donors (and, when that one is a DTS or Opus track, one Dolby or AAC backup).
 // A lossless track never replaces it: many players read only the lossy one. A plain DTS track is not counted when a
 // DTS-HD MA / DTS:X of the same language already carries it as its core. It returns the new list, the donors it took a
 // track from and the ordinals removed from the video's own release (base).
-func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip map[string]bool, backup bool) ([]Pair, map[string]bool, []int) {
+func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip map[string]bool) ([]Pair, map[string]bool, []int) {
 	pool := []*Source{}
 	if current != nil && current.Video.Edition == base.Video.Edition {
 		pool = append(pool, current) // first: it is already on the disk, nothing to download
@@ -462,7 +405,7 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 			return nil
 		}
 		out := []Pair{b}
-		if s := spare[lg]; backup && needsBackup(b.T.Cls) && s.T != nil {
+		if s := spare[lg]; needsBackup(b.T.Cls) && s.T != nil {
 			out = append(out, s)
 		}
 		return out
@@ -504,9 +447,6 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 // counts by its place in your list, and surround counts for more than any stereo. The core inside DTS-HD MA / DTS:X is a
 // DTS track.
 func lossyPoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
-	if p.Audio.NoCodecPolicy {
-		return 0
-	}
 	total := 0
 	for _, lg := range p.Audio.Languages {
 		if lg == "original" {
@@ -864,7 +804,7 @@ func EstSizeGB(V *Source, final []Pair, duration float64) float64 {
 }
 
 // pickFor is the best audio track among the donors for one requirement.
-func pickFor(r Wish, donors []*Source, orig string, filmOnly bool) (*Source, *media.AudioTrack) {
+func pickFor(r Wish, donors []*Source, orig string) (*Source, *media.AudioTrack) {
 	type key struct{ a, b, c, d int }
 	var best *key
 	var bd *Source
@@ -872,7 +812,7 @@ func pickFor(r Wish, donors []*Source, orig string, filmOnly bool) (*Source, *me
 	for _, d := range donors {
 		for i := range d.Tracks {
 			t := &d.Tracks[i]
-			if !(filmOnly && extra(t)) && media.Satisfies(*t, r.req(), orig) {
+			if !extra(t) && media.Satisfies(*t, r.req(), orig) {
 				c := 0
 				if t.Confirmed {
 					c = 1
@@ -1262,19 +1202,19 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				rml[l] = true
 			}
 		}
-		if V != current && o.CurrentBad && !p.Audio.NoCodecPolicy {
+		if V != current && o.CurrentBad {
 			if resRank[V.Video.Res] < badFloor(current.Video.Res) {
 				in.vreason[V.ID] = "too low a resolution to replace the damaged file"
 				continue
 			}
-		} else if V != current && !p.Audio.NoCodecPolicy && losesHDR(current.Video, V) {
+		} else if V != current && losesHDR(current.Video, V) {
 			in.vreason[V.ID] = "would lose the HDR or the Dolby Vision of your file"
 			continue
 		} else if V != current && !noDowngrade(p, current.Video, V.Video) {
 			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
 			continue
 		}
-		if V != current && !p.Audio.NoCodecPolicy && !o.CurrentBad && lowerBitrate(p, current, V) {
+		if V != current && !o.CurrentBad && lowerBitrate(p, current, V) {
 			in.vreason[V.ID] = "would downgrade your video (same codec, resolution and HDR, but a clearly lower bit rate)"
 			continue
 		}
@@ -1289,7 +1229,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				continue
 			}
 		}
-		if V != current && !p.Audio.NoCodecPolicy {
+		if V != current {
 			if why := refused4K(V); why != "" {
 				in.vreason[V.ID] = why
 				continue
@@ -1307,7 +1247,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		var others []*Source
 		for _, s := range sources {
 			if s != V && !(s == current && o.CurrentBad && !o.SoundOK) && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
-				if p.Audio.NoCodecPolicy || s == current { // the file's own tracks are handled by ApplyCodecPolicy
+				if s == current { // the file's own tracks are handled by ApplyCodecPolicy
 					others = append(others, s)
 				} else {
 					others = append(others, withoutNever(s))
@@ -1345,7 +1285,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				if mine {
 					from = append([]*Source{quebec.view(current)}, donors...)
 				}
-				if d, t := pickFor(fr, from, orig, true); t != nil {
+				if d, t := pickFor(fr, from, orig); t != nil {
 					final = append(final, Pair{d, t})
 					used[d.ID] = true
 				}
@@ -1353,7 +1293,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			for _, r := range order {
 				have := false
 				for _, pr := range final {
-					if !(!p.Audio.NoCodecPolicy && extra(pr.T)) && media.Satisfies(*pr.T, r.req(), orig) {
+					if !extra(pr.T) && media.Satisfies(*pr.T, r.req(), orig) {
 						have = true
 						break
 					}
@@ -1361,7 +1301,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				if have {
 					continue
 				}
-				if d, t := pickFor(r, donors, orig, !p.Audio.NoCodecPolicy); t != nil {
+				if d, t := pickFor(r, donors, orig); t != nil {
 					final = append(final, Pair{d, t})
 					used[d.ID] = true
 				}
@@ -1410,33 +1350,16 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			for u := range more {
 				used[u] = true
 			}
-			var cores map[string]bool
-			if p.Audio.NoUniversalFallback {
-				final, cores = addMissingCoresLegacy(final, donors)
-			} else {
-				final, cores = AddMissingCores(final, donors)
-			}
+			final, cores := AddMissingCores(final, donors)
 			for u := range cores {
 				used[u] = true
 			}
 			final = DropUnwantedLanguages(p, orig, current, final)
-			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) { // a file is tidied only when it changes anyway
+			if len(donors) > 0 || V != current { // a file is tidied only when it changes anyway
 				var gone []int
 				final, gone = ApplyCodecPolicy(final, V)
 				dropped = append(dropped, gone...)
-				still := map[string]bool{} // a version that no longer lends any track is not needed
-				for _, pr := range final {
-					still[pr.Src.ID] = true
-				}
-				for u := range used {
-					if !still[u] {
-						delete(used, u)
-					}
-				}
-			}
-			if !p.Audio.NoCodecPolicy && (len(donors) > 0 || V != current) {
 				var more map[string]bool
-				var gone []int
 				lender := current
 				if o.CurrentBad && !o.SoundOK { // the damaged file lends nothing
 					lender = nil
@@ -1445,9 +1368,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				} else if vfq {
 					lender = quebec.view(current)
 				}
-				final, more, gone = KeepBestLossy(final, donors, lender, V, rm, !p.Audio.NoUniversalFallback)
+				final, more, gone = KeepBestLossy(final, donors, lender, V, rm)
 				dropped = append(dropped, gone...)
-				still := map[string]bool{}
+				still := map[string]bool{} // a version that no longer lends any track is not needed
 				for _, pr := range final {
 					still[pr.Src.ID] = true
 				}
@@ -1517,7 +1440,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				c := ref * CapPercent(p.Video.RemuxCap, V.Video) / 100
 				capGB = &c
 			}
-			own := V == current && !p.Audio.NoCodecPolicy // your own video is kept: added sound may pass the cap
+			own := V == current // your own video is kept: added sound may pass the cap
 			if capGB != nil && est > *capGB && !own && (len(donors) > 0 || len(dropped) > 0 || V != current) {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = fmt.Sprintf("too big for your size cap (%s GB > %s GB)", f1(est), f1(*capGB))
@@ -1531,7 +1454,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				}
 				continue
 			}
-			if lg, bad := LosesUniversal(current, final); bad && !p.Audio.NoUniversalFallback {
+			if lg, bad := LosesUniversal(current, final); bad {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = "would leave the " + lg + " sound with only DTS or TrueHD (no Dolby track that every player reads)"
 				}
@@ -1546,12 +1469,12 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				if isVFQ && !satisfiedBy(curTracks, r) { // only the French track that leaves gave it
 					continue
 				}
-				if !o.CurrentBad && (!satisfiedBy(tracks, r) || !p.Audio.NoCodecPolicy && realSat(current.Tracks, r) && !realSat(tracks, r)) {
+				if !o.CurrentBad && (!satisfiedBy(tracks, r) || realSat(current.Tracks, r) && !realSat(tracks, r)) {
 					lost = true
 					break
 				}
 			}
-			if o.CurrentBad && !p.Audio.NoCodecPolicy { // a damaged file is replaced, but not at the price of a language
+			if o.CurrentBad { // a damaged file is replaced, but not at the price of a language
 				for _, r := range keeps {
 					if realSat(current.Tracks, r) && !realSat(tracks, r) {
 						lost = true
@@ -1561,7 +1484,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				}
 			}
 			// fewer channels in lossless is a loss too (7.1 must not become 5.1)
-			if !p.Audio.NoCodecPolicy && !o.CurrentBad && V.Video.Edition == curEd && narrower(curTracks, tracks) {
+			if !o.CurrentBad && V.Video.Edition == curEd && narrower(curTracks, tracks) {
 				lost = true
 			}
 			if curVFQ && !isVFQ {

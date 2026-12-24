@@ -84,8 +84,7 @@ func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 func (c *Ctx) RetryAllFailed() int {
 	n := 0
 	for _, it := range c.DB.ItemsWithStatus("failed", "no_source") {
-		c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0,
-			"note": "searched again because you asked for all the failures"})
+		c.WantAgain(it.Key, "searched again because you asked for all the failures")
 		n++
 	}
 	if n > 0 {
@@ -132,8 +131,7 @@ func (c *Ctx) RetryForUnwantedLanguages() []string {
 		if len(planner.UnwantedLanguages(P, it.OrigLang, raw.Audio)) == 0 {
 			continue
 		}
-		c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0,
-			"note": "searched again to remove languages you did not ask for"})
+		c.WantAgain(it.Key, "searched again to remove languages you did not ask for")
 		c.DB.AddHistory(it.Key, "unwanted_languages", "this file holds languages you did not ask for: it will be cleaned")
 		out = append(out, it.Title)
 	}

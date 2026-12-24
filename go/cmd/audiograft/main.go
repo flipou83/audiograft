@@ -114,6 +114,12 @@ func main() {
 		},
 	})
 	worker.BackupDone(backup.Newest(backups)) // a restart does not make one more copy when the last one is recent
+	ectx.Listen = func(wav string) (string, error) {
+		if !tools.ListenReady(dir) {
+			return "", engine.ErrNotInstalled
+		}
+		return tools.Listen(dir, wav)
+	}
 	worker.Start()
 	go func() { // keep the Audiograft tag (custom format + score) in place in Radarr/Sonarr
 		time.Sleep(time.Minute)
@@ -124,6 +130,16 @@ func main() {
 		}
 	}()
 	go tools.KeepRecent(dir, ectx.FinalizeRunning)
+	go func() { // downloaded once, a while after the start
+		for wait := 5 * time.Minute; !tools.ListenReady(dir); wait = 12 * time.Hour {
+			time.Sleep(wait)
+			if err := tools.InstallListen(dir); err != nil {
+				ectx.Warn("", "The language recogniser could not be installed: %v", err)
+				continue
+			}
+			ectx.Log("", "The language recogniser is installed: the language of doubtful tracks is now listened to")
+		}
+	}()
 	defer worker.Stop()
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx

@@ -3,7 +3,7 @@
   import { every } from './api.js';
   // The unified page: every part of the software is one folding line with its main figures visible when closed.
   // A left bar (wide screens) jumps to a line and opens it.
-  import { t, locale, unit, dec } from './i18n.svelte.js';
+  import { t, locale } from './i18n.svelte.js';
   import { live, per, PERIODS, loadAct, loadLast, loadSum, loadDoctor } from './live.svelte.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';

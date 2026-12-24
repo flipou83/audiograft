@@ -124,6 +124,7 @@ type Spec struct {
 	Donors    []Donor
 	Order     [][2]int // (file index, track id) of the audio tracks, best first; empty = untouched
 	BaseNames map[int]string
+	BaseLangs map[int]string // tracks of the base whose language is corrected
 	Subs      []SubDonor
 	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
 }
@@ -183,6 +184,17 @@ func BuildCommand(s Spec) ([]string, error) {
 				}
 			}
 			cmd = append(cmd, "--track-name", fmt.Sprintf("%d:%s", bids[o], nm))
+		}
+	}
+	if len(s.BaseLangs) > 0 {
+		bids, err := baseAudio()
+		if err != nil {
+			return nil, err
+		}
+		for o, id := range bids {
+			if l := s.BaseLangs[o]; l != "" && (s.KeepAll || slices.Contains(s.BaseKeep, o)) {
+				cmd = append(cmd, "--language", fmt.Sprintf("%d:%s", id, l))
+			}
 		}
 	}
 	cmd = append(cmd, s.Clean.args()...)

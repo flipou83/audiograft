@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -261,9 +262,13 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 		var r *usenet.Refusal
 		if errors.As(err, &r) && (strings.HasPrefix(r.Line, "48") || strings.HasPrefix(r.Line, "50") || strings.HasPrefix(r.Line, "400")) { // the account is refused, or has no connection left
 			lookOff.Lock()
-			lookOff.until = time.Now().Add(time.Hour)
+			wait := time.Hour
+			if l := strings.ToLower(r.Line); strings.Contains(l, "simultaneous") || strings.Contains(l, "too many") || strings.Contains(l, "connection") {
+				wait = 10 * time.Minute // only busy: nothing is wrong with the password
+			}
+			lookOff.until = time.Now().Add(wait)
 			lookOff.Unlock()
-			c.Warn("", "Usenet account: %v. The versions are downloaded to be measured, as before; next try in an hour", err)
+			c.Warn("", "Usenet account: %v. The versions are downloaded to be measured, as before; next try in %.0f min", err, wait.Minutes())
 		}
 		return none, err
 	}
@@ -280,7 +285,13 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 		if in.Encrypted && !z.Password() {
 			return none, &uselessVersion{"it is locked with a password nobody gives"}
 		}
+		if no := (*usenet.NotUsable)(nil); errors.As(err, &no) {
+			return none, &uselessVersion{no.Error()}
+		}
 		return none, err
+	}
+	if e := strings.ToLower(filepath.Ext(in.Name)); e != "" && c.sabRefuses(e) {
+		return none, &uselessVersion{"it is a " + e + " file, and SABnzbd is set to refuse those"}
 	}
 	dir, err := os.MkdirTemp("", "ag-look-")
 	if err != nil {
@@ -300,6 +311,24 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 		return none, err
 	}
 	return viewOfStart(row, mi)
+}
+
+// sabRefuses says whether SABnzbd is set to stop the downloads that hold this type of file (".avi").
+func (c *Ctx) sabRefuses(ext string) bool {
+	refused.Lock()
+	defer refused.Unlock()
+	if time.Since(refused.at) > time.Hour {
+		if l, err := c.sab().RefusedTypes(); err == nil {
+			refused.l, refused.at = l, time.Now()
+		}
+	}
+	return slices.Contains(refused.l, ext)
+}
+
+var refused struct {
+	sync.Mutex
+	l  []string
+	at time.Time
 }
 
 // viewOfStart turns what the start of a file says into what is known of the version. All of it must be there: half an

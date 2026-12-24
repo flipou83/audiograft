@@ -180,6 +180,8 @@ func (s *Server) journal(extra ...string) string {
 	sv := e.Server()
 	fmt.Fprintf(&b, "server: cpu %s · disks %s · gpu %s · download drive %+v · check %+v · steps %v · blocks %v\n", pctText(sv.CPU), pctText(sv.IOWait), pctText(sv.GPU), sv.Disk, sv.Check, sv.Steps, sv.Blocks)
 	b.WriteString(e.Indexers().Text())
+	b.WriteString(e.DownloadsText(7))
+	fmt.Fprintf(&b, "BUILT FILES REPLACED BY RADARR/SONARR: %d in 7 days, %d in all\n", e.DB.Undone(engine.Now()-7*86400), e.DB.Undone(0))
 	b.WriteString(e.Diagnose().Text(Version))
 	logs := e.DB.Logs("", 0, 3000)
 	var bad []engine.LogLine

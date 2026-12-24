@@ -67,14 +67,8 @@ func (w *Worker) effDownloads() int {
 func (w *Worker) QueuesView() map[string]any {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return map[string]any{"auto": w.QueuesAutoLocked(), "prepare": w.tune.prep, "ready_ahead": w.tune.ahead, "downloads": w.tune.down,
+	return map[string]any{"auto": w.QueuesAuto(), "prepare": w.tune.prep, "ready_ahead": w.tune.ahead, "downloads": w.tune.down,
 		"why": w.tune.why, "log": append([]string(nil), w.tune.log...)}
-}
-
-// QueuesAutoLocked is QueuesAuto for a caller already holding w.mu (config reads do not use it).
-func (w *Worker) QueuesAutoLocked() bool {
-	v := config.At(w.c.Config(), "queues_auto")
-	return v == nil || v == true
 }
 
 func (w *Worker) tuned(msg string) {

@@ -38,8 +38,7 @@ func (c *Ctx) AskReplacement(key, why, note string) error {
 	}
 	mtime := float64(fi.ModTime().UnixNano()) / 1e9
 	c.DB.KVSet("replace:"+key, asked{careID(fi.Size(), mtime), why})
-	c.DB.UpdateItem(key, F{"status": "wanted", "checked": 0, "fail_count": 0, "size": fi.Size(), "mtime": mtime, "last_names": 0, "available": nil,
-		"step": "", "progress": 0, "note": note})
+	c.WantAgain(key, note, F{"size": fi.Size(), "mtime": mtime, "last_names": 0})
 	c.DB.AddHistory(key, "replace_asked", note)
 	c.Log(key, note)
 	if c.Worker != nil {

@@ -51,7 +51,7 @@ func (c *Ctx) failPlanBase(key string, plan StoredPlan, why string) {
 
 // sameFilm compares a version that would bring the picture with the library file it would replace: length, picture whole
 // to the end and, when both hold a track in the same language, the sound all along the film. "" = the same film.
-func (c *Ctx) sameFilm(cur *media.Info, curPath string, nw *media.Info, nwPath, orig string) string {
+func (c *Ctx) sameFilm(cur *media.Info, curPath string, nw *media.Info, nwPath, orig string, episode bool) string {
 	if cur.Duration <= 0 || nw.Duration <= 0 {
 		return "the length of one of the two files is unknown"
 	}
@@ -70,6 +70,11 @@ func (c *Ctx) sameFilm(cur *media.Info, curPath string, nw *media.Info, nwPath, 
 	if a == nil || b == nil || a.Lang != b.Lang { // no sound to compare: only the length can tell
 		if diff > tol || !speed.isOne() {
 			return fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", cur.Duration, nw.Duration)
+		}
+		if episode { // the other episodes last the same: the pictures tell
+			if same, seen := sameLooks(curPath, nwPath, cur.Duration, nw.Duration); seen >= 5 && same*4 <= seen {
+				return fmt.Sprintf("another episode: only %d of %d pictures are alike", same, seen)
+			}
 		}
 		return ""
 	}

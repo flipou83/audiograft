@@ -79,6 +79,8 @@ type Ctx struct {
 	pulse    usenetPulse // the places of the torrent line
 	out      outageBoard // the services that do not answer
 	health   indexerHealth
+	// Listen tells the language spoken in a short sound file (nil = not available).
+	Listen   func(wav string) (string, error)
 	disk     diskGuard
 	checks   workLine // the video check, one film at a time
 	builds   workLine // the assemblies

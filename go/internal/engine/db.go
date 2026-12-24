@@ -7,7 +7,6 @@ package engine
 
 import (
 	"encoding/json"
-	"fmt"
 	"github.com/flipou83/audiograft/internal/clients"
 	"log"
 	"strings"
@@ -791,12 +790,6 @@ func (d *DB) MarkRelease(key, guid, status string) {
 	_ = d.x("UPDATE releases SET status=? WHERE item_key=? AND guid=?", status, key, guid)
 }
 
-// ForgiveRelease forgets one failed try and allows that version again.
-func (d *DB) ForgiveRelease(key, guid string) {
-	_ = d.x("DELETE FROM attempts WHERE item_key=? AND guid=?", key, guid)
-	_ = d.x("UPDATE releases SET status='seen' WHERE item_key=? AND guid=? AND status='failed'", key, guid)
-}
-
 // UnfailReleases gives the versions that failed another chance.
 func (d *DB) UnfailReleases(key string) {
 	_ = d.x("UPDATE releases SET status='seen' WHERE item_key=? AND status='failed'", key)
@@ -883,8 +876,6 @@ func (d *DB) OldBackups(days int) []string {
 
 // DelBackup forgets a backup.
 func (d *DB) DelBackup(path string) { _ = d.x("DELETE FROM backups WHERE path=?", path) }
-
-func (d *DB) String() string { return fmt.Sprintf("engine.DB(%p)", d.db) }
 
 // wholeLines keeps the first lines of a text, never a piece of one (unless the first is too long by itself).
 func wholeLines(s string, max int) string {

@@ -111,18 +111,3 @@ func (c *Ctx) VerifyRepairs() []RepairRow {
 	sort.Slice(out, func(i, j int) bool { return out[i].Title < out[j].Title })
 	return out
 }
-
-// RetryVerifications puts every file that failed its verification back in line at once, from the first try.
-func (c *Ctx) RetryVerifications() int {
-	n := 0
-	for _, r := range c.VerifyRepairs() {
-		if r.Status != "failed" && r.Status != "wanted" && r.Status != "no_source" {
-			continue
-		}
-		c.DB.UpdateItem(r.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "step": "", "progress": 0, "note": "verification retried by you"})
-		c.DB.UnfailReleases(r.Key)
-		c.DB.AddHistory(r.Key, "verify_retry", "retried by you")
-		n++
-	}
-	return n
-}

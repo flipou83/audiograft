@@ -85,26 +85,6 @@ func TestRetryForLanguagesRequeuesOnlyFilesLackingALanguage(t *testing.T) {
 	if c.DB.GetItem("radarr:1").Status != "wanted" || c.DB.GetItem("radarr:3").Status != "wanted" || c.DB.GetItem("radarr:2").Status != "up_to_date" {
 		t.Fatal("wrong files put back")
 	}
-	c.retryLanguagesOnce()
-	c.retryLanguagesOnce() // the second time does nothing
-}
-
-func TestRetryFalseFailuresForgivesOnlyTheWrongRefusals(t *testing.T) {
-	c, _ := newTestCtx(t)
-	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "title": "Refused by mistake", "path": "/x.mkv", "status": "failed"})
-	c.DB.UpsertItem("radarr:2", F{"app": "radarr", "title": "Really broken", "path": "/x.mkv", "status": "failed"})
-	c.DB.AddAttempt("radarr:1", "a", "a", "failed", "added audio 'English TrueHD Atmos 7.1' is not identical to the source (moved 2 ms earlier)")
-	c.DB.AddAttempt("radarr:1", "b", "b", "failed", "video data is not identical (; the pictures differ at 5 % of the film)")
-	c.DB.AddAttempt("radarr:2", "c", "c", "failed", "added track is 71 ms out of sync")
-	if n := c.RetryFalseFailures(); n != 1 {
-		t.Fatalf("%d put back, want 1", n)
-	}
-	if c.DB.GetItem("radarr:1").Status != "wanted" || c.DB.GetItem("radarr:2").Status != "failed" {
-		t.Fatal("wrong files put back")
-	}
-	if len(c.DB.TriedGuids("radarr:1")) != 0 || !c.DB.TriedGuids("radarr:2")["c"] {
-		t.Fatal("wrong versions forgiven")
-	}
 }
 
 func TestStageTimesAreKeptPerFile(t *testing.T) {
@@ -156,9 +136,6 @@ func TestBilanAndRepairs(t *testing.T) {
 	r := c.VerifyRepairs()
 	if len(r) != 1 || r[0].Cause != "video" || r[0].Tries != 1 {
 		t.Fatalf("%+v", r)
-	}
-	if c.RetryVerifications() != 1 || c.DB.GetItem("radarr:1").FailCount != 0 {
-		t.Fatal("retry")
 	}
 }
 

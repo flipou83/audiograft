@@ -85,6 +85,11 @@ func (c *Ctx) Damaged(item Item) bool {
 	return item.Size > 0 && config.Bool(c.Config(), "integrity.library") && c.DB.CareGet(careID(item.Size, item.MTime)).State == "damaged"
 }
 
+// noChip: no graphics chip is set up for the checks.
+func (c *Ctx) noChip() bool {
+	return strings.TrimSpace(config.Str(c.Config(), "integrity.gpu_device")) == ""
+}
+
 // gpuDevice is the graphics chip to use ("" = none, or it does not work).
 func (c *Ctx) gpuDevice() string {
 	d := strings.TrimSpace(config.Str(c.Config(), "integrity.gpu_device"))
@@ -225,8 +230,8 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		return nil
 	}
 	expected := *base
+	expected.NSub = spec.Clean.Expected(base.NSub)
 	if spec.Clean.Any() {
-		expected.NSub -= spec.Clean.DropSubs
 		expected.NCover -= spec.Clean.DropPosters
 	}
 	nw, e := c.verifyCleaned(key, plan, &expected, target, tmp)
@@ -330,8 +335,8 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 			title = it.Title
 		}
 		// always the whole film, however long the line is. Only AV1 (that this graphics chip cannot read) has its start and
-		// its end read while other films wait (or any film, on a machine without a graphics chip); the rest is read later.
-		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.gpuDevice() == "") {
+		// its end read while other films wait (or any film, when no graphics chip is set up; one that is set up but does not answer is replaced by the processor); the rest is read later.
+		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
 			if err == nil && r.State == "damaged" {

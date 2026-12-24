@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -95,8 +96,6 @@ func copyFile(src, dst string) error {
 func (c *Ctx) arrView(item Item) arr.FileScore {
 	return c.Arr(item.App).FileScoreOf(item.Arr(), "")
 }
-
-func dbJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func labTrack(t media.AudioTrack) string {
 	ch := map[int]string{1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1"}[t.Channels]
@@ -327,6 +326,8 @@ func (c *Ctx) Finalize(key string) (err error) {
 			}
 		}
 		spec.BaseNames = map[int]string{}
+		heard := *baseInfo
+		heard.Audio = slices.Clone(baseInfo.Audio)
 		baseName := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
 		if plan.Base.ID != "existing" {
 			baseName = ""
@@ -336,8 +337,13 @@ func (c *Ctx) Finalize(key string) (err error) {
 				}
 			}
 		}
-		for _, t := range media.MarkFrench(baseName, baseInfo.Audio) {
+		c.applyHeard(basePath, &heard)
+		spec.BaseLangs = map[int]string{}
+		for i, t := range media.MarkFrench(baseName, heard.Audio) {
 			spec.BaseNames[t.Ordinal] = t.StandardName()
+			if t.Lang != baseInfo.Audio[i].Lang { // the new file says what the old one did not
+				spec.BaseLangs[t.Ordinal] = t.Lang
+			}
 		}
 		if plan.Subs != nil && plan.Base.ID != "existing" {
 			spec.Subs = []mux.SubDonor{{Path: target, IDs: plan.Subs.IDs, DelayMs: plan.Subs.DelayMS, Scale: plan.Subs.Scale}}
@@ -369,8 +375,12 @@ func (c *Ctx) Finalize(key string) (err error) {
 			c.Warn(key, "mkvmerge: %s", w)
 		}
 		expected := *baseInfo // what must be found in the new file, once cleaned
+		expected.Audio = slices.Clone(baseInfo.Audio)
+		for o, l := range spec.BaseLangs {
+			expected.Audio[o].Lang = l
+		}
+		expected.NSub = spec.Clean.Expected(baseInfo.NSub)
 		if spec.Clean.Any() {
-			expected.NSub -= spec.Clean.DropSubs
 			expected.NCover -= spec.Clean.DropPosters
 		}
 		for _, d := range spec.Subs {
@@ -634,7 +644,8 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		c.Warn(key, "a poster is still in the new file")
 	}
 	if base.NSub != nw.NSub || base.NAttach != nw.NAttach || base.NChapters != nw.NChapters {
-		problems = append(problems, "subtitles/chapters/attachments differ")
+		problems = append(problems, fmt.Sprintf("subtitles/chapters/attachments differ (%d/%d/%d expected, %d/%d/%d found)",
+			base.NSub, base.NChapters, base.NAttach, nw.NSub, nw.NChapters, nw.NAttach))
 	}
 	keep := plan.Keep
 	keepPos, donorPos := outputPositions(plan)
@@ -763,7 +774,8 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				if baseRef >= 0 {
 					ok, msg = c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, tol, every)
 				}
-				if baseRef < 0 || (!ok && strings.HasPrefix(msg, "could not align") && nw.Audio[baseRef].Lang != nw.Audio[j].Lang) {
+				if baseRef < 0 || (!ok && strings.HasPrefix(msg, "could not align")) {
+					// another language or another mix: it is judged against the very track it comes from, whose place was measured
 					ok, msg = c.syncer().alignedLikeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
 				}
 				if !ok {
@@ -862,7 +874,7 @@ func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bo
 	if e != nil {
 		return false, 0, shift, e
 	}
-	sums, e := media.StreamMD5SkipsProgress(donorPath, t.Ordinal, skips, 0, dur, cb)
+	sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0, dur, cb)
 	if e != nil {
 		return false, 0, shift, e
 	}
@@ -1235,9 +1247,9 @@ func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string
 	return true
 }
 
-// protectAfterSwap: Radarr/Sonarr re-rate the file after a rescan. If the new file would be rated worse than the old
+// protectAfterSwap: Sonarr re-rates the file after a rescan. If the new file would be rated worse than the old
 // one (or below your profile's minimum), they could search for an "upgrade" and replace it. We stop that by
-// un-monitoring the item and tagging it "audiograft". Modes: auto, always, never.
+// un-monitoring the episode. Modes: auto, always, never.
 func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *arr.FileScore, newArrPath string, after *arr.FileScore) {
 	if item.App == "radarr" {
 		c.guardMovieScore(key, item, before, newArrPath, after) // films are never un-monitored: the score does the protecting
@@ -1288,11 +1300,11 @@ func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *ar
 	}
 	c.Logf(key, "Rating in %s: before %s, after %s", capital(item.App), show(bs), show(ns))
 	if reason != "" {
-		if err := a.Protect(item.Arr(), "audiograft"); err != nil {
+		if err := a.Unmonitor(item.Arr()); err != nil {
 			c.Warn(key, "NOT protected from automatic replacement (%s): %v", reason, err)
 			return
 		}
-		c.Warn(key, "Protected from automatic replacement (%s): item un-monitored and tagged 'audiograft'", reason)
+		c.Warn(key, "Protected from automatic replacement (%s): Sonarr no longer watches this episode", reason)
 	}
 }
 

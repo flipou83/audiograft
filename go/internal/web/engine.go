@@ -150,10 +150,6 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		st["resume"] = e.Resume
 		writeJSON(w, 200, st)
 	})
-	mux.HandleFunc("POST /api/worker/pause", func(w http.ResponseWriter, r *http.Request) {
-		e.Worker.SetPaused(r.URL.Query().Get("on") != "0")
-		writeJSON(w, 200, map[string]any{"ok": true, "paused": e.Worker.Paused()})
-	})
 	mux.HandleFunc("POST /api/items/{key}/first", func(w http.ResponseWriter, r *http.Request) {
 		if it := item(w, r); it != nil {
 			goFirst(e, it.Key)
@@ -221,9 +217,6 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			causes[x.Cause]++
 		}
 		writeJSON(w, 200, map[string]any{"period": period, "bilan": e.DB.Bilan(since), "repair": rep, "causes": causes})
-	})
-	mux.HandleFunc("POST /api/retry-verifications", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"queued": e.RetryVerifications()})
 	})
 	// A short plain-text report to paste into a chat: it replaces long back-and-forth when something must be diagnosed.
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {

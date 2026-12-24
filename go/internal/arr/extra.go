@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // IsSameItem is true when Radarr/Sonarr's reading of a release name matches this movie/episode.
@@ -211,50 +210,8 @@ func (c *Client) FileScoreOf(it Item, path string) FileScore {
 	return out
 }
 
-func (c *Client) tagID(label string) (int, error) {
-	var tags []map[string]any
-	if err := c.Req("GET", "tag", nil, nil, 0, &tags); err != nil {
-		return 0, err
-	}
-	for _, t := range tags {
-		if isStr(t["label"]) == label {
-			return int(num(t["id"])), nil
-		}
-	}
-	var r map[string]any
-	if err := c.Req("POST", "tag", nil, map[string]any{"label": label}, 0, &r); err != nil {
-		return 0, err
-	}
-	return int(num(r["id"])), nil
-}
-
-// Protect stops Radarr/Sonarr from searching/upgrading (and so replacing) this file, and tags it for easy filtering.
-func (c *Client) Protect(it Item, tag string) error {
-	if c.Kind == "radarr" {
-		var m map[string]any
-		p := "movie/" + strconv.Itoa(it.ArrID)
-		if err := c.Req("GET", p, nil, nil, 0, &m); err != nil {
-			return err
-		}
-		id, err := c.tagID(tag)
-		if err != nil {
-			return err
-		}
-		m["monitored"] = false
-		have := map[int]bool{id: true}
-		if l, ok := m["tags"].([]any); ok {
-			for _, t := range l {
-				have[int(num(t))] = true
-			}
-		}
-		var ids []int
-		for k := range have {
-			ids = append(ids, k)
-		}
-		sort.Ints(ids)
-		m["tags"] = ids
-		return c.Req("PUT", p, nil, m, 0, nil)
-	}
+// Unmonitor stops Sonarr from searching for something better than this file (and so from replacing it).
+func (c *Client) Unmonitor(it Item) error {
 	var eps []map[string]any
 	if err := c.Req("GET", "episode", url.Values{"seriesId": {strconv.Itoa(it.SeriesID)}}, nil, 0, &eps); err != nil {
 		return err
@@ -403,22 +360,6 @@ type qpItem struct {
 	Items   []qpItem   `json:"items"`
 }
 
-// WaitCommandFor is WaitCommand with a chosen limit.
-func (c *Client) WaitCommandFor(id int, limit time.Duration) string {
-	end := time.Now().Add(limit)
-	for id != 0 && time.Now().Before(end) {
-		var r map[string]any
-		if c.Req("GET", "command/"+strconv.Itoa(id), nil, nil, 0, &r) == nil {
-			switch st := isStr(r["status"]); st {
-			case "completed", "failed", "aborted", "cancelled":
-				return st
-			}
-		}
-		time.Sleep(2 * time.Second)
-	}
-	return ""
-}
-
 // FileRecord is what Radarr/Sonarr keep about the item's file: its id, and whether they could read it (media info).
 type FileRecord struct {
 	ID       int
@@ -472,22 +413,4 @@ func (c *Client) FileRecordOf(it Item) (FileRecord, error) {
 		return FileRecord{}, err
 	}
 	return fileRecordOf(f), nil
-}
-
-// DeleteFile asks Radarr/Sonarr to delete the file (and forget it): it removes it from the disk when it is still there.
-func (c *Client) DeleteFile(id int) error {
-	kind := "moviefile/"
-	if c.Kind == "sonarr" {
-		kind = "episodefile/"
-	}
-	return c.Req("DELETE", kind+strconv.Itoa(id), nil, nil, 0, nil)
-}
-
-// SearchFor asks Radarr/Sonarr to look for the item again (a movie, or an episode).
-func (c *Client) SearchFor(it Item) error {
-	body := map[string]any{"name": "MoviesSearch", "movieIds": []int{it.SearchID}}
-	if c.Kind == "sonarr" {
-		body = map[string]any{"name": "EpisodeSearch", "episodeIds": []int{it.SearchID}}
-	}
-	return c.Req("POST", "command", nil, body, 0, nil)
 }

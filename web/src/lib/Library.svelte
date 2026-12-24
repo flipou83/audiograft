@@ -1,8 +1,6 @@
 <script>
   import { api } from './api.js';
   import { t, dec, unit } from './i18n.svelte.js';
-  import { flip } from 'svelte/animate';
-  import { fade, slide } from 'svelte/transition';
   import Chip from './Chip.svelte';
   import Chips from './Chips.svelte';
   import { soundName, codecName, HDR } from './names.js';
@@ -25,7 +23,6 @@
   let loading = $state(false);
 
   const LOSSLESS = new Set(['truehd', 'truehd_atmos', 'dtshd_ma', 'dts_x', 'flac', 'pcm']);
-  const isLossless = (a) => LOSSLESS.has(a.cls);
   const filterNames = [
     ['all', 'All', '--text'],
     ['lossy', 'Lossy audio only', '--a-ac3'],

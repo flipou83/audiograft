@@ -348,9 +348,6 @@ func TestQBitLoginAndCalls(t *testing.T) {
 	if one, err := q.One("H1"); err != nil || one == nil || one.Hash != "H1" {
 		t.Fatalf("%v %v", one, err)
 	}
-	if err := q.Pause("H1"); err != nil { // "pause" gives 404 on newer versions: falls back to "stop"
-		t.Fatal(err)
-	}
 	if err := q.Delete("H1", false); err != nil || st.added["deleteFiles"] != "false" {
 		t.Fatalf("%v %v", err, st.added)
 	}

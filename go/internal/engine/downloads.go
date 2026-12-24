@@ -577,6 +577,9 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 			failed = append(failed, h)
 			continue
 		}
+		if row := c.DB.DlByID(h.Client, h.ID); row != nil && !row.IsReleased {
+			c.noteFate(why, row.SizeGB)
+		}
 		c.DB.DlRelease(h.Client, h.ID)
 	}
 	return failed

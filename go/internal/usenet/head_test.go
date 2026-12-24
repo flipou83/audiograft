@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"net"
@@ -266,5 +267,36 @@ func TestAbsurdNameLength(t *testing.T) {
 	h := cat(vint(2), vint(2), vint(10), vint(0), vint(10), vint(0), vint(0), vint(0), vint(1<<63-1), []byte("Film.mkv"))
 	if _, err := Locate(cat([]byte("Rar!\x1a\x07\x01\x00"), block5(h, nil), make([]byte, 100))); err == nil {
 		t.Fatal("accepted")
+	}
+}
+
+// What the names inside an archive say: a Unicode name, a name without a meaning, the image of a disc.
+func TestNamesInsideTheArchive(t *testing.T) {
+	big := func(v [][]byte, at int) []byte { // the first volume says that the whole file is huge
+		binary.LittleEndian.PutUint32(v[0][at:], 2<<30)
+		return v[0]
+	}
+	mkv := cat(ebml, make([]byte, 4000))
+	r4 := func(name string, d []byte) []byte { return big(rar4Set(name, d, 1000), 7+13+11) }
+	if in, err := Locate(r4("a8f3c2", mkv)); err != nil || !in.First || !in.Stored {
+		t.Errorf("no meaning: %+v %v", in, err)
+	}
+	u := r4("Amélie.mkv\x00\x01\x02", mkv)
+	binary.LittleEndian.PutUint16(u[7+13+3:], binary.LittleEndian.Uint16(u[7+13+3:])|0x200)
+	if in, err := Locate(u); err != nil || in.Name != "Amélie.mkv" {
+		t.Errorf("unicode: %+v %v", in, err)
+	}
+	var no *NotUsable
+	if _, err := Locate(r4("DISC.ISO", mkv[4:])); !errors.As(err, &no) {
+		t.Errorf("a disc: %v", err)
+	}
+	if _, err := Locate(r4("abcdef", mkv[4:])); err == nil || errors.As(err, &no) {
+		t.Errorf("unknown must stay unknown: %v", err)
+	}
+	if in, err := Locate(rar4Set("film.avi", cat([]byte("RIFF1234AVI "), make([]byte, 4000)), 1000)[1]); err != nil || in.First {
+		t.Errorf("the second volume is not the start: %+v %v", in, err)
+	}
+	if in, err := Locate(rar5Set("film.mkv", mkv, 1000)[1]); err != nil || in.First {
+		t.Errorf("rar5, second volume: %+v %v", in, err)
 	}
 }

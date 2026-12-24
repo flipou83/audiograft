@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/releases"
@@ -174,11 +175,6 @@ func videoCaps(caps map[string]CapInfo) map[string]int {
 	return out
 }
 
-func dupeKey(s *planner.Source) string {
-	n, sz := planner.DupeName(s)
-	return fmt.Sprintf("%s|%.1f", n, sz)
-}
-
 func (c *Ctx) planOpts(item Item, cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
 	o := planner.Options{VideoCaps: videoCaps(caps), MinScore: minScore, Trace: trace,
 		NoRemux:    func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
@@ -271,6 +267,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	cur, e := c.readCurrent(item, path, media.DefaultOptions)
 	if e != nil {
 		return e
+	}
+	if !cur.Approx {
+		c.hear(key, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), path, cur, append(wantedLanguages(P, item.OrigLang), langs.Norm(item.OrigLang)))
 	}
 	cur.Audio = media.MarkFrench(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), cur.Audio)
 	orig := item.OrigLang
@@ -878,6 +877,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			c.Log(key, fmt.Sprintf("Using the copy already downloaded: '%s'", short(cd.S.Title, 70)))
 			mi, e := media.Probe(cd.Cache.Path, media.Options{MediaInfo: true, ScanFrames: true, Exact: true})
 			if e == nil {
+				c.applyHeard(cd.Cache.Path, mi)
 				src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
 				src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
 				c.confirmDVFallback(key, cd, src, mi)
@@ -1046,6 +1046,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		c.DeleteDownloads([]Handle{handle}, "the download could not be read: "+e.Error())
 		return nil, skipf("the download could not be read: %v", e)
 	}
+	c.hear(key, cd.S.Title, p, mi, append(wantedLanguages(c.EffectivePrefs(item), item.OrigLang), langs.Norm(item.OrigLang)))
 	// the downloaded file is the truth: Atmos/DTS:X flags, real tracks, real bitrate
 	src := SourceFromMedia(cd.S.ID, "release", cd.S.Title, mi)
 	src.Penalty, src.CFScore, src.VideoBlocked = cd.S.Penalty, cd.S.CFScore, cd.S.VideoBlocked
@@ -1169,7 +1170,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	if baseID != "existing" { // first the picture: it must be the same film as the file it replaces
 		c.Step(key, "Checking that it is the same film", 0)
-		if why := c.sameFilm(cur, curPath, baseMI, srcPath(baseID), orig); why != "" {
+		if why := c.sameFilm(cur, curPath, baseMI, srcPath(baseID), orig, item.App == "sonarr"); why != "" {
 			refuse(baseID, why)
 			return nil, true, nil
 		}

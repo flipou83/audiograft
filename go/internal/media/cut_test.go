@@ -41,7 +41,7 @@ func TestCutPacketsAndSkippedHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sums, err := StreamMD5Skips(src, 0, []int{n, 0, n + 1}, 0)
+	sums, err := StreamMD5Skips(src, 0, []int{n, 0, n + 1}, 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

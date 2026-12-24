@@ -123,7 +123,4 @@ func TestPersistsAcrossReopenAndConcurrent(t *testing.T) {
 	if err := d.Exec("SELECT 1"); err == nil {
 		t.Fatal("closed DB still works")
 	}
-	if Version() == "" {
-		t.Fatal("no version")
-	}
 }

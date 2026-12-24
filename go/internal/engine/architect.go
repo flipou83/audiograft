@@ -149,7 +149,7 @@ func (c *Ctx) Architect() AuditReport {
 	if config.At(cfg, "after.protect") == "never" || config.At(cfg, "after.protect") == nil {
 		add(AuditFinding{ID: "protect_never", Category: "risk", Severity: "medium", Title: "Radarr/Sonarr may replace the files Audiograft builds",
 			Detail:   "'Protect' is off: after a change, Radarr/Sonarr can rate the new file lower than your profile wants, look for an 'upgrade' and download over it.",
-			Proposal: "Set Protect to 'auto' (a file is un-monitored and tagged only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.",
+			Proposal: "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.",
 			Fix:      &AuditFix{"after.protect", "auto", "Protect: auto"}})
 	}
 	chk()

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -138,9 +139,12 @@ func atmosClues(cur []media.AudioTrack, versions []huntVersion, want []string, o
 	return exists, named
 }
 
+// reNoAtmos: DVD and television copies, and the formats of that time, never held Atmos: measuring one teaches nothing.
+var reNoAtmos = regexp.MustCompile(`(?i)\b(?:xvid|divx|dvd|dvd[ ._-]?rip|dvd[ ._-]?r|dvd[ ._-]?[59]|dvdscr|vhs|vhs[ ._-]?rip|tv[ ._-]?rip|sat[ ._-]?rip|hdtv|pdtv|sdtv|dsr|cam|hdcam|telesync|480[ip]|576[ip]|mp3)\b`)
+
 // huntRank: 1 it may hide Atmos behind a plain DD+ / TrueHD, 2 its sound is unknown, -1 nothing to hope for.
 func huntRank(v huntVersion, want []string, known, named map[string]map[string]bool, orig string) int {
-	if v.r.Protocol != "usenet" || v.probed >= 2 || planner.IsDiscName(v.r.Title) {
+	if v.r.Protocol != "usenet" || v.probed >= 2 || planner.IsDiscName(v.r.Title) || reNoAtmos.MatchString(v.r.Title) {
 		return -1
 	}
 	best := -1
@@ -163,7 +167,7 @@ func huntRank(v huntVersion, want []string, known, named map[string]map[string]b
 			if l != lg && !(mine && (l == "und" || reMultiWord.MatchString(v.r.Title))) {
 				continue
 			}
-			if h := hiddenIn(t.Cls); h != "" && missing(h) {
+			if h := hiddenIn(t.Cls); h != "" && missing(h) && (t.Channels == 0 || t.Channels >= 6) {
 				better(1)
 			}
 		}

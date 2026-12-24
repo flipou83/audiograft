@@ -97,7 +97,7 @@ func goFirst(e *engine.Ctx, key string) {
 		case "wanted", "new", "satisfied":
 			e.DB.UpdateItem(key, engine.F{"checked": 0})
 		default:
-			e.DB.UpdateItem(key, engine.F{"status": "wanted", "checked": 0, "fail_count": 0, "step": "", "progress": 0, "note": "searched again because you asked"})
+			e.WantAgain(key, "searched again because you asked")
 		}
 	}
 	pin := []string{key}
@@ -138,41 +138,6 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/indexers", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.Indexers()) })
 	mux.HandleFunc("GET /api/server", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.Server()) })
 	mux.HandleFunc("POST /api/check-paths", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.pathsReport()) })
-	mux.HandleFunc("POST /api/tdarr/libraries", func(w http.ResponseWriter, r *http.Request) {
-		b := body(r)
-		u := strings.TrimRight(str(b["url"]), "/")
-		if u == "" {
-			u = strings.TrimRight(config.Str(s.Cfg.Get(), "tdarr.url"), "/")
-		}
-		if u == "" {
-			writeJSON(w, 200, map[string]any{"ok": false, "message": "Fill in the Tdarr address first"})
-			return
-		}
-		req, _ := http.NewRequest("POST", u+"/api/v2/cruddb", strings.NewReader(`{"data":{"collection":"LibrarySettingsJSONDB","mode":"getAll","docID":""}}`))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "message": friendly(err, u)})
-			return
-		}
-		defer resp.Body.Close()
-		var l []map[string]any
-		if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&l) != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "message": fmt.Sprintf("Tdarr answered %d", resp.StatusCode)})
-			return
-		}
-		libs := []map[string]any{}
-		for _, x := range l {
-			if id := str(x["_id"]); id != "" {
-				n := str(x["name"])
-				if n == "" {
-					n = id
-				}
-				libs = append(libs, map[string]any{"id": id, "name": n})
-			}
-		}
-		writeJSON(w, 200, map[string]any{"ok": true, "libraries": libs})
-	})
 	mux.HandleFunc("POST /api/test-search", func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.Cfg.Get()
 		var steps []map[string]any

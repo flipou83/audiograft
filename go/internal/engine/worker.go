@@ -410,13 +410,6 @@ func (w *Worker) readyAhead() int {
 	return max(1, w.effAhead(n))
 }
 
-func (w *Worker) sleep(d time.Duration) {
-	select {
-	case <-w.stop:
-	case <-time.After(d):
-	}
-}
-
 // loop is one thread of a line: thread n only works while n is below the number of workers the line is allowed
 // (limit == nil: the main line, always on).
 func (w *Worker) loop(n int, q chan tag, limit func() int) {
@@ -594,13 +587,6 @@ func (w *Worker) busyWithRound() bool {
 		}
 	}
 	return false
-}
-
-// Idle is true when nothing runs and nothing waits.
-func (w *Worker) Idle() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return len(w.running) == 0 && len(w.queued) == 0
 }
 
 func (w *Worker) readyToResume() bool {
@@ -957,8 +943,6 @@ func clusterSeasons(todo []Item) []Item {
 }
 
 func (w *Worker) afterScan() {
-	w.c.retryLanguagesOnce()
-	w.c.retryFalseFailuresOnce()
 	cfg := w.c.Config()
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()
@@ -1374,6 +1358,10 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 	if old != nil && old.Size != 0 && !same {
 		f["checked"], f["available"] = 0, nil // the file changed under us (e.g. Radarr upgraded it): look again
 		c.DB.AddHistory(it.Key, "file_changed", "the file was replaced from outside Audiograft")
+		if c.builtHere(*old) { // counted, to know whether Radarr/Sonarr undo the work
+			c.DB.AddHistory(it.Key, "undone", fmt.Sprintf("%s replaced the file Audiograft had built by '%s'", capital(it.App), short(filepath.Base(lp), 120)))
+			c.Warn(it.Key, "%s replaced the file Audiograft had built by '%s'", capital(it.App), short(filepath.Base(lp), 120))
+		}
 	}
 	f["status"], f["wanted"], f["note"] = status, strings.Join(reasons, ", "), ""
 	c.DB.UpsertItem(it.Key, f)

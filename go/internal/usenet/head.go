@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -242,14 +243,14 @@ type Inner struct {
 	Unpacked  int64
 	Stored    bool
 	Encrypted bool
-	First     bool // this is the first volume of the set
+	First     bool // the video starts in this volume
 }
 
 var ebml = []byte{0x1a, 0x45, 0xdf, 0xa3}
 
 func Locate(b []byte) (Inner, error) {
 	switch {
-	case bytes.HasPrefix(b, ebml) || (len(b) > 8 && string(b[4:8]) == "ftyp"):
+	case filmStart(b):
 		return Inner{Kind: "raw", Stored: true, First: true}, nil
 	case bytes.HasPrefix(b, []byte("Rar!\x1a\x07\x01\x00")):
 		return rar5(b)
@@ -258,7 +259,7 @@ func Locate(b []byte) (Inner, error) {
 	case bytes.HasPrefix(b, []byte("7z\xbc\xaf\x27\x1c")):
 		// the directory is at the END of a 7z; with the "copy" method the first file simply starts at byte 32
 		in := Inner{Kind: "7z", Offset: 32, First: true}
-		in.Stored = len(b) > 40 && (bytes.HasPrefix(b[32:], ebml) || string(b[36:40]) == "ftyp")
+		in.Stored = len(b) > 40 && filmStart(b[32:])
 		if !in.Stored {
 			return in, errors.New("7z: compressed, encrypted, or not a video first")
 		}
@@ -276,7 +277,6 @@ func rar4(b []byte) (Inner, error) {
 		}
 		switch typ {
 		case 0x73:
-			in.First = fl&0x100 != 0
 			if fl&0x80 != 0 {
 				in.Encrypted = true
 				return in, errors.New("rar4: encrypted headers")
@@ -302,10 +302,17 @@ func rar4(b []byte) (Inner, error) {
 				return in, errors.New("rar4: damaged name")
 			}
 			name := string(b[np : np+nl])
-			if isVideo(name) {
+			if i := strings.IndexByte(name, 0); fl&0x200 != 0 && i >= 0 { // the plain name, a zero, then the same in Unicode
+				name = name[:i]
+			}
+			if isVideo(name) || (b[p+25] == 0x30 && fl&5 == 0 && unp > bigFile && p+hs < int64(len(b)) && filmStart(b[p+hs:])) {
 				in.Name, in.Offset, in.InVolume, in.Unpacked = name, p+hs, pack, unp
 				in.Stored, in.Encrypted = b[p+25] == 0x30, fl&4 != 0
+				in.First = fl&1 == 0 // bit 0: it goes on from the volume before
 				return in, nil
+			}
+			if unp > bigFile && notAFilm(name) {
+				return in, &NotUsable{name}
 			}
 			p += hs + pack
 			continue
@@ -319,7 +326,7 @@ func rar4(b []byte) (Inner, error) {
 }
 
 func rar5(b []byte) (Inner, error) {
-	in, p := Inner{Kind: "rar5", First: true}, int64(8)
+	in, p := Inner{Kind: "rar5"}, int64(8)
 	for p+7 <= int64(len(b)) {
 		r := &vr{b: b, p: p + 4}
 		hs := int64(r.v())
@@ -339,10 +346,6 @@ func rar5(b []byte) (Inner, error) {
 		case 4:
 			in.Encrypted = true
 			return in, errors.New("rar5: encrypted headers")
-		case 1:
-			if af := r.v(); af&2 != 0 { // volume number present: not the first volume
-				in.First = r.v() == 0
-			}
 		case 2:
 			ff := r.v()
 			unp := r.v()
@@ -360,7 +363,12 @@ func rar5(b []byte) (Inner, error) {
 				return in, errors.New("rar5: damaged name")
 			}
 			name := string(b[r.p : r.p+nl])
-			if isVideo(name) {
+			plain := (comp>>7)&7 == 0 && fl&8 == 0 && int64(unp) > bigFile && end < int64(len(b)) && filmStart(b[end:])
+			if !isVideo(name) && !plain && int64(unp) > bigFile && notAFilm(name) {
+				return in, &NotUsable{name}
+			}
+			if isVideo(name) || plain {
+				in.First = fl&8 == 0 // it goes on from the volume before
 				in.Name, in.Offset, in.InVolume, in.Unpacked = name, end, int64(data), int64(unp)
 				in.Stored = (comp>>7)&7 == 0
 				for e := (&vr{b: b, p: end - int64(extra)}); extra > 0 && e.p < end && !e.bad; { // extra record type 1 = encryption
@@ -410,7 +418,43 @@ func (r *vr) v() (x uint64) {
 
 func isVideo(n string) bool {
 	n = strings.ToLower(n)
-	return !strings.Contains(n, "sample") && (strings.HasSuffix(n, ".mkv") || strings.HasSuffix(n, ".mp4") || strings.HasSuffix(n, ".m2ts"))
+	if strings.Contains(n, "sample") {
+		return false
+	}
+	switch path.Ext(n) {
+	case ".mkv", ".mp4", ".m4v", ".m2ts", ".ts", ".avi":
+		return true
+	}
+	return false
+}
+
+// bigFile: what weighs more is the film itself, not something that comes with it.
+const bigFile = 300 << 20
+
+// filmStart recognises the first bytes of a video, whatever its name says: Matroska, MP4, AVI, transport stream.
+func filmStart(b []byte) bool {
+	if bytes.HasPrefix(b, ebml) || (len(b) > 8 && string(b[4:8]) == "ftyp") || (len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "AVI ") {
+		return true
+	}
+	for _, at := range [][2]int{{0, 188}, {4, 192}} { // .ts, .m2ts
+		if len(b) > at[0]+3*at[1] && b[at[0]] == 0x47 && b[at[0]+at[1]] == 0x47 && b[at[0]+2*at[1]] == 0x47 && b[at[0]+3*at[1]] == 0x47 {
+			return true
+		}
+	}
+	return false
+}
+
+// NotUsable: the big file of the post is no film that can be opened (the image of a disc, a program...).
+type NotUsable struct{ Name string }
+
+func (e *NotUsable) Error() string { return "it holds " + e.Name + ", which is not a film file" }
+
+func notAFilm(name string) bool {
+	switch path.Ext(strings.ToLower(name)) {
+	case ".iso", ".img", ".vob", ".bin", ".nrg", ".mdf", ".wmv", ".exe", ".rm", ".rmvb", ".divx":
+		return true
+	}
+	return false
 }
 
 var reRepair = regexp.MustCompile(`(?i)\.par2|\.nfo|\.sfv|\.srr|\.srt|\.jpg|\.png|sample`)
@@ -467,7 +511,7 @@ func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
 		in, err := Locate(p.Data)
 		if err != nil {
 			last = err
-			if in.Encrypted {
+			if no := (*NotUsable)(nil); in.Encrypted || errors.As(err, &no) {
 				return in, nil, err
 			}
 			continue

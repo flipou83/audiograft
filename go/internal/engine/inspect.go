@@ -172,8 +172,7 @@ func (c *Ctx) Act(key, action string) (string, error) {
 	}
 	switch action {
 	case "retry":
-		c.DB.UpdateItem(key, F{"status": "wanted", "checked": 0, "fail_count": 0, "available": nil, "step": "", "progress": 0,
-			"note": "searched again because you asked"})
+		c.WantAgain(key, "searched again because you asked")
 		c.DB.AddHistory(key, "manual_retry", "you asked to try this file again")
 		return "The file will be searched again at once.", nil
 	case "avoid":
@@ -184,8 +183,7 @@ func (c *Ctx) Act(key, action string) (string, error) {
 		for _, r := range in.Failure.Releases {
 			c.DB.AddAttempt(key, r.GUID, r.Title, "rejected", "avoided on your request after: "+short(in.Failure.Note, 120))
 		}
-		c.DB.UpdateItem(key, F{"status": "wanted", "checked": 0, "fail_count": 0, "step": "", "progress": 0,
-			"note": "searched again without the version that failed"})
+		c.WantAgain(key, "searched again without the version that failed")
 		c.DB.AddHistory(key, "avoid", fmt.Sprintf("%d version(s) will not be used again for this file", len(in.Failure.Releases)))
 		return fmt.Sprintf("%d version(s) are banned for this file; a new search starts.", len(in.Failure.Releases)), nil
 	case "flag", "unflag":

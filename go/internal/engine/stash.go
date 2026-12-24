@@ -103,7 +103,13 @@ func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, media.Exe("mkvmerge"), "-o", out, "--no-video", "--no-subtitles", "--no-chapters", "--no-attachments",
-		"--no-global-tags", "--audio-tracks", strings.Join(sel, ","), rl.Path)
+		"--no-global-tags", "--audio-tracks", strings.Join(sel, ","))
+	for _, i := range keep { // what was heard in a track without a language goes along
+		if l := rl.MI.Audio[i].Lang; l != "" && l != "und" {
+			cmd.Args = append(cmd.Args, "--language", strconv.Itoa(ids[i])+":"+l)
+		}
+	}
+	cmd.Args = append(cmd.Args, rl.Path)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 { // 1 = warnings only
 			c.Log(key, "The sound could not be extracted ("+short(strings.TrimSpace(string(b)), 120)+"): the whole version is kept")

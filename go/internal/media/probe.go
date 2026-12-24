@@ -394,17 +394,12 @@ func VideoEnd(path string, dur float64) (float64, error) {
 
 var md5Rx = regexp.MustCompile(`MD5=([0-9a-f]{32})`)
 
-// StreamMD5 is the MD5 of the raw packets of one stream (no decoding): proof that nothing changed.
+// StreamMD5 is the MD5 of the raw packets of one stream (no decoding): the tests' proof that nothing changed.
 func StreamMD5(path, kind string, ordinal int, timeout time.Duration) (string, error) {
-	return StreamMD5Progress(path, kind, ordinal, timeout, 0, nil)
-}
-
-// StreamMD5Progress is StreamMD5 that says how far it is.
-func StreamMD5Progress(path, kind string, ordinal int, timeout time.Duration, dur float64, cb Progress) (string, error) {
 	if timeout <= 0 {
 		timeout = time.Hour
 	}
-	out, stderr := runProgress(timeout, dur, cb, "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
+	out, stderr := runProgress(timeout, 0, nil, "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
 		"-c", "copy", "-f", "md5", "-")
 	DropCache(path) // the whole film was read: do not keep it in memory
 	m := md5Rx.FindStringSubmatch(out)
@@ -498,12 +493,7 @@ func CutCandidates(path string, ordinal, shiftMs int, scale *[2]int) ([]int, err
 
 // StreamMD5Skips is StreamMD5 of one audio stream for several numbers of packets left out at the start, all from one
 // reading of the file. skips[i] = 0 hashes the whole stream.
-func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration) ([]string, error) {
-	return StreamMD5SkipsProgress(path, ordinal, skips, timeout, 0, nil)
-}
-
-// StreamMD5SkipsProgress is StreamMD5Skips that says how far it is.
-func StreamMD5SkipsProgress(path string, ordinal int, skips []int, timeout time.Duration, dur float64, cb Progress) ([]string, error) {
+func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration, dur float64, cb Progress) ([]string, error) {
 	if timeout <= 0 {
 		timeout = time.Hour
 	}

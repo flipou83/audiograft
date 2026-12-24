@@ -99,9 +99,6 @@ func FeaturesOf(cls string) []string {
 	return out
 }
 
-// Editions are the known cuts of a film.
-var Editions = []string{"theatrical", "extended", "directors_cut", "final_cut", "special_edition", "ultimate", "uncut", "unrated"}
-
 var edSep = regexp.MustCompile(`[._'\x{2019}\-{}\[\]()]+`)
 var edPatterns = []struct {
 	key string

@@ -103,10 +103,9 @@ func dropNulls(v any) any {
 	return v
 }
 
-func TestPlannerMatchesPython(t *testing.T) {
-	saved := ClassRank
-	ClassRank = legacyRank // the reference ranks Opus lowest; the real order has Opus after DD+
-	defer func() { ClassRank = saved }()
+// Two thousand libraries and what the planner decided for each: a change in the code that is not meant to change a decision
+// changes nothing here. After a change that is meant: UPDATE_GOLDEN=1 go test ./internal/planner -run TestPlannerDecides
+func TestPlannerDecides(t *testing.T) {
 	f, err := os.Open("testdata/golden_planner.json.gz")
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +119,7 @@ func TestPlannerMatchesPython(t *testing.T) {
 	if len(cases) < 2000 {
 		t.Fatalf("only %d golden cases", len(cases))
 	}
+	update := os.Getenv("UPDATE_GOLDEN") != ""
 	bad, withPlan, withArr, withTrace := 0, 0, 0, 0
 	for n, c := range cases {
 		cur := c.Current.source()
@@ -141,8 +141,6 @@ func TestPlannerMatchesPython(t *testing.T) {
 		}
 		var trace []string
 		o.Trace = &trace
-		c.Prefs.Audio.NoUniversalFallback = true
-		c.Prefs.Audio.NoCodecPolicy = true // the Python reference has no Dolby fallback
 		plan, why := Plan(c.Prefs, c.Orig, cur, cands, o)
 
 		var gotPlan map[string]any
@@ -157,17 +155,21 @@ func TestPlannerMatchesPython(t *testing.T) {
 		if len(trace) > 3 {
 			withTrace++
 		}
+		if update {
+			cases[n].Want.Plan, cases[n].Want.Why, cases[n].Want.Trace = gotPlan, why, trace
+			continue
+		}
 		wantPlan := c.Want.Plan
 		problem := ""
 		switch {
 		case why != c.Want.Why:
-			problem = fmt.Sprintf("why:\n  go     %q\n  python %q", why, c.Want.Why)
+			problem = fmt.Sprintf("why:\n  go     %q\n  want %q", why, c.Want.Why)
 		case !reflect.DeepEqual(dropNulls(gotPlan), dropNulls(wantPlan)) && !(gotPlan == nil && wantPlan == nil):
 			gb, _ := json.Marshal(dropNulls(gotPlan))
 			wb, _ := json.Marshal(dropNulls(wantPlan))
-			problem = fmt.Sprintf("plan:\n  go     %s\n  python %s", gb, wb)
+			problem = fmt.Sprintf("plan:\n  go     %s\n  want %s", gb, wb)
 		case !reflect.DeepEqual(trace, c.Want.Trace):
-			problem = "trace:\n  go     " + strings.Join(trace, "\n         ") + "\n  python " + strings.Join(c.Want.Trace, "\n         ")
+			problem = "trace:\n  go     " + strings.Join(trace, "\n         ") + "\n  want " + strings.Join(c.Want.Trace, "\n         ")
 		}
 		if problem != "" {
 			bad++
@@ -176,14 +178,28 @@ func TestPlannerMatchesPython(t *testing.T) {
 			}
 		}
 	}
+	if update {
+		w, err := os.Create("testdata/golden_planner.json.gz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		zw, _ := gzip.NewWriterLevel(w, 9)
+		if err := json.NewEncoder(zw).Encode(cases); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if bad > 0 {
-		t.Fatalf("%d of %d cases differ from Python", bad, len(cases))
+		t.Fatalf("%d of %d cases differ", bad, len(cases))
 	}
 	// a test that never sees a plan, a predicted score or an explanation proves nothing
 	if withPlan < 400 || withArr < 200 || withTrace < 1500 {
 		t.Fatalf("golden data too poor: %d plans, %d with a predicted score, %d traces", withPlan, withArr, withTrace)
 	}
-	t.Logf("%d cases identical to Python (%d plans, %d with a predicted Radarr/Sonarr score)", len(cases), withPlan, withArr)
+	t.Logf("%d cases unchanged (%d plans, %d with a predicted Radarr/Sonarr score)", len(cases), withPlan, withArr)
 }
 
 // legacyRank holds the values the Python reference gave the audio kinds (the order has since changed: Opus now comes after

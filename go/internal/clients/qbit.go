@@ -510,19 +510,6 @@ func (q *QBit) Delete(h string, files bool) error {
 	return err
 }
 
-// Pause pauses a torrent (the endpoint is called "pause" or "stop" depending on the qBittorrent version).
-func (q *QBit) Pause(h string) error {
-	var last error
-	for _, ep := range []string{"torrents/pause", "torrents/stop"} {
-		if _, err := q.postForm(ep, url.Values{"hashes": {h}}); err != nil {
-			last = err
-			continue
-		}
-		return nil
-	}
-	return last
-}
-
 // DefaultSavePath is the folder qBittorrent saves to by default.
 func (q *QBit) DefaultSavePath() (string, error) {
 	b, err := q.get("app/defaultSavePath", nil)

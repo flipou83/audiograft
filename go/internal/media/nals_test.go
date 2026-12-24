@@ -86,7 +86,7 @@ func TestRealToolsAfterMkvmerge(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sums, err := StreamMD5Skips(donor, 0, skips, 0)
+		sums, err := StreamMD5Skips(donor, 0, skips, 0, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -12,6 +12,7 @@ import (
 type Clean struct {
 	KeepSubs    []int // mkvmerge ids of the subtitles that stay (used when DropSubs > 0)
 	DropSubs    int
+	Subs        int   // subtitles mkvmerge can take at all (the closed captions of an .mp4 are none of them)
 	KeepVideo   []int // ids of the real pictures (used when a poster is stored as a video track)
 	KeepAttach  []int // ids of the attachments that stay: fonts, mostly
 	DropPosters int   // posters taken out, however they are stored
@@ -44,6 +45,14 @@ func (c *Clean) args() []string {
 		pick("--attachments", "--no-attachments", c.KeepAttach)
 	}
 	return out
+}
+
+// Expected is how many of a file's subtitles must be found in the new one.
+func (c *Clean) Expected(subs int) int {
+	if c == nil {
+		return subs
+	}
+	return min(subs, c.Subs) - c.DropSubs
 }
 
 // PlanClean reads a file and works out what to leave out. languages: the subtitles that stay (nil = all of them).
@@ -84,6 +93,7 @@ func planClean(raw []byte, languages []string, posters bool) (*Clean, error) {
 	for _, t := range j.Tracks {
 		switch t.Type {
 		case "subtitles":
+			c.Subs++
 			if len(languages) == 0 {
 				continue
 			}

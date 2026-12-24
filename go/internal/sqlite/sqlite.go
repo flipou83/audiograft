@@ -296,6 +296,3 @@ func (d *DB) query(q string, args []any) ([]Row, error) {
 		}
 	}
 }
-
-// Version is the version of the C library in use.
-func Version() string { return C.GoString(C.sqlite3_libversion()) }

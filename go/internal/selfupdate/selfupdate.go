@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -269,9 +268,6 @@ func Restart(delay time.Duration) {
 		_ = syscall.Exec(self, os.Args, env)
 	}()
 }
-
-// ErrBusy is for callers that refuse to update at a bad moment.
-var ErrBusy = errors.New("busy")
 
 func bootFile(configDir string) string { return filepath.Join(Dir(configDir), "BOOTS") }
 

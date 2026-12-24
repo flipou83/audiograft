@@ -195,6 +195,35 @@ func (s *SAB) NewsServers() ([]NewsServer, error) {
 	return out, nil
 }
 
+// RefusedTypes are the types of files (".avi", ".exe") for which SABnzbd stops a download, as set by its owner.
+func (s *SAB) RefusedTypes() ([]string, error) {
+	j, err := s.get(map[string]string{"mode": "get_config", "section": "misc"})
+	if err != nil {
+		return nil, err
+	}
+	m := sub(sub(j, "config"), "misc")
+	if m == nil || toFloat(m["action_on_unwanted_extensions"]) == 0 || toFloat(m["unwanted_extensions_mode"]) != 0 {
+		return nil, nil // it does nothing about them, or the list is the one of the types it accepts
+	}
+	var out []string
+	add := func(t string) {
+		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
+			out = append(out, "."+strings.TrimPrefix(t, "."))
+		}
+	}
+	switch l := m["unwanted_extensions"].(type) {
+	case []any:
+		for _, x := range l {
+			add(str(x))
+		}
+	case string:
+		for _, x := range strings.Split(l, ",") {
+			add(x)
+		}
+	}
+	return out, nil
+}
+
 // SetPriority moves a queued NZB ahead (1 = high, 2 = force, 0 = normal, -1 = low): it is how the next versions of a film
 // are fetched before other films, instead of waiting behind everything queued meanwhile.
 func (s *SAB) SetPriority(nzo string, prio int) error {

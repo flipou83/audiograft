@@ -431,13 +431,7 @@ func relFromProwlarr(r clients.Release) Rel {
 	return rel
 }
 
-// ProwlarrSearchAll asks every indexer separately (several at a time) so a live count can be shown and a slow one skipped.
-func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
-	out, _, _ := c.askProwlarr(key, q, tv)
-	return out
-}
-
-// askProwlarr also says how many indexers answered, and the error when Prowlarr itself could not be asked.
+// askProwlarr asks every indexer separately (several at a time), so a slow one can be skipped. It says how many indexers answered, and the error when Prowlarr itself could not be asked.
 func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err error) {
 	return c.askIndexers(key, q, tv, nil)
 }
