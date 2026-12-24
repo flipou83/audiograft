@@ -855,4 +855,5 @@ export default [
   ["the indexer answered %d", "l'indexeur a répondu {1}"],
   ["the NZB cannot be read: %v", "le NZB est illisible : {1}"],
   ["%d indexers found nothing", "{1} indexeurs n'ont rien trouvé"],
+  ["Kept track %d is bit for bit the same, only its description changed (%s %s, now %s %s)", "La piste gardée {1} est identique au bit près, seule sa description a changé ({2} {3}, maintenant {4} {5})"],
 ];

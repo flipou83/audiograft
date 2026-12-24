@@ -573,6 +573,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	}
 	keep := plan.Keep
 	keepPos, donorPos := outputPositions(plan)
+	relabelled := map[int]bool{} // kept tracks described differently in the new file
 	nAdded := 0
 	for _, d := range plan.Donors {
 		nAdded += len(d.Tracks)
@@ -582,7 +583,13 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	} else {
 		for i, o := range keep {
 			if o < len(base.Audio) && (nw.Audio[keepPos[i]].Cls != base.Audio[o].Cls || nw.Audio[keepPos[i]].Lang != base.Audio[o].Lang) {
-				problems = append(problems, fmt.Sprintf("kept track %d changed", o))
+				// the labels alone (class, language) prove nothing: two programs can describe the same track in other words. Its
+				// content decides, below; without that check it stays a problem.
+				if config.Bool(cfg, "checks.verify_video_hash") {
+					relabelled[i] = true
+				} else {
+					problems = append(problems, fmt.Sprintf("kept track %d changed", o))
+				}
 			}
 		}
 		for n, d := range plan.Donors {
@@ -616,7 +623,18 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		if e1 == nil && e2 == nil {
 			for i, o := range keep { // your own tracks, that nothing should have touched
 				j := keepPos[i]
-				if o >= len(old.Audio) || old.Audio[o] == made.Audio[j] {
+				if o >= len(old.Audio) {
+					continue
+				}
+				if old.Audio[o] == made.Audio[j] {
+					if relabelled[i] {
+						c.Logf(key, "Kept track %d is bit for bit the same, only its description changed (%s %s, now %s %s)", o,
+							base.Audio[o].Lang, base.Audio[o].Cls, nw.Audio[j].Lang, nw.Audio[j].Cls)
+					}
+					continue
+				}
+				if relabelled[i] { // other words AND another content
+					problems = append(problems, fmt.Sprintf("kept track %d changed", o))
 					continue
 				}
 				was, is := old.Bytes[base.Audio[o].Index], made.Bytes[nw.Audio[j].Index]
