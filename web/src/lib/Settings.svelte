@@ -153,7 +153,7 @@
 
       {@render hd('other')}
       <div class="sec" class:hide={hide('other')}>
-        <SettingsMore flat only={['Folders seen differently', 'Access']} />
+        <SettingsMore flat only={['Watch by Claude', 'Folders seen differently', 'Access']} />
       </div>
 
       {#if acc ? ['conn', 'search', 'after', 'score'].some((k) => openSec[k]) : ['conn', 'search', 'after', 'score'].includes(section)}

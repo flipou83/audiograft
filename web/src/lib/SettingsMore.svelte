@@ -158,6 +158,12 @@
       { k: 'path_maps.arr', kind: 'json', label: 'Radarr/Sonarr folders' },
       { k: 'path_maps.download', kind: 'json', label: 'Download folders' },
     ] },
+    { title: 'Watch by Claude', sum: (v) => (v['surveillance.enabled'] ? t('activée') : t('désactivée')), test: 'surveillance', testLabel: 'Send now', hint: 'Audiograft writes its journal (failures, warnings, queue) in a PRIVATE GitHub repository of yours, so that Claude can read it while you are away. Passwords and keys are blanked. Nothing is sent to a public repository, and nothing in the repository can change your settings. To switch it off: untick the box, or put a file named STOP in the repository.', fields: [
+      { k: 'surveillance.enabled', kind: 'bool', label: 'Send the journal by itself' },
+      { k: 'surveillance.repo', kind: 'text', label: 'Private repository (owner/name)' },
+      { k: 'surveillance.token', kind: 'pass', label: 'GitHub key (only for that repository)' },
+      { k: 'surveillance.every_hours', kind: 'int', label: 'Send every N hours' },
+    ] },
     { title: 'Access', sum: (v) => v['auth.username'] ? t('protégé par mot de passe') : t('ouvert, sans mot de passe'), hint: 'Leave both empty to open the page without a password.', fields: [
       { k: 'auth.username', kind: 'text', label: 'User name' },
       { k: 'auth.password', kind: 'pass', label: 'Password' },
@@ -220,7 +226,7 @@
     tests[svc] = t('Testing...');
     const sec = svc;
     try {
-      const r = await api(`/api/test/${svc}`, 'POST', { url: vals[sec + '.url'], api_key: vals[sec + '.api_key'], username: vals[sec + '.username'], password: vals[sec + '.password'] }, 60000);
+      const r = await api(`/api/test/${svc}`, 'POST', { url: vals[sec + '.url'], api_key: vals[sec + '.api_key'], username: vals[sec + '.username'], password: vals[sec + '.password'], repo: vals[sec + '.repo'], token: vals[sec + '.token'] }, 60000);
       tests[svc] = (r.ok ? '✓ ' : '✗ ') + r.message;
     } catch (e) {
       tests[svc] = '✗ ' + e.message;
@@ -265,7 +271,7 @@
             {#if more[c.title]}{#each c.fields.filter((f) => f.adv) as f}{@render field(f)}{/each}{/if}
           {/if}
           {#if c.test}
-            <div class="row"><button onclick={() => test(c.test)}>{t('Test')}</button><span class="hint">{tests[c.test] ?? ''}</span></div>
+            <div class="row"><button onclick={() => test(c.test)}>{t(c.testLabel ?? 'Test')}</button><span class="hint">{tests[c.test] ?? ''}</span></div>
           {/if}
         {/if}
       </div>

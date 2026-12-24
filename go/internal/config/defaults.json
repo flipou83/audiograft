@@ -149,6 +149,12 @@
   "enabled": false,
   "url": "http://sonarr:8989"
  },
+ "surveillance": {
+  "enabled": false,
+  "every_hours": 6,
+  "repo": "",
+  "token": ""
+ },
  "tdarr": {
   "enabled": false,
   "library_id": "",

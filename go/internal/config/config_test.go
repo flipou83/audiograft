@@ -51,7 +51,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 				dl[k] = got["download"].(map[string]any)[k]
 			}
 		}
-		c.Settings["qbittorrent2"] = got["qbittorrent2"]
+		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
 				if !reflect.DeepEqual(got[k], c.Settings[k]) {

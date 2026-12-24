@@ -243,6 +243,13 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Jobs.ImportFrom(svc, c)
 		writeJSON(w, 200, map[string]any{"ok": true, "message": msg})
+	case "surveillance": // "Send now": the journal leaves at once, with what is typed on the page
+		if s.Engine == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "message": "not available"})
+			return
+		}
+		st := s.sendWatch(str(sec["repo"]), str(sec["token"]))
+		writeJSON(w, 200, map[string]any{"ok": st.OK, "message": st.Message})
 	case "prowlarr", "qbittorrent", "qbittorrent2", "sabnzbd", "tdarr":
 		writeJSON(w, 200, s.testOther(svc, sec))
 	default:
