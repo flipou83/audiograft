@@ -166,6 +166,8 @@ type Source struct {
 	DVUnverified bool
 	// HDRUnverified: a 4K whose name does not say HDR; the real file will say if it is HDR (else it is an upscale).
 	HDRUnverified bool
+	// Here: already downloaded. It costs nothing more, whatever its size.
+	Here bool
 }
 
 var KindWishes = map[string][]string{

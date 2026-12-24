@@ -81,6 +81,7 @@ type Ctx struct {
 	health   indexerHealth
 	space    spaceBook
 	building buildBook
+	interest map[string]float64 // file -> how much people watch it (guarded by mu)
 	Cfg      *config.Settings
 	DB       *DB
 	Scoring  *scoring.Store

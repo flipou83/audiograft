@@ -899,6 +899,7 @@ type Combo struct {
 	tracks         []Pair
 	switchEd, pref bool
 	isKeep         bool
+	toFetch        float64 // GB still to download
 }
 
 // Scorer predicts the Radarr/Sonarr score of a combined file: scorer(source, tracks) -> (score or nil, title).
@@ -920,7 +921,9 @@ type Options struct {
 	// CurrentBad: the current file is damaged. It lends nothing and any version of the same rank is an improvement; the
 	// rules on resolution, codec and HDR still hold.
 	CurrentBad bool
-	Trace      *[]string
+	// Lightest: between two results with the same picture and the same kinds of sound, the one with less to download.
+	Lightest bool
+	Trace    *[]string
 }
 
 var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
@@ -1470,14 +1473,18 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			}
 			sort.Strings(idl)
 			sc += lossyPoints(p, orig, tracks)
+			toFetch := 0.0
 			for _, i := range idl {
 				sc -= DownloadPenalty + byID[i].Penalty
+				if !byID[i].Here {
+					toFetch += byID[i].SizeGB
+				}
 			}
 			in.okV[V.ID] = true
 			in.nFound++
 			edOrder := p.Video.EditionOrder
 			c := &Combo{VideoSource: V.ID, ScoreNew: round2(sc), ScoreCur: round2(curScore), Edition: V.Video.Edition,
-				BaseTitle: V.Title, FELBaked: V.Video.FELBaked, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final,
+				BaseTitle: V.Title, FELBaked: V.Video.FELBaked, EstSizeGB: roundHalf1(est), Downloads: len(idl), v: V, tracks: final, toFetch: toFetch,
 				switchEd: V.Video.Edition != curEd,
 				pref:     len(edOrder) > 0 && Rank(edOrder, V.Video.Edition) < Rank(edOrder, curEd),
 				isKeep:   V == current}
@@ -1633,6 +1640,12 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best := poolC[0]
 	for _, f := range poolC[1:] {
+		if o.Lightest && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
+			if f.toFetch < 0.95*best.toFetch { // the same result with less to download
+				best = f
+			}
+			continue
+		}
 		if p.Video.VideoFirst {
 			if c := compareSources(p, f.v, best.v); c > 0 || (c == 0 && f.ScoreNew > best.ScoreNew) {
 				best = f
@@ -1657,6 +1670,24 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	best.Donors = nd
 	return best, "ok"
+}
+
+// sameSound: the same kinds of tracks, by language and channels (the bit rate announced by a name is only a guess).
+func sameSound(a, b []Pair) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	n := map[string]int{}
+	for i := range a {
+		n[fmt.Sprintf("%s %s %d", a[i].T.Lang, a[i].T.Cls, a[i].T.Channels)]++
+		n[fmt.Sprintf("%s %s %d", b[i].T.Lang, b[i].T.Cls, b[i].T.Channels)]--
+	}
+	for _, x := range n {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // lowerBitrate says whether nw is the same kind of picture as your file with a clearly lower bit rate. An untouched disc

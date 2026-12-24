@@ -149,7 +149,7 @@
     <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>{t('Actualiser')}</button>
     {#if res.doctor?.error}<p class="hint bad">{res.doctor.error}</p>{/if}
     {#if res.doctor?.report}
-      <p class="hint">{t('Failure rate')} : {Math.round(res.doctor.report.fail_rate * 100)} % ({res.doctor.report.results?.failed ?? 0} {t('failed')}, {res.doctor.report.results?.applied ?? 0} {t('succeeded')})</p>
+      <p class="hint">{t('Files that failed over the last 7 days')} : {Math.round(res.doctor.report.fail_rate * 100)} % · 24 h : {res.doctor.report.failed_24h ?? 0} {t('failed')}, {res.doctor.report.applied_24h ?? 0} {t('succeeded')}</p>
       {#each res.doctor.report.findings ?? [] as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>

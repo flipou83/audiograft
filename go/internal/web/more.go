@@ -19,7 +19,7 @@ import (
 	"github.com/flipou83/audiograft/internal/tools"
 )
 
-var orders = map[string]bool{"worst_video": true, "lowest_score": true, "oldest": true, "lossy_only": true, "one_language": true, "biggest": true, "alphabetical": true, "smallest": true, "bitrate_high": true, "bitrate_low": true}
+var orders = map[string]bool{"worth": true, "worst_video": true, "lowest_score": true, "oldest": true, "lossy_only": true, "one_language": true, "biggest": true, "alphabetical": true, "smallest": true, "bitrate_high": true, "bitrate_low": true}
 
 func body(r *http.Request) config.Map {
 	var b config.Map

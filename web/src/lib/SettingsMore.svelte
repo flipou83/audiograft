@@ -6,12 +6,12 @@
   // only: show just these cards (by title); flat: cards are always open, without the folding header
   let { only = null, flat = false } = $props();
 
-  const ORDERS = ['worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
+  const ORDERS = ['worth', 'worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const LEVELS = ['nice', 'important', 'required', 'critical'];
   // what each choice is called on screen (the stored value does not change)
   const OPTS = {
     semi: 'With my approval', auto: 'Automatic', any: 'Movies and series together', movies: 'Movies first', series: 'Series first',
-    worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio first', one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first', bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
+    worth: 'Best gain first', worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio first', one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first', bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
     prowlarr: 'Prowlarr', arr: 'Radarr/Sonarr', direct: 'Directly', usenet: 'Usenet first', torrent: 'Torrent first', usenet_only: 'Usenet only', torrent_only: 'Torrent only',
     none: 'No', header: 'Read the start of the file', full: 'Download the whole file', never: 'Never', always: 'Always',
     highest: 'The highest', lowest: 'The lowest', middle: 'The middle', nice: 'Nice to have', important: 'Important', required: 'Required', critical: 'Critical',

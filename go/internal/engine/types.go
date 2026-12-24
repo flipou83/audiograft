@@ -30,6 +30,8 @@ type Rel struct {
 	Rejections    []string `json:"rejections"`
 	FullSeason    bool     `json:"fullSeason"`
 	Prowlarr      bool     `json:"prowlarr"`
+
+	notIn string // the torrent client that must not take it (it has just received nothing there)
 }
 
 // Skip is not an error: nothing to do, nothing suitable, or a refusal. Space is true when the disk is full (not the
@@ -68,7 +70,10 @@ func (e *DownloadError) Error() string { return e.Msg }
 func dlErr(format string, a ...any) error { return &DownloadError{fmt.Sprintf(format, a...)} }
 
 // TooSlow: a torrent would take too long, it is dropped and not started again.
-type TooSlow struct{ DownloadError }
+type TooSlow struct {
+	DownloadError
+	Nothing bool // not one byte was ever received
+}
 
 // FetchWait: SABnzbd could not get the NZB (the indexer asked to wait: a grab or API limit, for example).
 type FetchWait struct{ DownloadError }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/store"
@@ -736,7 +737,7 @@ func orderKey(mode string, it Item) [2]float64 {
 		Audio []media.AudioTrack `json:"audio"`
 	}
 	switch mode {
-	case "worst_video", "lossy_only", "one_language", "bitrate_high", "bitrate_low":
+	case "worst_video", "lossy_only", "one_language", "bitrate_high", "bitrate_low", "worth":
 		if it.Current != "" {
 			_ = json.Unmarshal([]byte(it.Current), &cur)
 		}
@@ -753,6 +754,32 @@ func orderKey(mode string, it Item) [2]float64 {
 			return [2]float64{1, 0}
 		}
 		return [2]float64{0, float64(*it.ArrScore)}
+	case "worth": // what the file could gain (its interest for people is applied by order)
+		if cur.Video == nil {
+			return [2]float64{-1, 0}
+		}
+		gain := map[string]float64{"av1": 0, "hevc": 1}[strings.ToLower(cur.Video.Codec)]
+		if gain == 0 && strings.ToLower(cur.Video.Codec) != "av1" {
+			gain = 3 // h264 and older: a much better picture for its size exists almost always
+		}
+		if cur.Video.HDR == "" || cur.Video.HDR == "sdr" {
+			gain += 0.5
+		}
+		best, fr := 2.0, false
+		for _, t := range cur.Audio {
+			switch {
+			case t.Cls == "truehd_atmos" || t.Cls == "dts_x":
+				best = 0
+			case media.Lossless[t.Cls] || t.Cls == "ddp_atmos":
+				best = min(best, 0.7)
+			}
+			fr = fr || langs.Norm(t.Lang) == "fra"
+		}
+		gain += best
+		if !fr {
+			gain++
+		}
+		return [2]float64{-gain, 0}
 	case "worst_video":
 		rank := map[string]float64{"av1": 3, "hevc": 2, "h265": 2, "vp9": 1}
 		if cur.Video == nil {
@@ -787,12 +814,27 @@ func orderKey(mode string, it Item) [2]float64 {
 	return [2]float64{0, 0}
 }
 
+// interests says how much people watch each title (0 to about 3).
+func (c *Ctx) interests() map[string]float64 {
+	c.mu.Lock()
+	m := c.interest
+	c.mu.Unlock()
+	if m == nil {
+		m = map[string]float64{}
+		c.DB.KVGet("interest", &m)
+		c.mu.Lock()
+		c.interest = m
+		c.mu.Unlock()
+	}
+	return m // (never changed once it is there: a new inventory puts another one in its place)
+}
+
 // DueItems are the files to look at in this round: never checked, or last checked more than recheck_days ago.
 func (w *Worker) DueItems() []Item {
 	cfg := w.c.Config()
 	days := config.Float(cfg, "recheck_days")
-	if days == 0 {
-		days = 30
+	if days <= 0 {
+		days = 90
 	}
 	return w.order(w.c.DB.DueItems(Now()-days*86400), true)
 }
@@ -802,6 +844,10 @@ func (w *Worker) DueItems() []Item {
 func (w *Worker) order(todo []Item, cluster bool) []Item {
 	cfg := w.c.Config()
 	mode := or(config.Str(cfg, "search_order"), "oldest")
+	var interest map[string]float64
+	if mode == "worth" {
+		interest = w.c.interests()
+	}
 	// each file's key is computed once, not at every comparison (thousands of files are sorted several times a minute)
 	type ranked struct {
 		key   [2]float64
@@ -815,10 +861,16 @@ func (w *Worker) order(todo []Item, cluster bool) []Item {
 			list[i].title = strings.ToLower(it.Title)
 		} else {
 			list[i].key = orderKey(mode, it)
+			if mode == "worth" {
+				list[i].key[0] *= 1 + interest[it.Key]
+			}
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := &list[i], &list[j]
+		if x, y := a.it.Checked == 0, b.it.Checked == 0; cluster && x != y {
+			return x // a file never looked at goes before one that was already treated once, whatever the order
+		}
 		if mode == "alphabetical" {
 			return a.title < b.title
 		}
@@ -1020,8 +1072,8 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 	}
 	if loaded && len(due) == 0 && len(ready) == 0 && nPrep+nDown+nFin == 0 {
 		days := config.Int(cfg, "recheck_days")
-		if days == 0 {
-			days = 30
+		if days <= 0 {
+			days = 90
 		}
 		return Feeder{Why: "done", Text: fmt.Sprintf("Nothing left to check: every file was checked in the last %d days", days)}
 	}
@@ -1183,6 +1235,16 @@ func (c *Ctx) Mirror(entries []store.Entry) int {
 	seen := map[string]map[string]bool{"radarr": {}, "sonarr": {}}
 	n := 0
 	c.followEpisodes(entries)
+	interest := map[string]float64{}
+	for _, e := range entries {
+		if e.Interest > 0 {
+			interest[e.Key] = e.Interest
+		}
+	}
+	c.DB.KVSet("interest", interest)
+	c.mu.Lock()
+	c.interest = interest
+	c.mu.Unlock()
 	for _, e := range entries {
 		seen[e.App][e.Key] = true
 		n += c.register(cfg, P, reqs, e)
@@ -1470,7 +1532,7 @@ func (w *Worker) setJanitorBusy(v bool) {
 
 // orderName is the name a person reads for a stored order of the files.
 func orderName(o string) string {
-	if n, ok := map[string]string{"worst_video": "Worst video first", "lowest_score": "Lowest score first", "oldest": "Checked longest ago first",
+	if n, ok := map[string]string{"worth": "Best gain first, the most watched titles before the others", "worst_video": "Worst video first", "lowest_score": "Lowest score first", "oldest": "Checked longest ago first",
 		"lossy_only": "Lossy audio first", "one_language": "Fewest languages first", "biggest": "Biggest files first", "smallest": "Smallest files first",
 		"bitrate_high": "Highest bit rate first", "bitrate_low": "Lowest bit rate first", "alphabetical": "Alphabetical"}[o]; ok {
 		return n

@@ -125,7 +125,7 @@
   "enabled": false,
   "url": "http://radarr:7878"
  },
- "recheck_days": 30,
+ "recheck_days": 90,
  "retry_days": 7,
  "sabnzbd": {
   "api_key": "",
@@ -158,7 +158,7 @@
   "verify_protocol": "usenet"
  },
  "search_confirmed": false,
- "search_order": "worst_video",
+ "search_order": "worth",
  "sonarr": {
   "api_key": "",
   "enabled": false,

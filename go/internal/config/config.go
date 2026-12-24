@@ -213,10 +213,19 @@ func migrate(d Map) {
 		cl["subtitles"], cl["posters"], cl["library"] = true, true, true // not the commentaries: nobody asked for it
 		search["_defaults_v"] = 10.0
 	}
+	if v() < 11 { // the best gain first, and finished files looked at again every 3 months (only the old defaults change)
+		if d["search_order"] == "worst_video" {
+			d["search_order"] = "worth"
+		}
+		if num(d["recheck_days"]) == 30 {
+			d["recheck_days"] = 90.0
+		}
+		search["_defaults_v"] = 11.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 10.0
+const defaultsVersion = 11.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {

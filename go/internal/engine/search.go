@@ -1226,7 +1226,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		}
 		cf := r.CFScore
 		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: view.Audio, SizeGB: float64(r.Size) / GB,
-			Penalty: pen, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
+			Penalty: pen, Here: cache != nil, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
 		if cur != nil && !r.FullSeason {
 			if e := estimateKbps(r.Size, cur.Duration, view.Audio); e != nil {
 				src.EstKBPS = *e

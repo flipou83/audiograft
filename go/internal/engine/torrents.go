@@ -62,19 +62,40 @@ func TorrentClients(cfg config.Map) []string {
 }
 
 // pickTorrentClient is the client a new torrent goes to: the main one, or the backup when the main one is silent.
-func (c *Ctx) pickTorrentClient() (string, error) {
+func (c *Ctx) pickTorrentClient() (string, error) { return c.torrentClientBut("") }
+
+// torrentClientBut leaves one client out (the one where the torrent has just received nothing). A client that answers
+// but is cut from the network (its VPN is down) is only taken when no other one is better.
+func (c *Ctx) torrentClientBut(not string) (string, error) {
 	cfg := c.Config()
-	list := TorrentClients(cfg)
+	var list []string
+	for _, client := range TorrentClients(cfg) {
+		if client != not {
+			list = append(list, client)
+		}
+	}
 	if len(list) == 1 {
 		return list[0], nil // nothing to choose: its own error message will tell what is wrong
 	}
+	cut := ""
 	for i, client := range list {
-		if _, err := qbitFrom(cfg, qbitSection(client)).Version(); err == nil {
-			if i > 0 {
-				c.Log("", "The main qBittorrent does not answer: the backup one takes this torrent", "warn")
-			}
-			return client, nil
+		q := qbitFrom(cfg, qbitSection(client))
+		if _, err := q.Version(); err != nil {
+			continue
 		}
+		if !q.Connected() {
+			if cut == "" {
+				cut = client
+			}
+			continue
+		}
+		if i > 0 {
+			c.Log("", "The main qBittorrent does not answer or has no connection (VPN?): the backup one takes this torrent", "warn")
+		}
+		return client, nil
+	}
+	if cut != "" {
+		return cut, nil
 	}
 	return "", errNoTorrentClient
 }

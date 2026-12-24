@@ -219,9 +219,8 @@ func (c *Ctx) Architect() AuditReport {
 
 	// ---- 3. what you asked for against what was done
 	chk()
-	res := c.DB.ChangeCounts()
-	if a, f := res["applied"], res["failed"]; a+f >= 30 && float64(f)/float64(a+f) > 0.5 {
-		add(AuditFinding{ID: "fail_rate", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d %% of the results are failures", f*100/(a+f)),
+	if a, f := c.DB.CountSince("applied", Now()-7*86400), c.DB.CountSince("failed", Now()-7*86400); a+f >= 30 && float64(f)/float64(a+f) > 0.5 {
+		add(AuditFinding{ID: "fail_rate", Category: "intent", Severity: "high", Title: fmt.Sprintf("%d %% of the results of the last 7 days are failures", f*100/(a+f)),
 			Count: f, Detail: "More attempts fail than succeed: the work done is mostly wasted downloads.",
 			Proposal: "Read the Doctor's first cause and fix it before anything else, then 'Try again ALL the failures'."})
 	}
@@ -320,10 +319,11 @@ func (c *Ctx) Architect() AuditReport {
 			week++
 		}
 	}
-	if due > 200 && week > 0 {
-		days := float64(due) / (float64(week) / 7)
+	left := c.DB.CheckedSince(Now() - 7*86400) // every file that left the line, improved or found good
+	if due > 200 && left > 0 {
+		days := float64(due) / (float64(left) / 7)
 		add(AuditFinding{ID: "backlog", Category: "speed", Severity: "low", Title: fmt.Sprintf("%d files wait; at the pace of the last week that is about %.0f days", due, days),
-			Count: due, Detail: fmt.Sprintf("%d changes were applied in 7 days.", week), Proposal: "Raise the download workers if the drive and the connection allow, or change the order of the queue."})
+			Count: due, Detail: fmt.Sprintf("%d files were treated in 7 days, %d of them improved.", left, week), Proposal: "Raise the download workers if the drive and the connection allow, or change the order of the queue."})
 	}
 	chk()
 	stuck := 0

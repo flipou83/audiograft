@@ -51,6 +51,12 @@ func TestMatchesPythonSettings(t *testing.T) {
 				dl[k] = got["download"].(map[string]any)[k]
 			}
 		}
+		if c.Settings["search_order"] == "worst_video" { // step 11
+			c.Settings["search_order"] = "worth"
+		}
+		if c.Settings["recheck_days"] == 30.0 {
+			c.Settings["recheck_days"] = 90.0
+		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
 		if !reflect.DeepEqual(got, c.Settings) {

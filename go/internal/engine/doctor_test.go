@@ -19,7 +19,7 @@ func TestDoctorGroupsFailuresByCause(t *testing.T) {
 	if len(rep.Findings) < 2 || rep.Findings[0].ID != "verify_kept" || rep.Findings[0].Count != 3 || rep.Findings[0].LastHour != 3 {
 		t.Fatalf("%+v", rep.Findings)
 	}
-	if rep.Results["failed"] != 4 || rep.FailRate < 0.79 || rep.FailRate > 0.81 {
+	if rep.Results["failed"] != 4 || rep.FailRate != 0 || rep.FailRate24 < 0.79 /* the only file succeeded in the end */ {
 		t.Fatalf("%v %v", rep.Results, rep.FailRate)
 	}
 	txt := rep.Text("test")

@@ -160,7 +160,7 @@ func (c *Ctx) planOpts(item Item, cfg config.Map, scorer planner.Scorer, weight 
 	o := planner.Options{VideoCaps: videoCaps(caps), MinScore: minScore, Trace: trace,
 		NoRemux:    func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
 		NoLower:    func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }(),
-		CurrentBad: c.Damaged(item)}
+		CurrentBad: c.Damaged(item), Lightest: true}
 	if scorer != nil {
 		o.Scorer, o.ArrWeight = scorer, weight
 	}
@@ -356,6 +356,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					out = append(out, x)
 				}
 			}
+			rl.Src.Here = true
 			cands = append(out, &Cand{S: rl.Src, Raw: raw})
 		}
 		// the same release offered by another indexer is the same files: never download it a second time
@@ -901,7 +902,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			done = c.Worker.Downloading(key, torrent)
 		}
 		slot := func() {}
-		release = func() { slot(); done() }
+		release = func() { slot(); done(); release = func() {} }
 		if torrent {
 			slot = c.takeTorrentSlot(force, func() {
 				progress(0, StepTorrentQueued)
@@ -964,6 +965,14 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				c.CoolIndexer(cd.Raw.Indexer)
 			}
 			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
+			if dead := (*TooSlow)(nil); errors.As(e, &dead) && dead.Nothing && cd.Raw.notIn == "" && len(TorrentClients(cfg)) > 1 {
+				// not one byte: the peers of this torrent may be reachable through the other client (another VPN, another port)
+				c.Log(key, fmt.Sprintf("'%s' received nothing: one try in the other qBittorrent", short(cd.S.Title, 60)))
+				again := *cd
+				again.Raw.notIn = h.Client
+				release()
+				return c.downloadSource(key, item, &again, cur, onPct)
+			}
 			return nil, &Skip{Msg: e.Error()}
 		}
 		p, handle = path, h

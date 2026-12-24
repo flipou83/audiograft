@@ -125,11 +125,30 @@ func (c *Ctx) Diagnose() DoctorReport {
 		rep.Status[it.Status]++
 	}
 	rep.Results = c.DB.ChangeCounts()
-	if a, f := rep.Results["applied"], rep.Results["failed"]; a+f > 0 {
-		rep.FailRate = float64(f) / float64(a+f)
-	}
 	_, fails := c.DB.Changes("failed", "", 3000, 0)
 	_, wins := c.DB.Changes("applied", "", 3000, 0)
+	// the last 7 days only: what older versions of the program did says nothing any more; and by file, because one file
+	// that is tried five times is one problem
+	recent := func(l []Change) ([]Change, map[string]bool) {
+		var out []Change
+		keys := map[string]bool{}
+		for _, ch := range l {
+			if now-ch.TS < 7*86400 {
+				out = append(out, ch)
+				keys[ch.Key] = true
+			}
+		}
+		return out, keys
+	}
+	var badFiles, goodFiles map[string]bool
+	fails, badFiles = recent(fails)
+	wins, goodFiles = recent(wins)
+	for k := range goodFiles {
+		delete(badFiles, k)
+	}
+	if n := len(goodFiles) + len(badFiles); n > 0 {
+		rep.FailRate = float64(len(badFiles)) / float64(n)
+	}
 	for _, ch := range fails {
 		if now-ch.TS < 86400 {
 			rep.Failed24++
@@ -253,7 +272,7 @@ func avgT(t Timing) float64 {
 func (r DoctorReport) Text(version string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "AUDIOGRAFT DOCTOR REPORT (version %s)\n", version)
-	fmt.Fprintf(&b, "files by status: %v\nresults so far: %v (failure rate %.0f%%)\n", r.Status, r.Results, r.FailRate*100)
+	fmt.Fprintf(&b, "files by status: %v\nresults so far: %v (files that failed and did not succeed since, last 7 days: %.0f%%)\n", r.Status, r.Results, r.FailRate*100)
 	fmt.Fprintf(&b, "last 24 hours: %d applied, %d failed (failure rate %.0f%%)\n", r.Applied24, r.Failed24, r.FailRate24*100)
 	if r.Applied24+r.Failed24 >= 10 && r.FailRate24 > 0.5 {
 		b.WriteString("More than half of the RECENT results are failures: fix the biggest cause below first, then retry the failures.\n")
@@ -302,7 +321,7 @@ func (c *Ctx) doctorTick() {
 		}
 		top = append(top, fmt.Sprintf("%s=%d(24h:%d)", f.ID, f.Count, f.Recent))
 	}
-	line := fmt.Sprintf("failure rate %.0f%% (24h: %.0f%%); %s", rep.FailRate*100, rep.FailRate24*100, strings.Join(top, ", "))
+	line := fmt.Sprintf("failure rate over 7 days %.0f%% (24h: %.0f%%); %s", rep.FailRate*100, rep.FailRate24*100, strings.Join(top, ", "))
 	var j []string
 	c.DB.KVGet("doctor_journal", &j)
 	if len(j) > 0 && strings.HasSuffix(j[len(j)-1], line) {

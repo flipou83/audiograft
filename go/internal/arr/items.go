@@ -2,6 +2,7 @@ package arr
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,6 +26,20 @@ type Item struct {
 	OrigLang  string `json:"orig_lang"`
 	ProfileID int    `json:"profile_id"`
 	ArrScore  *int   `json:"arr_score"`
+	// Interest is how much people watch it, from 0 to about 3 (the tens of its popularity or of its votes).
+	Interest float64 `json:"interest,omitempty"`
+}
+
+type ratings struct {
+	Votes float64 `json:"votes"` // Sonarr
+	Imdb  struct {
+		Votes float64 `json:"votes"`
+	} `json:"imdb"`
+}
+
+func interest(popularity float64, r ratings) float64 {
+	v := max(math.Log10(1+max(0, popularity)), math.Log10(1+max(0, r.Votes))/2, math.Log10(1+max(0, r.Imdb.Votes))/2)
+	return math.Round(v*10) / 10
 }
 
 type movieFile struct {
@@ -48,6 +63,8 @@ func (c *Client) Movies(onProgress func(note string)) ([]Item, error) {
 		MovieFile        *movieFile `json:"movieFile"`
 		OriginalLanguage language   `json:"originalLanguage"`
 		QualityProfileID int        `json:"qualityProfileId"`
+		Popularity       float64    `json:"popularity"`
+		Ratings          ratings    `json:"ratings"`
 	}
 	if err := c.Req("GET", "movie", nil, nil, 180*time.Second, &movies); err != nil {
 		return nil, err
@@ -87,7 +104,8 @@ func (c *Client) Movies(onProgress func(note string)) ([]Item, error) {
 		}
 		out = append(out, Item{Key: fmt.Sprintf("radarr-%d", m.ID), App: "radarr", ArrID: m.ID, SearchID: m.ID,
 			Title: fmt.Sprintf("%s (%d)", m.Title, m.Year), Path: f.Path, Size: f.Size,
-			OrigLang: langs.Norm(m.OriginalLanguage.Name), ProfileID: m.QualityProfileID, ArrScore: sc})
+			OrigLang: langs.Norm(m.OriginalLanguage.Name), ProfileID: m.QualityProfileID, ArrScore: sc,
+			Interest: interest(m.Popularity, m.Ratings)})
 	}
 	return out, nil
 }
@@ -99,6 +117,7 @@ func (c *Client) Episodes(onItem func(Item)) error {
 		Title            string   `json:"title"`
 		OriginalLanguage language `json:"originalLanguage"`
 		QualityProfileID int      `json:"qualityProfileId"`
+		Ratings          ratings  `json:"ratings"`
 		Statistics       struct {
 			EpisodeFileCount int `json:"episodeFileCount"`
 		} `json:"statistics"`
@@ -156,7 +175,7 @@ func (c *Client) Episodes(onItem func(Item)) error {
 			out = append(out, Item{Key: fmt.Sprintf("sonarr-%d", f.ID), App: "sonarr", ArrID: f.ID, SearchID: e.ID,
 				Title: fmt.Sprintf("%s S%02dE%02d", s.Title, e.SeasonNumber, e.EpisodeNumber), Path: f.Path, Size: f.Size,
 				Season: e.SeasonNumber, Episode: e.EpisodeNumber, SeriesID: s.ID, OrigLang: langs.Norm(s.OriginalLanguage.Name),
-				ProfileID: s.QualityProfileID, ArrScore: f.CustomFormatScore})
+				ProfileID: s.QualityProfileID, ArrScore: f.CustomFormatScore, Interest: interest(0, s.Ratings)})
 		}
 		return out, nil
 	}

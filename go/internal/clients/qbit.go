@@ -528,3 +528,16 @@ func (q *QBit) DefaultSavePath() (string, error) {
 	b, err := q.get("app/defaultSavePath", nil)
 	return strings.TrimSpace(string(b)), err
 }
+
+// Connected says whether qBittorrent has a working way out to the other peers ("connected" or "firewalled"). A client
+// whose VPN is down answers normally and downloads nothing. An answer that cannot be read counts as connected.
+func (q *QBit) Connected() bool {
+	b, err := q.get("transfer/info", nil)
+	if err != nil {
+		return true
+	}
+	var j struct {
+		Status string `json:"connection_status"`
+	}
+	return json.Unmarshal(b, &j) != nil || j.Status != "disconnected"
+}

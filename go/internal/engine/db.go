@@ -867,3 +867,11 @@ func wholeLines(s string, max int) string {
 	}
 	return short(s, max)
 }
+
+// CheckedSince counts the files that were looked at since a moment.
+func (d *DB) CheckedSince(ts float64) int {
+	if r := d.q("SELECT COUNT(*) FROM items WHERE checked>=? AND status NOT IN ('queued','running','ready','awaiting_approval')", ts); len(r) > 0 {
+		return int(r[0].Int(0))
+	}
+	return 0
+}

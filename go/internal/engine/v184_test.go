@@ -165,3 +165,50 @@ func TestADamagedDatabaseDeletesNothing(t *testing.T) {
 		t.Fatal("a real leftover must still go")
 	}
 }
+
+func TestTheMostUsefulFilesFirst(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"search_order": "worth"})
+	add := func(k, cur string, checked float64) {
+		c.DB.UpsertItem(k, F{"app": "radarr", "title": k, "path": "/" + k, "size": 1, "status": "wanted", "checked": checked, "current": cur})
+	}
+	old := Now() - 200*86400
+	add("old-poor-loved", `{"video":{"codec":"h264","hdr":"sdr"},"audio":[{"cls":"ac3","lang":"eng"}]}`, old)
+	add("good-loved", `{"video":{"codec":"av1","hdr":"dv"},"audio":[{"cls":"truehd_atmos","lang":"eng"},{"cls":"ddp","lang":"fra"}]}`, 0)
+	add("poor-unknown", `{"video":{"codec":"h264","hdr":"sdr"},"audio":[{"cls":"ac3","lang":"eng"}]}`, 0)
+	add("poor-loved", `{"video":{"codec":"h264","hdr":"sdr"},"audio":[{"cls":"ac3","lang":"eng"}]}`, 0)
+	c.interest = map[string]float64{"old-poor-loved": 3, "good-loved": 3, "poor-loved": 2.5}
+	w := NewWorker(c, Hooks{})
+	var got []string
+	for _, i := range w.DueItems() {
+		got = append(got, i.Key)
+	}
+	if s := strings.Join(got, " "); s != "poor-loved poor-unknown good-loved old-poor-loved" {
+		t.Fatalf("order: %s", s)
+	}
+}
+
+// Two versions lend the same sound: the small one is downloaded.
+func TestTheLightestDonor(t *testing.T) {
+	cur := &planner.Source{ID: "existing", Title: "Film.2019.2160p.x265", SizeGB: 15, Duration: 7200,
+		Video: planner.Vid{Codec: "hevc", Res: "2160p", HDR: "hdr10"}, Tracks: []media.AudioTrack{{Lang: "eng", Cls: "ddp", Channels: 6}}}
+	mk := func(id string, gb float64, here bool) *planner.Source {
+		return &planner.Source{ID: id, Kind: "release", Title: "Film." + id, SizeGB: gb, Here: here, Video: planner.Vid{Codec: "h264", Res: "1080p"},
+			Tracks: []media.AudioTrack{{Lang: "eng", Cls: "dtshd_ma", Channels: 8, Features: media.FeaturesOf("dtshd_ma")}}, VideoBlocked: []string{"test"}}
+	}
+	var P planner.Prefs
+	P.Audio.Languages = []string{"eng"}
+	for _, c := range []struct {
+		l    []*planner.Source
+		want string
+	}{{[]*planner.Source{mk("big", 62, false), mk("small", 14, false)}, "small"}, {[]*planner.Source{mk("small", 14, false), mk("big", 62, false)}, "small"},
+		{[]*planner.Source{mk("small", 14, false), mk("big", 62, true)}, "big"}} {
+		p, why := planner.Plan(P, "eng", cur, c.l, planner.Options{NoRemux: true, Lightest: true})
+		if p == nil {
+			t.Fatal(why)
+		}
+		if p.Donors[0].Source != c.want {
+			t.Errorf("taken: %s, wanted %s", p.Donors[0].Source, c.want)
+		}
+	}
+}

@@ -422,7 +422,7 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		c.note(h, &item, title, raw, guid)
 		return h, nil
 	}
-	client, err := c.pickTorrentClient()
+	client, err := c.torrentClientBut(raw.notIn)
 	if err != nil {
 		return Handle{}, err
 	}
@@ -769,7 +769,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		}
 		waiting := notItsTurn(t.State) || c.usenetBusy()
 		if why := watch.see(rules, time.Now(), added, fi.Progress, t.Downloaded, waiting); why != "" {
-			return "", &TooSlow{DownloadError{why}}
+			return "", &TooSlow{DownloadError{why}, watch.progress <= 0 && watch.bytes <= 0}
 		}
 		c.TouchStep(item.Key) // a slow torrent is not a stuck file
 		c.sleep(10 * time.Second)
