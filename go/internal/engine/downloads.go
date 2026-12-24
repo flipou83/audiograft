@@ -214,11 +214,15 @@ func (b *spaceBook) soon(proto string) float64 {
 	return sum
 }
 
+func usenetOn(cfg config.Map) bool {
+	return config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
+}
+
 // UsableProtocols says which protocols may be used, best first. 'arr' mode copies the preference set in Radarr/Sonarr
 // (Settings > Profiles > Delay Profiles, including tag-specific profiles).
 func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 	have := map[string]bool{
-		"usenet":  config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != "",
+		"usenet":  usenetOn(cfg),
 		"torrent": len(TorrentClients(cfg)) > 0,
 	}
 	var order []string
@@ -609,6 +613,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		}
 		var fetchSince time.Time
 		misses, lastPct, lastTxt, lost := 0, 0.0, StepQueued, 0
+		var left heldJob
 		for {
 			var err error
 			st, err = s.Status(h.ID)
@@ -634,6 +639,9 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
 				start, lastMove = time.Now(), time.Now()
 				c.TouchStep(item.Key)
+			}
+			if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
+				return "", e
 			}
 			txt := st.State
 			if st.State == "fetching" {

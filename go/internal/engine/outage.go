@@ -4,12 +4,14 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/clients"
+	"github.com/flipou83/audiograft/internal/config"
 )
 
 // A service that stops answering for a while (an update, a restart, a cut network) must cost nothing: no version is set
@@ -25,7 +27,10 @@ type outage struct {
 type outageBoard struct {
 	mu  sync.Mutex
 	now *outage
-	err map[string]error // file key -> what stopped its search
+	tor *outage // qBittorrent alone is away: only the torrents wait
+	// again: files whose search left out versions that are only away for now -> when to look again (seconds)
+	again map[string]float64
+	err   map[string]error // file key -> what stopped its search
 
 	okAt    time.Time // the last time a search or a download start went well, for any file
 	strikes map[string]strike
@@ -38,9 +43,20 @@ type strike struct {
 
 // serviceAway notes that a service is away: nothing new starts for two minutes, then one try tells more.
 func (c *Ctx) serviceAway(e *Away) {
+	torrents := e.Service == "qBittorrent" && usenetOn(c.Config()) && config.Str(c.Config(), "search.protocol_priority") != "torrent_only"
 	c.out.mu.Lock()
 	defer c.out.mu.Unlock()
 	t := time.Now()
+	if torrents {
+		if o := c.out.tor; o != nil {
+			o.why, o.until = e.Why, t.Add(awayPause)
+			return
+		}
+		c.out.tor = &outage{e.Service, e.Why, t, t.Add(awayPause)}
+		c.Warn("", "qBittorrent does not answer (%s): the torrents wait, the work goes on with Usenet", e.Why)
+		c.DB.AddHistory("", "service_away", short(e.Error(), 200))
+		return
+	}
 	if o := c.out.now; o != nil && o.service == e.Service && t.Sub(o.until) < 10*time.Minute {
 		o.why, o.until = e.Why, t.Add(awayPause)
 		return
@@ -195,7 +211,7 @@ func (c *Ctx) oneProtocol(key string, all []clients.Indexer) (out []clients.Inde
 		return all, 0
 	}
 	can := map[string]bool{}
-	for _, p := range UsableProtocols(c.Config(), c.Arr(it.App), *it) {
+	for _, p := range c.protocols(*it) {
 		can[p] = true
 	}
 	if len(can) == 0 {
@@ -293,6 +309,51 @@ func (c *Ctx) ping(service string) bool {
 		_, err = c.Arr(strings.ToLower(service)).Status()
 	}
 	return err == nil
+}
+
+// TorrentsAway: qBittorrent does not answer, and the work goes on without it. It is asked again every two minutes.
+func (c *Ctx) TorrentsAway() bool {
+	c.out.mu.Lock()
+	o := c.out.tor
+	if o == nil || time.Now().Before(o.until) {
+		c.out.mu.Unlock()
+		return o != nil
+	}
+	o.until = time.Now().Add(awayPause) // one question at a time
+	c.out.mu.Unlock()
+	if !c.ping("qBittorrent") {
+		return true
+	}
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	if c.out.tor == o {
+		c.out.tor = nil
+		c.Logf("", "%s answers again after %d min: the work goes on", o.service, int(time.Since(o.since).Minutes()))
+	}
+	return false
+}
+
+// protocols is UsableProtocols, without the torrents while qBittorrent is away.
+func (c *Ctx) protocols(item Item) []string {
+	all := UsableProtocols(c.Config(), c.Arr(item.App), item)
+	if len(all) < 2 || !c.TorrentsAway() {
+		return all
+	}
+	return slices.DeleteFunc(all, func(p string) bool { return p == "torrent" })
+}
+
+// withoutTorrentWaits leaves out the files whose torrent is in the qBittorrent that is away: they go on when it is back.
+func (c *Ctx) withoutTorrentWaits(l []Item) []Item {
+	if len(l) == 0 || !c.TorrentsAway() {
+		return l
+	}
+	held := map[string]bool{}
+	for _, d := range c.DB.DlRows() {
+		if !d.IsReleased && isTorrent(d.Client) {
+			held[d.ItemKey] = true
+		}
+	}
+	return slices.DeleteFunc(l, func(i Item) bool { return held[i.Key] })
 }
 
 // WaitingFor says which service the work waits for ("" = none). After each pause the service is asked once.

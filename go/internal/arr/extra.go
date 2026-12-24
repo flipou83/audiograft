@@ -1,6 +1,7 @@
 package arr
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -258,14 +259,19 @@ func (c *Client) Protect(it Item, tag string) error {
 	if err := c.Req("GET", "episode", url.Values{"seriesId": {strconv.Itoa(it.SeriesID)}}, nil, 0, &eps); err != nil {
 		return err
 	}
+	n := 0
 	for _, e := range eps {
 		if int(num(e["episodeFileId"])) != it.ArrID {
 			continue
 		}
+		n++
 		e["monitored"] = false
 		if err := c.Req("PUT", "episode/"+strconv.Itoa(int(num(e["id"]))), nil, e, 0, nil); err != nil {
 			return err
 		}
+	}
+	if n == 0 { // the file has another number since it was renamed
+		return errors.New("no episode was changed in Sonarr")
 	}
 	return nil
 }

@@ -119,6 +119,8 @@ type AudioPrefs struct {
 	NoCodecPolicy bool `json:"no_codec_policy"`
 	// PreferVFQ: only the Québec French voices when a version has them (set by the server).
 	PreferVFQ bool `json:"-"`
+	// AnySound: a wanted language the file lacks is added whatever the kind of sound (set by the server).
+	AnySound bool `json:"-"`
 }
 
 // Prefs is the whole menu.

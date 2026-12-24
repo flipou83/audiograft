@@ -212,6 +212,18 @@ func (d *DB) UpsertItem(key string, f F) {
 	d.UpdateItem(key, f)
 }
 
+// RefreshItem writes what Radarr/Sonarr say of a file without touching the date its waiting time is counted from.
+func (d *DB) RefreshItem(key string, f F) {
+	var was any
+	if r := d.q("SELECT updated FROM items WHERE key=?", key); len(r) > 0 {
+		was = r[0][0]
+	}
+	d.UpdateItem(key, f)
+	if was != nil {
+		_ = d.x("UPDATE items SET updated=? WHERE key=?", was, key)
+	}
+}
+
 // UpdateItem writes known columns of one item (unknown names are ignored) and stamps `updated`.
 func (d *DB) UpdateItem(key string, f F) {
 	var cols []string

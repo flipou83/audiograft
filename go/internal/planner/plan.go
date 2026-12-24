@@ -950,6 +950,8 @@ type Options struct {
 	// NoRemux refuses an untouched Remux video from another release (the user wants a compressed video); the video of the
 	// current file is always allowed.
 	NoRemux bool
+	// SoundOK: only the picture of the current file is bad (CurrentBad); its sound may still be used.
+	SoundOK bool
 	// CurrentBad: the current file is damaged. It lends nothing and any version of the same rank is an improvement; the
 	// rules on resolution, codec and HDR still hold.
 	CurrentBad bool
@@ -1183,8 +1185,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	curEd := current.Video.Edition
 	reqs := Wishes(p)
+	reqs = append(reqs, plainWishes(p, orig)...)
 	_, curScore, _ := Score(p, orig, current.Video, current.Tracks, false)
-	curScore += lossyPoints(p, orig, current.Tracks)
+	curScore += lossyPoints(p, orig, current.Tracks) + languagePoints(p, orig, current.Tracks)
 	if strict {
 		if ok, _, _ := Score(p, orig, current.Video, current.Tracks, true); !ok {
 			strict = false
@@ -1241,7 +1244,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	rmlBase := rml
 	quebec := newQuebec(p)
-	curVFQ := quebec.in(current.Tracks) && !o.CurrentBad
+	curVFQ := quebec.in(current.Tracks) && (!o.CurrentBad || o.SoundOK)
 	for _, V := range sources {
 		if V == current && o.CurrentBad {
 			continue
@@ -1256,7 +1259,15 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				rml[l] = true
 			}
 		}
-		if V != current && !noDowngrade(p, current.Video, V.Video) {
+		if V != current && o.CurrentBad && !p.Audio.NoCodecPolicy {
+			if resRank[V.Video.Res] < badFloor(current.Video.Res) {
+				in.vreason[V.ID] = "too low a resolution to replace the damaged file"
+				continue
+			}
+		} else if V != current && !p.Audio.NoCodecPolicy && losesHDR(current.Video, V) {
+			in.vreason[V.ID] = "would lose the HDR or the Dolby Vision of your file"
+			continue
+		} else if V != current && !noDowngrade(p, current.Video, V.Video) {
 			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
 			continue
 		}
@@ -1292,7 +1303,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 		var others []*Source
 		for _, s := range sources {
-			if s != V && !(s == current && o.CurrentBad) && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
+			if s != V && !(s == current && o.CurrentBad && !o.SoundOK) && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
 				if p.Audio.NoCodecPolicy || s == current { // the file's own tracks are handled by ApplyCodecPolicy
 					others = append(others, s)
 				} else {
@@ -1424,7 +1435,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				var more map[string]bool
 				var gone []int
 				lender := current
-				if o.CurrentBad { // the damaged file lends nothing
+				if o.CurrentBad && !o.SoundOK { // the damaged file lends nothing
 					lender = nil
 				} else if vfq && V == current { // its tracks are already in the list
 					lender = nil
@@ -1537,6 +1548,15 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 					break
 				}
 			}
+			if o.CurrentBad && !p.Audio.NoCodecPolicy { // a damaged file is replaced, but not at the price of a language
+				for _, r := range keeps {
+					if realSat(current.Tracks, r) && !realSat(tracks, r) {
+						lost = true
+						in.vreason[V.ID] = "would lose a language of the damaged file"
+						break
+					}
+				}
+			}
 			// fewer channels in lossless is a loss too (7.1 must not become 5.1)
 			if !p.Audio.NoCodecPolicy && !o.CurrentBad && V.Video.Edition == curEd && narrower(curTracks, tracks) {
 				lost = true
@@ -1563,7 +1583,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				idl = append(idl, i)
 			}
 			sort.Strings(idl)
-			sc += lossyPoints(p, orig, tracks)
+			sc += lossyPoints(p, orig, tracks) + languagePoints(p, orig, tracks)
 			toFetch := 0.0
 			for _, i := range idl {
 				sc -= DownloadPenalty + byID[i].Penalty

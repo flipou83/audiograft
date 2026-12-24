@@ -2,6 +2,7 @@ package arr
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -16,6 +17,38 @@ type Meta struct {
 	Title     string
 	OrigTitle string
 	Alt       []string
+}
+
+// Runtime is the announced length of a film or an episode, in minutes (0 = not known).
+func (c *Client) Runtime(it Item) (int, error) {
+	var one struct {
+		Runtime int `json:"runtime"`
+	}
+	if c.Kind == "radarr" {
+		err := c.Req("GET", "movie/"+strconv.Itoa(it.ArrID), nil, nil, 60*time.Second, &one)
+		return one.Runtime, err
+	}
+	var eps []struct {
+		File    int `json:"episodeFileId"`
+		Runtime int `json:"runtime"`
+	}
+	if err := c.Req("GET", "episode", url.Values{"seriesId": {strconv.Itoa(it.SeriesID)}}, nil, 60*time.Second, &eps); err != nil {
+		return 0, err
+	}
+	n, sum, known := 0, 0, true
+	for _, e := range eps {
+		if e.File == it.ArrID { // two episodes in one file: both lengths
+			n, sum, known = n+1, sum+e.Runtime, known && e.Runtime > 0
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if known {
+		return sum, nil
+	}
+	err := c.Req("GET", "series/"+strconv.Itoa(it.SeriesID), nil, nil, 60*time.Second, &one)
+	return one.Runtime * n, err
 }
 
 // Meta reads the identifiers and alternative titles of a movie (Radarr) or of the series of an episode (Sonarr).

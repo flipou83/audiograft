@@ -698,8 +698,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 
 // unreadable lists the files Audiograft could not read and what Radarr/Sonarr say about them:
 // missing (gone from the disk: the Radarr/Sonarr record is stale), arr_reads (Radarr/Sonarr read it: kept), both (neither
-// can read it), arr_unknown (Radarr/Sonarr could not be asked). With del, the entries of keys that are "missing" or
-// "both" are deleted in Radarr/Sonarr (which also removes a damaged file from the disk); nothing else is ever deleted.
+// can read it), arr_unknown (Radarr/Sonarr could not be asked). With del, another version is looked for to replace those
+// that are "both" (nothing is deleted before it is ready), and Radarr/Sonarr look again at the "missing" ones.
 func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string]any {
 	cfg := e.Config()
 	want := map[string]bool{}
@@ -717,7 +717,7 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 		}
 		local := engine.LocalPath(cfg, en.Path, "arr")
 		_, statErr := os.Stat(local)
-		status, fileID := "arr_unknown", 0
+		status := "arr_unknown"
 		rec, aerr := e.Arr(en.App).FileRecordOf(en.Item)
 		switch {
 		case aerr != nil:
@@ -728,7 +728,7 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 		case rec.ReadsIt || !rec.SameName(en.Path):
 			status = "arr_reads" // or it has another file since: the one listed here is not theirs any more
 		default:
-			status, fileID = "both", rec.ID
+			status = "both"
 		}
 		row := map[string]any{"key": en.Key, "title": en.Title, "path": en.Path, "error": en.Error, "status": status}
 		if del {
@@ -747,12 +747,10 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 			case "both":
 				if _, err := media.Probe(local, media.Options{}); err == nil { // a last look: it can be read now
 					row["done"] = "kept"
-				} else if err := e.Arr(en.App).DeleteFile(fileID); err != nil {
+				} else if err := e.AskReplacement(en.Key, "unreadable", "Nobody can read this file: another version is looked for; this one stays until the new one is ready"); err != nil {
 					row["done"] = "failed: " + err.Error()
 				} else {
-					e.DB.DeleteItem(en.Key)
-					e.DB.AddHistory(en.Key, "unreadable_deleted", fmt.Sprintf("%s | file neither Audiograft nor %s could read: deleted in %s", en.Title, en.App, en.App))
-					row["done"] = "deleted"
+					row["done"] = "asked"
 				}
 			default:
 				row["done"] = "kept"

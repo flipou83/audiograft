@@ -284,7 +284,7 @@ func (c *Ctx) WithLanguageTiers(key string, item Item, rels []Rel, need []string
 		return rels
 	}
 	can := map[string]bool{}
-	for _, p := range UsableProtocols(c.Config(), c.Arr(item.App), item) {
+	for _, p := range c.protocols(item) {
 		can[p] = true
 	}
 	has := func(l []Rel) int {

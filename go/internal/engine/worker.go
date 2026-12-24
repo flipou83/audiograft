@@ -688,6 +688,17 @@ func (w *Worker) resume() {
 	c.DB.AddHistory("", "resume", text)
 }
 
+// givenUpDays: a file that failed every time is left alone for a week.
+const givenUpDays = 7
+
+// recheckDays is how many days pass before a file without anything better is looked at again.
+func recheckDays(cfg config.Map) float64 {
+	if d := config.Float(cfg, "recheck_days"); d > 0 {
+		return d
+	}
+	return 90
+}
+
 // autoRetry: problems that can go away by themselves are tried again later, up to MaxAuto times, waiting longer each time.
 func (w *Worker) autoRetry(cfg config.Map) {
 	if !config.Bool(cfg, "auto_search") || !config.Bool(cfg, "search_confirmed") || w.Paused() {
@@ -706,6 +717,15 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	}
 	for _, it := range w.c.DB.ItemsWithStatus("failed", "no_source") {
 		at := NextTry(it, now)
+		if at == 0 && it.Status == "failed" && !LeftByOwner(it) && it.Updated > 0 && now-it.Updated > givenUpDays*86400 {
+			w.c.Logf(it.Key, "Given up %d days ago: looked at again, once", givenUpDays)
+			w.c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "last_names": 0, "available": nil})
+			started++
+			if started >= w.prepareWorkers() {
+				break
+			}
+			continue
+		}
 		if at == 0 || at > now {
 			continue
 		}
@@ -838,11 +858,7 @@ func (c *Ctx) interests() map[string]float64 {
 // DueItems are the files to look at in this round: never checked, or last checked more than recheck_days ago.
 func (w *Worker) DueItems() []Item {
 	cfg := w.c.Config()
-	days := config.Float(cfg, "recheck_days")
-	if days <= 0 {
-		days = 90
-	}
-	return w.order(w.c.DB.DueItems(Now()-days*86400), true)
+	return w.order(w.c.DB.DueItems(Now()-recheckDays(cfg)*86400), true)
 }
 
 // order sorts files in the chosen order (search_order), movies or series first if wished (search_priority); "search this
@@ -1031,7 +1047,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		}
 	}
 	w.mu.Unlock()
-	ready := w.order(w.c.DB.ReadyItems(), false)
+	ready := w.order(w.c.withoutTorrentWaits(w.c.DB.ReadyItems()), false)
 	freeP := 2*w.prepareWorkers() - nPrep
 	if len(ready)+nPrep >= w.readyAhead() {
 		freeP = 0
@@ -1335,8 +1351,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 		return 0
 	}
 	same := old != nil && old.Size == st.Size() && int64(old.MTime) == st.ModTime().Unix()
-	if same && old.Status != "new" && old.Status != "failed" {
-		c.DB.UpsertItem(it.Key, F{"title": it.Title, "path": it.Path, "profile_id": it.ProfileID, "orig_lang": it.OrigLang, "arr_score": it.ArrScore})
+	// work that failed keeps its waiting time; only a file the inventory itself could not see or read is judged again
+	if same && old.Status != "new" && (old.Status != "failed" || old.Current != "" && !strings.HasPrefix(old.Note, "file not found") || c.replaceAsked(*old) != "") {
+		c.DB.RefreshItem(it.Key, F{"title": it.Title, "path": it.Path, "profile_id": it.ProfileID, "orig_lang": it.OrigLang, "arr_score": it.ArrScore})
 		return 0
 	}
 	if e.Error != "" || (e.Video == nil && len(e.Audio) == 0) {

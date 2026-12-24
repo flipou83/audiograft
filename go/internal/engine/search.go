@@ -929,7 +929,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		}
 	}
 	c.RelCache.Set(key, rels)
-	order := UsableProtocols(cfg, a, item)
+	order := c.protocols(item)
 	if len(order) == 0 {
 		return nil, skipf("enable SABnzbd and/or qBittorrent in the settings first")
 	}
@@ -969,6 +969,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	minSeeders := config.Int(cfg, "search.min_seeders")
 	for _, r := range rels {
 		g := r.GUID
+		if r.Protocol == "torrent" && !allowed["torrent"] && slices.Contains(UsableProtocols(cfg, a, item), "torrent") {
+			c.lookAgainIn(key, 86400) // only because qBittorrent is away
+		}
 		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {
 			continue
 		}
@@ -976,6 +979,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			continue // the folders of a disc, 60 GB and more: SABnzbd refuses them, or no single file holds the film
 		}
 		if c.IndexerBlocked(r) {
+			c.lookAgainIn(key, 2*3600)
 			continue // this indexer made SABnzbd wait a moment ago, or Prowlarr has put it aside: its versions would only sit in the queue
 		}
 		if r.Protocol == "usenet" && r.FullSeason {

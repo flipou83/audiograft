@@ -79,6 +79,9 @@ func (d *DB) CareSet(r CareRow) {
 
 // Damaged says whether the file of this item is known to be damaged.
 func (c *Ctx) Damaged(item Item) bool {
+	if c.replaceAsked(item) != "" {
+		return true
+	}
 	return item.Size > 0 && config.Bool(c.Config(), "integrity.library") && c.DB.CareGet(careID(item.Size, item.MTime)).State == "damaged"
 }
 

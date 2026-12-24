@@ -58,6 +58,9 @@ func (c *Ctx) sameFilm(cur *media.Info, curPath string, nw *media.Info, nwPath, 
 	if _, why := pictureEnd(nw, nwPath); why != "" {
 		return why
 	}
+	if cur.Approx {
+		return aboutTheLength(cur.Duration, nw.Duration)
+	}
 	tol := c.lengthTolerance()
 	diff, speed := lengthGap(cur.Duration, nw.Duration)
 	if diff < -tol { // shorter: something is missing (another cut, one episode of two)

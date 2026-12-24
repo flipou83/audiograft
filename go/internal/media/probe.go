@@ -98,6 +98,7 @@ type Info struct {
 	NCover    int          `json:"n_cover"` // pictures stuck to the film (posters)
 	NChapters int          `json:"n_chapters"`
 	Container string       `json:"container"`
+	Approx    bool         `json:"-"` // the file could not be read: only an announced length is known
 	ModTime   float64      `json:"-"` // date of the file when it was read (seconds since 1970)
 }
 

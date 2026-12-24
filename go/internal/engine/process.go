@@ -122,6 +122,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	_ = json.Unmarshal(b, &P)
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
+	P.Audio.AnySound = true                                                       // a missing language is added even in ordinary sound
 	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false   // "only the VFQ when it exists"
 	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
 		return P
@@ -182,7 +183,7 @@ func (c *Ctx) planOpts(item Item, cfg config.Map, scorer planner.Scorer, weight 
 	o := planner.Options{VideoCaps: videoCaps(caps), MinScore: minScore, Trace: trace,
 		NoRemux:    func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
 		NoLower:    func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }(),
-		CurrentBad: c.Damaged(item), Lightest: true}
+		CurrentBad: c.Damaged(item), SoundOK: c.replaceAsked(item) == whyUpscale, Lightest: true}
 	if scorer != nil {
 		o.Scorer, o.ArrWeight = scorer, weight
 	}
@@ -262,7 +263,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		}
 		return skipf("file not found - check path mapping")
 	}
-	cur, e := media.Probe(path, media.DefaultOptions)
+	cur, e := c.readCurrent(item, path, media.DefaultOptions)
 	if e != nil {
 		return e
 	}

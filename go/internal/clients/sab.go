@@ -236,6 +236,7 @@ type JobStatus struct {
 	Progress float64 `json:"progress"`
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
+	Held     bool    `json:"held,omitempty"`   // this job alone is paused, the queue runs
 	Action   string  `json:"action,omitempty"` // what SABnzbd says it is doing after the download ("Unpacking 3/12 ... 45%")
 }
 
@@ -256,7 +257,8 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 			if st == "fetching" || st == "grabbing" || (toFloat(sl["mb"]) == 0 && toFloat(sl["percentage"]) == 0 && st != "paused") {
 				state = "fetching"
 			}
-			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"])}, nil
+			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"]),
+				Held: st == "paused" && sub(q, "queue")["paused"] == false}, nil
 		}
 	}
 	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
@@ -306,6 +308,12 @@ func (s *SAB) Pause() error {
 // Resume starts the SABnzbd queue again where it stopped.
 func (s *SAB) Resume() error {
 	_, err := s.get(map[string]string{"mode": "resume"})
+	return err
+}
+
+// ResumeJob starts one paused job again.
+func (s *SAB) ResumeJob(nzo string) error {
+	_, err := s.get(map[string]string{"mode": "queue", "name": "resume", "value": nzo})
 	return err
 }
 

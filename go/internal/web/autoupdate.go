@@ -34,6 +34,13 @@ func autoEveryMinutes(cfg config.Map) int {
 	return n
 }
 
+// autoFailed is the last build that could not be installed (only used by the watcher).
+var autoFailed struct {
+	version string
+	times   int
+	until   time.Time
+}
+
 const autoMaxWait = 12 * time.Hour
 
 // StartAutoUpdate starts the watcher. w can be nil (nothing to wait for).
@@ -68,6 +75,9 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 	}
 	if info.Published == selfupdate.AutoTried(ConfigDir) {
 		return false // already installed once by the automatic update: no loop if the version name does not match
+	}
+	if autoFailed.version == info.Published && time.Now().Before(autoFailed.until) {
+		return false // this build could not be installed a while ago: the work must not stop for it every hour
 	}
 	s.logUpdate(fmt.Sprintf("A new version is published (%s, running %s): the running files finish, then it installs by itself", info.Published, Version))
 	autoState.Store("An update is waiting for the running files to finish")
@@ -132,7 +142,11 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 			s.Engine.ResumeSabAfterUpdate()
 		}
 		release()
-		time.Sleep(time.Hour)
+		if autoFailed.version != info.Published {
+			autoFailed.version, autoFailed.times = info.Published, 0
+		}
+		autoFailed.times++
+		autoFailed.until = time.Now().Add(time.Hour * time.Duration(min(24, 1<<autoFailed.times))) // 2 h, 4 h, 8 h... then once a day
 		return false
 	}
 	selfupdate.SetAutoTried(ConfigDir, info.Published)

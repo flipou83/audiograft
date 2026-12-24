@@ -58,8 +58,8 @@ func givesVideo(source map[string]any) bool {
 	return false
 }
 
-// FixUpscaled deletes, in Radarr/Sonarr, the files built from an upscale and asks them to search again, from zero.
-// The original file was replaced when the change was applied: there is nothing to put back, so the file is searched again.
+// FixUpscaled looks for a real version of the files built from an upscale. The file that is there stays until the new one
+// is ready and checked; its sound may still be used.
 func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 	want := map[string]bool{}
 	for _, k := range keys {
@@ -70,32 +70,10 @@ func (c *Ctx) FixUpscaled(keys []string) []UpscaleRow {
 		if !want[r.Key] {
 			continue
 		}
-		it := c.DB.GetItem(r.Key)
-		if it == nil {
-			continue // removed while we were working on the list
-		}
-		cl := c.Arr(it.App)
-		rec, err := cl.FileRecordOf(it.Arr())
-		switch {
-		case err != nil:
+		if err := c.AskReplacement(r.Key, whyUpscale, "Built from an upscale: another version is looked for; this one stays until the new one is ready"); err != nil {
 			r.Done = "failed: " + err.Error()
-		case !rec.Exists:
-			c.DB.DeleteItem(r.Key)
-			r.Done = "the file was already gone"
-		case !rec.SameName(it.Path):
-			r.Done = "kept: another file has taken its place"
-		default:
-			if err := cl.DeleteFile(rec.ID); err != nil {
-				r.Done = "failed: " + err.Error()
-				break
-			}
-			c.DB.AddHistory(r.Key, "upscale_deleted", fmt.Sprintf("built from the upscale '%s': deleted in %s, searched again from zero", short(r.Release, 90), it.App))
-			c.DB.DeleteItem(r.Key)
-			if err := cl.SearchFor(it.Arr()); err != nil {
-				r.Done = "deleted; the search could not start: " + err.Error()
-			} else {
-				r.Done = "deleted, new search started"
-			}
+		} else {
+			r.Done = "asked"
 		}
 		out = append(out, r)
 	}

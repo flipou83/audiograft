@@ -75,13 +75,13 @@
   const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'Audiograft ne le voit pas : Radarr/Sonarr vont vérifier, rien ne sera effacé', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' }; // shown through t()
   async function deleteUnreadable() {
     const keys = (res.unreadable?.items ?? []).filter((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere').map((x) => x.key);
-    if (!keys.length || !confirm(t('Supprimer {n} fichier(s) via Radarr/Sonarr ? Un fichier abîmé présent sur le disque sera effacé.').replace('{n}', keys.length))) return;
+    if (!keys.length || !confirm(t('Chercher un remplaçant pour {n} fichier(s) que personne ne lit ? Chaque ancien fichier reste jusqu\'à ce que le nouveau soit prêt et vérifié.').replace('{n}', keys.length))) return;
     await run('unreadable_done', '/api/unreadable/delete', 'POST', { keys });
     LOADERS.unreadable();
   }
   async function fixUpscaled() {
     const keys = (res.upscaled?.rows ?? []).map((x) => x.key);
-    if (!keys.length || !confirm(t('Supprimer {n} fichier(s) construits à partir d\'un « upscale » dans Radarr/Sonarr, puis relancer une recherche depuis zéro ? Le fichier actuel sera effacé du disque.').replace('{n}', keys.length))) return;
+    if (!keys.length || !confirm(t('Chercher une vraie version pour {n} fichier(s) construits à partir d\'un « upscale » ? Chaque fichier actuel reste jusqu\'à ce que le nouveau soit prêt et vérifié.').replace('{n}', keys.length))) return;
     await run('upscaled_done', '/api/upscaled/fix', 'POST', { keys });
     LOADERS.upscaled();
   }
@@ -205,7 +205,7 @@
   </div>
 
   <div class="card sc">
-    {@render head('upscaled', 'Fichiers construits à partir d\'un « upscale »', 'Les versions « AI Upscale » : à supprimer et à chercher de nouveau')}
+    {@render head('upscaled', 'Fichiers construits à partir d\'un « upscale »', 'Les versions « AI Upscale » : à remplacer par une vraie version')}
     {#if open.upscaled}
       {#if busy.upscaled && !res.upscaled}<p class="hint">…</p>{/if}
       {#if res.upscaled?.rows?.length === 0}<p class="hint ok">{t('Aucun fichier issu d\'un upscale.')}</p>{/if}
@@ -213,10 +213,10 @@
         <div class="hint">• <b>{x.title}</b> — {x.release}</div>
       {/each}
       {#if res.upscaled?.rows?.length}
-        <button class="small" onclick={fixUpscaled}>{t('Supprimer ces fichiers et chercher de nouveau depuis zéro')}</button>
-        <p class="hint">{t('Rien n\'est supprimé avant ta confirmation. Le fichier d\'origine avait été remplacé : il n\'y a rien à remettre, Radarr/Sonarr cherchent une nouvelle version. Ajoute aussi un format personnalisé « Upscaled » (titre contient upscal) à score très négatif dans Radarr, pour qu\'il ne reprenne pas la même.')}</p>
+        <button class="small" onclick={fixUpscaled}>{t('Chercher une vraie version (l\'actuel reste jusque-là)')}</button>
+        <p class="hint">{t('Rien n\'est supprimé : l\'ancien fichier part seulement quand le nouveau est prêt et vérifié. Son audio peut resservir. Les versions « upscale » ne sont jamais reprises.')}</p>
       {/if}
-      {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title} : {x.done}</div>{/each}{/if}
+      {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title} : {x.done === 'asked' ? t('une autre version est cherchée') : say(x.done)}</div>{/each}{/if}
     {/if}
   </div>
 
@@ -250,9 +250,9 @@
         <div class="hint">• {x.title} — {t(UNREAD[x.status] ?? x.status)}{x.error ? ' (' + x.error + ')' : ''}</div>
       {/each}
       {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
-        <button class="small" onclick={deleteUnreadable}>{t('Supprimer ceux que personne ne lit (via Radarr/Sonarr)')}</button>
+        <button class="small" onclick={deleteUnreadable}>{t('Chercher un remplaçant pour ceux que personne ne lit')}</button>
       {/if}
-      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'deleted' || x.done === 'forgotten' || x.done === 'rescan').length} {t('handled')}</p>{/if}
+      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'asked' || x.done === 'forgotten' || x.done === 'rescan').length} {t('handled')}</p>{/if}
     {/if}
   </div>
 

@@ -151,12 +151,28 @@ func (c *Ctx) Finalize(key string) (err error) {
 	if e != nil {
 		return skipf("file not found - check path mapping")
 	}
+	// stopped while it waited for its video check, when its downloads were already removed: nothing failed
+	var early bool
+	if c.DB.KVGet("early:"+key, &early) {
+		c.DB.KVDel("early:" + key)
+		if _, e := os.Stat(plan.Base.Path); e != nil && plan.Base.ID != "existing" {
+			return skipf(restarted)
+		}
+		for _, d := range plan.Donors {
+			if _, e := os.Stat(d.Path); e != nil && d.ID != "existing" {
+				return skipf(restarted)
+			}
+		}
+	}
+	defer func() { // (a program that is stopped does not come here: that is what the note is for)
+		c.DB.KVDel("early:" + key)
+	}()
 	if st.Size() != plan.TargetSize || absf(float64(st.ModTime().UnixNano())/1e9-plan.TargetMTime) > 1 {
 		return skipf("the file changed since the plan was made - search again")
 	}
 	c.DB.UpdateItem(key, F{"status": "running", "progress": 0})
 	before := c.arrView(item)
-	requireNotLower := config.At(cfg, "after.require_score_not_lower") != false
+	requireNotLower := config.At(cfg, "after.require_score_not_lower") != false && !c.Damaged(item) // a damaged file is never put back for its rating
 	if requireNotLower && FrankensteinScoring(cfg) && plan.NewTitle != "" && before.Score != nil {
 		if p := c.Parse(item.App, plan.NewTitle); p != nil && p.Score != nil && *p.Score < *before.Score {
 			return skipf("the new file would be rated %d by %s, lower than the current %d: nothing was changed", *p.Score, capital(item.App), *before.Score)
@@ -184,6 +200,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	}
 	c.early[key] = func() {
 		if hs := handles(); len(hs) > 0 {
+			c.DB.KVSet("early:"+key, true)
 			c.Log(key, "The new file is identical to its sources: the downloads are removed now, before the video check")
 			c.Cleanup(hs)
 		}
@@ -233,11 +250,16 @@ func (c *Ctx) Finalize(key string) (err error) {
 			return e
 		}
 		if plan.Base.ID != "existing" { // a plan may be old (made before a restart, or by an earlier version of Audiograft)
-			cur, e := media.Probe(target, media.Options{})
+			cur, e := c.readCurrent(item, target, media.Options{})
 			if e != nil {
 				return e
 			}
-			if d, _ := lengthGap(cur.Duration, baseInfo.Duration); cur.Duration <= 0 || d < -c.lengthTolerance() || d > 60 {
+			if cur.Approx {
+				if why := aboutTheLength(cur.Duration, baseInfo.Duration); why != "" {
+					c.failPlanBase(key, plan, why)
+					return skipf("%s", why)
+				}
+			} else if d, _ := lengthGap(cur.Duration, baseInfo.Duration); cur.Duration <= 0 || d < -c.lengthTolerance() || d > 60 {
 				c.failPlanBase(key, plan, "another length than your file")
 				return skipf("durations too different (%.0fs vs %.0fs): another cut?", cur.Duration, baseInfo.Duration)
 			}
@@ -1266,7 +1288,10 @@ func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *ar
 	}
 	c.Logf(key, "Rating in %s: before %s, after %s", capital(item.App), show(bs), show(ns))
 	if reason != "" {
-		_ = a.Protect(item.Arr(), "audiograft")
+		if err := a.Protect(item.Arr(), "audiograft"); err != nil {
+			c.Warn(key, "NOT protected from automatic replacement (%s): %v", reason, err)
+			return
+		}
 		c.Warn(key, "Protected from automatic replacement (%s): item un-monitored and tagged 'audiograft'", reason)
 	}
 }
@@ -1525,6 +1550,7 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		c.Tell(key, "nothing")
 		c.recordChange(key, "nothing", e.Msg)
 		c.discardPlan(key)
+		c.nothingFound(key)
 	case *Prepared:
 		c.wentWell(key)
 		c.DB.SetStage(key, "ready_at", Now())
@@ -1563,7 +1589,7 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		}
 		// Radarr/Sonarr (or you) put another file in place meanwhile: nothing failed, the new one is simply looked at in turn
 		moved := strings.Contains(e.Msg, "the file changed since the plan") || strings.Contains(e.Msg, "changed during the download") ||
-			strings.Contains(e.Msg, "changed while the new one was being built")
+			strings.Contains(e.Msg, "changed while the new one was being built") || e.Msg == restarted
 		if moved {
 			status, fields["checked"] = "wanted", 0
 		}
@@ -1582,6 +1608,7 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		switch kind {
 		case "nothing":
 			c.recordChange(key, "nothing", e.Msg)
+			c.nothingFound(key)
 		case "unsupported":
 		default:
 			c.recordChange(key, "failed", e.Msg)
@@ -1700,6 +1727,9 @@ func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *medi
 }
 
 var finalizing atomic.Int32
+
+// restarted: the note of a film whose downloads were already removed when the program stopped.
+const restarted = "the program stopped during the video check, when the downloads were already removed: this file is built again"
 
 // FinalizeRunning tells whether a file is being swapped right now (an update must wait for it).
 func (c *Ctx) FinalizeRunning() bool { return finalizing.Load() > 0 }
