@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/flipou83/audiograft/internal/clients"
+	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/sqlite"
@@ -109,7 +111,8 @@ type F map[string]any
 
 // DB is the engine's database (same tables as the Python version).
 type DB struct {
-	db *sqlite.DB
+	db       *sqlite.DB
+	readErrs atomic.Int64 // reads that failed: "no rows" was then not an answer
 }
 
 // Now is the current time as seconds since 1970 (like Python's time.time()).
@@ -137,10 +140,17 @@ func (d *DB) x(q string, a ...any) error { return d.db.Exec(q, a...) }
 func (d *DB) q(q string, a ...any) []sqlite.Row {
 	r, err := d.db.Query(q, a...)
 	if err != nil {
+		if d.readErrs.Add(1) == 1 {
+			log.Printf("the engine's database could not be read: %v", err)
+		}
 		return nil
 	}
 	return r
 }
+
+// ReadErrors counts the reads that failed since the start. Whoever deletes something because the database holds no
+// trace of it compares the count before and after reading.
+func (d *DB) ReadErrors() int64 { return d.readErrs.Load() }
 
 func nz(r sqlite.Row, i int) *int {
 	if r[i] == nil {
@@ -230,6 +240,15 @@ func (d *DB) SetStep(key, step string, pct float64) {
 
 // DeleteItem removes an item (its releases and history stay until Prune).
 func (d *DB) DeleteItem(key string) { _ = d.x("DELETE FROM items WHERE key=?", key) }
+
+// Rekey gives a file its new key, with everything known about it (the new key must be free).
+func (d *DB) Rekey(old, nw string) {
+	_ = d.x("UPDATE items SET key=? WHERE key=?", nw, old)
+	for _, t := range []string{"releases", "attempts", "syncs", "logs", "history", "downloads", "jobs", "care", "sources_used", "changes"} {
+		_ = d.x("UPDATE OR REPLACE "+t+" SET item_key=? WHERE item_key=?", nw, old)
+	}
+	_ = d.x("UPDATE OR REPLACE stagetimes SET key=? WHERE key=?", nw, old)
+}
 
 // GetItem returns one item, or nil.
 func (d *DB) GetItem(key string) *Item {

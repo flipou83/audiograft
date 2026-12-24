@@ -54,6 +54,18 @@ func sameDownload(client string) []string {
 
 func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 	need, busy = c.heldDownloads(), map[string]bool{} // what a running job holds is needed, however long its work takes
+	newest := map[string]map[string]Dl{}              // file -> release -> its last download still written down as wanted
+	for _, r := range c.DB.DlRows() {
+		if r.IsReleased || r.ItemKey == "" || r.GUID == "" {
+			continue
+		}
+		if newest[r.ItemKey] == nil {
+			newest[r.ItemKey] = map[string]Dl{}
+		}
+		if o, ok := newest[r.ItemKey][r.GUID]; !ok || r.Started > o.Started {
+			newest[r.ItemKey][r.GUID] = r
+		}
+	}
 	// "ready" files hold the versions their preparation downloaded and kept, until the download step uses them
 	for _, it := range c.DB.ItemsWithStatus("running", "queued", "ready", "awaiting_approval") {
 		// the versions this file downloaded and kept (to measure them) are written down with its releases
@@ -67,6 +79,17 @@ func (c *Ctx) needed() (need map[clientID]bool, busy map[string]bool) {
 		}
 		if it.Status != "awaiting_approval" {
 			busy[it.Key] = true
+			// Before its job runs (after a restart, or while it waits in line) nothing says yet what a file needs: the last
+			// download of each version is kept, however old it is, or a torrent of three days would be thrown away just before
+			// being picked up again. A running job says itself what it holds.
+			if dls := newest[it.Key]; len(dls) > 0 && !c.holding(it.Key) {
+				tried := c.DB.TriedGuids(it.Key)
+				for g, r := range dls {
+					if !tried[g] {
+						need[clientID{r.Client, r.ID}] = true
+					}
+				}
+			}
 		}
 		if it.Plan != "" { // the plan lists the downloads the assembly will use: queued, running or waiting for approval
 			var p struct {
@@ -141,10 +164,16 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	if startup && !dry {
 		c.RecoverInterruptedSwaps() // first, make sure no film is missing from the library
 	}
+	errs := c.DB.ReadErrors()
 	need, busy := c.needed()
 	rows := map[clientID]Dl{}
 	for _, r := range c.DB.DlRows() {
 		rows[clientID{r.Client, r.ID}] = r
+	}
+	lib := c.libraryPaths(cfg)
+	if c.DB.ReadErrors() != errs { // "nothing is needed" would be false: the database did not answer
+		c.Warn("", "disk cleanup: the database could not be read completely, nothing is removed this time")
+		return nil
 	}
 	// A download is kept only while a worker needs it: its file is being prepared, downloaded or assembled, or it waits
 	// for your approval. Anything else, queued or finished, is a leftover and goes (after the grace time above).
@@ -209,7 +238,8 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			use(r.Root)
 		}
 	}
-	blind := false // a client that did not answer: what it holds is unknown, so no unknown folder is removed this time
+	unpacking := false // SABnzbd has an unfinished job: a folder "_UNPACK_..." may be the one it is writing in
+	blind := false     // a client that did not answer: what it holds is unknown, so no unknown folder is removed this time
 	drop := func(client, id, label string) (gone bool) {
 		held := c.heldDownloads() // last look, right before deleting: a job may have taken it since this pass began
 		for _, name := range sameDownload(client) {
@@ -233,6 +263,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		jobs, err := c.sab().Jobs(cat)
 		blind = blind || err != nil
 		for _, j := range jobs {
+			unpacking = unpacking || j.Done == nil // in the queue, or finished downloading and being repaired / unpacked
 			fin, path := 0.0, ""
 			if j.Done != nil {
 				fin = *j.Done
@@ -271,7 +302,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			if t.ContentPath != "" {
 				path = resolveFolder(c.DownloadLocal(t.ContentPath))
 			}
-			if protected(client, t.Hash, t.CompletionOn, t.CompletionOn == 0) {
+			if protected(client, t.Hash, t.CompletionOn, t.CompletionOn <= 0) {
 				use(path)
 				continue
 			}
@@ -292,8 +323,6 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 	}
 	// 2) folders left on the disk although the client forgot the job
-	var lib []string
-	libOK := false
 	for _, r := range c.DB.DlRows() {
 		if protected(r.Client, r.ID, 0, false) {
 			continue
@@ -309,9 +338,6 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		if exists {
 			if !r.IsReleased && now-r.Started < grace {
 				continue
-			}
-			if !libOK {
-				lib, libOK = c.libraryPaths(cfg), true
 			}
 			if !safeRoot(r.Root, lib) {
 				continue
@@ -383,10 +409,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 			if err != nil || blind || inUse(hold, p) || now-float64(fi.ModTime().UnixNano())/1e9 < 1800 {
 				continue
 			}
-			if !libOK {
-				lib, libOK = c.libraryPaths(cfg), true
-			}
-			if !safeRoot(p, lib) {
+			if !safeRoot(p, lib) || (unpacking && strings.HasPrefix(e.Name(), "_UNPACK_")) {
 				continue
 			}
 			if dry {
@@ -400,13 +423,14 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 	}
 	// 3) half-assembled files in the work folder
-	if work := strings.TrimSpace(config.Str(cfg, "after.work_dir")); work != "" && len(busy) == 0 {
+	if work := strings.TrimSpace(config.Str(cfg, "after.work_dir")); work != "" {
 		if ents, err := os.ReadDir(work); err == nil {
 			for _, e := range ents {
 				p := filepath.Join(work, e.Name())
 				fi, err := e.Info()
-				if err != nil || e.IsDir() || !strings.Contains(e.Name(), ".audiograft-tmp") {
-					continue
+				key, _, tmp := strings.Cut(e.Name(), ".audiograft-tmp")
+				if err != nil || e.IsDir() || !tmp || busy[key] {
+					continue // (each file is judged by its own name: there are always other files at work)
 				}
 				if startup || now-float64(fi.ModTime().UnixNano())/1e9 > 3600 {
 					if os.Remove(p) == nil {
@@ -417,8 +441,8 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		}
 	}
 	// 4) extracted sound nobody has used for three weeks
-	if !dry && len(busy) == 0 {
-		done = append(done, c.sweepStash(21*24*time.Hour)...)
+	if !dry {
+		done = append(done, c.sweepStash(21*24*time.Hour, busy)...)
 	}
 	if len(done) > 0 && !dry {
 		more := ""

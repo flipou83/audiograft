@@ -237,6 +237,16 @@ func (w *Worker) Submit(kind, key string) bool {
 	return true
 }
 
+// SubmitAgain puts a file back in line from inside its own job, which is about to end: the job is counted as over now.
+func (w *Worker) SubmitAgain(kind, key string) bool {
+	w.mu.Lock()
+	for _, k := range []string{"prepare", "process", "finalize"} {
+		delete(w.running, tag{k, key})
+	}
+	w.mu.Unlock()
+	return w.Submit(kind, key)
+}
+
 // Status is the snapshot for the web page.
 func (w *Worker) Status() map[string]any {
 	w.mu.Lock()
@@ -506,6 +516,7 @@ func (w *Worker) run(t tag) {
 			c.Err(t.Key, "%s failed: %v", t.Kind, r)
 		}
 		w.mu.Lock()
+		again := w.queued[t] // SubmitAgain: the next job of this file is already written down as open
 		delete(w.running, t)
 		if lane {
 			delete(w.slots, skey)
@@ -518,7 +529,7 @@ func (w *Worker) run(t tag) {
 				c.DB.SetStage(t.Key, phase, time.Since(t0).Seconds())
 			}
 		}
-		if journal {
+		if journal && !again {
 			c.DB.JobDone(t.Kind, t.Key)
 		}
 	}()
@@ -928,6 +939,9 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 	case w.scanPending():
 		return Feeder{Why: "scan", Text: "The inventory is running: searches start right after it"}
 	}
+	if s := w.c.WaitingFor(); s != "" {
+		return Feeder{Why: "away", Text: fmt.Sprintf("Waiting for %s, which does not answer", s)}
+	}
 	// how busy each line is
 	lane := func(kind string) (n int) {
 		for t := range w.running {
@@ -1168,6 +1182,7 @@ func (c *Ctx) Mirror(entries []store.Entry) int {
 	}
 	seen := map[string]map[string]bool{"radarr": {}, "sonarr": {}}
 	n := 0
+	c.followEpisodes(entries)
 	for _, e := range entries {
 		seen[e.App][e.Key] = true
 		n += c.register(cfg, P, reqs, e)
@@ -1183,6 +1198,42 @@ func (c *Ctx) Mirror(entries []store.Entry) int {
 		}
 	}
 	return n
+}
+
+// followEpisodes: Sonarr gives a file a new number each time it is replaced, and that number is the key of an episode
+// here. The episode Audiograft has just improved is the same one: it keeps its history, what was measured for it, and its
+// place at the end of the line, instead of coming back as a file never seen.
+func (c *Ctx) followEpisodes(entries []store.Entry) {
+	type ep struct{ series, season, episode int }
+	now, was := map[string]bool{}, map[ep]Item{}
+	for _, e := range entries {
+		now[e.Key] = true
+	}
+	known := map[string]bool{}
+	for _, it := range c.DB.ListItems() {
+		known[it.Key] = true
+		if it.App != "sonarr" || now[it.Key] || it.Season == nil || it.Episode == nil {
+			continue
+		}
+		switch it.Status {
+		case "queued", "running", "awaiting_approval":
+			continue
+		}
+		was[ep{it.SeriesID, *it.Season, *it.Episode}] = it
+	}
+	if len(was) == 0 {
+		return
+	}
+	for _, e := range entries {
+		if e.App != "sonarr" || known[e.Key] {
+			continue
+		}
+		if old, ok := was[ep{e.SeriesID, e.Season, e.Episode}]; ok {
+			c.DB.Rekey(old.Key, e.Key)
+			c.DB.UpdateItem(e.Key, F{"arr_id": e.ArrID, "search_id": e.SearchID})
+			delete(was, ep{e.SeriesID, e.Season, e.Episode})
+		}
+	}
 }
 
 func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement, e store.Entry) int {

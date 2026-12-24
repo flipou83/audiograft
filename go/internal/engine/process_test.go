@@ -100,11 +100,11 @@ func TestProcessSeesAnUpgradeByNameThenTriesToDownload(t *testing.T) {
 	if !strings.Contains(strings.Join(events, ","), "upgrade_possible") {
 		t.Fatalf("an upgrade by name must be noticed; history: %v; note: %s", events, c.DB.GetItem("radarr:1").Note)
 	}
-	// the download client is unreachable: the version is refused and remembered, nothing stays downloaded
+	// the download client is unreachable: that is not the version's fault, so nothing is held against it and the file waits
 	if c.DB.GetItem("radarr:1").Status == "running" {
 		t.Fatal("must not stay running")
 	}
-	if !c.DB.TriedGuids("radarr:1")["g1"] {
-		t.Fatalf("the failed version must be remembered; events %v", events)
+	if c.DB.TriedGuids("radarr:1")["g1"] || c.DB.GetItem("radarr:1").Status != "ready" || c.WaitingFor() != "SABnzbd" {
+		t.Fatalf("SABnzbd is away: status %q, waiting for %q, tried %v", c.DB.GetItem("radarr:1").Status, c.WaitingFor(), c.DB.TriedGuids("radarr:1"))
 	}
 }

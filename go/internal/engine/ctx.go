@@ -77,6 +77,10 @@ type PreflightRow struct {
 type Ctx struct {
 	torrents torrentLine
 	pulse    usenetPulse // the places of the torrent line
+	out      outageBoard // the services that do not answer
+	health   indexerHealth
+	space    spaceBook
+	building buildBook
 	Cfg      *config.Settings
 	DB       *DB
 	Scoring  *scoring.Store
@@ -469,6 +473,13 @@ func (c *Ctx) releaseDownloads(key string) {
 	c.mu.Lock()
 	delete(c.inuse, key)
 	c.mu.Unlock()
+}
+
+// holding says whether the running job of a file has taken hold of its downloads.
+func (c *Ctx) holding(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.inuse[key]) > 0
 }
 
 func (c *Ctx) heldDownloads() map[clientID]bool {

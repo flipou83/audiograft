@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +133,7 @@ func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig
 }
 
 // sweepStash removes extracted files that nothing has used for a long time (an abandoned file's leftovers).
-func (c *Ctx) sweepStash(maxAge time.Duration) []string {
+func (c *Ctx) sweepStash(maxAge time.Duration, busy map[string]bool) []string {
 	dir := c.stashDir()
 	if dir == "" {
 		return nil
@@ -142,7 +143,14 @@ func (c *Ctx) sweepStash(maxAge time.Duration) []string {
 		return nil
 	}
 	var done []string
+	var inUse []string
+	for k := range busy {
+		inUse = append(inUse, stashName.ReplaceAllString(k, "_")+"-")
+	}
 	for _, e := range ents {
+		if slices.ContainsFunc(inUse, func(p string) bool { return strings.HasPrefix(e.Name(), p) }) {
+			continue
+		}
 		fi, err := e.Info()
 		if err != nil || e.IsDir() || !strings.HasSuffix(e.Name(), ".mka") || time.Since(fi.ModTime()) < maxAge {
 			continue

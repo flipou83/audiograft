@@ -66,8 +66,18 @@ func matching(a, b []rune, b2j map[rune][]int, alo, ahi, blo, bhi int) int {
 	return total
 }
 
-// SameName tells whether a download client's item name is the release title we asked Prowlarr for.
+var digitsRx = regexp.MustCompile(`\bs\d+ ?e\d+\b|\be\d+\b`) // season and episode
+
+// SameName tells whether a download client's item name is the release title we asked Prowlarr for. Two names that differ
+// by their episode are never the same: S01E01 and S01E02 look almost alike.
 func SameName(a, b string) bool {
 	x, y := Norm(a), Norm(b)
-	return x != "" && y != "" && (x == y || Ratio(x, y) >= 0.93)
+	if x == "" || y == "" {
+		return false
+	}
+	if x == y {
+		return true
+	}
+	a1, b1 := strings.Join(digitsRx.FindAllString(x, -1), " "), strings.Join(digitsRx.FindAllString(y, -1), " ")
+	return Ratio(x, y) >= 0.93 && (a1 == b1 || a1 == "" || b1 == "")
 }

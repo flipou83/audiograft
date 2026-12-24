@@ -191,7 +191,7 @@ func (q *QBit) login() error {
 	for _, hdrs := range []map[string]string{{"Referer": q.Base + "/", "Origin": q.Base}, {}} {
 		resp, body, err := q.post("/api/v2/auth/login", url.Values{"username": {q.User}, "password": {q.PW}}, hdrs)
 		if err != nil {
-			return qerr("not reachable at %s: %v", q.Base, err)
+			return away(qerr("not reachable at %s: %v", q.Base, err))
 		}
 		body = strings.TrimSpace(body)
 		if body == "Ok." {
@@ -216,9 +216,9 @@ func (q *QBit) login() error {
 	body := lastBody
 	switch {
 	case strings.Contains(strings.ToLower(body), "banned"):
-		return refusedError{qerr("qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)")}
+		return refusedError{away(qerr("qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)"))}
 	case body == "Fails.":
-		return refusedError{qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW)))}
+		return refusedError{away(qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW))))}
 	case last.StatusCode == 401 || last.StatusCode == 403:
 		return qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base)
 	case last.StatusCode == 404:
@@ -273,7 +273,7 @@ func (q *QBit) call(method, path string, params url.Values, form url.Values, fil
 	}
 	resp, err := q.s.c.Do(r)
 	if err != nil {
-		return nil, qerr("%v", err)
+		return nil, away(qerr("%v", err))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
@@ -282,10 +282,14 @@ func (q *QBit) call(method, path string, params url.Values, form url.Values, fil
 		return q.call(method, path, params, form, file, false)
 	}
 	if (resp.StatusCode == 401 || resp.StatusCode == 403) && q.User == "" && q.PW == "" {
-		return nil, qerr("qBittorrent asks for a login but no user name / password is filled in: fill both in (or enable 'Bypass authentication for clients in whitelisted IP subnets' in qBittorrent)")
+		return nil, away(qerr("qBittorrent asks for a login but no user name / password is filled in: fill both in (or enable 'Bypass authentication for clients in whitelisted IP subnets' in qBittorrent)"))
 	}
 	if resp.StatusCode >= 400 {
-		return nil, qerr("qBittorrent %s: HTTP %d", path, resp.StatusCode)
+		err := qerr("qBittorrent %s: HTTP %d", path, resp.StatusCode)
+		if awayStatus(resp.StatusCode) || resp.StatusCode == 403 {
+			err = away(err)
+		}
+		return nil, err
 	}
 	return b, nil
 }

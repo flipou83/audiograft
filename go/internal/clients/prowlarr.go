@@ -57,12 +57,20 @@ func (p *Prowlarr) req(method, path string, q url.Values, body any, timeout time
 	c.Timeout = timeout
 	resp, err := c.Do(r)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrProwlarr, err)
+		err = fmt.Errorf("%w: %v", ErrProwlarr, err)
+		if path != "search" { // a search can be slow because of one indexer: that is not Prowlarr being away
+			err = away(err)
+		}
+		return nil, err
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("%w: %d %s for url: %s", ErrProwlarr, resp.StatusCode, http.StatusText(resp.StatusCode), u)
+		err := fmt.Errorf("%w: %d %s for url: %s", ErrProwlarr, resp.StatusCode, http.StatusText(resp.StatusCode), u)
+		if awayStatus(resp.StatusCode) {
+			err = away(err)
+		}
+		return nil, err
 	}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return nil, nil

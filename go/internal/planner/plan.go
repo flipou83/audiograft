@@ -932,6 +932,17 @@ var discName = regexp.MustCompile(`(?i)\b(bd[ .-]?remux|complete[ .](u?hd[ .])?b
 // even when its name also says "UHD BluRay HEVC".
 var encodedName = regexp.MustCompile(`(?i)\b(x26[45]|h[ .]?26[45]-|av1|svt|encode)`)
 
+// IsDiscName is true for a name that announces a full copy of a disc (folders of a disc, not a film in one file).
+func IsDiscName(title string) bool {
+	t := strings.ReplaceAll(title, "_", ".")
+	return IsFullDisc(title) || (discName.MatchString(t) && !encodedName.MatchString(t) && !remuxName.MatchString(t))
+}
+
+// IsFullDisc: the name says that the whole disc is there ("COMPLETE BLURAY", BDMV, BD50).
+func IsFullDisc(title string) bool { return fullDisc.MatchString(strings.ReplaceAll(title, "_", ".")) }
+
+var fullDisc = regexp.MustCompile(`(?i)\bcomplete[ .](multi[ .])?(u?hd[ .])?blu-?ray\b|\bbdmv\b|\bbd(25|50|66|100)\b`)
+
 // IsUntouchedDisc is true for a video that is a Remux or a raw disc copy: by its name, or by a bit rate no encode reaches
 // (over 22 Mb/s in 1080p, over 45 Mb/s in 2160p, over 12 Mb/s in 720p).
 func IsUntouchedDisc(title string, v Vid) bool {

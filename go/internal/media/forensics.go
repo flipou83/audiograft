@@ -1,52 +1,87 @@
 package media
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// PktHash is one packet of a stream as ffmpeg's framemd5 lists it (no decoding).
+// PktHash is one packet of a stream as ffmpeg's framemd5 lists it (no decoding). A film has up to eleven million of them:
+// only what is compared is kept, in 16 bytes.
 type PktHash struct {
-	DTS, PTS, Size int64
-	Hash           string
+	Hash  uint64 // the first half of the MD5
+	Size  uint32
+	Delay int32 // pts - dts
+}
+
+// Packets is the list of the packets of one stream.
+type Packets struct {
+	List     []PktHash
+	DTS, PTS int64 // time stamps of the first one
 }
 
 // PacketHashes lists the packets of one stream with a hash of each one.
-func PacketHashes(path, kind string, ordinal int) ([]PktHash, error) {
-	out, stderr, _ := run(40*time.Minute, "ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
+func PacketHashes(path, kind string, ordinal int) (*Packets, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, Exe("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
 		"-c", "copy", "-f", "framemd5", "-")
-	var res []PktHash
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrMedia, err)
+	}
+	res := &Packets{}
+	sc := bufio.NewScanner(pipe) // read as it comes: the whole text would take gigabytes
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if len(line) == 0 || line[0] == '#' {
 			continue
 		}
-		f := strings.Split(line, ",")
+		f := bytes.Split(line, []byte(","))
 		if len(f) < 6 {
 			continue
 		}
-		dts, e1 := strconv.ParseInt(strings.TrimSpace(f[1]), 10, 64)
-		pts, e2 := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
-		size, e3 := strconv.ParseInt(strings.TrimSpace(f[4]), 10, 64)
-		if e1 != nil || e2 != nil || e3 != nil {
+		num := func(b []byte) (int64, error) { return strconv.ParseInt(string(bytes.TrimSpace(b)), 10, 64) }
+		dts, e1 := num(f[1])
+		pts, e2 := num(f[2])
+		size, e3 := num(f[4])
+		h := bytes.TrimSpace(f[5])
+		if e1 != nil || e2 != nil || e3 != nil || len(h) < 16 {
 			continue
 		}
-		res = append(res, PktHash{dts, pts, size, strings.TrimSpace(f[5])})
+		sum, e := strconv.ParseUint(string(h[:16]), 16, 64)
+		if e != nil {
+			continue
+		}
+		if len(res.List) == 0 {
+			res.DTS, res.PTS = dts, pts
+		}
+		res.List = append(res.List, PktHash{sum, uint32(size), int32(pts - dts)})
 	}
-	if len(res) == 0 {
-		return nil, fmt.Errorf("%w: packet list failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
+	_ = cmd.Wait()
+	if len(res.List) == 0 {
+		return nil, fmt.Errorf("%w: packet list failed: %.200s", ErrMedia, strings.TrimSpace(stderr.String()))
 	}
 	return res, nil
 }
 
 // ComparePackets says in a few lines how two lists of packets differ: how many are not the same, where the first one is,
 // whether only the order changed, whether the sizes or only the contents differ, and whether the time stamps moved.
-func ComparePackets(a, b []PktHash) string {
+func ComparePackets(pa, pb *Packets) string {
+	a, b := pa.List, pb.List
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "packets: %d before, %d after", len(a), len(b))
 	n := min(len(a), len(b))
@@ -71,30 +106,25 @@ func ComparePackets(a, b []PktHash) string {
 			fmt.Fprintf(&sb, " (first #%d, last #%d, %d of them with another size, %d only in content)", first, last, sizeDiff, diff-sizeDiff)
 			fmt.Fprintf(&sb, "; first difference: before size %d, after size %d", a[first].Size, b[first].Size)
 		}
-		ha, hb := make([]string, len(a)), make([]string, len(b))
-		for i := range a {
-			ha[i] = a[i].Hash
-		}
-		for i := range b {
-			hb[i] = b[i].Hash
-		}
-		sort.Strings(ha)
-		sort.Strings(hb)
-		same := len(ha) == len(hb)
-		for i := 0; same && i < len(ha); i++ {
-			same = ha[i] == hb[i]
-		}
-		if same && diff > 0 {
-			sb.WriteString("; the SAME packets in another ORDER")
+		if diff > 0 && len(a) == len(b) {
+			// the same packets in another order have the same sum (of their hashes, of the squares of their hashes)
+			var s1, s2, q1, q2 uint64
+			for i := range a {
+				s1, q1 = s1+a[i].Hash, q1+a[i].Hash*a[i].Hash
+				s2, q2 = s2+b[i].Hash, q2+b[i].Hash*b[i].Hash
+			}
+			if s1 == s2 && q1 == q2 {
+				sb.WriteString("; the SAME packets in another ORDER")
+			}
 		}
 	}
 	if len(a) > 0 && len(b) > 0 {
-		fmt.Fprintf(&sb, "; first time stamp (dts/pts) before %d/%d, after %d/%d", a[0].DTS, a[0].PTS, b[0].DTS, b[0].PTS)
+		fmt.Fprintf(&sb, "; first time stamp (dts/pts) before %d/%d, after %d/%d", pa.DTS, pa.PTS, pb.DTS, pb.PTS)
 	}
 	// packets that lost their time stamps or whose order of display changed
 	shifted := 0
 	for i := 0; i < n; i++ {
-		if a[i].PTS-a[i].DTS != b[i].PTS-b[i].DTS {
+		if a[i].Delay != b[i].Delay {
 			shifted++
 		}
 	}

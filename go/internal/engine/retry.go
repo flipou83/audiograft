@@ -35,7 +35,7 @@ func (c *Ctx) RetryForLanguages() int {
 			continue
 		}
 		cur.Audio = raw.Audio
-		need := NeededLanguages(P, &cur)
+		need := NeededLanguages(P, &cur, it.OrigLang)
 		if len(need) == 0 {
 			continue
 		}

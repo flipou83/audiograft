@@ -1,0 +1,260 @@
+//go:build cgo
+
+package engine
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/clients"
+)
+
+// A service that stops answering for a while (an update, a restart, a cut network) must cost nothing: no version is set
+// aside, no film is written down as "nothing better", and no new work starts until the service is back.
+
+const awayPause = 2 * time.Minute // the pause before the next try
+
+type outage struct {
+	service, why string
+	since, until time.Time
+}
+
+type outageBoard struct {
+	mu  sync.Mutex
+	now *outage
+	err map[string]error // file key -> what stopped its search
+
+	okAt    time.Time // the last time a search or a download start went well, for any file
+	strikes map[string]strike
+}
+
+type strike struct {
+	n  int
+	at time.Time
+}
+
+// serviceAway notes that a service is away: nothing new starts for two minutes, then one try tells more.
+func (c *Ctx) serviceAway(e *Away) {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	t := time.Now()
+	if o := c.out.now; o != nil && o.service == e.Service && t.Sub(o.until) < 10*time.Minute {
+		o.why, o.until = e.Why, t.Add(awayPause)
+		return
+	}
+	c.out.now = &outage{e.Service, e.Why, t, t.Add(awayPause)}
+	c.Warn("", "%s does not answer (%s): the work waits, and nothing is written down against the films or the versions", e.Service, e.Why)
+	c.DB.AddHistory("", "service_away", short(e.Error(), 200))
+}
+
+// searchStopped / takeStopped carry the reason why a search could not be done from the place where it is seen to the
+// place where the file is judged.
+func (c *Ctx) searchStopped(key string, err error) {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	if c.out.err == nil {
+		c.out.err = map[string]error{}
+	}
+	c.out.err[key] = err
+}
+
+func (c *Ctx) isStopped(key string) bool {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	return c.out.err[key] != nil
+}
+
+func (c *Ctx) takeStopped(key string) error {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	e := c.out.err[key]
+	delete(c.out.err, key)
+	return e
+}
+
+// ---- indexers that fail
+
+// indexerHealth counts the failures in a row of each indexer: after three, it is left alone for an hour. (Prowlarr does
+// the same, but still lets itself be asked, and each question costs up to a minute.)
+type indexerHealth struct {
+	mu    sync.Mutex
+	fails map[string]int
+	until map[string]time.Time
+	usual float64 // how many indexers answer in an ordinary search
+}
+
+const (
+	indexerFailsMax = 3
+	indexerPause    = time.Hour
+)
+
+func (h *indexerHealth) blocked(k string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return time.Now().Before(h.until[k])
+}
+
+// saw notes one answer; true = the indexer has just been set aside.
+func (h *indexerHealth) saw(k string, ok bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.fails == nil {
+		h.fails, h.until = map[string]int{}, map[string]time.Time{}
+	}
+	if ok {
+		delete(h.fails, k)
+		delete(h.until, k)
+		return false
+	}
+	h.fails[k]++
+	if h.fails[k] < indexerFailsMax {
+		return false
+	}
+	h.until[k] = time.Now().Add(indexerPause) // the next failure after the pause sets it aside again at once
+	return true
+}
+
+// enough says whether an ordinary number of indexers answered, and learns from it.
+func (h *indexerHealth) enough(answered int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	was := h.usual
+	if was == 0 {
+		h.usual = float64(answered)
+	} else {
+		h.usual = 0.8*was + 0.2*float64(answered)
+	}
+	return answered > 0 && float64(answered) >= was/3
+}
+
+// usableIndexers leaves out those Prowlarr has switched off for now and those that keep failing. All of them out = all
+// are asked anyway.
+func (c *Ctx) usableIndexers(key, kind string, all []clients.Indexer) []clients.Indexer {
+	off := c.prowlarrDisabled()
+	var out []clients.Indexer
+	var left []string
+	for _, ix := range all {
+		if t, ok := off[ix.ID]; (ok && t.After(time.Now())) || c.health.blocked(kind+fmt.Sprint(ix.ID)) {
+			left = append(left, ix.Name)
+			continue
+		}
+		out = append(out, ix)
+	}
+	if len(out) == 0 {
+		return all
+	}
+	if len(left) > 0 {
+		c.Logf(key, "  %d indexers are not asked (they keep failing, or Prowlarr has switched them off for now): %s", len(left), short(joinSorted(left), 200))
+	}
+	return out
+}
+
+// ---- is it back?
+
+// ping asks a service the lightest question there is.
+func (c *Ctx) ping(service string) bool {
+	var err error
+	switch service {
+	case "SABnzbd":
+		_, err = c.sab().Version()
+	case "qBittorrent":
+		_, err = c.pickTorrentClient()
+		if err == nil {
+			client, _ := c.pickTorrentClient()
+			_, err = c.qbitFor(client).Version()
+		}
+	case "Prowlarr":
+		_, err = c.Prowlarr().Status()
+	case "Radarr", "Sonarr":
+		_, err = c.Arr(strings.ToLower(service)).Status()
+	}
+	return err == nil
+}
+
+// WaitingFor says which service the work waits for ("" = none). After each pause the service is asked once.
+func (c *Ctx) WaitingFor() string {
+	c.out.mu.Lock()
+	o := c.out.now
+	c.out.mu.Unlock()
+	if o == nil {
+		return ""
+	}
+	if time.Now().Before(o.until) {
+		return o.service
+	}
+	ok := c.ping(o.service)
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	if c.out.now != o {
+		return ""
+	}
+	if !ok {
+		o.until = time.Now().Add(awayPause)
+		return o.service
+	}
+	c.out.now = nil
+	c.Logf("", "%s answers again after %d min: the work goes on", o.service, int(time.Since(o.since).Minutes()))
+	return ""
+}
+
+// wentWell notes that a search or the start of a download succeeded for some file.
+func (c *Ctx) wentWell(key string) {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	c.out.okAt = time.Now()
+	delete(c.out.strikes, key)
+}
+
+// tooManyAways: this file met "does not answer" three times although other files went well in between: then the trouble
+// is with this file, not with the service.
+func (c *Ctx) tooManyAways(key string) bool {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	if c.out.strikes == nil {
+		c.out.strikes = map[string]strike{}
+	}
+	s := c.out.strikes[key]
+	if s.n == 0 || c.out.okAt.After(s.at) {
+		s.n++
+	}
+	s.at = time.Now()
+	c.out.strikes[key] = s
+	if s.n >= 3 {
+		delete(c.out.strikes, key)
+		return true
+	}
+	return false
+}
+
+// onAway puts a file back exactly where it was: nothing is lost, nothing is judged.
+func (c *Ctx) onAway(key string, e *Away) {
+	if c.tooManyAways(key) {
+		c.onFailure(key, e)
+		return
+	}
+	c.serviceAway(e)
+	status := "wanted"
+	if it := c.DB.GetItem(key); it != nil && it.LastNames > 0 && Now()-it.LastNames < 48*3600 && len(c.DB.ListReleases(key)) > 0 {
+		status = "ready" // its search is done: only its download waits
+	}
+	c.DB.UpdateItem(key, F{"status": status, "note": short(e.Error(), 200), "step": "", "progress": 0})
+	c.Logf(key, "%s: this file goes on as soon as it is back", short(e.Error(), 200))
+}
+
+func joinSorted(l []string) string {
+	l = append([]string(nil), l...)
+	sort.Strings(l)
+	return strings.Join(l, ", ")
+}
+
+// prowlarrAway: the link of this release goes through Prowlarr, and Prowlarr is stopped.
+func (c *Ctx) prowlarrAway(r Rel) error {
+	cfg := c.Config()
+	if r.Prowlarr && UsesProwlarr(cfg) && !c.ping("Prowlarr") {
+		return &Away{"Prowlarr", "it could not give the NZB"}
+	}
+	return nil
+}

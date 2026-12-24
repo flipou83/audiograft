@@ -5,9 +5,11 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -153,7 +155,7 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 	cfg := c.Config()
 	raw := relOf(row)
 	keep := config.Bool(cfg, "download.keep_versions")
-	if err := c.ensureSpace(raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) },
+	if err := c.ensureSpace(raw, func() { c.evictCache(key) }, func() { c.Sweep(false, true, false) },
 		func(t string) { c.Step(key, t, 0) }, 600*time.Second, 20); err != nil {
 		return releases.View{}, err
 	}
@@ -176,9 +178,9 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 			return releases.View{}, err
 		}
 	}
-	ok := false
+	ok, leave := false, false
 	defer func() {
-		if !(ok && keep) {
+		if !(ok && keep) && !leave {
 			why := "measuring this version failed"
 			if ok {
 				why = "version measured and not kept"
@@ -191,17 +193,26 @@ func (c *Ctx) ScanReleaseFull(key string, item Item, row Release) (releases.View
 			c.Step(key, fmt.Sprintf("%s (measuring %s)", txt, short(row.Title, 36)), pct)
 		}, time.Duration(config.Int(cfg, "download.stall_minutes"))*time.Minute, time.Duration(config.Float(cfg, "download.max_hours")*3600)*time.Second)
 	}
+	c.holdDownload(key, h)
 	p, err := wait()
-	if err != nil && old != nil && !AsFetchWait(err) { // the earlier download is no good any more: once more from the start
+	if err != nil && old != nil && !AsFetchWait(err) && !AsAway(err) { // the earlier download is no good any more: once more from the start
 		c.DeleteDownloads([]Handle{h}, "earlier download unusable: "+err.Error())
 		var e error
 		if h, e = start(); e != nil {
 			return releases.View{}, e
 		}
+		c.holdDownload(key, h)
 		p, err = wait()
 	}
 	if err != nil {
+		if AsAway(err) {
+			leave = true // the download goes on without us: it is picked up again later
+			return releases.View{}, err
+		}
 		if AsFetchWait(err) {
+			if away := c.prowlarrAway(raw); away != nil {
+				return releases.View{}, away
+			}
 			c.CoolIndexer(row.Indexer)
 		}
 		return releases.View{}, err
@@ -229,6 +240,20 @@ func (c *Ctx) CacheGB(key string) float64 {
 		}
 	}
 	return tot
+}
+
+// evictCache makes room: the kept versions of a file go, except those its running work holds.
+func (c *Ctx) evictCache(key string) {
+	held, keep := c.heldDownloads(), map[string]bool{}
+	for _, r := range c.DB.ListReleases(key) {
+		if cc := viewOf(r).Cache; cc != nil {
+			var h Handle
+			if json.Unmarshal(cc.Handle, &h) == nil && held[clientID{h.Client, h.ID}] {
+				keep[r.Guid] = true
+			}
+		}
+	}
+	c.PurgeCache(key, keep)
 }
 
 // PurgeCache deletes kept versions (except the ones named) and forgets where they were.
@@ -408,6 +433,12 @@ func relFromProwlarr(r clients.Release) Rel {
 
 // ProwlarrSearchAll asks every indexer separately (several at a time) so a live count can be shown and a slow one skipped.
 func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
+	out, _, _ := c.askProwlarr(key, q, tv)
+	return out
+}
+
+// askProwlarr also says how many indexers answered, and the error when Prowlarr itself could not be asked.
+func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err error) {
 	pr := c.Prowlarr()
 	cfg := c.Config()
 	tmo := time.Duration(config.Int(cfg, "search.indexer_timeout")) * time.Second
@@ -415,18 +446,30 @@ func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
 		tmo = 40 * time.Second
 	}
 	idx, err := pr.Indexers()
+	if away := awayOr("Prowlarr", err); AsAway(away) {
+		return nil, 0, away
+	}
 	if err != nil {
 		c.Err(key, "Could not list Prowlarr's indexers (%v): asking all of them in one request", err)
 		idx = nil
 	}
 	if len(idx) == 0 {
-		res, _ := pr.Search(q, tv, 200)
+		res, err := pr.Search(q, tv, 200)
+		if err != nil {
+			c.Err(key, "  no answer (%s)", short(err.Error(), 90))
+			return nil, 0, nil
+		}
 		out := make([]Rel, len(res))
 		for i, r := range res {
 			out[i] = relFromProwlarr(r)
 		}
-		return out
+		return out, 1, nil
 	}
+	kind := "" // an indexer may refuse every search by identifier and answer the ordinary ones: counted apart
+	if strings.HasPrefix(q, "{") {
+		kind = "id"
+	}
+	idx = c.usableIndexers(key, kind, idx)
 	type answer struct {
 		ix  clients.Indexer
 		res []clients.Release
@@ -442,43 +485,54 @@ func (c *Ctx) ProwlarrSearchAll(key, q string, tv bool) []Rel {
 			ch <- answer{ix, res, err}
 		}(ix)
 	}
-	var out []Rel
-	answered := 0
+	seen := 0
 	pending := map[int]string{}
 	for _, ix := range idx {
 		pending[ix.ID] = ix.Name
 	}
 	c.Stage(key, "prowlarr", fmt.Sprintf("1. Prowlarr: asking %d indexers", len(idx)), "run", fmt.Sprintf("0/%d answered", len(idx)), 0)
 	deadline := time.After(tmo + 15*time.Second)
+	saw := func(ix clients.Indexer, ok bool) {
+		if c.health.saw(kind+fmt.Sprint(ix.ID), ok) {
+			c.Logf(key, "  %s failed %d times in a row: not asked for an hour", ix.Name, indexerFailsMax)
+		}
+	}
 loop:
-	for answered < len(idx) {
+	for seen < len(idx) {
 		select {
 		case a := <-ch:
-			answered++
+			seen++
 			delete(pending, a.ix.ID)
 			if a.err != nil {
 				c.Err(key, "  %s: no answer (%s)", a.ix.Name, short(a.err.Error(), 90))
+				if away := awayOr("Prowlarr", a.err); !AsAway(away) {
+					saw(a.ix, false)
+				}
 			} else {
+				answered++
+				saw(a.ix, true)
 				for _, r := range a.res {
 					out = append(out, relFromProwlarr(r))
 				}
 				c.Logf(key, "  %s: %d results", a.ix.Name, len(a.res))
 			}
-			c.Stage(key, "prowlarr", "", "run", fmt.Sprintf("%d/%d indexers answered · %d results so far", answered, len(idx), len(out)),
-				float64(100*answered/len(idx)))
+			c.Stage(key, "prowlarr", "", "run", fmt.Sprintf("%d/%d indexers answered · %d results so far", seen, len(idx), len(out)),
+				float64(100*seen/len(idx)))
 		case <-deadline:
 			break loop
 		}
 	}
 	if len(pending) > 0 {
 		var names []string
-		for _, n := range pending {
-			names = append(names, n)
+		for _, ix := range idx {
+			if n, late := pending[ix.ID]; late {
+				names = append(names, n)
+				saw(ix, false)
+			}
 		}
-		sort.Strings(names)
-		c.Err(key, "Skipped (too slow or failing): %s", strings.Join(names, ", "))
+		c.Err(key, "Skipped (too slow or failing): %s", joinSorted(names))
 	}
-	return out
+	return out, answered, nil
 }
 
 const seasonTTL = 2 * 3600
@@ -486,7 +540,13 @@ const seasonTTL = 2 * 3600
 func (c *Ctx) searchFound(key string, item Item, q string, tv bool) []Rel {
 	t0 := time.Now()
 	c.Logf(key, "Asking Prowlarr (all indexers) for: %s", q)
-	found := c.ProwlarrSearchAll(key, q, tv)
+	found, answered, err := c.askProwlarr(key, q, tv)
+	if err == nil && !c.health.enough(answered) {
+		err = &Away{"Prowlarr", fmt.Sprintf("only %d indexers gave an answer", answered)}
+	}
+	if err != nil { // this search says nothing about the film: it must not be taken for "nothing better"
+		c.searchStopped(key, err)
+	}
 	el := time.Since(t0).Seconds()
 	c.Stage(key, "prowlarr", "", "done", fmt.Sprintf("%d results in %.1f s", len(found), el), -1)
 	c.Logf(key, "Prowlarr returned %d results in %.1f s", len(found), el)
@@ -518,7 +578,9 @@ func (c *Ctx) seasonResults(key string, item Item) []Rel {
 		return hit.r
 	}
 	found := c.searchFound(key, item, SeasonQuery(item), true)
-	c.seasonC.Set(sk, seasonHit{Now(), found})
+	if !c.isStopped(key) { // an incomplete answer is not kept for the other episodes
+		c.seasonC.Set(sk, seasonHit{Now(), found})
+	}
 	return found
 }
 
@@ -535,7 +597,7 @@ func (c *Ctx) ProwlarrReleases(key string, item Item) []Rel {
 		found = c.seasonResults(key, item)
 	}
 	out := c.matchResults(key, item, found, whole)
-	if whole && len(out) == 0 {
+	if whole && len(out) == 0 && !c.isStopped(key) {
 		c.Log(key, "Nothing for this episode in the season search: searching this episode alone")
 		out = c.matchResults(key, item, nil, false)
 	}
@@ -599,6 +661,9 @@ wait:
 	}
 	c.Stage(key, "read", "", state, fmt.Sprintf("%d/%d read in %.1f s", done, total, time.Since(t1).Seconds()), -1)
 	c.Logf(key, "%s read %d/%d results in %.1f s", name, done, total, time.Since(t1).Seconds())
+	if total > 0 && !slices.ContainsFunc(slices.Collect(maps.Values(infos)), func(p *parsedRel) bool { return p != nil }) && !c.ping(name) {
+		c.searchStopped(key, &Away{name, "it read none of the release names"})
+	}
 	var out []Rel
 	for i, r := range found {
 		p := infos[i]
@@ -775,8 +840,13 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		rels = r // already searched a moment ago (name check)
 	} else if UsesProwlarr(cfg) {
 		c.Step(key, "Searching through Prowlarr", 0)
+		c.takeStopped(key)
 		rels = c.ProwlarrReleases(key, item)
-		rels = c.WithLanguageTiers(key, item, rels, NeededLanguages(P, cur), orig)
+		if e := c.takeStopped(key); e != nil {
+			return nil, e
+		}
+		rels = c.WithLanguageTiers(key, item, rels, NeededLanguages(P, cur, orig), orig)
+		c.takeStopped(key) // (the extra searches only add to the first one)
 	} else {
 		label := "Asking indexers through " + capital(item.App)
 		c.Step(key, label, 0)
@@ -784,6 +854,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			raw, err := a.Releases(item.Arr())
 			if err != nil {
 				c.Err(key, "%s did not answer the search: %v", capital(item.App), err)
+				if !c.ping(capital(item.App)) {
+					c.searchStopped(key, &Away{capital(item.App), short(err.Error(), 160)})
+				}
 				return nil
 			}
 			out := make([]Rel, len(raw))
@@ -792,6 +865,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			}
 			return out
 		}, 120)
+		if e := c.takeStopped(key); e != nil {
+			return nil, e
+		}
 	}
 	c.RelCache.Set(key, rels)
 	order := UsableProtocols(cfg, a, item)
@@ -830,12 +906,15 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		view releases.View
 	}
 	var keep []kept
-	need := NeededLanguages(P, cur)
+	need := NeededLanguages(P, cur, orig)
 	minSeeders := config.Int(cfg, "search.min_seeders")
 	for _, r := range rels {
 		g := r.GUID
 		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {
 			continue
+		}
+		if planner.IsFullDisc(r.Title) {
+			continue // the folders of a disc, 60 GB and more: SABnzbd refuses them, or no single file holds the film
 		}
 		if c.IndexerBlocked(r) {
 			continue // this indexer made SABnzbd wait a moment ago, or Prowlarr has put it aside: its versions would only sit in the queue
@@ -943,6 +1022,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			} else {
 				nv, err = c.ProbeRelease(key, item, row, cur.Duration)
 			}
+			if AsAway(err) {
+				return nil, err
+			}
 			if err != nil {
 				c.Warn(key, "  could not analyse '%s': %v", short(r.Title, 50), err)
 				c.DB.SetReleaseInfo(key, r.GUID, view, level)
@@ -979,7 +1061,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	if len(need) > 0 && verifyUsenet && !namesOnly && config.At(cfg, "search.curious_language") != false {
 		have := map[string]bool{}
 		for _, k := range keep {
-			if k.row.Probed >= 2 {
+			if k.row.Probed >= 2 && k.view.Probed >= 2 {
 				for _, t := range k.view.Audio {
 					have[langs.Norm(t.Lang)] = true
 				}
@@ -1001,14 +1083,23 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			}
 		}
 		sort.SliceStable(order, func(a, b int) bool {
-			return curiosityClass(keep[order[a]].r, keep[order[a]].view, orig, need) < curiosityClass(keep[order[b]].r, keep[order[b]].view, orig, need)
+			x, y := keep[order[a]], keep[order[b]]
+			if cx, cy := curiosityClass(x.r, x.view, orig, need), curiosityClass(y.r, y.view, orig, need); cx != cy {
+				return cx < cy
+			}
+			return x.r.Size < y.r.Size
 		})
 		if len(missing()) > 0 && len(order) > 0 {
 			c.Logf(key, "The language %s is missing: %d versions might have it, they will be measured one by one until it is found", strings.Join(missing(), ", "), len(order))
 		}
+		tried := map[int]int{}
 		for n, i := range order {
 			if len(missing()) == 0 || n >= curiosityMax {
 				break
+			}
+			class := curiosityClass(keep[i].r, keep[i].view, orig, need)
+			if tried[class]++; tried[class] > curiosityPer[class] {
+				continue
 			}
 			if mx := config.Float(cfg, "download.cache_max_gb"); mx != 0 && c.CacheGB(key) >= mx {
 				c.Warn(key, "Kept-versions limit reached (%v GB): not measuring more versions", mx)
@@ -1020,6 +1111,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			}
 			c.Step(key, fmt.Sprintf("Looking for the missing language: measuring version %d/%d", n+1, len(order)), 0)
 			nv, err := c.ScanReleaseFull(key, item, row)
+			if AsAway(err) {
+				return nil, err
+			}
 			if err != nil {
 				c.Warn(key, "  could not measure '%s': %v", short(r.Title, 50), err)
 				c.DB.SetReleaseInfo(key, r.GUID, view, 2)
@@ -1049,12 +1143,14 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 		versions := func() []huntVersion {
 			vs := make([]huntVersion, len(keep))
 			for i, k := range keep {
-				vs[i] = huntVersion{k.r, k.view.Audio, k.row.Probed}
+				vs[i] = huntVersion{k.r, k.view.Audio, measuredLevel(k.row.Probed, k.view)}
 			}
 			return vs
 		}
-		for n := 1; n <= huntMax; n++ {
-			order := huntOrder(cur.Audio, versions(), P, orig) // again after each one: what was found changes what is missing
+		useless := 0
+		for n := 1; n <= huntMax && useless < huntUseless; n++ {
+			vs := versions()
+			order := huntOrder(cur.Audio, vs, P, orig) // again after each one: what was found changes what is missing
 			if len(order) == 0 {
 				break
 			}
@@ -1065,7 +1161,12 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			i := order[0]
 			r, row, view := keep[i].r, keep[i].row, keep[i].view
 			c.Step(key, huntNote(n), 0)
+			known, t0 := knownSound(cur.Audio, vs), time.Now()
 			nv, err := c.ScanReleaseFull(key, item, row)
+			if AsAway(err) {
+				return nil, err
+			}
+			c.DB.AddTiming("dl:measure", time.Since(t0).Seconds())
 			if err != nil {
 				if AsNoSpace(err) {
 					c.Warn(key, "The download drive is full: the other versions are judged by their names")
@@ -1088,6 +1189,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			var tl []string
 			for _, t := range nv.Audio {
 				tl = append(tl, t.Lang+" "+t.Cls)
+			}
+			if useless++; taughtSomething(known, nv.Audio, wantedLanguages(P, orig)) {
+				useless = 0
 			}
 			c.Logf(key, "  %s really has: %s", short(r.Title, 70), strings.Join(tl, ", "))
 		}
@@ -1142,17 +1246,24 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 // curiosityMax is only a safety stop for the search of a missing language (it is not meant to be reached).
 const curiosityMax = 40
 
+// curiosityPer: how many versions of each class are measured at most. A name that says the language is worth insisting; a
+// MULTI much less, and a name that says nothing hardly ever holds a second language.
+var curiosityPer = map[int]int{0: curiosityMax, 1: 8, 2: 2}
+
 var reMultiWord = regexp.MustCompile(`(?i)\b(multi|dual)\b`)
 
 // curiosityClass says how likely a version is to carry a missing language: 0 its name says so, 1 it is MULTI, 2 nothing
 // is known of its sound; -1 when it is not worth measuring for that.
 func curiosityClass(r Rel, view releases.View, orig string, need []string) int {
 	switch {
-	case HasNeededLanguage(r, orig, need) && !reMultiWord.MatchString(r.Title):
+	case planner.IsDiscName(r.Title):
+		return -1 // the folders of a disc: refused by SABnzbd or impossible to read as one film
+	case HasNeededLanguage(r, orig, need):
+		if reMultiWord.MatchString(r.Title) {
+			return 1
+		}
 		return 0
-	case view.Multi:
-		return 1
-	case len(view.Audio) == 0:
+	case len(view.Audio) == 0 && !view.Multi:
 		return 2
 	}
 	return -1

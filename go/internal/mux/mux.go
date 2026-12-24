@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -184,7 +185,7 @@ func BuildCommand(s Spec) ([]string, error) {
 	}
 	cmd = append(cmd, s.Clean.args()...)
 	cmd = append(cmd, s.Base)
-	for _, d := range s.Donors {
+	for n, d := range s.Donors {
 		cmd = append(cmd, "--no-video", "--no-subtitles", "--no-buttons", "--no-attachments", "--no-chapters",
 			"--no-global-tags", "--no-track-tags", "--audio-tracks", joinInts(d.IDs))
 		for i, tid := range d.IDs {
@@ -192,7 +193,11 @@ func BuildCommand(s Spec) ([]string, error) {
 			if d.Scale != nil {
 				sync += fmt.Sprintf(",%d/%d", d.Scale[0], d.Scale[1])
 			}
-			cmd = append(cmd, "--sync", sync, "--default-track-flag", fmt.Sprintf("%d:0", tid))
+			flag := 0
+			if len(s.Order) > 0 && s.Order[0] == [2]int{n + 1, tid} {
+				flag = 1 // the best track comes first: the players that follow the "default" mark must start it
+			}
+			cmd = append(cmd, "--sync", sync, "--default-track-flag", fmt.Sprintf("%d:%d", tid, flag))
 			if len(d.Lang) > 0 && d.Lang[i] != "" && d.Lang[i] != "und" {
 				cmd = append(cmd, "--language", fmt.Sprintf("%d:%s", tid, d.Lang[i]))
 			}
@@ -225,6 +230,15 @@ func BuildCommand(s Spec) ([]string, error) {
 			}
 			ins := []string{"--default-track-flag", fmt.Sprintf("%d:1", first[1])}
 			cmd = append(cmd[:at], append(ins, cmd[at:]...)...)
+		} else { // the first one is a donor's: the tracks of the base are no longer the default one
+			at := slices.Index(cmd, s.Base)
+			var ins []string
+			for _, o := range s.Order {
+				if o[0] == 0 {
+					ins = append(ins, "--default-track-flag", fmt.Sprintf("%d:0", o[1]))
+				}
+			}
+			cmd = slices.Insert(cmd, at, ins...)
 		}
 	}
 	return cmd, nil

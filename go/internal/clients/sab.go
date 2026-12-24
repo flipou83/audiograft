@@ -42,12 +42,16 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 		if errors.As(err, &ue) {
 			err = ue.Err // the full address holds the API key: only the cause is kept
 		}
-		return nil, fmt.Errorf("%w: %v", ErrSab, Redact(err.Error()))
+		return nil, away(fmt.Errorf("%w: %v", ErrSab, Redact(err.Error())))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("%w: %d %s", ErrSab, resp.StatusCode, http.StatusText(resp.StatusCode))
+		err := fmt.Errorf("%w: %d %s", ErrSab, resp.StatusCode, http.StatusText(resp.StatusCode))
+		if awayStatus(resp.StatusCode) {
+			err = away(err)
+		}
+		return nil, err
 	}
 	var j any
 	if err := json.Unmarshal(b, &j); err != nil {
@@ -58,7 +62,11 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 		return map[string]any{}, nil
 	}
 	if e := m["error"]; truthy(e) {
-		return nil, fmt.Errorf("%w: %v", ErrSab, e)
+		err := fmt.Errorf("%w: %v", ErrSab, e)
+		if keyRefused(fmt.Sprint(e)) {
+			err = away(err)
+		}
+		return nil, err
 	}
 	return m, nil
 }
@@ -293,13 +301,18 @@ func (s *SAB) Folders() (string, string, error) {
 	return str(m["download_dir"]), str(m["complete_dir"]), nil
 }
 
-// FreeGB is the smallest free space (GB) of SABnzbd's folders, or nil.
+// FreeGB is the smallest free space (GB) of SABnzbd's folders, or nil, without what its queue still has to write.
 func (s *SAB) FreeGB() (*float64, error) {
 	j, err := s.get(map[string]string{"mode": "queue"})
 	if err != nil {
 		return nil, err
 	}
 	q := sub(j, "queue")
+	left := 0.0 // MB
+	for _, sl := range slots(q) {
+		left += toFloat(sl["mbleft"])
+	}
+	left = max(left, toFloat(q["mbleft"])) / 1024
 	var best *float64
 	for _, k := range []string{"diskspace1", "diskspace2"} {
 		var f float64
@@ -315,8 +328,8 @@ func (s *SAB) FreeGB() (*float64, error) {
 		default:
 			continue
 		}
-		if best == nil || f < *best {
-			v := f
+		if best == nil || f-left < *best {
+			v := f - left
 			best = &v
 		}
 	}

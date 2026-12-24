@@ -155,6 +155,7 @@ func TestSweepRemovesOldFinishedJobsOfAFileBeingWorkedOn(t *testing.T) {
 	// a version of this file kept for its work, which lives in the finished job "kept"
 	c.DB.x("INSERT INTO releases(item_key,guid,title,indexer,protocol,size,seeders,cf_score,info,probed,status,raw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
 		"radarr:1", "gkept", "Film B", "", "usenet", 1, 0, 0, `{"cache":{"path":"/nowhere","handle":{"client":"sab","id":"kept"}}}`, 2, "", "{}")
+	c.holdDownload("radarr:1", Handle{Client: "sab", ID: "running"}) // the job of the film is at work
 	c.Sweep(false, false, false)
 	got := strings.Join(deleted, ",")
 	if !strings.Contains(got, "old1") || strings.Contains(got, "kept") || strings.Contains(got, "new") || strings.Contains(got, "running") {
@@ -194,6 +195,7 @@ func TestSweepKeepsWhatARunningJobHolds(t *testing.T) {
 		t.Fatalf("removed: %q", got)
 	}
 	c.releaseDownloads("radarr:1")
+	c.DB.UpdateItem("radarr:1", F{"status": "done"})
 	c.Sweep(false, false, false)
 	if !strings.Contains(strings.Join(deleted, ","), "held") {
 		t.Fatal("once the work is over, nothing holds it any more")

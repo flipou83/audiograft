@@ -15,21 +15,29 @@ func TestTheHuntFollowsWhatIsMissing(t *testing.T) {
 	P := planner.Prefs{Audio: planner.AudioPrefs{Languages: []string{"eng"}}}
 	cur := []media.AudioTrack{a("eng", "ac3")}
 	vs := []huntVersion{
-		rel("Film.DD5.1", 0, a("eng", "ac3")),  // nothing to hope for
-		rel("Film.DDP5.1", 0, a("eng", "ddp")), // better than what there is
-		rel("Film.TrueHD.Atmos", 0, a("eng", "truehd_atmos")),
-		rel("Film.Unknown", 0),                   // no name of its language: not worth it
-		rel("Film.Measured", 2, a("eng", "ddp")), // already checked: plain DD+ is now certain
+		rel("Film.DD5.1", 0, a("eng", "ac3")), // nothing to hope for
+		rel("Film.DDP5.1", 0, a("eng", "ddp")),
+		rel("Film.TrueHD.Atmos", 0, a("eng", "truehd_atmos")), // announced: the planner takes it, the hunt has nothing to do
+		rel("Film.Unknown", 0),                                // no name of its language: not worth it
+		rel("Film.TrueHD.7.1", 0, a("eng", "truehd")),         // another version names TrueHD Atmos: this one is plain
+		rel("Film.DDP5.1.big", 0, a("eng", "ddp")),
 	}
-	if got := huntOrder(cur, vs, P, "eng"); len(got) != 2 || got[0] != 2 || got[1] != 1 {
+	vs[5].r.Size, vs[1].r.Size = 9, 4
+	// the film exists in Atmos and nobody names a DD+ Atmos: a plain DD+ may hide it, the smallest first
+	if got := huntOrder(cur, vs, P, "eng"); len(got) != 2 || got[0] != 1 || got[1] != 5 {
 		t.Fatalf("order %v", got)
 	}
-	// before anything was measured, a DD+ is a gain by itself
-	if got := huntOrder(cur, vs[:4], P, "eng"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	// no version says Atmos: nothing is hidden
+	if got := huntOrder(cur, vs[:2], P, "eng"); len(got) != 0 {
 		t.Fatalf("order %v", got)
 	}
-	best := []media.AudioTrack{a("eng", "truehd_atmos"), a("eng", "dts_x"), a("eng", "ddp_atmos")}
-	if got := huntOrder(best, vs, P, "eng"); len(got) != 0 {
-		t.Fatalf("the best is there, yet it goes on: %v", got)
+	// a version that could not be downloaded proves nothing, one that was read does
+	vs[2].probed = 2
+	if got := huntOrder(cur, vs, P, "eng"); len(got) != 0 {
+		t.Fatalf("order %v", got)
+	}
+	vs[2].probed, vs[1].audio, vs[1].probed = reallyRead, []media.AudioTrack{a("eng", "ddp_atmos")}, reallyRead
+	if got := huntOrder(cur, vs, P, "eng"); len(got) != 0 {
+		t.Fatalf("the best is known, yet it goes on: %v", got)
 	}
 }

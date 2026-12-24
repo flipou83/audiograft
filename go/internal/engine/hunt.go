@@ -3,27 +3,36 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/releases"
 )
 
-// The hunt for the best sound. A release name says little about its sound, so the versions that could hold something
-// better than what is already known are downloaded and measured, the most promising first, until every wanted language
-// has the top of your list: TrueHD Atmos, DTS:X and DD+ Atmos. What was measured is written in the release database and
-// is never downloaded again to be checked.
+// The hunt for the best sound. What the names announce is left to the planner: it picks the best, downloads it, and plans
+// again when a name lied. The hunt is only for what the names HIDE: a "TrueHD 7.1" or a "DDP5.1" can carry Atmos without
+// saying so. Such a version is worth a download only when the film is known to exist in Atmos (another version says so)
+// and no version names that kind of Atmos for the wanted language: otherwise the plain name is believed. The smallest is
+// tried first, and the hunt stops after three versions in a row that brought nothing new. What was measured is written in
+// the release database and is never downloaded again to be checked.
 
 var huntTargets = []string{"truehd_atmos", "dts_x", "ddp_atmos"}
 
-// huntMax is only a safety stop.
-const huntMax = 40
+const (
+	huntMax     = 40 // only a safety stop
+	huntUseless = 3  // versions in a row that taught nothing better
+)
+
+// reallyRead: the sound of this version was read in the file itself.
+const reallyRead = 3
 
 type huntVersion struct {
 	r      Rel
 	audio  []media.AudioTrack
-	probed int
+	probed int // 2 = not to be measured (again), but its sound is only the one of its name; reallyRead = it was measured
 }
 
 // wouldAdd says whether a track of class cls is better than what is known for the target it belongs to.
@@ -74,7 +83,7 @@ func knownSound(cur []media.AudioTrack, versions []huntVersion) map[string]map[s
 	}
 	add(cur)
 	for _, v := range versions {
-		if v.probed >= 2 {
+		if v.probed >= reallyRead {
 			add(v.audio)
 		}
 	}
@@ -92,10 +101,46 @@ func huntDone(want []string, known map[string]map[string]bool) bool {
 	return true
 }
 
-// huntRank: 0 the name announces something better, 1 it may hide Atmos behind a plain DD+ / TrueHD, 2 its sound is
-// unknown, -1 nothing to hope for.
-func huntRank(v huntVersion, want []string, known map[string]map[string]bool, orig string) int {
-	if v.r.Protocol != "usenet" || v.probed >= 2 {
+// hiddenIn says which better sound a class can hide ("" = none).
+func hiddenIn(cls string) string {
+	switch cls {
+	case "truehd":
+		return "truehd_atmos"
+	case "ddp":
+		return "ddp_atmos"
+	}
+	return ""
+}
+
+// atmosClues reads the names once: does the film exist in Atmos at all, and which kinds are announced or known for each
+// wanted language.
+func atmosClues(cur []media.AudioTrack, versions []huntVersion, want []string, orig string) (exists bool, named map[string]map[string]bool) {
+	named = map[string]map[string]bool{}
+	for _, lg := range want {
+		named[lg] = map[string]bool{}
+	}
+	for _, t := range cur {
+		exists = exists || strings.HasSuffix(t.Cls, "_atmos")
+	}
+	for _, v := range versions {
+		for _, t := range v.audio {
+			if !strings.HasSuffix(t.Cls, "_atmos") || v.probed == 2 { // (a version that failed proves nothing)
+				continue
+			}
+			exists = true
+			for _, lg := range want {
+				if langs.Norm(t.Lang) == lg || (v.probed < reallyRead && HasNeededLanguage(v.r, orig, []string{lg})) {
+					named[lg][t.Cls] = true
+				}
+			}
+		}
+	}
+	return exists, named
+}
+
+// huntRank: 1 it may hide Atmos behind a plain DD+ / TrueHD, 2 its sound is unknown, -1 nothing to hope for.
+func huntRank(v huntVersion, want []string, known, named map[string]map[string]bool, orig string) int {
+	if v.r.Protocol != "usenet" || v.probed >= 2 || planner.IsDiscName(v.r.Title) {
 		return -1
 	}
 	best := -1
@@ -105,26 +150,20 @@ func huntRank(v huntVersion, want []string, known map[string]map[string]bool, or
 		}
 	}
 	for _, lg := range want {
-		missing := false
-		for _, t := range huntTargets {
-			missing = missing || !known[lg][t]
-		}
-		if !missing {
+		missing := func(target string) bool { return !known[lg][target] && !named[lg][target] }
+		if !missing("truehd_atmos") && !missing("ddp_atmos") {
 			continue
 		}
-		named := HasNeededLanguage(v.r, orig, []string{lg})
-		if len(v.audio) == 0 && named {
+		mine := HasNeededLanguage(v.r, orig, []string{lg})
+		if len(v.audio) == 0 && mine && !known[lg]["truehd_atmos"] && !known[lg]["ddp_atmos"] {
 			better(2)
 		}
 		for _, t := range v.audio {
 			l := langs.Norm(t.Lang)
-			if l != lg && !(named && (l == "und" || reMultiWord.MatchString(v.r.Title))) {
+			if l != lg && !(mine && (l == "und" || reMultiWord.MatchString(v.r.Title))) {
 				continue
 			}
-			switch {
-			case wouldAdd(known[lg], t.Cls):
-				better(0)
-			case (t.Cls == "ddp" && !known[lg]["ddp_atmos"]) || (t.Cls == "truehd" && !known[lg]["truehd_atmos"]):
+			if h := hiddenIn(t.Cls); h != "" && missing(h) {
 				better(1)
 			}
 		}
@@ -132,26 +171,45 @@ func huntRank(v huntVersion, want []string, known map[string]map[string]bool, or
 	return best
 }
 
-// huntOrder lists the versions worth measuring, the most promising first.
+// huntOrder lists the versions worth measuring, the most promising first, then the smallest.
 func huntOrder(cur []media.AudioTrack, versions []huntVersion, P planner.Prefs, orig string) []int {
 	want := wantedLanguages(P, orig)
 	known := knownSound(cur, versions)
 	if len(want) == 0 || huntDone(want, known) {
 		return nil
 	}
+	exists, named := atmosClues(cur, versions, want, orig)
+	if !exists {
+		return nil // no version of this film says Atmos: nothing is hidden
+	}
 	rank := map[int]int{}
 	var order []int
 	for i, v := range versions {
-		if v.r.Protocol == "torrent" {
-			continue // never downloaded just to look: it can take days
-		}
-		if r := huntRank(v, want, known, orig); r >= 0 {
+		if r := huntRank(v, want, known, named, orig); r >= 0 { // (torrents are never downloaded just to look)
 			rank[i] = r
 			order = append(order, i)
 		}
 	}
-	sort.SliceStable(order, func(a, b int) bool { return rank[order[a]] < rank[order[b]] })
+	sort.SliceStable(order, func(a, b int) bool {
+		x, y := order[a], order[b]
+		if rank[x] != rank[y] {
+			return rank[x] < rank[y]
+		}
+		return versions[x].r.Size < versions[y].r.Size
+	})
 	return order
+}
+
+// taughtSomething says whether a measured version holds a sound of a wanted language better than what was known.
+func taughtSomething(before map[string]map[string]bool, audio []media.AudioTrack, want []string) bool {
+	for _, t := range audio {
+		for _, lg := range want {
+			if langs.Norm(t.Lang) == lg && wouldAdd(before[lg], t.Cls) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // huntEnabled: the hunt needs a way to download from Usenet quickly (torrents are judged by their names).
@@ -168,7 +226,7 @@ func (c *Ctx) HuntPending(key string, cur *media.Info, cands []*Cand, orig strin
 	}
 	probed := map[string]int{}
 	for _, r := range c.DB.ListReleases(key) {
-		probed[r.Guid] = r.Probed
+		probed[r.Guid] = measuredLevel(r.Probed, viewOf(r))
 	}
 	var vs []huntVersion
 	for _, x := range cands {
@@ -179,4 +237,12 @@ func (c *Ctx) HuntPending(key string, cur *media.Info, cands []*Cand, orig strin
 
 func huntNote(n int) string {
 	return fmt.Sprintf("Looking for the best sound: measuring version %d", n)
+}
+
+// measuredLevel tells a version that was really read from one that could not be downloaded (both are written "2").
+func measuredLevel(probed int, view releases.View) int {
+	if probed >= 2 && view.Probed >= 2 {
+		return reallyRead
+	}
+	return probed
 }

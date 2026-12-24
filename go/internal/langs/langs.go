@@ -18,7 +18,24 @@ var table = []entry{
 	{"ukr", "ukr", "uk", "ukrainian"}, {"ron", "rum", "ro", "romanian"}, {"vie", "vie", "vi", "vietnamese"},
 	{"isl", "ice", "is", "icelandic"}, {"fas", "per", "fa", "persian"}, {"ind", "ind", "id", "indonesian"},
 	{"cat", "cat", "ca", "catalan"}, {"tam", "tam", "ta", "tamil"}, {"tel", "tel", "te", "telugu"},
+	{"bul", "bul", "bg", "bulgarian"}, {"slk", "slo", "sk", "slovak"}, {"hrv", "scr", "hr", "croatian"},
+	{"srp", "scc", "sr", "serbian"}, {"bos", "bos", "bs", "bosnian"}, {"slv", "slv", "sl", "slovenian"},
+	{"est", "est", "et", "estonian"}, {"lav", "lav", "lv", "latvian"}, {"lit", "lit", "lt", "lithuanian"},
+	{"ben", "ben", "bn", "bengali"}, {"mal", "mal", "ml", "malayalam"}, {"kan", "kan", "kn", "kannada"},
+	{"mar", "mar", "mr", "marathi"}, {"pan", "pan", "pa", "punjabi"}, {"guj", "guj", "gu", "gujarati"},
+	{"tgl", "tgl", "tl", "tagalog"}, {"urd", "urd", "ur", "urdu"}, {"kat", "geo", "ka", "georgian"},
+	{"mkd", "mac", "mk", "macedonian"}, {"sqi", "alb", "sq", "albanian"}, {"hye", "arm", "hy", "armenian"},
+	{"aze", "aze", "az", "azerbaijani"}, {"kaz", "kaz", "kk", "kazakh"}, {"mon", "mon", "mn", "mongolian"},
+	{"msa", "may", "ms", "malay"}, {"afr", "afr", "af", "afrikaans"}, {"eus", "baq", "eu", "basque"},
+	{"glg", "glg", "gl", "galician"}, {"lat", "lat", "la", "latin"}, {"gle", "gle", "ga", "irish"},
+	{"cym", "wel", "cy", "welsh"}, {"mya", "bur", "my", "burmese"}, {"khm", "khm", "km", "khmer"},
+	{"lao", "lao", "lo", "lao"}, {"nep", "nep", "ne", "nepali"}, {"sin", "sin", "si", "sinhala"},
+	{"bel", "bel", "be", "belarusian"}, {"yid", "yid", "yi", "yiddish"}, {"kur", "kur", "ku", "kurdish"},
 }
+
+// other codes and names of the languages above: Radarr/Sonarr name a few differently from the files.
+var also = map[string]string{"nob": "nor", "nno": "nor", "nb": "nor", "nn": "nor", "cmn": "zho", "yue": "zho", "mandarin": "zho", "cantonese": "zho",
+	"flemish": "nld", "farsi": "fas", "filipino": "tgl", "fil": "tgl", "castilian": "spa", "brazilian": "por", "pob": "por"}
 
 var byKey = map[string]string{}
 var nameOf = map[string]string{}
@@ -30,6 +47,9 @@ func init() {
 		}
 		nameOf[e.t] = e.name
 	}
+	for k, t := range also {
+		byKey[k] = t
+	}
 }
 
 // Norm returns an ISO 639-2/T code, or "und" when the value is unknown or empty.
@@ -38,6 +58,7 @@ func Norm(value string) string {
 	if v == "" {
 		return "und"
 	}
+	v = strings.TrimSpace(strings.SplitN(v, "(", 2)[0]) // "Portuguese (Brazil)"
 	v = strings.SplitN(v, "-", 2)[0]
 	v = strings.SplitN(v, "_", 2)[0]
 	switch v {

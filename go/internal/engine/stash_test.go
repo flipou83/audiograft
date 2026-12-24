@@ -124,7 +124,7 @@ func TestSimulationStashEdges(t *testing.T) {
 	past := time.Now().Add(-30 * 24 * time.Hour)
 	_ = os.Chtimes(old, past, past)
 	_ = os.Chtimes(other, past, past)
-	c.sweepStash(21 * 24 * time.Hour)
+	c.sweepStash(21*24*time.Hour, nil)
 	if _, err := os.Stat(old); err == nil {
 		t.Error("the old sound file stayed")
 	}

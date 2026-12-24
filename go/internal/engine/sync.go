@@ -331,6 +331,7 @@ type MeasureOpts struct {
 	Every    float64
 	Same     bool    // both tracks are in one file already checked: only its own drift matters (see coverage)
 	LenDiff  float64 // seconds the donor is longer than the base (set by Measure)
+	after    float64 // the places before this time are left out
 }
 
 // Measure says whether the donor's sound lines up with the base's, and by how much it must be shifted or stretched.
@@ -355,15 +356,39 @@ func (s *Syncer) Measure(basePath string, baseOrd int, donorPath string, donorOr
 	}
 	var res SyncResult
 	for _, k := range cands {
+		if math.Abs(k.F()-1) > 0.01 {
+			// a film sped up by 4 % for European television: mkvmerge can only move the time stamps of the sound, not its
+			// speed, and it would slide by a second and a half every 40 seconds
+			if !res.OK && res.Reason == "" {
+				res = SyncResult{Reason: "the sound runs 4 % faster or slower (European TV speed): it cannot be joined without being encoded again", Dur: baseDur}
+			}
+			continue
+		}
 		o.LenDiff = donorDur - baseDur*k.F()
+		o.after = 0
 		res = s.measureWith(k, basePath, baseOrd, donorPath, donorOrd, baseDur, o)
+		if !res.OK && !o.Same && len(res.Points) > 0 && len(res.Points) < 3 {
+			// the other places are only looked for around the first one that matches: when that one was a coincidence (a tune
+			// played twice), nothing else is found. Once more, without it.
+			o.after = res.Points[0].T + 1
+			if again := s.measureWith(k, basePath, baseOrd, donorPath, donorOrd, baseDur, o); again.OK {
+				res = again
+			}
+		}
 		res.Dur = baseDur
 		if res.OK {
+			if k.isOne() && math.Abs(res.DelayMS) < tinyDelay {
+				res.DelayMS = 0
+			}
 			return res
 		}
 	}
 	return res
 }
+
+// tinyDelay (ms): below it nothing is moved. Nobody hears it, it is within the error of the measure, and the sound then
+// goes into the new file without losing its first packets.
+const tinyDelay = 10
 
 func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath string, donorOrd int, baseDur float64, o MeasureOpts) SyncResult {
 	kf := k.F()
@@ -397,7 +422,7 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 	var prevT, prevD float64
 	havePrev := false
 	for i, t := range times {
-		if t < 0 || t+o.Win > baseDur {
+		if t < 0 || t+o.Win > baseDur || t < o.after {
 			continue
 		}
 		ref := s.Decode(basePath, baseOrd, t, o.Win)
@@ -528,4 +553,23 @@ func (s *Syncer) CheckAligned(path string, baseOrd, newOrd int, dur, tolMS float
 		return false, fmt.Sprintf("added track is %.0f ms out of sync", worst)
 	}
 	return true, fmt.Sprintf("aligned within %.0f ms", worst)
+}
+
+// alignedLikeItsSource: the added track against the very same track in the file it comes from. It is used when the new
+// file holds no sound to compare it with: the track the delay was measured on was not kept, or the only one there is in
+// another language.
+func (s *Syncer) alignedLikeItsSource(donor string, t PlanTrack, path string, newOrd int, dur, tolMS float64, every float64) (bool, string) {
+	k := Ratio{1, 1}
+	if t.Scale != nil {
+		k = Ratio{t.Scale[1], t.Scale[0]}
+	}
+	// place in the donor of what is heard at the time t of the new file: t*k + a, and the delay asked for is -a/k
+	r := s.Measure(path, newOrd, donor, t.Ordinal, dur, dur*k.F(), MeasureOpts{MaxShift: math.Abs(t.DelayMS)/1000 + 3, TolMS: tolMS, Ratio: &k, Every: every, Same: true})
+	if !r.OK {
+		return false, r.Reason
+	}
+	if off := math.Abs(r.DelayMS - t.DelayMS); off > tolMS {
+		return false, fmt.Sprintf("added track is %.0f ms out of sync", off)
+	}
+	return true, "aligned with its source"
 }

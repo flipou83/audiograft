@@ -18,7 +18,7 @@ var fixRules = []fixRule{
 	{"changed", regexp.MustCompile(`changed since the plan`), ""},
 	{"verify", regexp.MustCompile(`verification failed`), ""},
 	{"score", regexp.MustCompile(`rated .* lower|would be rated`), ""},
-	{"network", regexp.MustCompile(`connection|timed out|timeout|refused|no answer|max retries|unreachable|name or service|http 5\d\d|bad gateway` +
+	{"network", regexp.MustCompile(`connection|does not answer|no answer for this one yet|timed out|timeout|refused|no answer|max retries|unreachable|name or service|http 5\d\d|bad gateway` +
 		`|could not start the download|did not appear|did not show up|login|forbidden|unauthori[sz]ed`), ""},
 	{"clients", regexp.MustCompile(`downloads failed in a row|stalled|took too long|sabnzbd|qbittorrent|torrent disappeared|no video file|` +
 		`not found in sabnzbd|episode not found inside`), ""},

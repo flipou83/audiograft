@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -142,17 +143,26 @@ func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout 
 	if torrent { // a slow torrent holds its room for days: more is left free, for Usenet
 		reserve = max(reserve, config.Float(c.Config(), "download.torrent_keep_free_gb"))
 	}
-	need := float64(r.Size)/GB + reserve
+	size := float64(r.Size) / GB
+	need := size + reserve
 	t0, evicted := time.Now(), false
 	for {
+		// one at a time: four versions started together must not each believe that the same free space is theirs
+		c.space.mu.Lock()
 		f := c.FreeGB(r.Protocol)
-		if f != nil && torrent { // what the torrents already started will still write is not really free
-			left := *f - c.torrentToWrite()
+		if f != nil {
+			left := *f - c.space.soon(r.Protocol)
+			if torrent { // what the torrents already started will still write is not really free
+				left -= c.torrentToWrite()
+			}
 			f = &left
 		}
 		if f == nil || *f >= need {
+			c.space.add(r.Protocol, size)
+			c.space.mu.Unlock()
 			return nil
 		}
+		c.space.mu.Unlock()
 		if !evicted && evict != nil {
 			evicted = true
 			evict()
@@ -161,13 +171,44 @@ func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout 
 			sweep()
 		}
 		if say != nil {
-			say(fmt.Sprintf("Waiting for disk space on the download drive (%.0f GB free, %.0f GB needed)", *f, need))
+			say(fmt.Sprintf("Waiting for disk space on the download drive (%.0f GB free, %.0f GB needed)", max(0, *f), need))
 		}
 		if time.Since(t0) > timeout {
-			return &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", *f, need)}}
+			return &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", max(0, *f), need)}}
 		}
 		c.sleep(30 * time.Second)
 	}
+}
+
+// spaceBook remembers the downloads that were just allowed and that the download client does not count yet.
+type spaceBook struct {
+	mu   sync.Mutex
+	list []promised
+}
+
+type promised struct {
+	proto string
+	gb    float64
+	at    time.Time
+}
+
+func (b *spaceBook) add(proto string, gb float64) {
+	b.list = append(b.list, promised{proto, gb, time.Now()})
+}
+
+// soon is what will be taken within a moment (after a minute the client's own queue says it).
+func (b *spaceBook) soon(proto string) float64 {
+	keep, sum := b.list[:0], 0.0
+	for _, p := range b.list {
+		if time.Since(p.at) < time.Minute {
+			keep = append(keep, p)
+			if p.proto == proto {
+				sum += p.gb
+			}
+		}
+	}
+	b.list = keep
+	return sum
 }
 
 // UsableProtocols says which protocols may be used, best first. 'arr' mode copies the preference set in Radarr/Sonarr
@@ -368,8 +409,9 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	if raw.Protocol == "usenet" {
 		id, err := c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
 		if err != nil {
-			return Handle{}, err
+			return Handle{}, awayOr("SABnzbd", err)
 		}
+		c.wentWell(item.Key)
 		h := Handle{Client: "sab", ID: id}
 		if item.Key != "" && config.At(cfg, "download.group_by_file") != false && c.DB.DlHeld(item.Key) > 0 {
 			// the film already has a version: its next ones go first, so a film is finished before the others start
@@ -386,12 +428,19 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	}
 	q, section := c.qbitFor(client), qbitSection(client)
 	if err := q.Add(url, config.Str(cfg, section+".category"), tag, config.Str(cfg, section+".save_path")); err != nil {
-		return Handle{}, err
+		if raw.FullSeason && c.packInUse(item.Key, title) {
+			return Handle{}, errPackInUse
+		}
+		return Handle{}, awayOr("qBittorrent", err)
 	}
 	hash, err := q.WaitHash(tag, 120*time.Second)
 	if err != nil {
-		return Handle{}, err
+		if raw.FullSeason && c.packInUse(item.Key, title) {
+			return Handle{}, errPackInUse
+		}
+		return Handle{}, awayOr("qBittorrent", err)
 	}
+	c.wentWell(item.Key)
 	h := Handle{Client: client, ID: hash}
 	c.note(h, &item, title, raw, guid) // written down BEFORE the file list: a failure below cannot leave it unknown
 	files, err := q.WaitFiles(hash, 180*time.Second)
@@ -407,6 +456,20 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	}
 	h.File = &DlFile{f.Index, f.Name, f.Size}
 	return h, nil
+}
+
+// errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
+// downloaded. The pack is good: this episode asks for it again later.
+var errPackInUse = errors.New("another episode is downloading the same season pack: no answer for this one yet")
+
+// packInUse says whether another file of the library is using a torrent of this name.
+func (c *Ctx) packInUse(key, title string) bool {
+	for _, r := range c.DB.DlRows() {
+		if !r.IsReleased && isTorrent(r.Client) && r.ItemKey != key && sameRelease(r.Title, title) {
+			return true
+		}
+	}
+	return false
 }
 
 // Reattach: after a restart, was this release already being downloaded (or finished) for this file? Looks in the
@@ -431,28 +494,44 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 	}
 	if row.Client == "sab" {
 		st, err := c.sab().Status(row.ID)
+		if awayOr("SABnzbd", err) != err { // away: the job is surely still there; the wait has the patience for it
+			return &Handle{Client: "sab", ID: row.ID}
+		}
 		if err != nil || st.State == "gone" || st.State == "failed" {
 			return nil
 		}
 		return &Handle{Client: "sab", ID: row.ID}
 	}
-	q := c.qbitFor(row.Client)
-	t, err := q.One(row.ID)
-	if err != nil || t == nil {
-		return nil
+	clients := []string{row.Client}
+	for _, o := range sameDownload(row.Client) { // the main and the backup client may have been swapped in the settings
+		if o != row.Client {
+			clients = append(clients, o)
+		}
 	}
-	files, err := q.Files(row.ID)
-	if err != nil {
-		return nil
+	for _, client := range clients {
+		if config.Str(cfg, qbitSection(client)+".url") == "" {
+			continue
+		}
+		q := c.qbitFor(client)
+		t, err := q.One(row.ID)
+		if err != nil || t == nil {
+			continue
+		}
+		files, err := q.Files(row.ID)
+		if err != nil {
+			continue
+		}
+		f, err := PickFile(files, item)
+		if err != nil || q.OnlyFile(row.ID, files, f.Index) != nil {
+			continue
+		}
+		if client != row.Client { // written down under its new place
+			c.DB.DlAdd(client, row.ID, row.ItemKey, row.Title, row.SizeGB, row.GUID)
+			c.DB.DlForget(row.Ref)
+		}
+		return &Handle{Client: client, ID: row.ID, File: &DlFile{f.Index, f.Name, f.Size}}
 	}
-	f, err := PickFile(files, item)
-	if err != nil {
-		return nil
-	}
-	if q.OnlyFile(row.ID, files, f.Index) != nil {
-		return nil
-	}
-	return &Handle{Client: row.Client, ID: row.ID, File: &DlFile{f.Index, f.Name, f.Size}}
+	return nil
 }
 
 // DeleteDownloads removes downloads (and their files) from the client. Returns the ones that could not be removed: they
@@ -508,14 +587,14 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			fetchMax = 6 * time.Minute
 		}
 		var fetchSince time.Time
-		misses, lastPct, lastTxt := 0, 0.0, StepQueued
+		misses, lastPct, lastTxt, lost := 0, 0.0, StepQueued, 0
 		for {
 			var err error
 			st, err = s.Status(h.ID)
 			if err != nil {
 				// SABnzbd restarting or a network hiccup is not a bad download: ask again for a while
 				if misses++; misses > clientPatience {
-					return "", err
+					return "", awayOr("SABnzbd", err)
 				}
 				progress(lastPct, lastTxt)
 				lastMove = time.Now()
@@ -523,6 +602,18 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				continue
 			}
 			misses = 0
+			if st.State == "gone" { // between the queue and the history a job can be missing from one answer: look again
+				if lost++; lost < 3 {
+					c.sleep(5 * time.Second)
+					continue
+				}
+			} else {
+				lost = 0
+			}
+			if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
+				start, lastMove = time.Now(), time.Now()
+				c.TouchStep(item.Key)
+			}
 			txt := st.State
 			if st.State == "fetching" {
 				if fetchSince.IsZero() {
@@ -643,7 +734,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		if err != nil {
 			// same patience as for SABnzbd: qBittorrent may only be restarting
 			if misses++; misses > clientPatience {
-				return "", err
+				return "", awayOr("qBittorrent", err)
 			}
 			progress(lastPct, StepTorrent)
 			watch.last = time.Time{} // the time it does not answer is not counted against the torrent
@@ -805,9 +896,16 @@ func (c *Ctx) IndexerBlocked(r Rel) bool {
 	if r.IndexerID == nil {
 		return false
 	}
+	t, off := c.prowlarrDisabled()[*r.IndexerID]
+	return off && t.After(time.Now())
+}
+
+// prowlarrDisabled are the indexers Prowlarr has switched off for now, and until when (asked at most once a minute; the
+// map is never changed after it is returned).
+func (c *Ctx) prowlarrDisabled() map[int]time.Time {
 	cfg := c.Config()
 	if !(config.Bool(cfg, "prowlarr.enabled") && config.Str(cfg, "prowlarr.url") != "") {
-		return false
+		return nil
 	}
 	coolMu.Lock()
 	if Now()-prowlarrAsked > 60 {
@@ -819,9 +917,8 @@ func (c *Ctx) IndexerBlocked(r Rel) bool {
 			prowlarrOff = off
 		}
 	}
-	t, off := prowlarrOff[*r.IndexerID]
-	coolMu.Unlock()
-	return off && t.After(time.Now())
+	defer coolMu.Unlock()
+	return prowlarrOff
 }
 
 var (

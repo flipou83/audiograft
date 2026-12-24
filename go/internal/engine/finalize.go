@@ -5,6 +5,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/titles"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -187,10 +189,21 @@ func (c *Ctx) Finalize(key string) (err error) {
 			return e
 		}
 		need := float64(bi.Size())*1.05 + float64(1<<30)
-		if freeBytes(filepath.Dir(target)) < need {
+		if len(plan.Donors) > 0 { // the sound that is added has its own weight
+			if mi, e := media.Probe(basePath, media.Options{}); e == nil {
+				for _, d := range plan.Donors {
+					for _, t := range d.Tracks {
+						need += mi.Duration * float64(media.GuessBps(t.Cls)) / 8 * 1.3
+					}
+				}
+			}
+		}
+		others := c.building.start(key, need) // the assemblies already under way will fill their part of the same disk
+		defer c.building.end(key)
+		if freeBytes(filepath.Dir(target)) < need+others {
 			return skipf("not enough free disk space next to the file")
 		}
-		if work != "" && freeBytes(work) < need {
+		if work != "" && freeBytes(work) < need+others {
 			return skipf("not enough free disk space in the work folder %s", work)
 		}
 		donorCh := make([][]int, len(plan.Donors)) // channels of the lent tracks, read once per file
@@ -600,7 +613,8 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		const as = "Verifying the added audio is bit-for-bit identical"
 		c.part(key, as, 0, 100, "Verified")
 		for n, d := range plan.Donors {
-			mkvDonor := strings.HasSuffix(strings.ToLower(d.Path), ".mkv")
+			ext := strings.ToLower(filepath.Ext(d.Path))
+			mkvDonor := ext == ".mkv" || ext == ".mka"
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, as, 1+j, 60, "Verifying")
@@ -610,7 +624,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				if same && cut > 0 {
 					c.Logf(key, "Added audio '%s': the first %d packets were left out on purpose (the sound is moved %d ms earlier); the rest is identical", t.Name, cut, -shift)
 				}
-				if e1 != nil || e2 != nil || !same {
+				if e1 != nil || e2 != nil { // not read to the end (a slow or absent disk): that says nothing against the version
+					problems = append(problems, fmt.Sprintf("%s: %v", notRead, short(fmt.Sprint(errors.Join(e1, e2)), 100)))
+				} else if !same {
 					msg := fmt.Sprintf("added audio '%s' is not identical to the source", t.Name)
 					if shift < 0 {
 						msg += fmt.Sprintf(" (moved %d ms earlier)", -shift)
@@ -637,12 +653,16 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			for i := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, al, 1+j, 90, "Checking the alignment")
+				tol, every := config.Float(cfg, "checks.sync_tolerance_ms"), config.Float(cfg, "checks.sync_every_min")*60
+				ok, msg := false, ""
 				if baseRef >= 0 {
-					ok, msg := c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, config.Float(cfg, "checks.sync_tolerance_ms"),
-						config.Float(cfg, "checks.sync_every_min")*60)
-					if !ok {
-						problems = append(problems, msg)
-					}
+					ok, msg = c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, tol, every)
+				}
+				if baseRef < 0 || (!ok && strings.HasPrefix(msg, "could not align") && nw.Audio[baseRef].Lang != nw.Audio[j].Lang) {
+					ok, msg = c.syncer().alignedLikeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
+				}
+				if !ok {
+					problems = append(problems, msg)
 				}
 				c.part(key, al, 1+j, 100, "Verified")
 			}
@@ -669,7 +689,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		// the sources that caused it are not used again for this file, so the next try builds another combination
 		blame := map[string]bool{}
 		for _, p := range problems {
-			if strings.Contains(p, "video data") || strings.HasPrefix(p, "expected") {
+			if strings.HasPrefix(p, notRead) {
+				continue
+			}
+			if aboutThePicture(p) {
 				if plan.Base.ID != "" && plan.Base.ID != "existing" {
 					blame[plan.Base.ID] = true
 				}
@@ -688,6 +711,15 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
 	return nw, nil
+}
+
+const notRead = "a file could not be read to the end during the checks"
+
+// aboutThePicture: the problem comes from the version that gives the picture (and the tracks kept with it), so the
+// versions that only lend their sound are not set aside for it.
+func aboutThePicture(p string) bool {
+	return strings.Contains(p, "video data") || strings.HasPrefix(p, "expected") || strings.HasPrefix(p, "video properties") ||
+		strings.HasPrefix(p, "subtitles/chapters") || strings.HasPrefix(p, "kept track")
 }
 
 // addedAudioMatches tells whether the track written in the new file is the donor's track, bit for bit. When the sound is
@@ -1221,17 +1253,22 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		return
 	}
 	switch e := err.(type) {
+	case *Away:
+		c.onAway(key, e)
 	case *UpToDate:
+		c.wentWell(key)
 		c.DB.UpdateItem(key, F{"status": "up_to_date", "note": e.Msg, "step": "", "progress": 0, "checked": Now(), "available": nil, "fail_count": 0})
 		c.Logf(key, "Nothing better found by the names (%s); nothing was downloaded", e.Msg)
 		c.Tell(key, "nothing")
 		c.recordChange(key, "nothing", e.Msg)
 		c.discardPlan(key)
 	case *Prepared:
+		c.wentWell(key)
 		c.DB.SetStage(key, "ready_at", Now())
 		c.DB.UpdateItem(key, F{"status": "ready", "note": short(e.Msg, 200), "step": "Prepared: waiting for a download slot", "progress": 0})
 		c.DB.AddHistory(key, "prepared", short(e.Msg, 200))
 	case *Skip:
+		c.wentWell(key)
 		status := "no_source"
 		verify := strings.Contains(e.Msg, "verification failed")
 		fields := F{"note": e.Msg, "step": "", "progress": 0, "checked": Now()}
@@ -1308,8 +1345,9 @@ func (c *Ctx) onCancelled(key string) {
 	if wasRestart { // "start again from zero"
 		c.DB.ClearAttempts(key)
 		c.DB.UnfailReleases(key)
+		c.DB.UpdateItem(key, F{"checked": 0, "last_names": 0, "note": ""}) // due at once, whatever happens to the line below
 		if c.Worker != nil {
-			c.Worker.Submit("process", key)
+			c.Worker.SubmitAgain("process", key)
 		}
 	}
 }
@@ -1584,3 +1622,27 @@ func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, st
 func readsAsCore(want, got string) bool {
 	return got == "dts" && (want == "dtshd_ma" || want == "dtshd_hra" || want == "dts_x")
 }
+
+// buildBook adds up what the assemblies under way will write.
+type buildBook struct {
+	mu sync.Mutex
+	m  map[string]float64
+}
+
+// start writes one down and returns the sum of the others (half of it: on average they are half done).
+func (b *buildBook) start(key string, bytes float64) (others float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for k, v := range b.m {
+		if k != key {
+			others += v / 2
+		}
+	}
+	if b.m == nil {
+		b.m = map[string]float64{}
+	}
+	b.m[key] = bytes
+	return others
+}
+
+func (b *buildBook) end(key string) { b.mu.Lock(); delete(b.m, key); b.mu.Unlock() }

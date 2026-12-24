@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/flipou83/audiograft/internal/clients"
 )
 
 // Rel is a release found by a search (Prowlarr, or Radarr/Sonarr themselves). It is also what is written in the release
@@ -73,6 +75,23 @@ type FetchWait struct{ DownloadError }
 
 // NoSpace: the download drive has no room (and waiting did not help).
 type NoSpace struct{ DownloadError }
+
+// Away: a service (SABnzbd, qBittorrent, Prowlarr, Radarr, Sonarr) does not answer. No release and no film is to blame:
+// nothing is written down against them, and the work waits until the service is back.
+type Away struct{ Service, Why string }
+
+func (e *Away) Error() string { return e.Service + " does not answer: " + e.Why }
+
+// AsAway tests the error kind.
+func AsAway(err error) bool { var t *Away; return errors.As(err, &t) }
+
+// awayOr turns the error of a client into Away when the service could not be reached; any other error stays as it is.
+func awayOr(service string, err error) error {
+	if err != nil && errors.Is(err, clients.ErrAway) {
+		return &Away{service, short(err.Error(), 160)}
+	}
+	return err
+}
 
 // AsTooSlow / AsNoSpace test the error kinds.
 func AsTooSlow(err error) bool   { var t *TooSlow; return errors.As(err, &t) }

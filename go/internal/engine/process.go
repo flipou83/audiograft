@@ -221,7 +221,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	if hours == 0 {
 		hours = 48
 	}
-	if prepareOnly || item.Available == "" || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
+	if prepareOnly || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
 		c.RelCache.Delete(key)
 	} else {
 		c.Logf(key, "Using the search prepared earlier (%d min ago): no new search", int((Now()-item.LastNames)/60))
@@ -259,7 +259,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	failed := c.DB.TriedGuids(key)
 	real := map[string]*Real{}
 	var realOrder []string
-	dlFailures, nTry := 0, 0
+	dlFailures, inARow, nTry := 0, 0, 0
 	told := map[string]bool{}
 	lastSig := ""
 	realSet := func() map[string]bool {
@@ -271,7 +271,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	}
 	defer func() {
 		r := recover()
-		if err != nil || r != nil {
+		if (err != nil && !AsAway(err)) || r != nil { // (a service is away: what is here is kept for when it is back)
 			var hs []Handle
 			for _, rl := range real {
 				hs = append(hs, rl.Handle)
@@ -510,6 +510,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				if derr == nil {
 					real[g] = rl
 					realOrder = append(realOrder, g)
+					inARow = 0
 					var lb []string
 					for _, t := range rl.MI.Audio {
 						lb = append(lb, t.Label())
@@ -544,8 +545,8 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				}
 				c.rememberDlFail(key, plan, cands, g, sk.Msg)
 				dlFailures++
-				if dlFailures >= 15 { // a safety stop: something is wrong with the download client or the indexers
-					return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", dlFailures)
+				if inARow++; inARow >= 15 { // a safety stop: something is wrong with the download client or the indexers
+					return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", inARow)
 				}
 			}
 			if hard != nil {
@@ -912,11 +913,13 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	if old := c.Reattach(item, cd.S.ID); old != nil {
 		line(isTorrent(old.Client), true)
 		c.Log(key, fmt.Sprintf("Picking up the download that was already under way: '%s'", short(cd.S.Title, 70)))
+		c.holdDownload(key, *old) // the cleanup must not take it while it is waited for
 		path, e := wait(*old, "")
 		switch {
 		case e == nil:
 			p, handle, gotP = path, *old, true
-			c.holdDownload(key, *old)
+		case AsAway(e):
+			return nil, e
 		case AsTooSlow(e): // not worth waiting for: drop it, the planner uses other versions
 			c.DeleteDownloads([]Handle{*old}, "too slow: "+e.Error())
 			return nil, &Skip{Msg: e.Error()}
@@ -931,7 +934,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		c.Log(key, fmt.Sprintf("Downloading '%s' (%.1f GB, %s)", short(cd.S.Title, 70), cd.S.SizeGB, cd.Raw.Protocol))
 		tag := fmt.Sprintf("audiograft-%s-%d", key, time.Now().Unix())
 		line(cd.Raw.Protocol == "torrent", false) // first its turn, then the room on the drive (checked at the last moment)
-		if e := c.EnsureSpace(cd.Raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) }, func(t string) { c.Step(key, t, 0) }, 30*time.Minute); e != nil {
+		if e := c.EnsureSpace(cd.Raw, func() { c.evictCache(key) }, func() { c.Sweep(false, true, false) }, func(t string) { c.Step(key, t, 0) }, 30*time.Minute); e != nil {
 			return nil, &Skip{Msg: e.Error(), Space: true}
 		}
 		h, e := c.StartDownload(cd.Raw, item, cd.S.Title, tag, cd.S.ID)
@@ -940,14 +943,24 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				c.DeleteDownloads([]Handle{h}, "could not finish starting: "+e.Error())
 			}
 			if errors.Is(e, errNoTorrentClient) {
+				return nil, &Away{"qBittorrent", e.Error()}
+			}
+			if AsAway(e) || errors.Is(e, errPackInUse) {
 				return nil, e // not this release's fault: the file is tried again later
 			}
 			return nil, skipf("could not start the download: %v", e)
 		}
 		c.holdDownload(key, h)
 		path, e := wait(h, "")
+		if AsAway(e) {
+			return nil, e // the download goes on without us: it is picked up again later
+		}
 		if e != nil {
 			if AsFetchWait(e) {
+				if away := c.prowlarrAway(cd.Raw); away != nil { // the link goes through Prowlarr, which is stopped
+					c.DeleteDownloads([]Handle{h}, "Prowlarr could not give the NZB")
+					return nil, away
+				}
 				c.CoolIndexer(cd.Raw.Indexer)
 			}
 			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
@@ -1046,6 +1059,22 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	baseID := plan.VideoSource
 	baseMI := srcMI(baseID)
 	syn := c.syncer()
+	// a file that vanished from the disk is not a version that does not match: it is only fetched again
+	gone := false
+	for g, rl := range real {
+		if _, e := os.Stat(rl.Path); e != nil {
+			c.Log(key, fmt.Sprintf("'%s' is no longer on the disk: it is fetched again", nameOf(g, cands)))
+			c.Cleanup([]Handle{rl.Handle})
+			delete(real, g)
+			if cd := findCand(cands, g); cd != nil {
+				cd.Cache = nil
+			}
+			gone = true
+		}
+	}
+	if gone {
+		return nil, true, nil
+	}
 	refuse := func(victim, why string) { // set a version aside, with its download
 		c.Warn(key, "'%s' does not match: %s -> trying another version", nameOf(victim, cands), why)
 		c.failSrc(key, victim, cands, why)

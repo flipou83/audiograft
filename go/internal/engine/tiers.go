@@ -48,7 +48,8 @@ func (c *Ctx) itemMeta(item Item) *arr.Meta {
 }
 
 // NeededLanguages are the wanted languages that the current file does not have yet.
-func NeededLanguages(P planner.Prefs, cur *media.Info) []string {
+// "original" stands for the original language of the film (left out when it is not known).
+func NeededLanguages(P planner.Prefs, cur *media.Info, orig string) []string {
 	have := map[string]bool{}
 	if cur != nil {
 		for _, t := range cur.Audio {
@@ -56,9 +57,8 @@ func NeededLanguages(P planner.Prefs, cur *media.Info) []string {
 		}
 	}
 	var need []string
-	for _, l := range P.Audio.Languages {
-		n := langs.Norm(l)
-		if n != "und" && !have[n] {
+	for _, n := range wantedLanguages(P, orig) {
+		if !have[n] {
 			need = append(need, n)
 		}
 	}
@@ -78,17 +78,36 @@ func HasNeededLanguage(r Rel, orig string, need []string) bool {
 		want[n] = true
 	}
 	for _, l := range r.Languages {
+		if strings.EqualFold(l, "original") {
+			l = orig
+		}
 		if want[langs.Norm(l)] {
 			return true
 		}
 	}
-	v := releases.ParseTitle(r.Title, r.Languages, orig, r.CustomFormats)
-	for _, t := range v.Audio {
+	if want["fra"] && reFrenchWords.MatchString(r.Title) {
+		return true
+	}
+	if m := reMultiWord.FindString(r.Title); m != "" {
+		// several languages, not said which: possible, unless Radarr/Sonarr read some and none of them is wanted. DUAL is
+		// written in every country (Polish, Turkish, Brazilian...): there, one language read is enough to know
+		read := map[string]bool{}
+		for _, l := range r.Languages {
+			if n := langs.Norm(l); n != "und" && n != langs.Norm(orig) {
+				read[n] = true
+			}
+		}
+		return len(read) == 0 || (!strings.EqualFold(m, "dual") && len(read) < 2)
+	}
+	if len(r.Languages) > 0 {
+		return false // read by Radarr/Sonarr: what is not in the list is not announced
+	}
+	for _, t := range releases.ParseTitle(r.Title, r.Languages, orig, r.CustomFormats).Audio {
 		if want[langs.Norm(t.Lang)] {
 			return true
 		}
 	}
-	return v.Multi || (want["fra"] && reFrenchWords.MatchString(r.Title))
+	return false
 }
 
 // otherTitles are the titles to try after the main one: the original title, then the translations, the ones with

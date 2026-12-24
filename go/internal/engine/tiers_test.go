@@ -48,7 +48,7 @@ func TestLanguageTiersOrder(t *testing.T) {
 func TestNeededLanguagesAndDonors(t *testing.T) {
 	P := planner.Prefs{Audio: planner.AudioPrefs{Languages: []string{"eng", "fra"}}}
 	cur := &media.Info{Audio: []media.AudioTrack{{Lang: "eng"}}}
-	need := NeededLanguages(P, cur)
+	need := NeededLanguages(P, cur, "eng")
 	if len(need) != 1 || need[0] != "fra" {
 		t.Fatalf("%v", need)
 	}
@@ -61,7 +61,7 @@ func TestNeededLanguagesAndDonors(t *testing.T) {
 	if HasNeededLanguage(Rel{Title: "The.Shawshank.Redemption.1994.2160p.UHD.BluRay.x265-GRP"}, "eng", need) {
 		t.Fatal("an English-only release must not count")
 	}
-	if len(NeededLanguages(P, &media.Info{Audio: []media.AudioTrack{{Lang: "eng"}, {Lang: "fra"}}})) != 0 {
+	if len(NeededLanguages(P, &media.Info{Audio: []media.AudioTrack{{Lang: "eng"}, {Lang: "fra"}}}, "eng")) != 0 {
 		t.Fatal("nothing is missing")
 	}
 }

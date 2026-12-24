@@ -3,9 +3,11 @@ package mux
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +89,24 @@ func TestCommandsMatchPython(t *testing.T) {
 		for k := 1; k+1 < len(c.Cmd); k++ { // the old Python sent an empty "--audio-tracks" (a bug mkvmerge refuses): now "--no-audio"
 			if c.Cmd[k] == "--audio-tracks" && c.Cmd[k+1] == "" {
 				c.Cmd = append(c.Cmd[:k], append([]string{"--no-audio"}, c.Cmd[k+2:]...)...)
+			}
+		}
+		if len(s.Order) > 0 && s.Order[0][0] > 0 {
+			// intended difference: the best track comes from a donor and is now the default one, instead of an old one
+			at := slices.Index(c.Cmd, s.Base)
+			var ins []string
+			for _, o := range s.Order {
+				if o[0] == 0 {
+					ins = append(ins, "--default-track-flag", fmt.Sprintf("%d:0", o[1]))
+				}
+			}
+			c.Cmd = slices.Insert(c.Cmd, at, ins...)
+			donor, first := slices.Index(c.Cmd, s.Donors[s.Order[0][0]-1].Path), fmt.Sprintf("%d:0", s.Order[0][1])
+			for k := donor - 1; k > 0 && !strings.HasPrefix(c.Cmd[k], "/dl/") && c.Cmd[k] != s.Base; k-- {
+				if c.Cmd[k-1] == "--default-track-flag" && c.Cmd[k] == first {
+					c.Cmd[k] = fmt.Sprintf("%d:1", s.Order[0][1])
+					break
+				}
 			}
 		}
 		if !reflect.DeepEqual(got[1:], c.Cmd[1:]) { // [0] is the tool's full path, which differs by machine
