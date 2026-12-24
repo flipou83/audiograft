@@ -91,9 +91,13 @@
       { k: 'download.cache_max_gb', adv: true, kind: 'num', label: 'Most space for kept versions, in GB (0 = no limit)' },
       { k: 'download.max_hours', kind: 'num', label: 'Give up a download after N hours' },
       { k: 'download.stall_minutes', adv: true, kind: 'int', label: 'A stuck download is abandoned after N minutes' },
-      { k: 'download.torrent_slots', kind: 'int', label: 'Torrents downloaded at the same time' },
-      { k: 'download.torrent_start_minutes', adv: true, kind: 'int', label: 'A torrent must start within N minutes' },
-      { k: 'download.torrent_max_minutes', adv: true, kind: 'int', label: 'A torrent must finish within N minutes' },
+    ] },
+    { title: 'Torrent line', sum: (v) => (v['download.torrent_slots'] ? v['download.torrent_slots'] + t(' à la fois') : t('sans limite')) + t(' · durée max (jours) : ') + v['download.torrent_max_days'], hint: 'Torrents are slow, so they wait in their own line: the other films and series go on in the meantime. The time while SABnzbd downloads is not counted as silence.', fields: [
+      { k: 'download.torrent_slots', kind: 'int', label: 'Torrents at the same time (0 = no limit)' },
+      { k: 'download.torrent_start_minutes', kind: 'int', label: 'Give up a torrent that received nothing at all after (minutes)' },
+      { k: 'download.torrent_stall_hours', kind: 'int', label: 'Give up a started torrent that receives nothing for (hours)' },
+      { k: 'download.torrent_max_days', kind: 'int', label: 'Give up a torrent not finished after (days, 0 = no limit)' },
+      { k: 'download.torrent_keep_free_gb', kind: 'int', label: 'Free space that torrents must leave on the drive (GB)' },
     ] },
     { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? t('copie gardée') : t('sans copie')) + ' · ' + (v['after.rename_to_match'] ? t('renommage pour le score') : t('nom inchangé')), fields: [
       { k: 'after.protect', kind: 'sel', label: 'Protect the original file', opts: ['auto', 'never', 'always'] },
