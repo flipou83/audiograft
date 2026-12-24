@@ -1,7 +1,7 @@
 <script>
   // History: a summary over a chosen period on top, then three columns: results and causes, the list, and the
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
-  import { api } from './api.js';
+  import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Capsule from './Capsule.svelte';
 
@@ -54,7 +54,7 @@
       bilan = r.bilan; repair = r.repair ?? []; causes = r.causes ?? {};
     } catch { /* keep what is shown */ }
   }
-  $effect(() => { void period; loadBilan(); const id = setInterval(loadBilan, 30000); return () => clearInterval(id); });
+  $effect(() => { void period; loadBilan(); return every(loadBilan, 30000); });
 
   async function load(append) {
     if (view === 'repair') { rows = []; total = repair.length; return; }

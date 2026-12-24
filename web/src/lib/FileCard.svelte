@@ -1,5 +1,5 @@
 <script>
-  import { api } from './api.js';
+  import { api, every } from './api.js';
   import { t, locale } from './i18n.svelte.js';
 
   let { fkey, onclose, onchange = () => {} } = $props();
@@ -14,8 +14,7 @@
   $effect(() => {
     fkey;
     load();
-    const id = setInterval(load, 3000);
-    return () => clearInterval(id);
+    return every(load, 3000);
   });
 
   const LABELS = {

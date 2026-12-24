@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -387,7 +388,14 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"dry": dry, "items": list})
 	})
 	// What has been done so far, in totals: files treated, space won or lost, what changed per codec, what was added.
+	// (it reads the whole history and the whole library: the answer is kept for a minute)
+	var sumCache kept
 	mux.HandleFunc("GET /api/summary", func(w http.ResponseWriter, r *http.Request) {
+		ask := r.URL.Query().Get("period") + "|" + r.URL.Query().Get("tz")
+		if v, ok := sumCache.get(ask, time.Minute); ok {
+			writeJSON(w, 200, v)
+			return
+		}
 		counts := e.DB.ChangeCounts()
 		_, rows := e.DB.Changes("applied", "", 100000, 0)
 		var before, after, won, lost int64
@@ -521,10 +529,12 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 			windows[name] = w
 		}
-		writeJSON(w, 200, map[string]any{"windows": windows, "changed": counts["applied"], "nothing": counts["nothing"], "failed": counts["failed"],
+		answer := map[string]any{"windows": windows, "changed": counts["applied"], "nothing": counts["nothing"], "failed": counts["failed"],
 			"size_before": before, "size_after": after, "gained": won, "lost": lost, "score_gain": sc, "score_n": scN,
 			"video_from": vFrom, "video_to": vTo, "moved": moved, "audio_added": audioAdded, "audio_removed": audioRemoved,
-			"library": lib, "library_size": libSize, "series": series, "period": period})
+			"library": lib, "library_size": libSize, "series": series, "period": period}
+		sumCache.put(ask, answer)
+		writeJSON(w, 200, answer)
 	})
 	// Everything the Activity page shows in one call: the engine's state, and for each file being worked on what it is
 	// doing, how far it is, how long is left, what it is fetching and what that changes in the final file.
@@ -589,13 +599,9 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		// files that are really being worked on come first; the ones only waiting in line are counted, not listed
 		rows := []row{}
-		waiting := 0
-		for _, st := range []string{"running", "awaiting_approval", "queued"} {
+		waiting := e.DB.Counts()["queued"] // counted by the database: there can be thousands
+		for _, st := range []string{"running", "awaiting_approval"} {
 			for _, it := range e.DB.ItemsWithStatus(st) {
-				if st == "queued" {
-					waiting++
-					continue
-				}
 				if onTorrent[it.Key] { // there can be many: only what their line in the list needs
 					x := mk(it, false)
 					x.Torrent = true
@@ -608,12 +614,13 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 		}
 		next := []row{}
-		for _, k := range e.Worker.Status()["next"].([]string) { // the preparation queue
+		upNext, _ := st0["next"].([]string)
+		for _, k := range upNext { // the preparation queue
 			if it := e.DB.GetItem(k); it != nil {
 				next = append(next, mk(*it, false))
 			}
 		}
-		st := e.Worker.Status()
+		st := st0 // the same picture for the whole answer (and asked for once)
 		st["preflight"] = e.PreflightView()
 		cfg := s.Cfg.Get()
 		ready := []row{}
@@ -736,4 +743,29 @@ func (s *Server) unreadable(e *engine.Ctx, keys []string, del bool) []map[string
 		out = append(out, row)
 	}
 	return out
+}
+
+// kept remembers answers that are costly to work out, for a short while.
+type kept struct {
+	mu   sync.Mutex
+	at   map[string]time.Time
+	data map[string]any
+}
+
+func (k *kept) get(key string, age time.Duration) (any, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if t, ok := k.at[key]; ok && time.Since(t) < age {
+		return k.data[key], true
+	}
+	return nil, false
+}
+
+func (k *kept) put(key string, v any) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.at == nil || len(k.at) > 100 { // the question comes from the browser: never grow without end
+		k.at, k.data = map[string]time.Time{}, map[string]any{}
+	}
+	k.at[key], k.data[key] = time.Now(), v
 }

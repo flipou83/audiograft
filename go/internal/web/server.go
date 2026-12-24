@@ -160,7 +160,7 @@ func (s *Server) stateData() map[string]any {
 func (s *Server) state(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.stateData()) }
 
 // events pushes the state to the page as soon as it changes (Server-Sent Events), so the page does not have to ask
-// again and again. One short check per second while someone is watching, nothing when nobody is.
+// again and again. One short check every 2 s while someone is watching, nothing when nobody is.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -185,7 +185,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if !send() {
 		return
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	ping := time.NewTicker(25 * time.Second)
 	defer ping.Stop()

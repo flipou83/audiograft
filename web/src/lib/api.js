@@ -25,3 +25,12 @@ export async function api(path, method = 'GET', body = undefined, ms = 20000) {
     clearTimeout(timer);
   }
 }
+
+// every repeats a question to the server while the page is looked at, and asks nothing while its tab is hidden (a tab
+// left open all day costs the server nothing). Coming back to the tab asks at once. Returns the function that stops it.
+export function every(fn, ms) {
+  const id = setInterval(() => { if (!document.hidden) fn(); }, ms);
+  const back = () => { if (!document.hidden) fn(); };
+  document.addEventListener('visibilitychange', back);
+  return () => { clearInterval(id); document.removeEventListener('visibilitychange', back); };
+}

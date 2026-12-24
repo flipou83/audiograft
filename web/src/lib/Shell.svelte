@@ -1,4 +1,5 @@
 <script>
+  import { every } from './api.js';
   // The unified page: every part of the software is one folding line with its main figures visible when closed.
   // A left bar (wide screens) jumps to a line and opens it.
   import { t, locale, unit, dec } from './i18n.svelte.js';
@@ -32,12 +33,12 @@
   // live figures
   $effect(() => {
     loadAct(); loadSum(); loadDoctor();
-    const a = setInterval(loadAct, 4000);
-    const b = setInterval(loadSum, 30000);
-    const c = setInterval(loadDoctor, 300000);
+    const a = every(loadAct, 4000);
+    const b = every(loadSum, 60000);
+    const c = every(loadDoctor, 300000);
     const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const d = calm ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
-    return () => { clearInterval(a); clearInterval(b); clearInterval(c); if (d) clearInterval(d); };
+    return () => { a(); b(); c(); if (d) clearInterval(d); };
   });
 
   const n = (v) => (v ?? 0).toLocaleString(locale());

@@ -1,6 +1,6 @@
 <script>
   // The totals of what Audiograft has done: files treated, space won or lost, what changed per codec, what was added.
-  import { api } from './api.js';
+  import { api, every } from './api.js';
   import { t, locale, unit, dec } from './i18n.svelte.js';
 
   let { compact = false, onopen = () => {} } = $props();
@@ -19,8 +19,7 @@
   $effect(() => {
     void period;
     load();
-    const id = setInterval(load, compact ? 30000 : 15000);
-    return () => clearInterval(id);
+    return every(load, compact ? 60000 : 30000);
   });
 
   const go = (n) => {

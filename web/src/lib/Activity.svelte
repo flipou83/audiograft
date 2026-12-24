@@ -1,6 +1,6 @@
 <script>
   import { still } from './still.js';
-  import { api } from './api.js';
+  import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
   import Capsule from './Capsule.svelte';
@@ -39,8 +39,7 @@
   let ordered = false;
   $effect(() => {
     load();
-    const id = setInterval(load, 3000);
-    return () => clearInterval(id);
+    return every(load, 3000);
   });
 
   async function post(path, body) {
