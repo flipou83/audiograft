@@ -38,7 +38,11 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 	c.Timeout = s.Timeout
 	resp, err := c.Get(s.Base + "/api?" + q.Encode())
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrSab, err)
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // the full address holds the API key: only the cause is kept
+		}
+		return nil, fmt.Errorf("%w: %v", ErrSab, Redact(err.Error()))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)

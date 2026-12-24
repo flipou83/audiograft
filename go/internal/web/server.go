@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -107,7 +108,28 @@ func (s *Server) Handler() http.Handler {
 		r.URL.Path = "/"
 		files.ServeHTTP(w, r)
 	})
-	return s.auth(mux)
+	return s.auth(sameSite(mux))
+}
+
+// sameSite stops another web site, open in the same browser, from sending commands to Audiograft (cross-site request
+// forgery). A change is accepted when it is JSON (a browser only lets our own page send that: another site would need
+// a permission this server never gives), or when it does not come from a browser page at all, or from this address.
+func sameSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			origin := r.Header.Get("Origin")
+			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || u.Host == "" || (u.Host != r.Host && u.Host != r.Header.Get("X-Forwarded-Host")) {
+					http.Error(w, "request from another site refused", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // auth asks for the user name and password when they are set in the settings.

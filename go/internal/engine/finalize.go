@@ -41,16 +41,26 @@ func removeQuiet(p string) {
 	}
 }
 
+// moveFile renames, or, across two disks, copies then removes the source. The copy is made under a temporary name, so
+// that an interrupted move never leaves a half file under the real name.
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
-	if err := copyFile(src, dst); err != nil {
+	part := dst + ".audiograft-part"
+	err := copyFile(src, part)
+	if err == nil {
+		err = os.Rename(part, dst)
+	}
+	if err != nil {
+		removeQuiet(part)
 		return err
 	}
 	return os.Remove(src)
 }
 
+// copyFile copies a film with its permissions and owner (Radarr/Sonarr must still be able to touch it), and only
+// reports success once the bytes are really on the disk: the source is often deleted right after.
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -67,6 +77,13 @@ func copyFile(src, dst string) error {
 	}
 	if fi, err := os.Stat(src); err == nil {
 		_ = os.Chmod(dst, fi.Mode())
+		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+			_ = os.Chown(dst, int(sys.Uid), int(sys.Gid)) // refused when not running as root: the copy keeps our owner
+		}
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
 	}
 	return out.Close()
 }
@@ -285,6 +302,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		if finalPath != target {
 			c.Logf(key, "New file name: %s", filepath.Base(finalPath))
+			// recorded at once: if the program stops during what follows, the start-up recovery must not think the film
+			// vanished and put the old one back beside the new one
+			c.DB.UpdateItem(key, F{"path": renamedPath(item.Path, finalPath)})
 		}
 		return nil
 	}
@@ -310,11 +330,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	arrPath := item.Path
 	renamed := ""
 	if finalPath != target {
-		sep := "/"
-		if strings.Contains(arrPath, "\\") && !strings.Contains(arrPath, "/") {
-			sep = "\\"
-		}
-		arrPath = arrPath[:strings.LastIndex(arrPath, sep)+1] + filepath.Base(finalPath)
+		arrPath = renamedPath(item.Path, finalPath)
 		renamed = arrPath
 	}
 	after := c.notify(key, item, cfg, finalPath, &before, renamed, false)
@@ -654,7 +670,12 @@ func sameDev(a, b string) bool {
 }
 
 // replace swaps in the new file (the old one becomes a backup). With newTarget the new file gets a different name.
-func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string, forceBackup bool) (string, error) {
+func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string, forceBackup bool) (_ string, failed error) {
+	defer func() { // a failed swap must not leave a whole film's worth of temporary file behind
+		if failed != nil {
+			removeQuiet(tmp)
+		}
+	}()
 	final := target
 	if newTarget != "" {
 		final = newTarget
@@ -684,6 +705,9 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 		} else {
 			backup = target + ".audiograft-bak"
 		}
+		if err := c.keepOlder(backup); err != nil {
+			return "", err
+		}
 		if err := moveFile(target, backup); err != nil {
 			return "", err
 		}
@@ -707,6 +731,33 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 		c.mu.Unlock()
 	}
 	return final, nil
+}
+
+// keepOlder moves an earlier backup of the same name out of the way. Without this, improving a film a second time
+// would overwrite the backup of the real original with the first improved version.
+func (c *Ctx) keepOlder(backup string) error {
+	if !exists(backup) {
+		return nil
+	}
+	older := backup + ".1"
+	for n := 2; exists(older); n++ {
+		older = fmt.Sprintf("%s.%d", backup, n)
+	}
+	if err := os.Rename(backup, older); err != nil {
+		return err
+	}
+	c.DB.DelBackup(backup)
+	c.DB.AddBackup(older)
+	return nil
+}
+
+// renamedPath is the Radarr/Sonarr path of a file that took a new name in the same folder (either separator).
+func renamedPath(arrPath, finalPath string) string {
+	sep := "/"
+	if strings.Contains(arrPath, "\\") && !strings.Contains(arrPath, "/") {
+		sep = "\\"
+	}
+	return arrPath[:strings.LastIndex(arrPath, sep)+1] + filepath.Base(finalPath)
 }
 
 // archiveCopy: optional, keeps a copy of the file Audiograft assembled (it does not exist online) on a big disk.
@@ -973,8 +1024,14 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 	cfg, back := c.Config(), 0
 	bdir := strings.TrimSpace(config.Str(cfg, "after.backup_dir"))
 	for _, it := range c.DB.ListItems() {
+		if it.Status == "running" {
+			continue // a swap under way right now is not an interrupted one
+		}
 		target := LocalPath(cfg, it.Path, "arr")
 		if exists(target) {
+			// stopped after the new file was in place: the leftovers next to it each take the room of a whole film
+			removeQuiet(target + ".audiograft-old")
+			removeQuiet(target + ".audiograft-tmp")
 			continue
 		}
 		folder, base := filepath.Dir(target), filepath.Base(target)
@@ -982,7 +1039,8 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 		if ents, err := os.ReadDir(folder); err == nil {
 			found := false
 			for _, e := range ents {
-				if strings.HasPrefix(e.Name(), stem) && !strings.Contains(e.Name(), ".audiograft-") {
+				// only a video counts: subtitles, posters and .nfo files share the name and survive a missing film
+				if strings.HasPrefix(e.Name(), stem) && isVideo(e.Name()) {
 					found = true
 				}
 			}

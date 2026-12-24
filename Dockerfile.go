@@ -10,7 +10,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2) The Go program. SQLite is the C library, linked through cgo (no third-party Go module needed).
-FROM golang:1.24-bookworm AS build
+FROM golang:1.26-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/go

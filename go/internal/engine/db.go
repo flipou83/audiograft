@@ -8,6 +8,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/flipou83/audiograft/internal/clients"
 	"strings"
 	"time"
 
@@ -504,7 +505,7 @@ func (d *DB) Log(key, level, msg string) {
 	if key == "" {
 		k = nil
 	}
-	_ = d.x("INSERT INTO logs(ts,item_key,level,msg) VALUES(?,?,?,?)", Now(), k, level, msg)
+	_ = d.x("INSERT INTO logs(ts,item_key,level,msg) VALUES(?,?,?,?)", Now(), k, level, clients.Redact(msg))
 }
 
 // Logs returns log lines after an id, oldest first; key "" = every line.

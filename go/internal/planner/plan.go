@@ -83,7 +83,8 @@ func extra(t *media.AudioTrack) bool {
 }
 
 func isCommentary(t *media.AudioTrack) bool {
-	return strings.Contains(strings.ToLower(t.Title), "commentary")
+	low := strings.ToLower(t.Title) // "commentaire": the name Audiograft gives a French commentary track
+	return strings.Contains(low, "commentary") || strings.Contains(low, "commentaire")
 }
 
 func family(t *media.AudioTrack) string {

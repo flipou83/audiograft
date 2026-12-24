@@ -11,7 +11,8 @@ export async function api(path, method = 'GET', body = undefined, ms = 20000) {
   try {
     const res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      // the server only takes changes from its own page: saying "this is JSON" is how the page proves it
+      headers: method === 'GET' ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctl.signal,
     });
