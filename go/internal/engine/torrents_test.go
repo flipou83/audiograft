@@ -81,6 +81,19 @@ func TestTorrentBackupTakesOverAndDeletesFiles(t *testing.T) {
 
 func TestTorrentLineHasItsOwnPlaces(t *testing.T) {
 	c, _ := newTestCtx(t)
+	if torrentSlots(c.Config()) != 0 {
+		t.Fatal("no limit by default")
+	}
+	var all []func()
+	for i := 0; i < 50; i++ {
+		all = append(all, c.takeTorrentSlot(false, func() { t.Fatal("no limit: never waits") }))
+	}
+	for _, f := range all {
+		f()
+	}
+	if err := c.Cfg.Update(config.Map{"download": config.Map{"torrent_slots": 2}}); err != nil {
+		t.Fatal(err)
+	}
 	a := c.takeTorrentSlot(false, func() { t.Fatal("first place is free") })
 	b := c.takeTorrentSlot(false, func() { t.Fatal("second place is free") })
 	waited := 0
@@ -103,7 +116,7 @@ func TestTorrentLineHasItsOwnPlaces(t *testing.T) {
 	for i, k := range []string{"a", "b", "c", "d", "e", "f"} {
 		w.running[tag{"process", k}] = true
 		done := w.Downloading(k, true)
-		if want := base + min(i+1, 4); w.downloadLimit() != want { // bounded to twice the torrent places
+		if want := base + i + 1; w.downloadLimit() != want { // every file waiting for a torrent leaves its place
 			t.Fatalf("limit %d, want %d", w.downloadLimit(), want)
 		}
 		defer done()
@@ -136,5 +149,50 @@ func TestCleanupKeepsATorrentNotedUnderTheOtherClient(t *testing.T) {
 	}
 	if d := deleted(); len(d) != 1 || d[0] != "LEFTOVER files=true" {
 		t.Fatalf("the leftover and its files must go: %v", d)
+	}
+}
+
+func TestTorrentIsOnlyGivenUpAfterALongSilence(t *testing.T) {
+	r := torrentRules{start: 15 * time.Minute, stall: 24 * time.Hour, max: 7 * 24 * time.Hour}
+	t0 := time.Unix(1_000_000, 0)
+	var w torrentWatch
+	see := func(after time.Duration, p float64, b int64, waiting bool) string {
+		return w.see(r, t0.Add(after), t0, p, b, waiting)
+	}
+	// nothing at all while SABnzbd downloads for two hours: not the torrent's fault
+	for m := 0; m <= 120; m++ {
+		if why := see(time.Duration(m)*time.Minute, 0, 0, true); why != "" {
+			t.Fatal(why)
+		}
+	}
+	// the line is free: after 15 minutes without anything it is dead
+	why := ""
+	var at int
+	for at = 121; at < 200 && why == ""; at++ {
+		why = see(time.Duration(at)*time.Minute, 0, 0, false)
+	}
+	if !strings.Contains(why, "dead") || at-1 != 136 {
+		t.Fatalf("after %d min: %q", at-1, why)
+	}
+	// once it has received something, a silence of hours is normal; a day is not
+	w = torrentWatch{}
+	see(0, 0, 0, false)
+	if see(10*time.Hour, 0.2, 100, false) != "" || see(33*time.Hour, 0.2, 100, false) != "" {
+		t.Fatal("23 hours of silence must be accepted")
+	}
+	if why := see(35*time.Hour, 0.2, 100, false); !strings.Contains(why, "stalled") {
+		t.Fatalf("stall: %q", why)
+	}
+	// still moving, but older than the total limit
+	w = torrentWatch{}
+	if why := see(8*24*time.Hour, 0.5, 500, false); !strings.Contains(why, "too slow") {
+		t.Fatalf("age: %q", why)
+	}
+	// 0 switches a rule off
+	r = torrentRules{}
+	w = torrentWatch{}
+	see(0, 0, 0, false)
+	if why := see(100*24*time.Hour, 0, 0, false); why != "" {
+		t.Fatal(why)
 	}
 }

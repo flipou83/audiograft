@@ -193,11 +193,9 @@ func migrate(d Map) {
 	if v() < 9 { // torrents have their own line now: they may be waited for longer (only the old defaults are changed)
 		dl := section(d, "download")
 		if num(dl["torrent_start_minutes"]) == 5 {
-			dl["torrent_start_minutes"] = 10.0
+			dl["torrent_start_minutes"] = 15.0
 		}
-		if num(dl["torrent_max_minutes"]) == 30 {
-			dl["torrent_max_minutes"] = 120.0
-		}
+		delete(dl, "torrent_max_minutes") // "must finish within N minutes" is replaced by torrent_max_days
 		search["_defaults_v"] = 9.0
 	}
 }

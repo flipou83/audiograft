@@ -899,8 +899,8 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			if row.Probed >= level || (mode == "header" && r.Protocol != "torrent") {
 				continue
 			}
-			if mode == "full" && verifyUsenet && r.Protocol != "usenet" {
-				continue // torrents are judged by name; only the (fast) Usenet versions are downloaded to check
+			if mode == "full" && r.Protocol != "usenet" {
+				continue // torrents are judged by name (they can take days); only Usenet versions are downloaded to check
 			}
 			if mode == "full" {
 				if mx := config.Float(cfg, "download.cache_max_gb"); mx != 0 && c.CacheGB(key) >= mx {

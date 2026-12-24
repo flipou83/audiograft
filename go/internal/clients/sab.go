@@ -206,6 +206,16 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
 }
 
+// Downloading says whether SABnzbd is receiving data right now (more than 1 MB per second).
+func (s *SAB) Downloading() bool {
+	q, err := s.get(map[string]string{"mode": "queue", "limit": "1"})
+	if err != nil {
+		return false
+	}
+	queue := sub(q, "queue")
+	return str(queue["status"]) == "Downloading" && toFloat(queue["kbpersec"]) > 1024
+}
+
 // Pause stops the whole SABnzbd queue (what is already downloaded is kept; the partly downloaded files stay where they are).
 func (s *SAB) Pause() error {
 	_, err := s.get(map[string]string{"mode": "pause"})

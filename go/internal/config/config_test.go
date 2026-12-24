@@ -44,12 +44,12 @@ func TestMatchesPythonSettings(t *testing.T) {
 		}
 		if dl, ok := c.Settings["download"].(map[string]any); ok {
 			if dl["torrent_start_minutes"] == 5.0 {
-				dl["torrent_start_minutes"] = 10.0
+				dl["torrent_start_minutes"] = 15.0
 			}
-			if dl["torrent_max_minutes"] == 30.0 {
-				dl["torrent_max_minutes"] = 120.0
+			delete(dl, "torrent_max_minutes")
+			for _, k := range []string{"torrent_slots", "torrent_stall_hours", "torrent_max_days", "torrent_keep_free_gb"} {
+				dl[k] = got["download"].(map[string]any)[k]
 			}
-			dl["torrent_slots"] = got["download"].(map[string]any)["torrent_slots"]
 		}
 		c.Settings["qbittorrent2"] = got["qbittorrent2"]
 		if !reflect.DeepEqual(got, c.Settings) {

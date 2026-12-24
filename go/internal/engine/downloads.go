@@ -138,10 +138,18 @@ func (c *Ctx) EnsureSpace(r Rel, evict, sweep func(), say func(string), timeout 
 }
 
 func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout time.Duration, reserve float64) error {
+	torrent := r.Protocol == "torrent"
+	if torrent { // a slow torrent holds its room for days: more is left free, for Usenet
+		reserve = max(reserve, config.Float(c.Config(), "download.torrent_keep_free_gb"))
+	}
 	need := float64(r.Size)/GB + reserve
 	t0, evicted := time.Now(), false
 	for {
 		f := c.FreeGB(r.Protocol)
+		if f != nil && torrent { // what the torrents already started will still write is not really free
+			left := *f - c.torrentToWrite()
+			f = &left
+		}
 		if f == nil || *f >= need {
 			return nil
 		}
@@ -623,18 +631,8 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 	}
 	q := c.qbitFor(h.Client)
 	idx := h.File.Index
-	// Speed guard: a torrent is only worth waiting for if it can finish soon (0 disables the rules): nothing at all after
-	// torrent_start_minutes -> dead; after 90 s of measuring, an estimate over torrent_max_minutes -> too slow.
-	maxT := time.Duration(config.Int(cfg, "download.torrent_max_minutes")) * time.Minute
-	startT := time.Duration(config.Int(cfg, "download.torrent_start_minutes")) * time.Minute
-	if startT > 0 && startT < stall { // a torrent that stops half way is not waited for longer than one that never starts
-		stall = startT
-	}
-	type reading struct {
-		t time.Time
-		p float64
-	}
-	var seen []reading
+	// torrents are slow, often for days: see torrentWatch for when one is given up
+	rules, watch := torrentRulesFrom(cfg), torrentWatch{}
 	misses, lastPct := 0, 0.0
 	for {
 		t, err := q.One(h.ID)
@@ -648,7 +646,8 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				return "", err
 			}
 			progress(lastPct, StepTorrent)
-			lastMove = time.Now()
+			watch.last = time.Time{} // the time it does not answer is not counted against the torrent
+			c.TouchStep(item.Key)
 			c.sleep(5 * time.Second)
 			continue
 		}
@@ -673,34 +672,15 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		if t.State == "error" || t.State == "missingFiles" {
 			return "", dlErr("qBittorrent error (%s)", t.State)
 		}
-		if fi.Progress > best+0.0005 {
-			best, lastMove = fi.Progress, time.Now()
+		added := start
+		if t.AddedOn > 0 {
+			added = time.Unix(int64(t.AddedOn), 0)
 		}
-		now := time.Now()
-		seen = append(seen, reading{now, fi.Progress})
-		kept := seen[:0]
-		for _, x := range seen {
-			if now.Sub(x.t) <= 120*time.Second {
-				kept = append(kept, x)
-			}
+		waiting := notItsTurn(t.State) || c.usenetBusy()
+		if why := watch.see(rules, time.Now(), added, fi.Progress, t.Downloaded, waiting); why != "" {
+			return "", &TooSlow{DownloadError{why}}
 		}
-		seen = kept
-		if startT > 0 && best <= 0.0005 && now.Sub(start) > startT {
-			return "", &TooSlow{DownloadError{fmt.Sprintf("torrent dead: nothing received after %d min", int(now.Sub(start).Minutes()))}}
-		}
-		if maxT > 0 && len(seen) > 1 && seen[len(seen)-1].t.Sub(seen[0].t) >= 90*time.Second && seen[len(seen)-1].p > seen[0].p {
-			rate := (seen[len(seen)-1].p - seen[0].p) / seen[len(seen)-1].t.Sub(seen[0].t).Seconds()
-			left := (1 - fi.Progress) / rate
-			if left > maxT.Seconds() {
-				return "", &TooSlow{DownloadError{fmt.Sprintf("torrent too slow: about %.1f h left, the limit is %d min", left/3600, int(maxT.Minutes()))}}
-			}
-		}
-		if now.Sub(lastMove) > stall {
-			return "", dlErr("torrent download stalled")
-		}
-		if time.Since(start) > maxWait {
-			return "", dlErr("download took too long")
-		}
+		c.TouchStep(item.Key) // a slow torrent is not a stuck file
 		c.sleep(10 * time.Second)
 	}
 	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {

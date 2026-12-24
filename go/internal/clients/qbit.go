@@ -239,6 +239,8 @@ type Torrent struct {
 	Category string  `json:"category"`
 	Tags     string  `json:"tags"`
 	Size     int64   `json:"size"`
+	// Downloaded is the number of bytes received so far.
+	Downloaded int64 `json:"downloaded"`
 	// CompletionOn is when the torrent finished (seconds since 1970; 0 or -1 = not finished).
 	CompletionOn float64 `json:"completion_on"`
 	ContentPath  string  `json:"content_path"`

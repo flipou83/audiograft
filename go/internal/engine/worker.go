@@ -48,6 +48,7 @@ type Worker struct {
 	heavy    sync.RWMutex
 	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
 	dls      map[string][2]int // file key -> downloads under way: [usenet, torrent]
+	threads  int               // download threads started
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
@@ -99,9 +100,11 @@ func NewWorker(c *Ctx, h Hooks) *Worker {
 
 // Start launches the threads.
 func (w *Worker) Start() {
-	for n := 0; n < 24; n++ { // threads beyond the allowed number sleep; files being unpacked free their place
-		go w.loop(n, w.q, w.downloadLimit)
+	w.mu.Lock()
+	for ; w.threads < downloadThreads; w.threads++ { // threads beyond the allowed number sleep
+		go w.loop(w.threads, w.q, w.downloadLimit)
 	}
+	w.mu.Unlock()
 	for n := 0; n < 6; n++ {
 		go w.loop(n, w.qP, w.prepareWorkers)
 	}
@@ -167,7 +170,7 @@ func (w *Worker) OnlyDownloading() bool {
 	w.mu.Unlock()
 	for _, k := range keys {
 		it := w.c.DB.GetItem(k)
-		if it == nil || !strings.HasPrefix(it.Step, "Downloading") {
+		if it == nil || !strings.HasPrefix(it.Step, "Downloading") && !strings.HasPrefix(it.Step, StepTorrentQueued) {
 			return false
 		}
 	}
@@ -341,10 +344,26 @@ func (w *Worker) torrentOnly() int {
 }
 
 // downloadLimit is the number of files downloading at once: the allowed workers, plus one for each file that is only
-// being repaired/unpacked or only waiting for torrents (their own line, bounded to twice its places), so that Usenet
-// downloads keep going.
+// being repaired/unpacked, plus every file that only waits for torrents (their own line), so that the other films and
+// series keep going.
 func (w *Worker) downloadLimit() int {
-	return min(24, w.effDownloads()+w.postCount()+min(w.torrentOnly(), 2*torrentSlots(w.c.Config())))
+	return min(maxDownloadThreads, min(downloadThreads, w.effDownloads()+w.postCount())+w.torrentOnly())
+}
+
+const (
+	downloadThreads    = 24  // threads started with the program
+	maxDownloadThreads = 500 // with the files waiting for torrents, each of which keeps one (they cost almost nothing)
+)
+
+// growThreads starts more download threads when files waiting for torrents have taken the others.
+func (w *Worker) growThreads() {
+	want := w.downloadLimit()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for w.threads > 0 && w.threads < want {
+		go w.loop(w.threads, w.q, w.downloadLimit)
+		w.threads++
+	}
 }
 
 // prepareWorkers is how many files are searched and planned at the same time (default 4).
@@ -383,11 +402,15 @@ func (w *Worker) sleep(d time.Duration) {
 func (w *Worker) loop(n int, q chan tag, limit func() int) {
 	main := limit == nil
 	for {
+		pause := time.Second
+		if n >= downloadThreads {
+			pause = 3 * time.Second // the extra threads look less often
+		}
 		for !main && (n >= limit() || w.Paused()) {
 			select {
 			case <-w.stop:
 				return
-			case <-time.After(time.Second):
+			case <-time.After(pause):
 			}
 		}
 		var t tag
@@ -1023,6 +1046,7 @@ func (w *Worker) scheduler() {
 				}
 			}()
 			w.schedule()
+			w.growThreads()
 		}()
 	}
 }

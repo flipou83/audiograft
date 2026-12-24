@@ -161,7 +161,7 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	_, fails := w.c.DB.Changes("failed", "", 15, 0)
 	recent := 0
 	for _, f := range fails {
-		if Now()-f.TS < 15*60 && (f.Note != "" && (strings.Contains(f.Note, "download"))) {
+		if Now()-f.TS < 15*60 && (f.Note != "" && (strings.Contains(f.Note, "download") && !strings.Contains(f.Note, "torrent"))) {
 			recent++
 		}
 	}

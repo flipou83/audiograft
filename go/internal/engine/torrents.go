@@ -4,12 +4,15 @@ package engine
 
 // Torrents are much slower than Usenet, so they are handled on their own:
 //   - two qBittorrent can be set up: the main one, and a backup used when the main one does not answer;
-//   - they have their own line (download.torrent_slots at once), and a file that only waits for torrents does not take
-//     one of the Usenet download places;
-//   - a torrent that does not move, or would take too long, is dropped with its files (see WaitDone).
+//   - they have their own line (download.torrent_slots at once, 0 = no limit), and a file that only waits for torrents
+//     does not take one of the Usenet download places: the other films and series go on;
+//   - they can take days: a torrent is only dropped (with its files) when it has received nothing for a long time, or is
+//     older than the limit (see torrentWatch). The time while SABnzbd downloads does not count as "nothing received";
+//   - they must leave room on the drive for Usenet (download.torrent_keep_free_gb).
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -103,14 +106,8 @@ type torrentLine struct {
 	used int
 }
 
-// torrentSlots is how many torrents are downloaded at the same time.
-func torrentSlots(cfg config.Map) int {
-	n := config.Int(cfg, "download.torrent_slots")
-	if n <= 0 {
-		n = 2
-	}
-	return min(n, 8)
-}
+// torrentSlots is how many torrents are downloaded at the same time (0 = as many as wanted).
+func torrentSlots(cfg config.Map) int { return max(0, config.Int(cfg, "download.torrent_slots")) }
 
 // takeTorrentSlot waits for a place in the torrent line and returns the function that gives it back (safe to call twice).
 // wait is called while waiting; a cancel passes through it. With force, the place is taken at once (a torrent that is
@@ -118,7 +115,7 @@ func torrentSlots(cfg config.Map) int {
 func (c *Ctx) takeTorrentSlot(force bool, wait func()) (release func()) {
 	for {
 		c.torrents.mu.Lock()
-		if force || c.torrents.used < torrentSlots(c.Config()) {
+		if n := torrentSlots(c.Config()); force || n == 0 || c.torrents.used < n {
 			c.torrents.used++
 			c.torrents.mu.Unlock()
 			var once sync.Once
@@ -134,4 +131,112 @@ func (c *Ctx) takeTorrentSlot(force bool, wait func()) (release func()) {
 		wait()
 		c.sleep(5 * time.Second)
 	}
+}
+
+// torrentRules are the limits of a torrent (0 = no limit).
+type torrentRules struct {
+	start time.Duration // nothing at all received since it began
+	stall time.Duration // had started, but not one new byte any more
+	max   time.Duration // total age of the torrent, however it moves
+}
+
+func torrentRulesFrom(cfg config.Map) torrentRules {
+	d := func(key string, unit time.Duration) time.Duration {
+		return max(0, time.Duration(config.Float(cfg, key)*float64(unit)))
+	}
+	return torrentRules{start: d("download.torrent_start_minutes", time.Minute), stall: d("download.torrent_stall_hours", time.Hour),
+		max: d("download.torrent_max_days", 24*time.Hour)}
+}
+
+// torrentWatch follows one torrent and says when it is no longer worth waiting for.
+type torrentWatch struct {
+	progress float64
+	bytes    int64
+	idle     time.Duration // time without a new byte, not counting the moments it was not its turn
+	last     time.Time     // previous look (zero = none yet, or qBittorrent was not answering)
+}
+
+// see takes one look at the torrent and returns why it must be given up ("" = keep waiting). waiting = it is not the
+// torrent's fault that nothing arrives (queued or paused in qBittorrent, SABnzbd using the line).
+func (w *torrentWatch) see(r torrentRules, now, added time.Time, progress float64, bytes int64, waiting bool) string {
+	switch {
+	case progress > w.progress || bytes > w.bytes:
+		w.progress, w.bytes, w.idle = max(progress, w.progress), max(bytes, w.bytes), 0
+	case !waiting && !w.last.IsZero():
+		w.idle += now.Sub(w.last)
+	}
+	w.last = now
+	nothing := w.progress <= 0 && w.bytes <= 0
+	switch {
+	case nothing && r.start > 0 && w.idle > r.start:
+		return fmt.Sprintf("torrent dead: nothing received after %s", spell(w.idle))
+	case !nothing && r.stall > 0 && w.idle > r.stall:
+		return fmt.Sprintf("torrent stalled: not one new byte for %s", spell(w.idle))
+	case r.max > 0 && now.Sub(added) > r.max:
+		return fmt.Sprintf("torrent too slow: not finished after %s", spell(now.Sub(added)))
+	}
+	return ""
+}
+
+// spell writes a long duration the short way: minutes, hours or days.
+func spell(d time.Duration) string {
+	switch {
+	case d < 2*time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
+}
+
+// notItsTurn: states of qBittorrent in which a torrent cannot receive anything, through no fault of its own.
+func notItsTurn(state string) bool {
+	switch state {
+	case "queuedDL", "pausedDL", "stoppedDL", "checkingDL", "checkingResumeData", "moving", "allocating":
+		return true
+	}
+	return false
+}
+
+// usenetPulse remembers for a little while whether SABnzbd is downloading (many torrents ask the same thing).
+type usenetPulse struct {
+	mu   sync.Mutex
+	at   time.Time
+	busy bool
+}
+
+// usenetBusy: SABnzbd is receiving data right now, so a silent torrent is probably only being left behind.
+func (c *Ctx) usenetBusy() bool {
+	cfg := c.Config()
+	if !config.Bool(cfg, "sabnzbd.enabled") || config.Str(cfg, "sabnzbd.url") == "" {
+		return false
+	}
+	c.pulse.mu.Lock()
+	defer c.pulse.mu.Unlock()
+	if time.Since(c.pulse.at) > 30*time.Second {
+		c.pulse.at, c.pulse.busy = time.Now(), c.sab().Downloading()
+	}
+	return c.pulse.busy
+}
+
+// torrentToWrite is what the torrents already started still have to write on the drive, in GB.
+func (c *Ctx) torrentToWrite() float64 {
+	cfg := c.Config()
+	var total float64
+	for _, client := range TorrentClients(cfg) {
+		cat := ownCategory(config.Str(cfg, qbitSection(client)+".category"))
+		if cat == "" {
+			continue
+		}
+		list, err := c.qbitFor(client).Torrents(cat)
+		if err != nil {
+			continue
+		}
+		for _, t := range list {
+			if t.Progress < 1 {
+				total += float64(t.Size) * (1 - t.Progress) / GB
+			}
+		}
+	}
+	return total
 }

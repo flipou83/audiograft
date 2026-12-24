@@ -142,6 +142,9 @@ func huntOrder(cur []media.AudioTrack, versions []huntVersion, P planner.Prefs, 
 	rank := map[int]int{}
 	var order []int
 	for i, v := range versions {
+		if v.r.Protocol == "torrent" {
+			continue // never downloaded just to look: it can take days
+		}
 		if r := huntRank(v, want, known, orig); r >= 0 {
 			rank[i] = r
 			order = append(order, i)

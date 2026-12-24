@@ -926,10 +926,10 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	if !gotP {
 		c.Log(key, fmt.Sprintf("Downloading '%s' (%.1f GB, %s)", short(cd.S.Title, 70), cd.S.SizeGB, cd.Raw.Protocol))
 		tag := fmt.Sprintf("audiograft-%s-%d", key, time.Now().Unix())
+		line(cd.Raw.Protocol == "torrent", false) // first its turn, then the room on the drive (checked at the last moment)
 		if e := c.EnsureSpace(cd.Raw, func() { c.PurgeCache(key, nil) }, func() { c.Sweep(false, true, false) }, func(t string) { c.Step(key, t, 0) }, 30*time.Minute); e != nil {
 			return nil, &Skip{Msg: e.Error(), Space: true}
 		}
-		line(cd.Raw.Protocol == "torrent", false)
 		h, e := c.StartDownload(cd.Raw, item, cd.S.Title, tag, cd.S.ID)
 		if e != nil {
 			if h.ID != "" {

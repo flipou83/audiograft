@@ -29,9 +29,11 @@
   "keep_versions": true,
   "max_hours": 12,
   "stall_minutes": 45,
-  "torrent_max_minutes": 120,
-  "torrent_slots": 2,
-  "torrent_start_minutes": 10
+  "torrent_keep_free_gb": 100,
+  "torrent_max_days": 7,
+  "torrent_slots": 0,
+  "torrent_stall_hours": 24,
+  "torrent_start_minutes": 15
  },
  "import_notes": [],
  "max_items_per_run": 0,
