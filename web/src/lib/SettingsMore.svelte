@@ -52,6 +52,12 @@
       { k: 'qbittorrent.category', adv: true, kind: 'text', label: 'Category' },
       { k: 'qbittorrent.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
     ] },
+    { title: 'Usenet account', sum: (v) => (v['usenet.enabled'] ? t('activé') : t('désactivée')), test: 'usenet', hint: 'With the account SABnzbd uses, Audiograft reads the first 10 MB of a version to know its real picture, languages and Atmos, instead of downloading 5 to 80 GB to find out. It also sees when too many pieces are gone. At the slightest doubt it downloads as before. Uses one or two connections.', fields: [
+      { k: 'usenet.enabled', kind: 'bool', label: 'Read the start of the versions before downloading them' },
+      { k: 'usenet.password', kind: 'pass', label: 'Password of your Usenet account' },
+      { k: 'usenet.username', adv: true, kind: 'text', label: 'User name (empty = the one SABnzbd uses)' },
+      { k: 'usenet.url', adv: true, kind: 'text', label: 'News server (empty = the one SABnzbd uses)' },
+    ] },
     // the backup: used only when the main qBittorrent does not answer
     { title: 'qBittorrent (backup)', sum: (v) => v['qbittorrent2.url'] || t('non configuré'), test: 'qbittorrent2', fields: [
       { k: 'qbittorrent2.url', kind: 'text', label: 'Address (with the port)' },

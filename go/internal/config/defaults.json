@@ -180,5 +180,11 @@
  "tools": {
   "auto_update": true
  },
- "ui_language": "en"
+ "ui_language": "en",
+ "usenet": {
+  "enabled": false,
+  "password": "",
+  "url": "",
+  "username": ""
+ }
 }

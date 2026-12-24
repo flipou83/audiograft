@@ -1018,7 +1018,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			var nv releases.View
 			var err error
 			if mode == "full" {
-				nv, err = c.ScanReleaseFull(key, item, row)
+				nv, err = c.measure(key, item, row)
 			} else {
 				nv, err = c.ProbeRelease(key, item, row, cur.Duration)
 			}
@@ -1110,7 +1110,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 				continue
 			}
 			c.Step(key, fmt.Sprintf("Looking for the missing language: measuring version %d/%d", n+1, len(order)), 0)
-			nv, err := c.ScanReleaseFull(key, item, row)
+			nv, err := c.measure(key, item, row)
 			if AsAway(err) {
 				return nil, err
 			}
@@ -1162,7 +1162,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			r, row, view := keep[i].r, keep[i].row, keep[i].view
 			c.Step(key, huntNote(n), 0)
 			known, t0 := knownSound(cur.Audio, vs), time.Now()
-			nv, err := c.ScanReleaseFull(key, item, row)
+			nv, err := c.measure(key, item, row)
 			if AsAway(err) {
 				return nil, err
 			}

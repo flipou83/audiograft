@@ -407,7 +407,13 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		return Handle{}, dlErr("release has no download link")
 	}
 	if raw.Protocol == "usenet" {
-		id, err := c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
+		id, err := "", error(nil)
+		if nzb := takeNZB(url); nzb != nil {
+			id, err = c.sab().AddNZB(nzb, config.Str(cfg, "sabnzbd.category"), title)
+		}
+		if id == "" {
+			id, err = c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
+		}
 		if err != nil {
 			return Handle{}, awayOr("SABnzbd", err)
 		}

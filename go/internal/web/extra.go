@@ -27,6 +27,16 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 	ok := func(m string) map[string]any { return map[string]any{"ok": true, "message": m} }
 	no := func(m string) map[string]any { return map[string]any{"ok": false, "message": m} }
 	u := strings.TrimRight(str(sec["url"]), "/")
+	if svc == "usenet" {
+		if s.Engine == nil {
+			return no("not available")
+		}
+		m, err := s.Engine.TestUsenet(u, str(sec["username"]), str(sec["password"]))
+		if err != nil {
+			return no(err.Error())
+		}
+		return ok(m)
+	}
 	if u == "" {
 		return no("Fill in the address first.")
 	}

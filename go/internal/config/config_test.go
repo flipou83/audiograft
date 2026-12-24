@@ -58,6 +58,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 			c.Settings["recheck_days"] = 90.0
 		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
+		c.Settings["usenet"] = got["usenet"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {

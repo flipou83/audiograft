@@ -635,6 +635,12 @@ const FR = {
   "verify_retry": "Autre version essayée",
   "upscale_deleted": "Faux 4K supprimé",
   "stuck": "Bloqué",
+  "Usenet account": "Compte Usenet",
+  "With the account SABnzbd uses, Audiograft reads the first 10 MB of a version to know its real picture, languages and Atmos, instead of downloading 5 to 80 GB to find out. It also sees when too many pieces are gone. At the slightest doubt it downloads as before. Uses one or two connections.": "Avec le compte que SABnzbd utilise, Audiograft lit les 10 premiers Mo d'une version pour connaître sa vraie image, ses langues et son Atmos, au lieu de télécharger de 5 à 80 Go pour le savoir. Il voit aussi quand trop de morceaux ont disparu. Au moindre doute, il télécharge comme avant. Utilise une ou deux connexions.",
+  "Read the start of the versions before downloading them": "Lire le début des versions avant de les télécharger",
+  "Password of your Usenet account": "Mot de passe de ton compte Usenet",
+  "User name (empty = the one SABnzbd uses)": "Nom d'utilisateur (vide = celui de SABnzbd)",
+  "News server (empty = the one SABnzbd uses)": "Serveur de nouvelles (vide = celui de SABnzbd)",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

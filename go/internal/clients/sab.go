@@ -1,10 +1,12 @@
 package clients
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -120,6 +122,61 @@ func (s *SAB) AddURL(link, category, name string) (string, error) {
 		return "", fmt.Errorf("%w refused the NZB", ErrSab)
 	}
 	return str(ids[0]), nil
+}
+
+// AddNZB gives SABnzbd an NZB already fetched (asking the indexer for it again would count twice in its daily limit).
+func (s *SAB) AddNZB(nzb []byte, category, name string) (string, error) {
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	for k, v := range map[string]string{"mode": "addfile", "cat": category, "nzbname": trunc(name, 120), "apikey": s.Key, "output": "json"} {
+		_ = w.WriteField(k, v)
+	}
+	p, err := w.CreateFormFile("name", "film.nzb")
+	if err != nil {
+		return "", err
+	}
+	_, _ = p.Write(nzb)
+	_ = w.Close()
+	c := *shared(s.Base)
+	c.Timeout = s.Timeout
+	resp, err := c.Post(s.Base+"/api", w.FormDataContentType(), &body)
+	if err != nil {
+		return "", away(fmt.Errorf("%w: %v", ErrSab, Redact(err.Error())))
+	}
+	defer resp.Body.Close()
+	var j struct {
+		Status bool     `json:"status"`
+		IDs    []string `json:"nzo_ids"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&j) != nil || !j.Status || len(j.IDs) == 0 {
+		return "", fmt.Errorf("%w refused the NZB", ErrSab)
+	}
+	return j.IDs[0], nil
+}
+
+// NewsServer is one news server of SABnzbd (never its password: SABnzbd does not give it).
+type NewsServer struct {
+	Host, User string
+	Port       int
+	SSL        bool
+}
+
+// NewsServers are the news servers SABnzbd uses.
+func (s *SAB) NewsServers() ([]NewsServer, error) {
+	j, err := s.get(map[string]string{"mode": "get_config", "section": "servers"})
+	if err != nil {
+		return nil, err
+	}
+	var out []NewsServer
+	l, _ := sub(j, "config")["servers"].([]any)
+	for _, x := range l {
+		m, _ := x.(map[string]any)
+		if m == nil || str(m["host"]) == "" || !truthy(m["enable"]) {
+			continue
+		}
+		out = append(out, NewsServer{Host: str(m["host"]), User: str(m["username"]), Port: int(toFloat(m["port"])), SSL: truthy(m["ssl"])})
+	}
+	return out, nil
 }
 
 // SetPriority moves a queued NZB ahead (1 = high, 2 = force, 0 = normal, -1 = low): it is how the next versions of a film

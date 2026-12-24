@@ -261,6 +261,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	var realOrder []string
 	dlFailures, inARow, nTry := 0, 0, 0
 	told := map[string]bool{}
+	looked := map[string]bool{} // versions whose start was read (or could not be)
 	lastSig := ""
 	realSet := func() map[string]bool {
 		m := map[string]bool{}
@@ -454,6 +455,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				seenNeed[s] = true
 				need = append(need, s)
 			}
+		}
+		if c.lookBefore(key, item, cands, need, looked, failed, cur.Duration) {
+			continue // a version is not what its name says: another plan, and nothing was downloaded for nothing
 		}
 		// Everything the plan needs is downloaded AT THE SAME TIME (up to 'download.parallel', default 4): each version is
 		// inspected the moment it is finished, while the others keep downloading.
