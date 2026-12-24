@@ -5,6 +5,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# One build at a time, in the order of the pushes: an older build must never be published over a newer one.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest

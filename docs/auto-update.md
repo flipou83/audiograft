@@ -1,27 +1,18 @@
-# Automatic updates with Watchtower
+# Automatic updates
 
-Audiograft cannot replace its own container (a program cannot swap itself while it runs). Watchtower is a small
-companion container that checks every few minutes whether a new image was published on GitHub, downloads it and
-restarts Audiograft with the same settings.
+Audiograft updates itself. Every push to the main branch is tested and built by GitHub, then published as the release
+"latest-build". The program looks for it every 30 minutes and installs it by itself:
 
-Add this to your TrueNAS app YAML, next to the audiograft service (keep your existing volumes and ports):
+1. nothing new is started, and what is being assembled finishes;
+2. the new program is downloaded into `/config/code`, its size and its fingerprint are compared with the published
+   ones, and it must start and announce the expected version;
+3. it restarts and goes on where it was. Downloads continue in SABnzbd or qBittorrent meanwhile.
 
-```yaml
-services:
-  audiograft:
-    # ... your existing settings ...
-    labels:
-      - com.centurylinklabs.watchtower.enable=true
-  watchtower:
-    image: nickfedor/watchtower:latest
-    restart: unless-stopped
-    environment:
-      - WATCHTOWER_LABEL_ENABLE=true
-      - WATCHTOWER_POLL_INTERVAL=300
-      - WATCHTOWER_CLEANUP=true
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-```
+A new version that stops three times within its first minutes is put aside and the previous one runs again. To turn the
+automatic update off, set `"update": {"auto": false}` in `settings.json`; the button at the top of the page still works.
 
-Only containers with the label above are touched. The page shows "New version on GitHub" in the header when a newer
-version exists, and "Up to date" otherwise.
+Do not add Watchtower or another container that restarts Audiograft: it would not wait for the end of an assembly, and it
+needs full control of Docker.
+
+Lost the password of the page? Start the container once with the environment variable `AUDIOGRAFT_RESET_PASSWORD=1`,
+then remove it.

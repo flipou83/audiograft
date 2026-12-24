@@ -184,11 +184,14 @@ func (r *Runner) runScan() error {
 	cfg := r.Cfg.Get()
 	pathMaps, _ := cfg["path_maps"].(config.Map)
 	maps, _ := pathMaps["arr"].([]any)
+	asked := 0
+	var failed []error
 	for _, app := range []string{"radarr", "sonarr"} {
 		c, ok := r.client(app)
 		if !ok {
 			continue
 		}
+		asked++
 		var items []arr.Item
 		var err error
 		if app == "radarr" {
@@ -202,14 +205,22 @@ func (r *Runner) runScan() error {
 				}
 			})
 		}
-		if err != nil {
-			return err
+		if err != nil { // the other one is still read
+			failed = append(failed, err)
+			r.Log("warning", "Scan: %s could not be read, its files stay as they were: %v", app, err)
+			continue
 		}
 		for i := range items {
 			items[i].Path = config.MapPath(items[i].Path, maps)
 		}
 		a, rm, ch := r.Store.Sync(app, items)
+		if n := r.Store.Away(app); n > 0 {
+			r.Log("warning", "%s no longer lists %d files, all at once: is a disk missing? They are kept for 7 days", app, n)
+		}
 		r.Log("info", "%s: %d files (%d new, %d changed, %d gone)", app, len(items), a, ch, rm)
+	}
+	if asked > 0 && len(failed) == asked {
+		return failed[0]
 	}
 	pend := r.Store.Pending()
 	r.mu.Lock()

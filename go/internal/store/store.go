@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
@@ -46,7 +47,8 @@ type Seen struct {
 
 // Store is safe for concurrent use.
 type Store struct {
-	db *sqlite.DB
+	db   *sqlite.DB
+	away sync.Map // app -> files that vanished all at once
 }
 
 const maxSeen = 4000
@@ -275,17 +277,47 @@ func (s *Store) Sync(app string, items []arr.Item) (added, removed, changed int)
 				}
 			}
 		}
+		var gone []string
 		for k := range have {
 			if !seen[k] {
-				if err := tx.Exec("DELETE FROM entries WHERE key=?", k); err != nil {
-					return err
-				}
-				removed++
+				gone = append(gone, k)
 			}
+		}
+		mark := "gone:" + app
+		if len(gone) > max(20, len(have)/10) {
+			// A tenth of the library at once is not a clean-up: more likely a disk that Radarr/Sonarr do not see for a
+			// moment. Forgetting these files would also forget all that was measured for them. They stay for a week.
+			since := time.Now().Unix()
+			if rows, err := s.db.QueryLocked("SELECT v FROM meta WHERE k=?", mark); err == nil && len(rows) > 0 {
+				since, _ = strconv.ParseInt(rows[0].Str(0), 10, 64)
+			} else if err := tx.Exec("INSERT OR REPLACE INTO meta VALUES(?,?)", mark, fmt.Sprint(since)); err != nil {
+				return err
+			}
+			if time.Now().Unix()-since < 7*86400 {
+				s.away.Store(app, len(gone))
+				return nil
+			}
+		}
+		s.away.Delete(app)
+		if err := tx.Exec("DELETE FROM meta WHERE k=?", mark); err != nil {
+			return err
+		}
+		for _, k := range gone {
+			if err := tx.Exec("DELETE FROM entries WHERE key=?", k); err != nil {
+				return err
+			}
+			removed++
 		}
 		return nil
 	})
 	return
+}
+
+// Away is how many files of an app vanished all at once and are kept for a while (see Sync).
+func (s *Store) Away(app string) int {
+	n, _ := s.away.Load(app)
+	v, _ := n.(int)
+	return v
 }
 
 // List returns every entry of an app ("" = all), sorted by title. Fine for jobs; the web page uses Page.

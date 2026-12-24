@@ -176,7 +176,7 @@
       { k: 'surveillance.token', kind: 'pass', label: 'GitHub key (only for that repository)' },
       { k: 'surveillance.every_hours', kind: 'int', label: 'Send every N hours' },
     ] },
-    { title: 'Access', sum: (v) => v['auth.username'] ? t('protégé par mot de passe') : t('ouvert, sans mot de passe'), hint: 'Leave both empty to open the page without a password.', fields: [
+    { title: 'Access', sum: (v) => v['auth.password'] ? t('protégé par mot de passe') : t('ouvert, sans mot de passe'), hint: 'A password of 8 characters at least closes the page: a login form then asks for it, and your password manager can fill it. The user name is optional. Empty both to open the page to the whole home network.', logout: true, fields: [
       { k: 'auth.username', kind: 'text', label: 'User name' },
       { k: 'auth.password', kind: 'pass', label: 'Password' },
     ] },
@@ -260,7 +260,7 @@
   {:else if f.kind === 'int' || f.kind === 'num'}
     <label class="field"><span>{t(f.label)}</span><input type="number" step={f.kind === 'num' ? 'any' : '1'} bind:value={vals[f.k]} /></label>
   {:else if f.kind === 'pass'}
-    <label class="field"><span>{t(f.label)}</span><input type="password" autocomplete="off" bind:value={vals[f.k]} /></label>
+    <label class="field"><span>{t(f.label)}</span><input type="password" autocomplete={f.k === 'auth.password' ? 'new-password' : 'off'} bind:value={vals[f.k]} /></label>
   {:else}
     <label class="field"><span>{t(f.label)}</span><input type="text" bind:value={vals[f.k]} /></label>
   {/if}
@@ -285,6 +285,9 @@
           {#if c.fields.some((f) => f.adv)}
             <button class="link" onclick={() => (more[c.title] = !more[c.title])}>{more[c.title] ? t('Fewer options') : t('More options')} ({c.fields.filter((f) => f.adv).length})</button>
             {#if more[c.title]}{#each c.fields.filter((f) => f.adv) as f}{@render field(f)}{/each}{/if}
+          {/if}
+          {#if c.logout && vals['auth.password']}
+            <div class="row"><button onclick={async () => { await api('/api/logout', 'POST', {}); location.reload(); }}>{t('Log out')}</button></div>
           {/if}
           {#if c.test}
             <div class="row"><button onclick={() => test(c.test)}>{t(c.testLabel ?? 'Test')}</button><span class="hint">{tests[c.test] ?? ''}</span></div>

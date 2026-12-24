@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -156,7 +157,10 @@ func scrub(text string, cfg config.Map, extra ...string) string {
 	}
 	for _, s := range secrets {
 		if s = strings.TrimSpace(s); len(s) >= 4 && s != config.Mask {
-			text = strings.ReplaceAll(text, s, "***")
+			inJSON, _ := json.Marshal(s)
+			for _, form := range []string{s, url.QueryEscape(s), url.PathEscape(s), strings.Trim(string(inJSON), `"`)} {
+				text = strings.ReplaceAll(text, form, "***")
+			}
 		}
 	}
 	text = urlLogin.ReplaceAllString(text, "${1}***@")
@@ -181,10 +185,12 @@ func (s *Server) journal(extra ...string) string {
 			bad = append(bad, l)
 		}
 	}
+	cfg := s.Cfg.Get()
 	write := func(title string, list []engine.LogLine, n int) {
 		fmt.Fprintf(&b, "\n%s:\n", title)
 		for _, l := range list[max(0, len(list)-n):] {
-			fmt.Fprintf(&b, "%s [%s] %s %.400s\n", time.Unix(int64(l.TS), 0).Format("01-02 15:04:05"), l.Level, l.Key, strings.ReplaceAll(l.Msg, "\n", " "))
+			fmt.Fprintf(&b, "%s [%s] %s %.400s\n", time.Unix(int64(l.TS), 0).Format("01-02 15:04:05"), l.Level, l.Key,
+				scrub(strings.ReplaceAll(l.Msg, "\n", " "), cfg, extra...)) // before the cut: half a key would not be recognised
 		}
 	}
 	write("LATEST WARNINGS AND ERRORS", bad, 250)

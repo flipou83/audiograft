@@ -7,6 +7,8 @@
 package selfupdate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +17,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -60,6 +64,8 @@ type release struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 		Size int64  `json:"size"`
+		// Digest is GitHub's own fingerprint of the file ("sha256:...").
+		Digest string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -107,8 +113,31 @@ func Check(running, configDir string) Info {
 		return out
 	}
 	out.Published = strings.TrimSpace(r.Name)
-	out.Newer = out.Published != "" && out.Published != running
+	out.Newer = out.Published != "" && out.Published != running && !older(out.Published, running)
 	return out
+}
+
+// older says whether version a comes before version b ("1.85" before "1.86-abc1234"). Two builds can finish in the wrong
+// order on GitHub: the program never goes back by itself. Names that are not numbers are never "older".
+func older(a, b string) bool {
+	x, okX := numbers(a)
+	y, okY := numbers(b)
+	if !okX || !okY {
+		return false
+	}
+	return x[0] < y[0] || (x[0] == y[0] && x[1] < y[1])
+}
+
+var versionRx = regexp.MustCompile(`^(\d{1,3})\.(\d{1,4})(?:-|$)`)
+
+func numbers(v string) (n [2]int, ok bool) {
+	m := versionRx.FindStringSubmatch(v)
+	if m == nil {
+		return n, false
+	}
+	n[0], _ = strconv.Atoi(m[1])
+	n[1], _ = strconv.Atoi(m[2])
+	return n, true
 }
 
 // Install downloads the published program, checks it starts and reports the version it announces, then puts it in
@@ -118,10 +147,10 @@ func Install(configDir, builtIn string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	url := ""
+	url, digest, size := "", "", int64(0)
 	for _, a := range r.Assets {
 		if a.Name == AssetName() {
-			url = a.URL
+			url, digest, size = a.URL, a.Digest, a.Size
 		}
 	}
 	if url == "" {
@@ -145,9 +174,15 @@ func Install(configDir, builtIn string) (string, error) {
 	if err != nil {
 		return "", fail("Cannot write the download: %v", err)
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, sum), resp.Body)
+	if err != nil {
 		f.Close()
 		return "", fail("The download was interrupted: %v", err)
+	}
+	if size > 0 && n != size || strings.HasPrefix(digest, "sha256:") && digest != "sha256:"+hex.EncodeToString(sum.Sum(nil)) {
+		f.Close()
+		return "", fail("The downloaded file is not the published one, nothing was changed")
 	}
 	if err := f.Close(); err != nil {
 		return "", err
@@ -156,6 +191,9 @@ func Install(configDir, builtIn string) (string, error) {
 	version := strings.TrimSpace(string(out))
 	if err != nil || version == "" {
 		return "", fail("The new program does not start, nothing was changed")
+	}
+	if want := strings.TrimSpace(r.Name); want != "" && version != want {
+		return "", fail("The new program says it is version %s, not %s: nothing was changed", version, want)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "BASE"), []byte(builtIn), 0o644); err != nil {
 		return "", err

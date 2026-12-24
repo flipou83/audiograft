@@ -139,7 +139,7 @@ func TestStartupRefreshScanAndStatus(t *testing.T) {
 func TestSettingsMaskedAndAuth(t *testing.T) {
 	s, _, _ := setup(t)
 	h := s.Handler()
-	call(t, h, "POST", "/api/settings", `{"radarr":{"api_key":"s3cret"},"auth":{"username":"u","password":"p"}}`)
+	call(t, h, "POST", "/api/settings", `{"radarr":{"api_key":"s3cret"},"auth":{"username":"u","password":"long-enough"}}`)
 	// auth is on now
 	req := httptest.NewRequest("GET", "/api/settings", nil)
 	rec := httptest.NewRecorder()
@@ -147,7 +147,7 @@ func TestSettingsMaskedAndAuth(t *testing.T) {
 	if rec.Code != 401 {
 		t.Fatalf("without a password: %d", rec.Code)
 	}
-	req.SetBasicAuth("u", "p")
+	req.SetBasicAuth("u", "long-enough")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 || strings.Contains(rec.Body.String(), "s3cret") || !strings.Contains(rec.Body.String(), config.Mask) {
@@ -161,7 +161,7 @@ func TestSettingsMaskedAndAuth(t *testing.T) {
 	}
 	// the page itself is served (placeholder until the Svelte build is embedded)
 	req = httptest.NewRequest("GET", "/some/page", nil)
-	req.SetBasicAuth("u", "p")
+	req.SetBasicAuth("u", "long-enough")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Audiograft") {

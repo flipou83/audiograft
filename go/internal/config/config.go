@@ -6,6 +6,7 @@ package config
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -102,6 +103,8 @@ type Settings struct {
 	Path string
 	mu   sync.RWMutex
 	data Map
+
+	unreadable error // the file is there but could not be read: it must never be replaced
 }
 
 // Open loads the settings file (defaults when missing or unreadable).
@@ -112,7 +115,12 @@ func Open(path string) *Settings {
 	s := &Settings{Path: path, data: Defaults()}
 	section(s.data, "after")["protect"] = "auto"               // a new installation protects from the start (see migrate, step 8)
 	section(s.data, "search")["_defaults_v"] = defaultsVersion // nothing to upgrade: the first choices are never undone at the next start
-	if b, err := os.ReadFile(path); err == nil {
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) { // there, but unreadable (a disk error, wrong rights): saving would erase it
+		s.unreadable = err
+		log.Printf("the settings file exists but cannot be read (%v): nothing is started and nothing is saved over it", err)
+	}
+	if err == nil {
 		var saved Map
 		if err := json.Unmarshal(b, &saved); err == nil {
 			s.data = merge(Defaults(), saved)
@@ -251,7 +259,12 @@ func (s *Settings) Masked() Map {
 func (s *Settings) Update(nw Map) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	merged := merge(s.data, sameShape(s.data, nw))
+	if s.unreadable != nil {
+		return fmt.Errorf("the settings file cannot be read (%v): repair it, then restart Audiograft", s.unreadable)
+	}
+	nw = sameShape(s.data, nw)
+	withinLimits(nw, "", s.data)
+	merged := merge(s.data, nw)
 	for _, sk := range Secrets {
 		if sec, ok := merged[sk[0]].(Map); ok && sec[sk[1]] == Mask {
 			old, _ := section(s.data, sk[0])[sk[1]].(string)
@@ -319,6 +332,10 @@ func MapPath(path string, maps []any) string {
 		}
 		if path == from || strings.HasPrefix(path, from+"/") || strings.HasPrefix(path, from+`\`) {
 			if len(from) > bestLen {
+				if to != from && strings.HasPrefix(to, from+"/") && (path == to || strings.HasPrefix(path, to+"/")) {
+					bestLen, best = len(from), path // "/data" -> "/data/media": already translated, it must not be done twice
+					continue
+				}
 				bestLen = len(from)
 				best = to + strings.ReplaceAll(path[len(from):], `\`, "/")
 			}
@@ -348,4 +365,53 @@ func sameShape(base, over Map) Map {
 		out[k] = v
 	}
 	return out
+}
+
+type limits struct{ min, max float64 }
+
+// ranges: what a number may be. A box emptied on the page, or a value that makes no sense (a copy kept 0 days is a copy
+// deleted within the hour), leaves the setting as it was; a value too small or too big is brought back to the limit.
+var ranges = map[string]limits{
+	"after.backup_days": {1, 3650}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
+	"download.max_hours": {1, 720}, "download.stall_minutes": {10, 10080}, "download.parallel": {1, 20}, "download.torrent_start_minutes": {0, 100000},
+	"download.torrent_stall_hours": {0, 8760}, "download.torrent_max_days": {0, 365}, "download.torrent_keep_free_gb": {0, 1e6}, "download.torrent_slots": {0, 500},
+	"download.fetch_wait_minutes": {1, 1440}, "download.indexer_cooldown_minutes": {1, 10080}, "download.cache_max_gb": {0, 1e6},
+	"checks.sync_tolerance_ms": {20, 500}, "checks.max_shift_s": {1, 600}, "checks.sync_every_min": {1, 60}, "checks.duration_tolerance_s": {2, 600},
+	"search.indexer_timeout": {5, 300}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},
+	"search.prowlarr_max_results": {0, 100000}, "backup.every_hours": {0, 720}, "update.check_minutes": {10, 100000}, "surveillance.every_hours": {1, 720},
+	"scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
+	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100},
+}
+
+func withinLimits(nw Map, at string, old Map) {
+	for k, v := range nw {
+		p := at + k
+		if m, ok := v.(Map); ok {
+			o, _ := old[k].(Map)
+			withinLimits(m, p+".", o)
+			continue
+		}
+		l, ok := ranges[p]
+		if !ok {
+			continue
+		}
+		if str, isText := v.(string); isText {
+			f, err := strconv.ParseFloat(strings.Replace(strings.TrimSpace(str), ",", ".", 1), 64)
+			if err != nil {
+				delete(nw, k)
+				continue
+			}
+			v = f
+		}
+		if v == nil {
+			delete(nw, k)
+			continue
+		}
+		x := num(v)
+		if x == 0 && l.min > 0 { // 0, or an emptied box
+			delete(nw, k)
+			continue
+		}
+		nw[k] = min(max(x, l.min), l.max)
+	}
 }

@@ -66,7 +66,7 @@ func main() {
 	}
 	web.ConfigDir, web.BuiltIn = dir, builtIn
 	go func() { // the program has run long enough: a bad update would have stopped by now
-		time.Sleep(3 * time.Minute)
+		time.Sleep(90 * time.Second)
 		selfupdate.MarkHealthy(dir)
 	}()
 	tools.Use(dir)
@@ -75,7 +75,13 @@ func main() {
 	cfg := config.Open("")
 	st, err := store.Open(filepath.Join(dir, "audiograft-go.db"))
 	if err != nil {
-		log.Fatalf("cannot open the database: %v", err)
+		web.ShowTrouble(*addr, dir, err, func() error { // never comes back: the program restarts once the database opens
+			s, e := store.Open(filepath.Join(dir, "audiograft-go.db"))
+			if e == nil {
+				s.Close()
+			}
+			return e
+		})
 	}
 	defer st.Close()
 	sc := &scoring.Store{Path: filepath.Join(dir, "scoring.json")}
@@ -84,7 +90,13 @@ func main() {
 	// the search/assemble engine shares the database file (its own tables) and the inventory
 	edb, err := engine.OpenDB(filepath.Join(dir, "audiograft-go.db"))
 	if err != nil {
-		log.Fatalf("cannot open the engine database: %v", err)
+		web.ShowTrouble(*addr, dir, err, func() error {
+			d, e := engine.OpenDB(filepath.Join(dir, "audiograft-go.db"))
+			if e == nil {
+				d.Close()
+			}
+			return e
+		})
 	}
 	defer edb.Close()
 	edb.ResetStale()
@@ -94,10 +106,14 @@ func main() {
 		Scan:    runner.ScanSync,
 		Entries: st.List,
 		Backup: func() error {
-			_, err := backup.Make(st, backups, 7, time.Now())
+			p, err := backup.Make(st, backups, 7, time.Now())
+			if err == nil {
+				backup.WithSettings(p, cfg.Path)
+			}
 			return err
 		},
 	})
+	worker.BackupDone(backup.Newest(backups)) // a restart does not make one more copy when the last one is recent
 	worker.Start()
 	go func() { // keep the Audiograft tag (custom format + score) in place in Radarr/Sonarr
 		time.Sleep(time.Minute)
@@ -115,10 +131,11 @@ func main() {
 	defer worker.Stop()
 	server := web.New(cfg, st, sc, runner)
 	server.Engine = ectx
+	server.ResetPassword()
 	server.StartAutoUpdate(worker)
 	server.StartWatch()
 	go ectx.ResumeSabAfterUpdate() // an update that interrupted the downloads paused SABnzbd: start it again
-	srv := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute}
 	go func() {
 		log.Printf("Audiograft (Go) listening on %s, config in %s", *addr, dir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -129,8 +146,10 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Print("stopping...")
+	selfupdate.MarkHealthy(dir) // stopped on purpose: not a crash, however short the run was
 	runner.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	server.EndStreams()
 	_ = srv.Shutdown(ctx)
 }

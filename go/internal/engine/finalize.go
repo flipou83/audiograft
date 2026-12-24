@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/titles"
+	"hash/crc32"
 	"io"
 	"math"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/config"
@@ -160,7 +162,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 			return skipf("the new file would be rated %d by %s, lower than the current %d: nothing was changed", *p.Score, capital(item.App), *before.Score)
 		}
 	}
-	localTmp := target + ".audiograft-tmp"
+	localTmp := beside(target, ".audiograft-tmp")
 	tmp := localTmp
 	work := strings.TrimSpace(config.Str(cfg, "after.work_dir"))
 	if work != "" {
@@ -775,7 +777,8 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	}
 	if !sameDev(filepath.Dir(tmp), filepath.Dir(final)) {
 		// assembled in a work folder on another disk: copy it next to the target first, then swap with an instant rename
-		local := final + ".audiograft-tmp"
+		local := beside(final, ".audiograft-tmp")
+		c.DB.KVSet(swapKey+key, swapNote{Tmp: local}) // half a copy of a film: removed at the next start if we are stopped
 		if err := copyFile(tmp, local); err != nil {
 			removeQuiet(local)
 			return "", err
@@ -785,39 +788,175 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	}
 	keepBackup := config.Bool(cfg, "after.keep_backup")
 	backup := ""
+	old := beside(target, ".audiograft-old")
+	// written down before anything moves: if the program stops in the middle, the next start knows exactly where each
+	// file is, instead of guessing from the names in the folder
+	note := func(b string) { c.DB.KVSet(swapKey+key, swapNote{Target: target, Final: final, Backup: b, Tmp: tmp}) }
+	defer c.DB.KVDel(swapKey + key)
 	if keepBackup || forceBackup {
 		if bd := config.Str(cfg, "after.backup_dir"); keepBackup && bd != "" {
 			_ = os.MkdirAll(bd, 0o755)
 			backup = filepath.Join(bd, key+"-"+filepath.Base(target))
 		} else {
-			backup = target + ".audiograft-bak"
+			backup = beside(target, ".audiograft-bak")
 		}
 		if err := c.keepOlder(backup); err != nil {
 			return "", err
 		}
+		note(backup)
 		if err := moveFile(target, backup); err != nil {
 			return "", err
 		}
 		c.DB.AddBackup(backup)
-	} else if err := os.Rename(target, target+".audiograft-old"); err != nil {
-		return "", err
+	} else {
+		note(old)
+		if err := os.Rename(target, old); err != nil {
+			return "", err
+		}
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		if backup != "" {
 			_ = moveFile(backup, target)
 		} else {
-			_ = os.Rename(target+".audiograft-old", target)
+			_ = os.Rename(old, target)
 		}
 		return "", err
 	}
+	if final != target {
+		c.moveCompanions(key, target, final)
+	}
 	if backup == "" {
-		_ = os.Remove(target + ".audiograft-old")
+		_ = os.Remove(old)
 	} else {
 		c.mu.Lock()
 		c.backups[key] = backup
 		c.mu.Unlock()
 	}
 	return final, nil
+}
+
+// extraVideo: a video that goes with a film without being the film.
+var extraVideo = regexp.MustCompile(`(?i)[-. _](trailer|sample|featurette|behindthescenes|deleted|interview|scene|short|clip|extra)s?\.[a-z0-9]+$`)
+
+const swapKey = "swap:" // kv entries: a swap under way
+
+// swapNote says where the files of a swap are.
+type swapNote struct {
+	Target string `json:"target"` // the film before
+	Final  string `json:"final"`  // the film after
+	Backup string `json:"backup"` // where the film before waits
+	Tmp    string `json:"tmp"`    // the new film, before it takes its place
+}
+
+// finishSwaps ends the swaps that a stop interrupted, from what was written down. Returns how many originals were put back.
+func (c *Ctx) finishSwaps() int {
+	back := 0
+	for k, v := range c.DB.KVPrefix(swapKey) {
+		var n swapNote
+		key := strings.TrimPrefix(k, swapKey)
+		if it := c.DB.GetItem(key); json.Unmarshal([]byte(v), &n) != nil || (it != nil && it.Status == "running" && c.FinalizeRunning()) {
+			continue
+		}
+		switch {
+		case n.Target == "": // stopped during a copy between two disks
+			removeQuiet(n.Tmp)
+		case n.Backup != "" && exists(n.Backup) && !exists(n.Final) && !exists(n.Target): // between the two renames
+			if err := moveFile(n.Backup, n.Target); err != nil {
+				c.Warn(key, "Could not check for an interrupted swap: %v", err)
+				continue // the note stays: tried again at the next start
+			}
+			c.DB.DelBackup(n.Backup)
+			c.Warn(key, "The previous stop interrupted a file swap: the original file was put back")
+			removeQuiet(n.Tmp)
+			back++
+		case exists(n.Final) && !exists(n.Tmp): // the new film was in place
+			if strings.HasSuffix(n.Backup, ".audiograft-old") {
+				removeQuiet(n.Backup)
+			}
+			if it := c.DB.GetItem(key); it != nil && n.Final != n.Target {
+				c.moveCompanions(key, n.Target, n.Final)
+				c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, n.Final)})
+			}
+		default: // the original never moved
+			if exists(n.Target) {
+				removeQuiet(n.Tmp)
+			}
+		}
+		c.DB.KVDel(k)
+	}
+	return back
+}
+
+// filmOfBackup says whether the film a backup belongs to is on the disk (its folder holds a file of the library, or the
+// film left the library on purpose while its folder is still there).
+func (c *Ctx) filmOfBackup(cfg config.Map, backup string) bool {
+	dir, name := filepath.Dir(backup), filepath.Base(backup)
+	if bd := strings.TrimSpace(config.Str(cfg, "after.backup_dir")); bd != "" && filepath.Clean(bd) == dir { // "<key>-<name>"
+		for _, it := range c.DB.ListItems() {
+			if strings.HasPrefix(name, it.Key+"-") {
+				return exists(LocalPath(cfg, it.Path, "arr"))
+			}
+		}
+		return true // no longer in the library
+	}
+	known := false
+	stem := strings.TrimSuffix(strings.SplitN(name, ".audiograft-", 2)[0], filepath.Ext(strings.SplitN(name, ".audiograft-", 2)[0]))
+	for _, it := range c.DB.ListItems() {
+		p := LocalPath(cfg, it.Path, "arr")
+		if filepath.Dir(p) != dir {
+			continue
+		}
+		known = true
+		if exists(p) && (it.App == "radarr" || strings.HasPrefix(filepath.Base(p), stem) || (it.Season != nil && it.Episode != nil && episodeIn(name, *it.Season, *it.Episode))) {
+			return true
+		}
+	}
+	return !known
+}
+
+// beside is the name of a working file next to a film: its name and a suffix, shortened when the whole would be longer
+// than a file name may be (255 bytes, which accents and Japanese titles reach quickly).
+func beside(film, suffix string) string {
+	dir, base := filepath.Split(film)
+	if len(base)+len(suffix) <= 250 {
+		return film + suffix
+	}
+	cut := base[:150]
+	for !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return dir + cut + fmt.Sprintf("~%08x", crc32.ChecksumIEEE([]byte(base))) + suffix
+}
+
+var companionExt = map[string]bool{".srt": true, ".ass": true, ".ssa": true, ".sub": true, ".idx": true, ".sup": true, ".vtt": true, ".smi": true,
+	".nfo": true, ".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".bif": true}
+
+// moveCompanions gives the subtitles, the .nfo and the pictures that go with a film ("Film.fr.srt", "Film-poster.jpg") the
+// new name of the film. Left behind, the players no longer show them and Radarr removes them.
+func (c *Ctx) moveCompanions(key, old, now string) {
+	dir := filepath.Dir(old)
+	from, to := strings.TrimSuffix(filepath.Base(old), filepath.Ext(old)), strings.TrimSuffix(filepath.Base(now), filepath.Ext(now))
+	ents, err := os.ReadDir(dir)
+	if err != nil || from == to || from == "" {
+		return
+	}
+	n := 0
+	for _, e := range ents {
+		rest, ok := strings.CutPrefix(e.Name(), from)
+		if !ok || e.IsDir() || rest == "" || (rest[0] != '.' && rest[0] != '-') || !companionExt[strings.ToLower(filepath.Ext(rest))] {
+			continue
+		}
+		dst := filepath.Join(filepath.Dir(now), to+rest)
+		if len(to+rest) > 255 || exists(dst) {
+			continue
+		}
+		if os.Rename(filepath.Join(dir, e.Name()), dst) == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		c.Logf(key, "%d files that go with the film (subtitles, .nfo, pictures) took its new name", n)
+	}
 }
 
 // keepOlder moves an earlier backup of the same name out of the way. Without this, improving a film a second time
@@ -948,6 +1087,7 @@ func (c *Ctx) revertSwap(key string, item Item, finalPath, target, backup string
 		}
 		if finalPath != target {
 			removeQuiet(finalPath)
+			c.moveCompanions(key, finalPath, target)
 		}
 		c.DB.DelBackup(backup)
 		c.Warn(key, "The original file was put back")
@@ -1136,7 +1276,7 @@ func (c *Ctx) rememberSources(key string, plan *StoredPlan, outcome, note string
 // RecoverInterruptedSwaps: if Audiograft was stopped between "the original becomes a backup" and "the new file takes its
 // place", the library would be missing a film while its backup sits next to it. Put such originals back.
 func (c *Ctx) RecoverInterruptedSwaps() int {
-	cfg, back := c.Config(), 0
+	cfg, back := c.Config(), c.finishSwaps()
 	bdir := strings.TrimSpace(config.Str(cfg, "after.backup_dir"))
 	for _, it := range c.DB.ListItems() {
 		if it.Status == "running" {
@@ -1145,13 +1285,13 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 		target := LocalPath(cfg, it.Path, "arr")
 		if exists(target) {
 			// stopped after the new file was in place: the leftovers next to it each take the room of a whole film
-			removeQuiet(target + ".audiograft-old")
-			removeQuiet(target + ".audiograft-tmp")
+			removeQuiet(beside(target, ".audiograft-old"))
+			removeQuiet(beside(target, ".audiograft-tmp"))
 			continue
 		}
 		folder, base := filepath.Dir(target), filepath.Base(target)
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
-		cands := []string{target + ".audiograft-bak", target + ".audiograft-old"}
+		cands := []string{beside(target, ".audiograft-bak"), beside(target, ".audiograft-old")}
 		if bdir != "" {
 			cands = append(cands, filepath.Join(bdir, it.Key+"-"+base))
 		}
@@ -1168,7 +1308,9 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 		found := false
 		for _, e := range ents {
 			// only a film counts: subtitles, posters, .nfo files and trailers share the name and survive a missing film
-			if strings.HasPrefix(e.Name(), stem) && isVideo(e.Name()) {
+			// (in the folder of a movie any film of that size is the movie, whatever its name: Radarr may have replaced it)
+			same := strings.HasPrefix(e.Name(), stem) || it.App == "radarr" || (it.Season != nil && it.Episode != nil && episodeIn(e.Name(), *it.Season, *it.Episode))
+			if same && isVideo(e.Name()) && !extraVideo.MatchString(e.Name()) {
 				if fi, err := e.Info(); err == nil && fi.Size() > size/5 {
 					found = true
 				}
@@ -1196,7 +1338,14 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 // Housekeeping: hourly chores: delete backups older than the configured number of days, trim old rows.
 func (c *Ctx) Housekeeping() {
 	cfg := c.Config()
-	for _, p := range c.DB.OldBackups(config.Int(cfg, "after.backup_days")) {
+	days := config.Int(cfg, "after.backup_days")
+	if days <= 0 {
+		days = 7
+	}
+	for _, p := range c.DB.OldBackups(days) {
+		if exists(p) && !c.filmOfBackup(cfg, p) {
+			continue // it may be the only copy left
+		}
 		if exists(p) {
 			if os.Remove(p) != nil {
 				continue
@@ -1228,6 +1377,10 @@ func (c *Ctx) discardPlan(key string) {
 
 // HealMissing: a file gone from disk. If Radarr/Sonarr also lost it the item is removed; returns "removed", "missing".
 func (c *Ctx) HealMissing(item Item) string {
+	// the whole library folder is away (a disk not mounted yet): Radarr/Sonarr say "no file" too, and it proves nothing
+	if p := LocalPath(c.Config(), item.Path, "arr"); !exists(filepath.Dir(filepath.Dir(p))) {
+		return "missing"
+	}
 	has, err := c.Arr(item.App).HasFile(item.Arr())
 	if err == nil && !has {
 		c.DB.DeleteItem(item.Key)
@@ -1249,6 +1402,7 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 		}
 	}()
 	err := fn(key)
+	c.clearCancel(key) // pressed too late, when everything was done: it must not stop the next work on this file
 	if err == nil {
 		return
 	}

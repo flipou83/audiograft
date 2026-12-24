@@ -70,6 +70,18 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 
 var updMu sync.Mutex
 
+// restartWhenQuiet restarts at once, unless an assembly has begun in the meantime (the download of the update can take
+// minutes): nothing new starts any more, and the restart waits for the end of what is being assembled.
+func (s *Server) restartWhenQuiet() {
+	if s.Engine != nil && s.Engine.Worker != nil {
+		s.Engine.Worker.SetDraining(true)
+		for end := time.Now().Add(3 * time.Hour); s.Engine.FinalizeRunning() && time.Now().Before(end); {
+			time.Sleep(5 * time.Second)
+		}
+	}
+	selfupdate.Restart(1500 * time.Millisecond)
+}
+
 // extraRoutes are the routes of the update, the tools, the advice and the import.
 func (s *Server) extraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update-check", func(w http.ResponseWriter, r *http.Request) {
@@ -96,12 +108,16 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "version": v, "message": "Updated to " + v + ". Restarting..."})
-		selfupdate.Restart(1500 * time.Millisecond)
+		go s.restartWhenQuiet()
 	})
 	mux.HandleFunc("POST /api/update/reset", func(w http.ResponseWriter, r *http.Request) {
+		if s.Engine != nil && s.Engine.FinalizeRunning() {
+			writeJSON(w, 409, map[string]any{"ok": false, "message": "A file is being assembled right now: wait until it is done, then update."})
+			return
+		}
 		selfupdate.Reset(ConfigDir)
 		writeJSON(w, 200, map[string]any{"ok": true, "message": "Back to the version of the image. Restarting..."})
-		selfupdate.Restart(1500 * time.Millisecond)
+		go s.restartWhenQuiet()
 	})
 	mux.HandleFunc("GET /api/tools", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, tools.Versions())

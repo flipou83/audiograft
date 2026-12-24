@@ -16,7 +16,11 @@ export async function api(path, method = 'GET', body = undefined, ms = 20000) {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctl.signal,
     });
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    if (!res.ok) {
+      const j = await res.json().catch(() => null);
+      if (res.status === 401 && j?.login) dispatchEvent(new Event('ag-login')); // the session is over: back to the login form
+      throw new Error(j?.message ? localize({ message: j.message }).message : `${res.status} ${res.statusText}`);
+    }
     return localize(await res.json());
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('no answer from Audiograft');

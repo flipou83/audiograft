@@ -115,6 +115,9 @@ func (w *Worker) Start() {
 	go w.careLoop()
 }
 
+// BackupDone tells when the last copy of the database was made (before Start).
+func (w *Worker) BackupDone(t time.Time) { w.lastBackup = t }
+
 // Stop ends the scheduler (running jobs finish their step).
 func (w *Worker) Stop() { close(w.stop) }
 

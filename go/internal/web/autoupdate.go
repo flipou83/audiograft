@@ -126,6 +126,9 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 		return false
 	}
 	selfupdate.SetAutoTried(ConfigDir, info.Published)
+	for end := time.Now().Add(3 * time.Hour); s.Engine != nil && s.Engine.FinalizeRunning() && time.Now().Before(end); {
+		time.Sleep(5 * time.Second) // a download that ended during the installation may have started an assembly
+	}
 	s.logUpdate("Updated to " + v + ": restarting, the work resumes by itself")
 	autoState.Store("Restarting after the update")
 	selfupdate.Restart(2 * time.Second)

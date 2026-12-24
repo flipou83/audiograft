@@ -3,11 +3,15 @@
   import { live } from './lib/live.svelte.js';
   import { t, i18n } from './lib/i18n.svelte.js';
   import Shell from './lib/Shell.svelte';
+  import Login from './lib/Login.svelte';
   import Bilan from './lib/Bilan.svelte';
   import { applyColors } from './lib/colors.js';
   applyColors();
 
   let shell = $state();
+  let door = $state(null); // null = not known yet; { needed, inside, user }
+  addEventListener('ag-login', () => { door = { ...(door ?? {}), needed: true, inside: false }; });
+  fetch('/api/session').then((r) => r.json()).then((d) => (door = d)).catch(() => (door = { needed: false, inside: true }));
   let snap = $state(null);
   let offline = $state(false);
   let upd = $state(null);
@@ -102,6 +106,9 @@
 
 </script>
 
+{#if door?.needed && !door.inside}
+<Login user={door.user} />
+{:else if door}
 <header>
   <div class="brand">
     <img src="/logo.svg" alt="" width="30" height="30" />
@@ -132,6 +139,7 @@
 <main>
   <Shell bind:this={shell} {snap} {upd} />
 </main>
+{/if}
 
 <style>
   .ctl { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }

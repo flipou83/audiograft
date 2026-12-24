@@ -68,7 +68,7 @@ func TestInstallRefusesAProgramThatDoesNotStart(t *testing.T) {
 
 func TestHandOverDropsACopyMadeForAnOlderImage(t *testing.T) {
 	dir := t.TempDir()
-	fakeGitHub(t, "#!/bin/sh\necho v\n")
+	fakeGitHub(t, "#!/bin/sh\necho 2026-12-15-abc1234\n")
 	if _, err := Install(dir, "image-OLD"); err != nil {
 		t.Fatal(err)
 	}

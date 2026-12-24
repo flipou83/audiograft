@@ -3,7 +3,6 @@
 package web
 
 import (
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
@@ -40,11 +40,15 @@ type Server struct {
 	Engine *engine.Ctx
 	// NewArr builds a Radarr/Sonarr client; replaced in tests.
 	NewArr func(kind, url, key string) *arr.Client
+
+	door    door
+	closing chan struct{} // closed when the program stops: the live connections end at once
+	once    sync.Once
 }
 
 // New builds the server.
 func New(cfg *config.Settings, st *store.Store, sc *scoring.Store, j *jobs.Runner) *Server {
-	return &Server{Cfg: cfg, Store: st, Scoring: sc, Jobs: j, NewArr: arr.New}
+	return &Server{Cfg: cfg, Store: st, Scoring: sc, Jobs: j, NewArr: arr.New, closing: make(chan struct{})}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -88,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"started": s.Jobs.RefreshScoring("")})
 	})
 	mux.HandleFunc("GET /api/penalties", s.penalties)
+	s.loginRoutes(mux)
 	s.extraRoutes(mux)
 	s.moreRoutes(mux)
 	sub, _ := fs.Sub(uiFS, "ui")
@@ -108,7 +113,18 @@ func (s *Server) Handler() http.Handler {
 		r.URL.Path = "/"
 		files.ServeHTTP(w, r)
 	})
-	return s.auth(sameSite(mux))
+	return limited(s.auth(sameSite(mux)))
+}
+
+// EndStreams closes the live connections, so that stopping the program does not wait for the pages that are open.
+func (s *Server) EndStreams() { s.once.Do(func() { close(s.closing) }) }
+
+// limited refuses a request of more than 8 MB: nothing the page sends comes near it.
+func limited(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // sameSite stops another web site, open in the same browser, from sending commands to Audiograft (cross-site request
@@ -126,23 +142,6 @@ func sameSite(next http.Handler) http.Handler {
 					http.Error(w, "request from another site refused", http.StatusForbidden)
 					return
 				}
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// auth asks for the user name and password when they are set in the settings.
-func (s *Server) auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c := s.Cfg.Get()
-		u, p := config.Str(c, "auth.username"), config.Str(c, "auth.password")
-		if u != "" && r.URL.Path != "/api/health" {
-			gu, gp, ok := r.BasicAuth()
-			if !ok || subtle.ConstantTimeCompare([]byte(gu), []byte(u)) != 1 || subtle.ConstantTimeCompare([]byte(gp), []byte(p)) != 1 {
-				w.Header().Set("WWW-Authenticate", `Basic realm="Audiograft"`)
-				http.Error(w, "Authentication required", http.StatusUnauthorized)
-				return
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -193,6 +192,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.closing:
+			return
 		case <-tick.C:
 			if !send() {
 				return
@@ -210,9 +211,23 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"ok": false, "message": "unreadable settings"})
 		return
 	}
+	if a, ok := body["after"].(config.Map); ok {
+		delete(a, "cleanup_dirs") // the folders the cleanup may empty are found by the program, never typed
+	}
+	if err := s.securePassword(body); err != nil {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": err.Error()})
+		return
+	}
+	if msg := s.categoryTaken(body); msg != "" {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": msg})
+		return
+	}
 	if err := s.Cfg.Update(body); err != nil {
 		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
 		return
+	}
+	if _, ok := body["auth"]; ok {
+		s.openSession(w, r) // whoever has just chosen the password does not have to type it again
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -231,6 +246,15 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 	for k, v := range body {
 		if v != nil && v != config.Mask {
 			sec[k] = v
+		}
+	}
+	// the saved key is only ever sent to the saved address: typing another address asks for the key again
+	if svc != "surveillance" && str(saved["url"]) != "" && !sameURL(str(sec["url"]), str(saved["url"])) {
+		for _, k := range []string{"api_key", "password"} {
+			if v, typed := body[k]; str(saved[k]) != "" && (!typed || v == config.Mask || v == nil) {
+				writeJSON(w, 200, map[string]any{"ok": false, "message": "The address changed: type the key or the password again to test it"})
+				return
+			}
 		}
 	}
 	switch svc {
@@ -258,6 +282,14 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 }
 
 func str(v any) string { s, _ := v.(string); return s }
+
+func sameURL(a, b string) bool {
+	n := func(s string) string {
+		s = strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "/"))
+		return strings.TrimPrefix(s, "http://")
+	}
+	return n(a) == n(b)
+}
 
 // friendly turns a network error into a sentence a person can act on.
 func friendly(err error, url string) string {

@@ -417,12 +417,24 @@ func (d *DB) KVSet(k string, v any) {
 	_ = d.x("INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)", k, string(b))
 }
 
+// KVDel forgets a value.
+func (d *DB) KVDel(k string) { _ = d.x("DELETE FROM kv WHERE k=?", k) }
+
+// KVPrefix returns the values (as JSON text) whose name starts with p.
+func (d *DB) KVPrefix(p string) map[string]string {
+	out := map[string]string{}
+	for _, r := range d.q("SELECT k,v FROM kv WHERE substr(k,1,?)=?", len(p), p) {
+		out[r.Str(0)] = r.Str(1)
+	}
+	return out
+}
+
 // Prune trims what grows forever: logs, attempts, history, releases of vanished items.
 func (d *DB) Prune(logDays, keepLogs int) {
 	_ = d.x("DELETE FROM logs WHERE ts < ? OR id < (SELECT COALESCE(MAX(id),0) - ? FROM logs)", Now()-float64(logDays)*86400, keepLogs)
 	_ = d.x("DELETE FROM attempts WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM syncs WHERE item_key NOT IN (SELECT key FROM items)")
-	_ = d.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items)")
+	_ = d.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items) OR (item_key IS NULL AND (ts < ? OR id < (SELECT COALESCE(MAX(id),0) - 20000 FROM history)))", Now()-180*86400)
 	_ = d.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM care WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")

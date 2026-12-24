@@ -52,3 +52,15 @@ func TestACrashLoopingUpdateIsPutAside(t *testing.T) {
 		t.Fatal("the bad copy must be removed")
 	}
 }
+
+func TestNeverBackByItself(t *testing.T) {
+	for _, x := range []struct {
+		a, b string
+		want bool
+	}{{"1.85", "1.86", true}, {"1.86", "1.85", false}, {"1.99", "1.100", true}, {"1.100", "1.99", false}, {"1.86-abc1234", "1.86", false}, {"1.85-abc1234", "1.86", true},
+		{"2026-12-15-abc", "1.86", false}, {"1.9", "2.0", true}, {"x", "1.2", false}} {
+		if older(x.a, x.b) != x.want {
+			t.Errorf("%s before %s: %v", x.a, x.b, !x.want)
+		}
+	}
+}
