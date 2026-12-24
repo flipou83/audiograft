@@ -48,7 +48,7 @@ func at(list []int, i int) int {
 
 // startParts lays out the pieces: the picture, the tracks in the order of the new file, the final assembly. What was
 // downloaded and aligned before the assembly is already counted.
-func (c *Ctx) startParts(key string, plan StoredPlan, basePath string, donorCh [][]int) {
+func (c *Ctx) startParts(key string, plan StoredPlan, base *media.Info, donorCh [][]int) {
 	keepPos, donorPos := outputPositions(plan)
 	n := len(keepPos)
 	for _, d := range donorPos {
@@ -57,10 +57,10 @@ func (c *Ctx) startParts(key string, plan StoredPlan, basePath string, donorCh [
 	list := make([]Part, n+2)
 	list[0] = Part{Kind: "video", Pct: 50, Note: "Downloaded"}
 	list[n+1] = Part{Kind: "final", Note: "Waiting"}
-	if mi, err := media.Probe(basePath, media.Options{}); err == nil {
+	if base != nil {
 		for i, o := range plan.Keep {
-			if o < len(mi.Audio) {
-				a := mi.Audio[o]
+			if o < len(base.Audio) {
+				a := base.Audio[o]
 				list[1+keepPos[i]] = Part{Kind: "audio", Cls: a.Cls, Ch: a.Channels, Lang: a.Lang, Pct: 60, Note: "Kept"}
 			}
 		}

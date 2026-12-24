@@ -191,14 +191,15 @@ func (c *Ctx) Finalize(key string) (err error) {
 		for k, d := range plan.Donors {
 			donorCh[k] = channelCounts(d.Path)
 		}
-		c.startParts(key, plan, basePath, donorCh)
-		c.Step(key, "Assembling the new file", c.partsMean(key))
-		spec := mux.Spec{Out: tmp, Base: basePath}
-		// read once, used twice (assembly and verification): each reading costs ffprobe, mediainfo and a look at frames
+		// read once, used three times (progress bar, assembly, verification): each reading costs ffprobe, mediainfo and a
+		// look at frames
 		baseInfo, e := media.Probe(basePath, media.DefaultOptions)
 		if e != nil {
 			return e
 		}
+		c.startParts(key, plan, baseInfo, donorCh)
+		c.Step(key, "Assembling the new file", c.partsMean(key))
+		spec := mux.Spec{Out: tmp, Base: basePath}
 		var donorIDs [][]int
 		for k, d := range plan.Donors {
 			ids, e := mux.AudioIDs(d.Path)
