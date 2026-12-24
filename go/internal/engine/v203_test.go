@@ -285,3 +285,16 @@ func TestDownloadsForNothing(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// "Earth (2007) DVDRip XVID NoGroup" was fetched three times in a row, each time another post with nothing usable in it.
+func TestNamesMadeUpByAnIndexer(t *testing.T) {
+	n := "Earth (2007) DVDRip XVID NoGroup"
+	if sameFiles(n, 3.5, n, 3.2) || !sameFiles(n, 3.5, n, 3.5) || !sameFiles("Earth.2007.1080p-GRP", 3.5, "Earth 2007 1080p-GRP", 3.2) {
+		t.Error("the same files?")
+	}
+	for title, want := range map[string]bool{n: true, "Film.FRENCH.DVDRip.XviD-GRP": true, "Film.2007.DVDRip.XviD.AC3-GRP": false, "Film.2007.1080p.BluRay.x264-GRP": false} {
+		if oldCopy(title) != want {
+			t.Error(title)
+		}
+	}
+}

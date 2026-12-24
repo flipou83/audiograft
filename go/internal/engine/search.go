@@ -1282,6 +1282,9 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 			pen = 0
 		}
 		cf := r.CFScore
+		if measuredLevel(k.row.Probed, view) < reallyRead && oldCopy(r.Title) {
+			view.Audio = []media.AudioTrack{}
+		}
 		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: announcedVFQ(r.Title, k.row.Probed, view.Audio), SizeGB: float64(r.Size) / GB,
 			Penalty: pen, Here: cache != nil, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
 		if cur != nil && !r.FullSeason {

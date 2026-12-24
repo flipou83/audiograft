@@ -575,7 +575,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 					dlFailures++
 					continue
 				}
-				c.Warn(key, "Skipping '%s': %v", short(cd.S.Title, 60), sk)
+				c.Warn(key, "Skipping '%s' (it was to give: %s): %v", short(cd.S.Title, 60), givesText(plan, cands, g), sk)
 				c.Tell(key, "fail", short(sk.Msg, 100))
 				c.DB.AddAttempt(key, g, cd.S.Title, "failed", sk.Msg)
 				c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), sk.Msg))

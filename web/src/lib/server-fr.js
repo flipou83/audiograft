@@ -190,6 +190,7 @@ export default [
   ['predicted %s score of the combined file: %d (current file: %s)', 'score {1} prévu pour le fichier combiné : {2} (fichier actuel : {3})'],
   ['a version the plan needs is no longer in the list', "une version dont le plan a besoin n'est plus dans la liste"],
   ["Skipping '%s': %v", '« {1} » ignorée : {2}'],
+  ["Skipping '%s' (it was to give: %s): %v", '« {1} » ignorée (elle devait donner : {2}) : {3}'],
   ['%s: %s (this version is ignored from now on)', '{1} : {2} (cette version est ignorée désormais)'],
   ['%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers', '{1} téléchargements ratés de suite : vérifie SABnzbd / qBittorrent / tes indexeurs'],
   ['a plan was prepared', 'un plan a été préparé'],

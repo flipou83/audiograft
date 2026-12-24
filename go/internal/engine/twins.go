@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"regexp"
 
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/releases"
@@ -13,8 +14,23 @@ import (
 
 // sameFiles: indexers announce slightly different sizes for the same files: same name and size within 15 %.
 func sameFiles(titleA string, sizeA float64, titleB string, sizeB float64) bool {
-	return sameRelease(planner.PlainTitle(titleA), planner.PlainTitle(titleB)) && (sizeA == 0 || sizeB == 0 || math.Abs(sizeA-sizeB) <= 0.15*math.Max(sizeA, sizeB))
+	margin := 0.15
+	if reNoGroup.MatchString(titleA) { // a name made up by the indexer says nothing about the files: only the size can
+		margin = 0.01
+	}
+	return sameRelease(planner.PlainTitle(titleA), planner.PlainTitle(titleB)) && (sizeA == 0 || sizeB == 0 || math.Abs(sizeA-sizeB) <= margin*math.Max(sizeA, sizeB))
 }
+
+// reNoGroup: "Earth (2007) DVDRip XVID NoGroup", three different posts under the same name on 24 December 2026.
+var reNoGroup = regexp.MustCompile(`(?i)[ ._-]no[ ._-]?group\s*$`)
+
+// oldCopy: a DVD copy of the XviD years whose name says nothing of its sound. What the custom formats of Radarr/Sonarr make
+// of such a name is no announcement: it is only used once it was read.
+func oldCopy(title string) bool {
+	return reXviD.MatchString(title) && len(releases.ParseTitle(title, nil, "", nil).Audio) == 0
+}
+
+var reXviD = regexp.MustCompile(`(?i)\b(?:xvid|divx)\b`)
 
 type twinRow struct {
 	title  string
