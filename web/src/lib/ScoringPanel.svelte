@@ -19,14 +19,18 @@
   }
 
   // a chain of timers started once (see App.svelte: reading `status` inside the effect would loop)
-  let timer;
-  async function loop() {
-    await load();
-    timer = setTimeout(loop, status?.busy ? 2000 : 15000);
-  }
   $effect(() => {
+    let timer;
+    let alive = true; // closed while a question was on its way: no new timer must start
+    async function loop() {
+      if (!document.hidden) await load();
+      if (alive) timer = setTimeout(loop, status?.busy ? 2000 : 15000);
+    }
     loop();
-    return () => clearTimeout(timer);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   });
 
   function ago(ts) {
