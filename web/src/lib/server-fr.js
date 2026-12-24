@@ -333,6 +333,8 @@ export default [
   ['Cleaning not done, your file is untouched: %s', "Nettoyage non fait, ton fichier est intact : {1}"],
   ['Cleaning the file', 'Nettoyage du fichier'], ['Verifying the cleaned file', 'Vérification du fichier nettoyé'],
   ['Checking the integrity of the new file', "Vérification de l'intégrité du nouveau fichier"],
+  ['Integrity: start and end checked for now (the processor is kept for the films to improve)', "Intégrité : début et fin vérifiés pour l'instant (le processeur est gardé pour les films à améliorer)"],
+  ['Integrity: %s files already checked by Tdarr are taken as good; only the AV1 ones and the new ones are checked', 'Intégrité : %s fichiers déjà vérifiés par Tdarr sont considérés bons ; seuls les AV1 et les nouveaux sont vérifiés'],
   ['Integrity: quick check only for now (the processor is kept for the films to improve)', "Intégrité : vérification rapide seulement pour l'instant (le processeur est gardé pour les films à améliorer)"],
   ['The integrity check could not run: %s', "La vérification d'intégrité n'a pas pu se faire : {1}"],
   ['not the same film as your file (%s)', 'pas le même film que ton fichier ({1})'],

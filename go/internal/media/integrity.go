@@ -2,6 +2,7 @@ package media
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -145,6 +146,72 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		o.Device = ""
 	}
 	return decodeAll(path, mi, o, cb)
+}
+
+// QuickCheck decodes only the first and the last twenty seconds. It finds a file cut short, an empty end, a wrong header;
+// not a damage in the middle.
+func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
+	end, err := VideoEnd(path, mi.Duration)
+	if err != nil {
+		if _, e := os.Stat(path); e != nil {
+			return IntegrityResult{}, e
+		}
+		return IntegrityResult{State: "damaged", Detail: "its picture cannot be read to the end"}, nil
+	}
+	if miss := mi.Duration - end; miss > math.Max(20, mi.Duration/100) {
+		return IntegrityResult{State: "damaged", Detail: fmt.Sprintf("the film stops at %s instead of %s", clock(end), clock(mi.Duration))}, nil
+	}
+	bad, sample := 0, ""
+	for _, from := range []float64{0, math.Max(0, end-20)} {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		var out, prog bytes.Buffer
+		cmd := exec.CommandContext(ctx, "nice", "-n", "19", Exe("ffmpeg"), "-threads", "2", "-v", "error", "-nostdin", "-progress", "pipe:1", "-ss", strconv.FormatFloat(from, 'f', 3, 64),
+			"-i", path, "-t", "20", "-map", "0:v:0", "-map", "0:a?", "-fps_mode", "passthrough", "-f", "null", "-")
+		cmd.Stdout, cmd.Stderr = &prog, &out
+		err := cmd.Run()
+		late := ctx.Err() != nil
+		cancel()
+		if _, e := os.Stat(path); e != nil {
+			return IntegrityResult{}, e
+		}
+		if late {
+			return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
+		}
+		if err != nil && from == 0 && out.Len() == 0 {
+			return IntegrityResult{}, fmt.Errorf("%w: the check could not run (%v)", ErrMedia, err)
+		}
+		n := 0
+		for _, l := range strings.Split(out.String(), "\n") {
+			if l = strings.TrimSpace(l); l != "" && !harmless.MatchString(l) {
+				n++
+				if sample == "" {
+					sample = trimTo(l, 140)
+				}
+			}
+		}
+		// a seek can land inside a group of pictures: a few complaints are normal
+		frames := 0
+		if i := strings.LastIndex(prog.String(), "frame="); i >= 0 {
+			_, _ = fmt.Sscanf(prog.String()[i:], "frame=%d", &frames)
+		}
+		want := 0.0
+		if mi.Video != nil {
+			var a, b float64
+			if n, _ := fmt.Sscanf(mi.Video.FPS, "%f/%f", &a, &b); n == 2 && b > 0 {
+				want = math.Min(20, end-from) * a / b
+			}
+		}
+		if n > 40 || (err != nil && n > 0) || (n > 0 && float64(frames) < want*0.7) {
+			if sample == "" {
+				sample = "pictures are missing"
+			}
+			bad++
+		}
+	}
+	if bad > 0 {
+		return IntegrityResult{State: "damaged", Detail: "the start or the end cannot be read: " + sample}, nil
+	}
+	return IntegrityResult{State: "ok"}, nil
 }
 
 // ErrStopped means the check was interrupted on purpose: nothing is known of the file.

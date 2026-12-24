@@ -110,11 +110,15 @@ func Open(path string) *Settings {
 		path = filepath.Join(Dir(), "settings.json")
 	}
 	s := &Settings{Path: path, data: Defaults()}
-	section(s.data, "after")["protect"] = "auto" // a new installation protects from the start (see migrate, step 8)
+	section(s.data, "after")["protect"] = "auto"               // a new installation protects from the start (see migrate, step 8)
+	section(s.data, "search")["_defaults_v"] = defaultsVersion // nothing to upgrade: the first choices are never undone at the next start
 	if b, err := os.ReadFile(path); err == nil {
 		var saved Map
 		if err := json.Unmarshal(b, &saved); err == nil {
 			s.data = merge(Defaults(), saved)
+			if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
+				delete(section(s.data, "search"), "_defaults_v") // written by a very old version
+			}
 			migrate(s.data)
 		} else { // never lose what was typed: the next save would replace the damaged file with the defaults
 			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
@@ -203,7 +207,16 @@ func migrate(d Map) {
 		delete(dl, "torrent_max_minutes") // "must finish within N minutes" is replaced by torrent_max_days
 		search["_defaults_v"] = 9.0
 	}
+	if v() < 10 { // integrity and cleaning arrive: on for those who already use the program
+		in, cl := section(d, "integrity"), section(d, "clean")
+		in["new"], in["library"], in["known_good"] = true, true, true    // known_good: see careBaseline
+		cl["subtitles"], cl["posters"], cl["library"] = true, true, true // not the commentaries: nobody asked for it
+		search["_defaults_v"] = 10.0
+	}
 }
+
+// defaultsVersion is the last step of migrate.
+const defaultsVersion = 10.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {

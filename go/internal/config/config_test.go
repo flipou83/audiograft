@@ -40,7 +40,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 		}
 		// added after the Python version: the backup torrent client, the torrent line and its more patient limits (step 9)
 		if se, ok := c.Settings["search"].(map[string]any); ok {
-			se["_defaults_v"] = 9.0
+			se["_defaults_v"] = defaultsVersion
 		}
 		if dl, ok := c.Settings["download"].(map[string]any); ok {
 			if dl["torrent_start_minutes"] == 5.0 {
@@ -52,6 +52,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 			}
 		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
+		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
 				if !reflect.DeepEqual(got[k], c.Settings[k]) {
@@ -126,5 +127,23 @@ func TestAWrongRequestNeverErasesAGroupOfSettings(t *testing.T) {
 	}
 	if _, ok := At(c, "preferences.audio").(Map); !ok {
 		t.Fatal("the audio preferences were lost")
+	}
+}
+
+func TestStepTenAndFirstChoices(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	s := Open(p)
+	if err := s.Update(Map{"auto_search": false, "after": Map{"protect": "never"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := Open(p).Get()
+	if Bool(c, "auto_search") || Str(c, "after.protect") != "never" || Bool(c, "clean.library") {
+		t.Error("the first choices were undone by the first restart")
+	}
+	// someone who used 1.82
+	os.WriteFile(p, []byte(`{"auto_search":false,"search":{"_defaults_v":9}}`), 0o600)
+	c = Open(p).Get()
+	if !Bool(c, "integrity.new") || !Bool(c, "integrity.library") || !Bool(c, "clean.subtitles") || !Bool(c, "clean.posters") || Bool(c, "clean.commentary") || Bool(c, "auto_search") {
+		t.Errorf("step 10: %v %v", c["integrity"], c["clean"])
 	}
 }

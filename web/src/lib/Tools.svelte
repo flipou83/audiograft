@@ -229,7 +229,7 @@
           <div><b class="g">{c.cleaned}</b><small>{t('propres')} / {c.total}</small></div>
         </div>
         {#if c.now}<p class="hint">{t(c.now.what === 'cleaning' ? 'Nettoyage en cours' : 'Vérification en cours')} : <b>{c.now.title}</b>{c.now.pct ? ' · ' + Math.round(c.now.pct) + ' %' : ''}{c.now.gpu ? ' · ' + t('puce graphique') : ''}</p>{/if}
-        {#if c.improving && c.cpu_waiting}<p class="hint">{t("Les films que la puce ne lit pas (AV1) attendent qu'il n'y ait plus rien à améliorer.")}</p>{/if}
+        {#if c.improving && c.cpu_waiting}<p class="hint">{t("Films que la puce ne lit pas (AV1) : le début et la fin d'abord, le film complet quand il n'y aura plus rien à améliorer.")}{c.light ? ' ' + t('Début et fin déjà vérifiés') + ' : ' + c.light : ''}</p>{/if}
         {#if c.gpu_problem}<p class="hint bad">{t('Puce graphique')} : {t(c.gpu_problem)}</p>{/if}
         {#each c.bad ?? [] as x}<div class="hint">• <b>{x.title}</b> — {x.detail}</div>{/each}
         {#if (c.glitchy ?? []).length}<details><summary class="hint">{c.slight} {t('avec un petit défaut sans conséquence')}</summary>{#each c.glitchy as x}<div class="hint">• {x.title} — {x.detail}</div>{/each}</details>{/if}

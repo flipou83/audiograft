@@ -33,7 +33,7 @@ type CareRow struct {
 	ID      string  `json:"-"`
 	Key     string  `json:"key"`
 	Title   string  `json:"title"`
-	State   string  `json:"state"` // ok | slight | damaged | light (only the quick check so far) | "" = not checked yet
+	State   string  `json:"state"` // ok | slight | damaged | light (start and end only so far) | "" = not checked yet
 	Detail  string  `json:"detail"`
 	GPU     bool    `json:"gpu"`
 	Checked float64 `json:"checked"`
@@ -315,7 +315,15 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if dev == "" && c.Worker != nil && c.Worker.Improving(key) {
 			// needs the processor while other films wait: the picture was already read to its end and compared with its source,
 			// the full check comes when the work is done
-			c.Log(key, "Integrity: quick check only for now (the processor is kept for the films to improve)")
+			r, err := media.QuickCheck(tmp, nw)
+			if err == nil && r.State == "damaged" {
+				return append(problems, "video data: damaged file, "+r.Detail)
+			}
+			if err == nil {
+				r.State = "light"
+				c.newState(key, r)
+			}
+			c.Log(key, "Integrity: start and end checked for now (the processor is kept for the films to improve)")
 			return nil
 		}
 		checkGate <- struct{}{}
@@ -355,7 +363,8 @@ var newStates sync.Map // file key -> media.IntegrityResult of the file being pu
 func (c *Ctx) newState(key string, r media.IntegrityResult) { newStates.Store(key, r) }
 
 // careMoved writes down what is known of a file that was just put in place.
-func (c *Ctx) careMoved(key, path string) {
+// was: what was known of the old file, when its picture is still the one of the new file.
+func (c *Ctx) careMoved(key, path string, was CareRow) {
 	id, err := fileCareID(path)
 	if err != nil {
 		return
@@ -365,6 +374,9 @@ func (c *Ctx) careMoved(key, path string) {
 		return
 	}
 	r := CareRow{ID: id, Key: key, Title: it.Title}
+	if was.State != "" && was.State != "damaged" { // same picture as before, bit for bit: no need to check it again
+		r.State, r.Detail, r.GPU, r.Checked = was.State, was.Detail, was.GPU, was.Checked
+	}
 	if v, ok := newStates.LoadAndDelete(key); ok {
 		x := v.(media.IntegrityResult)
 		r.State, r.Detail, r.GPU, r.Checked = x.State, x.Detail, x.GPU, Now()
@@ -451,6 +463,7 @@ func (w *Worker) careOnce() bool {
 	if !(check || clean) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
 		return false
 	}
+	c.careBaseline()
 	known := c.DB.CareAll()
 	dev, improving := "", true
 	if check {
@@ -465,10 +478,16 @@ func (w *Worker) careOnce() bool {
 			continue
 		}
 		k := known[careID(it.Size, it.MTime)]
-		if check && k.State == "" {
+		if check && (k.State == "" || (k.State == "light" && !improving)) {
 			use := ""
 			if media.GPUReads(currentVideo(it)) {
 				use = dev
+			}
+			if use == "" && improving && k.State == "" { // short enough for the processor: the start and the end
+				if w.quickOne(it) {
+					return true
+				}
+				continue
 			}
 			if use != "" || !improving { // what needs the processor waits until no film is left to improve
 				if w.checkOne(it, use) {
@@ -485,6 +504,54 @@ func (w *Worker) careOnce() bool {
 		}
 	}
 	return false
+}
+
+// careBaseline: the files that were on the disk when the integrity check arrived (1.83) are taken as good, because Tdarr
+// had read them all. Not the AV1 ones, which its graphics chip could not read. Done once.
+func (c *Ctx) careBaseline() {
+	var done bool
+	if c.DB.KVGet("care_baseline", &done) && done || !config.Bool(c.Config(), "integrity.known_good") {
+		return
+	}
+	n := 0
+	known := c.DB.CareAll()
+	for _, it := range c.DB.ListItems() {
+		v := currentVideo(it)
+		id := careID(it.Size, it.MTime)
+		if it.Size == 0 || v == nil || v.Codec == "" || v.Codec == "av1" || known[id].State != "" {
+			continue
+		}
+		c.DB.CareSet(CareRow{ID: id, Key: it.Key, Title: it.Title, State: "ok", Detail: "checked before by Tdarr", Checked: Now(), Cleaned: known[id].Cleaned})
+		n++
+	}
+	if n > 0 {
+		c.DB.KVSet("care_baseline", true)
+		c.Log("", fmt.Sprintf("Integrity: %d files already checked by Tdarr are taken as good; only the AV1 ones and the new ones are checked", n))
+	}
+}
+
+// quickOne checks the start and the end of a film that only the processor can read.
+func (w *Worker) quickOne(it Item) bool {
+	c := w.c
+	path := c.Local(it.Path)
+	id, err := fileCareID(path)
+	if err != nil || id != careID(it.Size, it.MTime) {
+		return false
+	}
+	mi, err := media.Probe(path, media.Options{})
+	if err != nil {
+		return false
+	}
+	w.setCare(&CareNow{Key: it.Key, Title: it.Title, What: "quick"})
+	r, err := media.QuickCheck(path, mi)
+	if err != nil {
+		return false
+	}
+	if r.State != "damaged" {
+		r.State = "light"
+	}
+	w.record(it, id, r)
+	return true
 }
 
 func currentVideo(it Item) *media.Video {
@@ -528,11 +595,18 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 		}
 		return false
 	}
+	w.record(it, id, r)
+	return true
+}
+
+// record writes a result down; a damaged film goes to the front of the line.
+func (w *Worker) record(it Item, id string, r media.IntegrityResult) {
+	c := w.c
 	row := c.DB.CareGet(id)
 	row.Key, row.Title, row.State, row.Detail, row.GPU, row.Checked = it.Key, it.Title, r.State, r.Detail, r.GPU, Now()
 	c.DB.CareSet(row)
 	if r.State != "damaged" {
-		return true
+		return
 	}
 	c.Warn(it.Key, "Damaged file: %s. Another version is looked for; this one stays until the new one is ready", r.Detail)
 	c.DB.AddHistory(it.Key, "damaged", short(r.Detail, 200))
@@ -540,7 +614,6 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 		c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "note": "Damaged file: " + short(r.Detail, 200)})
 		w.SetPinned(append([]string{it.Key}, w.Pinned()...))
 	}
-	return true
 }
 
 // cleanOne cleans one finished file. false = there was nothing to take out.
@@ -588,7 +661,7 @@ var careTick = 2 * time.Second
 // CareReport is the summary shown on the page.
 func (c *Ctx) CareReport() map[string]any {
 	known := c.DB.CareAll()
-	total, ok, slight, gpuN, waiting, cleaned, notCleaned := 0, 0, 0, 0, 0, 0, 0
+	total, ok, slight, light, gpuN, waiting, cleaned, notCleaned := 0, 0, 0, 0, 0, 0, 0, 0
 	damaged, glitchy := []CareRow{}, []CareRow{}
 	for _, it := range c.DB.ListItems() {
 		if it.Size == 0 || it.Status == "skipped" {
@@ -605,6 +678,9 @@ func (c *Ctx) CareReport() map[string]any {
 			glitchy = append(glitchy, k)
 		case "damaged":
 			damaged = append(damaged, k)
+		case "light":
+			light++
+			waiting++
 		default:
 			if !media.GPUReads(currentVideo(it)) {
 				waiting++
@@ -630,6 +706,6 @@ func (c *Ctx) CareReport() map[string]any {
 	if c.Worker != nil {
 		now, improving = c.Worker.Care(), c.Worker.Improving("")
 	}
-	return map[string]any{"total": total, "ok": ok, "slight": slight, "damaged": len(damaged), "by_gpu": gpuN, "cpu_waiting": waiting, "cleaned": cleaned,
+	return map[string]any{"total": total, "ok": ok, "slight": slight, "light": light, "damaged": len(damaged), "by_gpu": gpuN, "cpu_waiting": waiting, "cleaned": cleaned,
 		"not_cleaned": notCleaned, "bad": damaged[:min(200, len(damaged))], "glitchy": glitchy[:min(200, len(glitchy))], "gpu_problem": why, "now": now, "improving": improving}
 }

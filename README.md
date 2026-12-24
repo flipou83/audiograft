@@ -87,7 +87,8 @@ Radarr/Sonarr (type each password once: Radarr/Sonarr never give it back).
 ## Integrity and cleaning (off by default)
 
 Settings > After the download. **Integrity**: each film is read to the end and decoded, one at a time, with the graphics chip
-(give the container `/dev/dri`). What the chip cannot read (AV1) waits until no film is left to improve. A damaged film is
+(give the container `/dev/dri`). What the chip cannot read (AV1) gets its start and end checked first, and the whole film once
+no film is left to improve. A file is not checked again when only its sound changed. A damaged film is
 never deleted: another version is looked for and takes its place once it is built and checked. A change of a few bytes can
 go unseen: only a file system with checksums (ZFS) finds those. **Cleaning** (`.mkv` only): subtitles in other languages,
 posters and commentary tracks are taken out when a file is improved, or once it has nothing more to gain; the picture and the

@@ -169,9 +169,20 @@ func TestIntegrityOfTheLibrary(t *testing.T) {
 	_ = os.WriteFile(p, b[:len(b)/2], 0o644)
 	inLibrary(t, c, "radarr-1", p, "up_to_date")
 	c.DB.UpsertItem("radarr-2", F{"app": "radarr", "title": "waiting", "path": "/x.mkv", "status": "wanted"})
-	if w.careOnce() || c.DB.CareGet(careID(c.DB.GetItem("radarr-1").Size, c.DB.GetItem("radarr-1").MTime)).State != "" {
-		t.Fatal("the processor must be kept for the films to improve")
+	c.DB.KVSet("care_baseline", true)
+	// (a whole film, to see that only its start and end are read for now)
+	good := filepath.Join(dir, "lib", "G.mkv")
+	makeFilm(t, good, "60", "1")
+	g := inLibrary(t, c, "radarr-3", good, "up_to_date")
+	c.DB.DeleteItem("radarr-1")
+	if !w.careOnce() || c.DB.CareGet(careID(g.Size, g.MTime)).State != "light" {
+		t.Fatal("while films wait, only the start and the end are read by the processor")
 	}
+	if w.careOnce() {
+		t.Fatal("the full check waits")
+	}
+	c.DB.DeleteItem("radarr-3")
+	inLibrary(t, c, "radarr-1", p, "up_to_date")
 	c.DB.DeleteItem("radarr-2")
 	if !w.careOnce() {
 		t.Fatal("nothing left to improve: the check must run")
@@ -272,5 +283,25 @@ func TestImprovingAlsoCleans(t *testing.T) {
 	mi, err := media.Probe(c.Local(c.DB.GetItem("radarr-1").Path), media.DefaultOptions)
 	if err != nil || mi.NSub != 3 || mi.NCover != 0 || len(mi.Audio) != 1 {
 		t.Fatalf("%+v %v", mi, err)
+	}
+}
+
+// The files that Tdarr had read are taken as good, once, except the AV1 ones; adding sound does not call for a new check.
+func TestCareBaseline(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"known_good": true}})
+	for k, codec := range map[string]string{"a": "hevc", "b": "h264", "c": "av1"} {
+		c.DB.UpsertItem(k, F{"app": "radarr", "title": k, "path": "/" + k, "size": 100 + int(k[0]), "mtime": 5.0, "current": `{"video":{"codec":"` + codec + `"}}`})
+	}
+	c.careBaseline()
+	for k, want := range map[string]string{"a": "ok", "b": "ok", "c": ""} {
+		if got := c.DB.CareGet(careID(100+int64(k[0]), 5)).State; got != want {
+			t.Errorf("%s: %q", k, got)
+		}
+	}
+	c.DB.UpsertItem("d", F{"app": "radarr", "title": "d", "path": "/d", "size": 1, "mtime": 5.0, "current": `{"video":{"codec":"hevc"}}`})
+	c.careBaseline()
+	if c.DB.CareGet(careID(1, 5)).State != "" {
+		t.Error("a file that came later must be checked")
 	}
 }

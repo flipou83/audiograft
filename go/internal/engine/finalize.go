@@ -450,7 +450,11 @@ func (c *Ctx) Finalize(key string) (err error) {
 		done["size"], done["mtime"] = fi.Size(), float64(fi.ModTime().UnixNano())/1e9
 	}
 	c.DB.UpdateItem(key, done)
-	c.careMoved(key, finalPath)
+	was := CareRow{}
+	if plan.Base.ID == "existing" {
+		was = c.DB.CareGet(careID(plan.TargetSize, plan.TargetMTime))
+	}
+	c.careMoved(key, finalPath, was)
 	c.DB.ClearAttempts(key)
 	c.Log(key, "Done. New file in place and verified.")
 	return nil
