@@ -6,6 +6,7 @@ package penalties
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flipou83/audiograft/internal/releases"
@@ -19,6 +20,8 @@ type Settings struct {
 	// DVFallbackCheck: a release refused only because its NAME says Dolby Vision without saying HDR ("Dolby Vision (No
 	// HDR Fallback)" at -10000) is not refused up front: the real file is read after the download and decides.
 	DVFallbackCheck bool `json:"dv_fallback_check"`
+	// Zero: formats that count for nothing, whatever the profile says (after.zero_formats).
+	Zero []string `json:"-"`
 }
 
 var reDVNoFallback = regexp.MustCompile(`(?i)((dolby[ .]?vision|\bdv\b|dovi).*(no|without|w/o|missing)\W*(hdr|fallback))|((no|without|w/o|missing)\W*hdr.*fallback)`)
@@ -70,6 +73,10 @@ func VideoBlockReasons(s Settings, r Release, v releases.View, scores map[string
 	var out []string
 	skipped := 0.0 // the points of the Dolby Vision format that the real file will judge instead
 	for _, n := range r.CustomFormats {
+		if sc, ok := scores[n]; ok && sc < 0 && slices.ContainsFunc(s.Zero, func(z string) bool { return strings.EqualFold(z, n) }) {
+			skipped += float64(sc)
+			continue
+		}
 		if sc, ok := scores[n]; ok && sc <= s.PenaltyBlockAt {
 			if s.DVFallbackCheck && IsDVFallbackFormat(n) {
 				skipped += float64(sc)

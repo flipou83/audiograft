@@ -189,7 +189,7 @@ func Probe(path string, o Options) (*Info, error) {
 			}
 			info.Audio = append(info.Audio, AudioTrack{NoCore: noCore, Ordinal: ordinal, Index: s.Index, Codec: s.CodecName, Cls: cls,
 				Channels: s.Channels, Lang: langs.Norm(tags["language"]), Title: tags["title"],
-				Default: s.Disposition["default"] != 0, Bitrate: br, Confirmed: true, Features: FeaturesOf(cls)})
+				Comment: s.Disposition["comment"] != 0, Default: s.Disposition["default"] != 0, Bitrate: br, Confirmed: true, Features: FeaturesOf(cls)})
 			ordinal++
 		case "video":
 			if s.Disposition["attached_pic"] != 0 || (info.Video != nil && (s.CodecName == "mjpeg" || s.CodecName == "png")) {

@@ -80,10 +80,11 @@ func (c *Ctx) takeStopped(key string) error {
 // indexerHealth counts the failures in a row of each indexer: after three, it is left alone for an hour. (Prowlarr does
 // the same, but still lets itself be asked, and each question costs up to a minute.)
 type indexerHealth struct {
-	mu    sync.Mutex
-	fails map[string]int
-	until map[string]time.Time
-	usual float64 // how many indexers answer in an ordinary search
+	mu     sync.Mutex
+	fails  map[string]int
+	until  map[string]time.Time
+	yields map[string]*yield
+	usual  float64 // how many indexers answer in an ordinary search
 }
 
 const (
@@ -128,6 +129,90 @@ func (h *indexerHealth) enough(answered int) bool {
 		h.usual = 0.8*was + 0.2*float64(answered)
 	}
 	return answered > 0 && float64(answered) >= was/3
+}
+
+// ---- indexers that never have anything (a Linux site asked for films...)
+
+// yield is what an indexer gave for one kind of search.
+type yield struct {
+	Asked int     `json:"asked"` // searches in a row without any result
+	Rest  float64 `json:"rest"`  // not asked before this time
+}
+
+const (
+	uselessAfter = 60              // ordinary searches without one single result
+	uselessRest  = 7 * 86400.0     // then it is asked once a week, in case it wakes up
+	yieldKey     = "indexer_yield" // kept across restarts
+)
+
+func (c *Ctx) yields() map[string]*yield {
+	if c.health.yields == nil {
+		c.health.yields = map[string]*yield{}
+		c.DB.KVGet(yieldKey, &c.health.yields)
+		if c.health.yields == nil {
+			c.health.yields = map[string]*yield{}
+		}
+	}
+	return c.health.yields
+}
+
+func yieldName(ix clients.Indexer, tv bool) string {
+	if tv {
+		return fmt.Sprintf("tv%d %s", ix.ID, ix.Name)
+	}
+	return fmt.Sprintf("film%d %s", ix.ID, ix.Name)
+}
+
+// offTopic leaves out the indexers that say they have no films (or no series), and those that never gave anything.
+func (c *Ctx) offTopic(key string, all []clients.Indexer, tv bool) (out []clients.Indexer, left int) {
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	y, now := c.yields(), Now()
+	var names []string
+	for _, ix := range all {
+		if x := y[yieldName(ix, tv)]; (tv && !ix.TV) || (!tv && !ix.Movies) || (x != nil && x.Rest > now) {
+			names = append(names, ix.Name)
+			continue
+		}
+		out = append(out, ix)
+	}
+	if len(out) == 0 {
+		return all, 0
+	}
+	if len(names) > 0 {
+		c.Logf(key, "  %d indexers are left out (nothing for films or series there): %s", len(names), short(joinSorted(names), 200))
+	}
+	return out, len(names)
+}
+
+// yielded notes what the ordinary searches gave. Only when the search found something somewhere: a film nobody has
+// says nothing about the indexers.
+func (c *Ctx) yielded(got map[string]int) {
+	total := 0
+	for _, n := range got {
+		total += n
+	}
+	if total == 0 {
+		return
+	}
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	y := c.yields()
+	for k, n := range got {
+		x := y[k]
+		if x == nil {
+			x = &yield{}
+			y[k] = x
+		}
+		if n > 0 {
+			*x = yield{}
+			continue
+		}
+		if x.Asked++; x.Asked >= uselessAfter {
+			x.Rest = Now() + uselessRest
+		}
+	}
+	c.DB.KVSet(yieldKey, y)
 }
 
 // usableIndexers leaves out those Prowlarr has switched off for now and those that keep failing. All of them out = all

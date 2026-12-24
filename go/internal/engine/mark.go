@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,4 +182,57 @@ func (c *Ctx) markedScore(item Item, name string) *int {
 		return nil
 	}
 	return p.Score
+}
+
+// ZeroFormats puts the custom formats of after.zero_formats at 0 in the profiles of Radarr/Sonarr that punish them. Once
+// per profile and format: if the owner gives it a score again afterwards, his choice stays.
+func (c *Ctx) ZeroFormats() {
+	cfg := c.Config()
+	names := penaltySettings(cfg).Zero
+	if len(names) == 0 {
+		return
+	}
+	for _, app := range []string{"radarr", "sonarr"} {
+		if !config.Bool(cfg, app+".enabled") {
+			continue
+		}
+		a := c.Arr(app)
+		var profs []map[string]any
+		if err := a.Req("GET", "qualityprofile", nil, nil, 0, &profs); err != nil {
+			c.Warn("", "The profiles of %s could not be read: %v", capital(app), err)
+			continue // tried again at the next round
+		}
+		for _, p := range profs {
+			id := int(toF(p["id"]))
+			var changed []string
+			var marks []string
+			items, _ := p["formatItems"].([]any)
+			for _, x := range items {
+				m, _ := x.(map[string]any)
+				name, _ := m["name"].(string)
+				if m == nil || !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+					continue
+				}
+				mark := fmt.Sprintf("zeroed|%s|%d|%s", app, id, strings.ToLower(name))
+				var done bool
+				if toF(m["score"]) >= 0 || (c.DB.KVGet(mark, &done) && done) {
+					continue
+				}
+				changed = append(changed, fmt.Sprintf("'%s' %d", name, int(toF(m["score"]))))
+				marks = append(marks, mark)
+				m["score"] = 0
+			}
+			if len(changed) == 0 {
+				continue
+			}
+			if err := a.Req("PUT", "qualityprofile/"+strconv.Itoa(id), nil, p, 0, nil); err != nil {
+				c.Warn("", "%s refused the change of its profile: %v", capital(app), err)
+				continue
+			}
+			for _, m := range marks {
+				c.DB.KVSet(m, true)
+			}
+			c.Logf("", "%s, profile '%v': put at 0 (before: %s)", capital(app), p["name"], strings.Join(changed, ", "))
+		}
+	}
 }

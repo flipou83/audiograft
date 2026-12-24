@@ -286,7 +286,7 @@ func (w *Worker) Status() map[string]any {
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": cycle,
 		"concurrency": w.concurrency(), "torrent_wait": torrentWait, "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
 		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
-		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead()}
+		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead(), "disk": w.c.Disk()}
 }
 
 func (w *Worker) concurrency() int {
@@ -997,6 +997,9 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 	if s := w.c.WaitingFor(); s != "" {
 		return Feeder{Why: "away", Text: fmt.Sprintf("Waiting for %s, which does not answer", s)}
 	}
+	if d := w.c.Disk(); d != nil && d.Low {
+		return Feeder{Why: "disk", Text: d.text()}
+	}
 	// how busy each line is
 	lane := func(kind string) (n int) {
 		for t := range w.running {
@@ -1165,12 +1168,13 @@ func (w *Worker) schedule() {
 		go w.c.doctorTick()
 	}
 	w.watchdog()
+	room := c.checkDisk() // before choosing what to do next
 	feeder := w.feed(cfg)
 	w.mu.Lock()
 	w.Feeder = feeder
 	busy := w.janitorBusy
 	w.mu.Unlock()
-	if now.Sub(w.lastJanitor) > 300*time.Second && !busy {
+	if (now.Sub(w.lastJanitor) > 300*time.Second || (room && w.janitored)) && !busy {
 		w.lastJanitor = now
 		first := !w.janitored
 		w.janitored = true
@@ -1191,7 +1195,7 @@ func (w *Worker) schedule() {
 					c.Warn("", "disk cleanup failed: %v", r)
 				}
 			}()
-			c.Sweep(first, false, false)
+			c.Sweep(first, room, false)
 		}()
 	}
 	hrs := config.Int(cfg, "scoring.refresh_hours")

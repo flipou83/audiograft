@@ -143,6 +143,7 @@ func (c *Ctx) ensureSpace(r Rel, evict, sweep func(), say func(string), timeout 
 	if torrent { // a slow torrent holds its room for days: more is left free, for Usenet
 		reserve = max(reserve, config.Float(c.Config(), "download.torrent_keep_free_gb"))
 	}
+	reserve = max(reserve, c.keepFree())
 	size := float64(r.Size) / GB
 	need := size + reserve
 	t0, evicted := time.Now(), false

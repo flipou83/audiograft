@@ -469,6 +469,9 @@ func (w *Worker) careOnce() bool {
 		return false
 	}
 	c.careBaseline()
+	if clean {
+		c.cleanWishes()
+	}
 	known := c.DB.CareAll()
 	dev, improving := "", true
 	if check {
@@ -533,6 +536,20 @@ func (c *Ctx) careBaseline() {
 		c.DB.KVSet("care_baseline", true)
 		c.Log("", fmt.Sprintf("Integrity: %d files already checked by Tdarr are taken as good; only the AV1 ones and the new ones are checked", n))
 	}
+}
+
+// cleanWishes: when more is to be taken out than before (the commentaries, another choice of subtitles), the files
+// already gone through are gone through again. Reading what one holds takes a moment; only those with something to take
+// out are rebuilt.
+func (c *Ctx) cleanWishes() {
+	cfg := c.Config()
+	now := fmt.Sprint(config.Bool(cfg, "clean.subtitles"), config.At(cfg, "clean.subtitle_languages"), config.Bool(cfg, "clean.posters"), config.Bool(cfg, "clean.commentary"))
+	var was string
+	if c.DB.KVGet("clean_wishes", &was) && was == now {
+		return
+	}
+	_ = c.DB.x("UPDATE care SET cleaned=0 WHERE cleaned<>0")
+	c.DB.KVSet("clean_wishes", now)
 }
 
 // quickOne checks the start and the end of a film that only the processor can read.

@@ -164,6 +164,11 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	if startup && !dry {
 		c.RecoverInterruptedSwaps() // first, make sure no film is missing from the library
 	}
+	// when the drive is nearly full, less time is left to what nobody uses (what a job holds is never touched)
+	grace, busyKeep, minAge, leftAge := float64(grace), float64(busyKeep), float64(minAge), 1800.0
+	if aggressive && c.diskLow() {
+		grace, busyKeep, minAge, leftAge = 600, 900, 120, 600
+	}
 	errs := c.DB.ReadErrors()
 	need, busy := c.needed()
 	rows := map[clientID]Dl{}
@@ -406,7 +411,7 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 		for _, e := range ents {
 			p := filepath.Join(dir, e.Name())
 			fi, err := e.Info()
-			if err != nil || blind || inUse(hold, p) || now-float64(fi.ModTime().UnixNano())/1e9 < 1800 {
+			if err != nil || blind || inUse(hold, p) || now-float64(fi.ModTime().UnixNano())/1e9 < leftAge {
 				continue
 			}
 			if !safeRoot(p, lib) || (unpacking && strings.HasPrefix(e.Name(), "_UNPACK_")) {
@@ -442,7 +447,11 @@ func (c *Ctx) sweep(startup, aggressive, dry bool) []string {
 	}
 	// 4) extracted sound nobody has used for three weeks
 	if !dry {
-		done = append(done, c.sweepStash(21*24*time.Hour, busy)...)
+		stashAge := 21 * 24 * time.Hour
+		if aggressive && c.diskLow() {
+			stashAge = 24 * time.Hour
+		}
+		done = append(done, c.sweepStash(stashAge, busy)...)
 	}
 	if len(done) > 0 && !dry {
 		more := ""

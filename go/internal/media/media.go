@@ -157,6 +157,7 @@ type AudioTrack struct {
 	Bitrate   int      `json:"bitrate"`
 	Confirmed bool     `json:"confirmed"` // false = guessed from a release name only
 	Features  []string `json:"features"`
+	Comment   bool     `json:"comment,omitempty"` // the file itself marks it as a commentary
 	NoCore    bool     `json:"no_core,omitempty"` // DTS-HD MA / DTS:X without its DTS core: no lossy fallback inside
 }
 

@@ -641,6 +641,12 @@ const FR = {
   "Password of your Usenet account": "Mot de passe de ton compte Usenet",
   "User name (empty = the one SABnzbd uses)": "Nom d'utilisateur (vide = celui de SABnzbd)",
   "News server (empty = the one SABnzbd uses)": "Serveur de nouvelles (vide = celui de SABnzbd)",
+  "Free space to keep on the download drive, in GB (0 = off)": "Espace à garder libre sur le disque de téléchargement, en Go (0 = désactivé)",
+  "Below it nothing new is downloaded: what is being assembled finishes and gives its room back, and the cleanup becomes stricter. On a small drive, 15 % at most.": "En dessous, rien de nouveau n'est téléchargé : ce qui est en assemblage se termine et libère sa place, et le ménage devient plus sévère. Sur un petit disque, 15 % au maximum.",
+  "Custom formats to put at 0 in Radarr/Sonarr": "Formats personnalisés à mettre à 0 dans Radarr/Sonarr",
+  "For a format that punishes a name and not a file, like \"No Audio\". It is done once per profile, and Audiograft ignores these formats.": "Pour un format qui punit un nom et non un fichier, comme « No Audio ». C'est fait une fois par profil, et Audiograft ignore ces formats.",
+  "Download drive": "Disque de téléchargement",
+  "{a} GB free of {b}, limit {c}": "{a} Go libres sur {b}, limite {c}",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

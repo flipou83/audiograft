@@ -856,4 +856,12 @@ export default [
   ["the NZB cannot be read: %v", "le NZB est illisible : {1}"],
   ["%d indexers found nothing", "{1} indexeurs n'ont rien trouvé"],
   ["Kept track %d is bit for bit the same, only its description changed (%s %s, now %s %s)", "La piste gardée {1} est identique au bit près, seule sa description a changé ({2} {3}, maintenant {4} {5})"],
+  ["Download drive nearly full (%.0f GB free, limit %.0f GB): making room before downloading again", "Disque de téléchargement presque plein ({1} Go libres, limite {2} Go) : on fait de la place avant de télécharger"],
+  ["Download drive: %.0f GB free, the limit is %.0f GB. Nothing new is downloaded; what is being assembled goes on and the cleanup makes room", "Disque de téléchargement : {1} Go libres, la limite est {2} Go. Rien de nouveau n'est téléchargé ; ce qui est en assemblage continue et le ménage fait de la place"],
+  ["Download drive: %.0f GB free again, downloads start again", "Disque de téléchargement : {1} Go libres de nouveau, les téléchargements reprennent"],
+  ["Its versions already downloaded (about %.0f GB) are removed: the download drive is nearly full. They are downloaded again when its turn comes", "Ses versions déjà téléchargées (environ {1} Go) sont supprimées : le disque est presque plein. Elles seront retéléchargées à son tour"],
+  ["%d indexers are left out (nothing for films or series there): %s", "{1} indexeurs laissés de côté (rien pour les films ou séries) : {2}"],
+  ["%s, profile '%v': put at 0 (before: %s)", "{1}, profil « {2} » : mis à 0 (avant : {3})"],
+  ["The profiles of %s could not be read: %v", "Les profils de {1} n'ont pas pu être lus : {2}"],
+  ["%s refused the change of its profile: %v", "{1} a refusé le changement de son profil : {2}"],
 ];

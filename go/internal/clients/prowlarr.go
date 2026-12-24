@@ -154,8 +154,10 @@ func (p *Prowlarr) SearchOne(indexerID int, query string, tv bool, limit int, ti
 
 // Indexer is an enabled indexer.
 type Indexer struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Movies bool   `json:"movies"` // it says it has films (true when it does not say what it has)
+	TV     bool   `json:"tv"`
 }
 
 // DisabledTill lists the indexers Prowlarr has put aside itself (an indexer that asked to wait, or that fails) and until
@@ -194,6 +196,11 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 		ID     int     `json:"id"`
 		Name   *string `json:"name"`
 		Enable *bool   `json:"enable"`
+		Caps   struct {
+			Categories []struct {
+				ID int `json:"id"`
+			} `json:"categories"`
+		} `json:"capabilities"`
 	}
 	if err := json.Unmarshal(b, &l); err != nil {
 		return nil, fmt.Errorf("%w: unexpected indexer answer", ErrProwlarr)
@@ -207,7 +214,12 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 		if i.Name != nil {
 			n = *i.Name
 		}
-		out = append(out, Indexer{i.ID, n})
+		x := Indexer{ID: i.ID, Name: n, Movies: len(i.Caps.Categories) == 0, TV: len(i.Caps.Categories) == 0}
+		for _, k := range i.Caps.Categories {
+			x.Movies = x.Movies || k.ID/1000 == 2 || k.ID >= 100000 // (its own categories: unknown, so it is asked)
+			x.TV = x.TV || k.ID/1000 == 5 || k.ID >= 100000
+		}
+		out = append(out, x)
 	}
 	return out, nil
 }

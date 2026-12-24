@@ -79,6 +79,7 @@ type Ctx struct {
 	pulse    usenetPulse // the places of the torrent line
 	out      outageBoard // the services that do not answer
 	health   indexerHealth
+	disk     diskGuard
 	space    spaceBook
 	building buildBook
 	interest map[string]float64 // file -> how much people watch it (guarded by mu)

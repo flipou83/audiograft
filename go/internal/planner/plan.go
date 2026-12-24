@@ -85,13 +85,18 @@ func Dedupe(cands []*Source) []*Source {
 
 func extra(t *media.AudioTrack) bool {
 	ti := strings.ToLower(t.Title)
-	return strings.Contains(ti, "comment") || strings.Contains(ti, "descript")
+	return t.Comment || strings.Contains(ti, "comment") || strings.Contains(ti, "descript")
 }
 
 // IsCommentary: a track where somebody talks over the film.
 func IsCommentary(t *media.AudioTrack) bool {
 	low := strings.ToLower(t.Title) // "commentaire": the name Audiograft gives a French commentary track
-	return strings.Contains(low, "commentary") || strings.Contains(low, "commentaire")
+	for _, w := range []string{"commentary", "commentaries", "commentaire", "kommentar", "comentario", "commento"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return t.Comment // no such word in its name, but the file marks it so
 }
 
 func family(t *media.AudioTrack) string {

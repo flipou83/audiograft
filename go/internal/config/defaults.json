@@ -1,5 +1,6 @@
 {
  "after": {
+  "zero_formats": [],
   "archive_dir": "",
   "backup_days": 7,
   "backup_dir": "",
@@ -39,6 +40,7 @@
   "keep_versions": true,
   "max_hours": 12,
   "stall_minutes": 45,
+  "keep_free_gb": 200,
   "torrent_keep_free_gb": 100,
   "torrent_max_days": 7,
   "torrent_slots": 0,

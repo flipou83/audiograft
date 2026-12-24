@@ -93,6 +93,7 @@
     { title: 'Download', sum: (v) => t('abandon après ') + v['download.max_hours'] + t(' h · ') + (v['download.keep_versions'] ? t('versions gardées') : t('versions effacées')), fields: [
       { k: 'download.keep_versions', kind: 'bool', label: 'Keep the downloaded versions while a file is being worked on' },
       { k: 'download.cache_max_gb', adv: true, kind: 'num', label: 'Most space for kept versions, in GB (0 = no limit)' },
+      { k: 'download.keep_free_gb', kind: 'num', label: 'Free space to keep on the download drive, in GB (0 = off)', hint: 'Below it nothing new is downloaded: what is being assembled finishes and gives its room back, and the cleanup becomes stricter. On a small drive, 15 % at most.' },
       { k: 'download.max_hours', kind: 'num', label: 'Give up a download after N hours' },
       { k: 'download.stall_minutes', adv: true, kind: 'int', label: 'A stuck download is abandoned after N minutes' },
     ] },
@@ -104,6 +105,7 @@
       { k: 'download.torrent_keep_free_gb', kind: 'int', label: 'Free space that torrents must leave on the drive (GB)' },
     ] },
     { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? t('copie gardée') : t('sans copie')) + ' · ' + (v['after.rename_to_match'] ? t('renommage pour le score') : t('nom inchangé')), fields: [
+      { k: 'after.zero_formats', adv: true, kind: 'list', label: 'Custom formats to put at 0 in Radarr/Sonarr', hint: 'For a format that punishes a name and not a file, like "No Audio". It is done once per profile, and Audiograft ignores these formats.' },
       { k: 'after.protect', kind: 'sel', label: 'Stop Sonarr from replacing the improved file', opts: ['auto', 'never', 'always'], hint: 'When the improved episode would be rated lower than another version, Audiograft stops watching it in Sonarr so that it is not replaced. This does not keep a copy of your original: that is the next box.' },
       { k: 'after.keep_backup', kind: 'bool', label: 'Keep a copy of the original file' },
       { k: 'after.backup_dir', adv: true, kind: 'text', label: 'Folder for those copies' },

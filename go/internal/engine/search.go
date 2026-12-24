@@ -469,7 +469,9 @@ func (c *Ctx) askProwlarr(key, q string, tv bool) (out []Rel, answered int, err 
 	if strings.HasPrefix(q, "{") {
 		kind = "id"
 	}
+	idx, aside := c.offTopic(key, idx, tv)
 	idx = c.usableIndexers(key, kind, idx)
+	got := map[string]int{}
 	type answer struct {
 		ix  clients.Indexer
 		res []clients.Release
@@ -512,6 +514,7 @@ loop:
 			} else {
 				answered++
 				saw(a.ix, true)
+				got[yieldName(a.ix, tv)] = len(a.res)
 				for _, r := range a.res {
 					out = append(out, relFromProwlarr(r))
 				}
@@ -539,6 +542,12 @@ loop:
 			}
 		}
 		c.Err(key, "Skipped (too slow or failing): %s", joinSorted(names))
+	}
+	if kind == "" { // (many cannot be asked by identifier: that says nothing of what they have)
+		c.yielded(got)
+	}
+	if answered > 0 {
+		answered += aside // left out on purpose: this is not a breakdown
 	}
 	return out, answered, nil
 }
@@ -1281,7 +1290,15 @@ func penaltySettings(cfg config.Map) penalties.Settings {
 	v := config.At(cfg, "search.avoid_penalized_video")
 	f := config.At(cfg, "search.avoid_fake_4k")
 	dv := config.At(cfg, "search.check_dv_fallback")
-	return penalties.Settings{AvoidPenalizedVideo: v == nil || v == true, PenaltyBlockAt: config.Int(cfg, "search.penalty_block_at"),
+	var zero []string
+	if l, ok := config.At(cfg, "after.zero_formats").([]any); ok {
+		for _, x := range l {
+			if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+				zero = append(zero, strings.TrimSpace(s))
+			}
+		}
+	}
+	return penalties.Settings{Zero: zero, AvoidPenalizedVideo: v == nil || v == true, PenaltyBlockAt: config.Int(cfg, "search.penalty_block_at"),
 		AvoidFake4K: f == nil || f == true, DVFallbackCheck: dv == nil || dv == true}
 }
 

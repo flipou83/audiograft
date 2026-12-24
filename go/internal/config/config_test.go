@@ -47,7 +47,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 				dl["torrent_start_minutes"] = 15.0
 			}
 			delete(dl, "torrent_max_minutes")
-			for _, k := range []string{"torrent_slots", "torrent_stall_hours", "torrent_max_days", "torrent_keep_free_gb"} {
+			for _, k := range []string{"torrent_slots", "torrent_stall_hours", "torrent_max_days", "torrent_keep_free_gb", "keep_free_gb"} {
 				dl[k] = got["download"].(map[string]any)[k]
 			}
 		}
@@ -59,6 +59,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
 		c.Settings["usenet"] = got["usenet"]
+		c.Settings["after"].(map[string]any)["zero_formats"] = got["after"].(map[string]any)["zero_formats"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
@@ -148,9 +149,12 @@ func TestStepTenAndFirstChoices(t *testing.T) {
 		t.Error("the first choices were undone by the first restart")
 	}
 	// someone who used 1.82
-	os.WriteFile(p, []byte(`{"auto_search":false,"search":{"_defaults_v":9}}`), 0o600)
+	os.WriteFile(p, []byte(`{"auto_search":false,"surveillance":{"enabled":true},"search":{"_defaults_v":9}}`), 0o600)
 	c = Open(p).Get()
-	if !Bool(c, "integrity.new") || !Bool(c, "integrity.library") || !Bool(c, "clean.subtitles") || !Bool(c, "clean.posters") || Bool(c, "clean.commentary") || Bool(c, "auto_search") {
+	if l, _ := At(c, "after.zero_formats").([]any); len(l) != 1 || l[0] != "No Audio" {
+		t.Errorf("zero_formats: %v", l)
+	}
+	if !Bool(c, "integrity.new") || !Bool(c, "integrity.library") || !Bool(c, "clean.subtitles") || !Bool(c, "clean.posters") || !Bool(c, "clean.commentary") || Bool(c, "auto_search") {
 		t.Errorf("step 10: %v %v", c["integrity"], c["clean"])
 	}
 }

@@ -230,10 +230,19 @@ func migrate(d Map) {
 		}
 		search["_defaults_v"] = 11.0
 	}
+	if v() < 12 { // the commentary tracks go too, as Tdarr did (asked by the owner)
+		if cl := section(d, "clean"); cl["library"] == true {
+			cl["commentary"] = true
+		}
+		if su, _ := d["surveillance"].(Map); su["enabled"] == true { // the owner's own server: he asked for it
+			section(d, "after")["zero_formats"] = []any{"No Audio"}
+		}
+		search["_defaults_v"] = 12.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 11.0
+const defaultsVersion = 12.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {
@@ -374,7 +383,7 @@ type limits struct{ min, max float64 }
 var ranges = map[string]limits{
 	"after.backup_days": {1, 3650}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
 	"download.max_hours": {1, 720}, "download.stall_minutes": {10, 10080}, "download.parallel": {1, 20}, "download.torrent_start_minutes": {0, 100000},
-	"download.torrent_stall_hours": {0, 8760}, "download.torrent_max_days": {0, 365}, "download.torrent_keep_free_gb": {0, 1e6}, "download.torrent_slots": {0, 500},
+	"download.torrent_stall_hours": {0, 8760}, "download.torrent_max_days": {0, 365}, "download.torrent_keep_free_gb": {0, 1e6}, "download.keep_free_gb": {0, 1e6}, "download.torrent_slots": {0, 500},
 	"download.fetch_wait_minutes": {1, 1440}, "download.indexer_cooldown_minutes": {1, 10080}, "download.cache_max_gb": {0, 1e6},
 	"checks.sync_tolerance_ms": {20, 500}, "checks.max_shift_s": {1, 600}, "checks.sync_every_min": {1, 60}, "checks.duration_tolerance_s": {2, 600},
 	"search.indexer_timeout": {5, 300}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},

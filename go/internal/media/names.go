@@ -41,7 +41,7 @@ func (t AudioTrack) StandardName() string {
 	low := strings.ToLower(t.Title)
 	note := ""
 	switch {
-	case strings.Contains(low, "comment"):
+	case t.Comment || strings.Contains(low, "comment"):
 		note = "commentary"
 		if french {
 			note = "commentaire"

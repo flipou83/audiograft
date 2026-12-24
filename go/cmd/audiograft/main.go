@@ -118,6 +118,7 @@ func main() {
 	go func() { // keep the Audiograft tag (custom format + score) in place in Radarr/Sonarr
 		time.Sleep(time.Minute)
 		for {
+			ectx.ZeroFormats()
 			ectx.EnsureMarkAll()
 			time.Sleep(6 * time.Hour)
 		}
