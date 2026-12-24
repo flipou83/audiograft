@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -17,6 +18,7 @@ type nalReader struct {
 	zeros int
 	buf   []byte
 	begun bool
+	seen  func(int) // told the size of each unit as it is read
 }
 
 func (n *nalReader) next() ([]byte, error) {
@@ -38,6 +40,9 @@ func (n *nalReader) next() ([]byte, error) {
 			if was && len(out) > 0 {
 				cp := append([]byte(nil), out...)
 				n.buf = n.buf[:0]
+				if n.seen != nil {
+					n.seen(len(cp))
+				}
 				return cp, nil
 			}
 			n.buf = n.buf[:0]
@@ -128,7 +133,7 @@ func compareNALs(codec string, a, b *nalReader) (bool, int, error) {
 
 // SameVideoData reads the H.264 or HEVC video of two files unit by unit, without decoding, and tells whether every
 // piece of picture data of the first is in the second, bit for bit. ok is false for other codecs.
-func SameVideoData(codec, pathA, pathB string) (same bool, units int, ok bool, err error) {
+func SameVideoData(codec, pathA, pathB string, cb Progress) (same bool, units int, ok bool, err error) {
 	codec = strings.ToLower(codec)
 	switch codec {
 	case "hevc", "h265":
@@ -156,18 +161,39 @@ func SameVideoData(codec, pathA, pathB string) (same bool, units int, ok bool, e
 		}
 		return cmd.Wait()
 	}
+	var size float64
+	if fi, e := os.Stat(pathA); e == nil {
+		size = float64(fi.Size())
+	}
 	ca, ra, e := open(pathA)
 	if e != nil {
 		return false, 0, true, fmt.Errorf("%w: %v", ErrMedia, e)
 	}
-	cb, rb, e := open(pathB)
+	cb2, rb, e := open(pathB)
 	if e != nil {
 		_ = stop(ca, false)
 		return false, 0, true, fmt.Errorf("%w: %v", ErrMedia, e)
 	}
+	finished := false
+	defer func() { // "Cancel" panics out of the callback: the two readings must not stay behind
+		if !finished {
+			_ = stop(ca, false)
+			_ = stop(cb2, false)
+		}
+	}()
+	if cb != nil && size > 0 {
+		read, told := 0, 0
+		ra.seen = func(n int) { // the video is nearly all of the file: bytes read against the file size
+			if read += n; read-told > 32<<20 {
+				told = read
+				cb(min(0.99, float64(read)/size))
+			}
+		}
+	}
 	same, units, err = compareNALs(codec, ra, rb)
+	finished = true
 	e1 := stop(ca, same)
-	e2 := stop(cb, same)
+	e2 := stop(cb2, same)
 	if same && (e1 != nil || e2 != nil) { // a reading that stopped half way proves nothing
 		return false, units, true, fmt.Errorf("%w: the video could not be read to the end (%v %v)", ErrMedia, e1, e2)
 	}

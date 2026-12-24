@@ -169,7 +169,8 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if work != "" && freeBytes(work) < need {
 			return skipf("not enough free disk space in the work folder %s", work)
 		}
-		c.Step(key, "Assembling the new file", 0)
+		c.startParts(key, plan, basePath)
+		c.Step(key, "Assembling the new file", c.partsMean(key))
 		spec := mux.Spec{Out: tmp, Base: basePath}
 		baseInfo, e := media.Probe(basePath, media.Options{})
 		if e != nil {
@@ -191,7 +192,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 				sel = append(sel, ids[t.Ordinal])
 				delay = append(delay, t.DelayMS)
 				lang = append(lang, t.Lang)
-				name = append(name, t.Name)
+				name = append(name, media.AudioTrack{Lang: t.Lang, Cls: t.Cls, Channels: channelsOf(d.Path, t.Ordinal), Title: t.Name}.StandardName())
 			}
 			donorIDs = append(donorIDs, sel)
 			dn := mux.Donor{Path: d.Path, IDs: sel, DelayMs: delay, Lang: lang, Name: name}
@@ -235,15 +236,15 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		spec.BaseNames = map[int]string{}
 		for _, t := range baseInfo.Audio {
-			if strings.TrimSpace(t.Title) == "" {
-				spec.BaseNames[t.Ordinal] = t.Label()
-			}
+			spec.BaseNames[t.Ordinal] = t.StandardName()
 		}
 		cmd, e := mux.BuildCommand(spec)
 		if e != nil {
 			return e
 		}
-		_, warns, e := mux.Run(cmd, func(p int) { c.Step(key, "Assembling the new file", float64(p)) })
+		_, warns, e := mux.Run(cmd, func(p int) {
+			c.part(key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
+		})
 		if e != nil {
 			return e
 		}
@@ -253,7 +254,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if e := c.verify(key, plan, basePath, tmp, cfg); e != nil {
 			return e
 		}
-		c.Step(key, "Replacing the file", 100)
+		c.part(key, "Replacing the file", -1, 95, "Putting in place")
 		newTarget := ""
 		if config.At(cfg, "after.rename_to_match") != false {
 			title := plan.NewTitle
@@ -471,7 +472,7 @@ func outputPositions(plan StoredPlan) (keepPos []int, donorPos [][]int) {
 
 // verify checks the assembled file BEFORE it replaces anything. Any problem aborts: the original file is untouched.
 func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg config.Map) error {
-	c.Step(key, "Verifying the result", 0)
+	c.Step(key, "Verifying the result", c.partsMean(key))
 	base, err := media.Probe(basePath, media.DefaultOptions)
 	if err != nil {
 		return err
@@ -510,11 +511,12 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		}
 	}
 	if config.Bool(cfg, "checks.verify_video_hash") && len(problems) == 0 {
-		c.Step(key, "Verifying the video is bit-for-bit identical", 20)
-		a, e1 := media.StreamMD5(basePath, "v", 0, 0)
-		b, e2 := media.StreamMD5(tmp, "v", 0, 0)
+		const vs = "Verifying the video is bit-for-bit identical"
+		c.part(key, vs, 0, 50, "Verifying")
+		a, e1 := media.StreamMD5Progress(basePath, "v", 0, 0, base.Duration, c.partRead(key, vs, 0, 50, 65, basePath))
+		b, e2 := media.StreamMD5Progress(tmp, "v", 0, 0, base.Duration, c.partRead(key, vs, 0, 65, 80, tmp))
 		if e1 != nil || e2 != nil || a != b {
-			if same, units, known, e := media.SameVideoData(base.Video.Codec, basePath, tmp); known && same && e == nil {
+			if same, units, known, e := media.SameVideoData(base.Video.Codec, basePath, tmp, c.partRead(key, vs, 0, 80, 100, basePath)); known && same && e == nil {
 				c.Logf(key, "Video identical: the %d pieces of picture data are all there, bit for bit (only headers were written again)", units)
 			} else
 			// the packets are not byte for byte the same (often a file whose time stamps or packet order mkvmerge tidies up):
@@ -527,13 +529,16 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		}
 	}
 	if len(problems) == 0 {
-		c.Step(key, "Verifying the added audio is bit-for-bit identical", 60)
+		const as = "Verifying the added audio is bit-for-bit identical"
+		c.part(key, as, 0, 100, "Verified")
 		for n, d := range plan.Donors {
 			mkvDonor := strings.HasSuffix(strings.ToLower(d.Path), ".mkv")
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
-				b, e2 := media.StreamMD5(tmp, "a", j, 0)
-				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor)
+				c.part(key, as, 1+j, 60, "Verifying")
+				b, e2 := media.StreamMD5Progress(tmp, "a", j, 0, nw.Duration, c.partRead(key, as, 1+j, 60, 75, tmp))
+				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor, nw.Duration, c.partRead(key, as, 1+j, 75, 90, d.Path))
+				c.part(key, as, 1+j, 90, "Waiting for the alignment check")
 				if same && cut > 0 {
 					c.Logf(key, "Added audio '%s': the first %d packets were left out on purpose (the sound is moved %d ms earlier); the rest is identical", t.Name, cut, -shift)
 				}
@@ -552,7 +557,8 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 		}
 	}
 	if len(problems) == 0 {
-		c.Step(key, "Verifying sound alignment in the new file", 85)
+		const al = "Verifying sound alignment in the new file"
+		c.Step(key, al, c.partsMean(key))
 		for n, d := range plan.Donors {
 			baseRef := -1
 			for i, o := range keep {
@@ -562,6 +568,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 			}
 			for i := range d.Tracks {
 				j := donorPos[n][i]
+				c.part(key, al, 1+j, 90, "Checking the alignment")
 				if baseRef >= 0 {
 					ok, msg := c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, config.Float(cfg, "checks.sync_tolerance_ms"),
 						config.Float(cfg, "checks.sync_every_min")*60)
@@ -569,6 +576,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 						problems = append(problems, msg)
 					}
 				}
+				c.part(key, al, 1+j, 100, "Verified")
 			}
 		}
 	}
@@ -615,17 +623,17 @@ func (c *Ctx) verify(key string, plan StoredPlan, basePath, tmp string, cfg conf
 // moved earlier (a negative sync) mkvmerge leaves out the first packets, those that would start before zero: they are
 // left out of the donor's hash too, otherwise every such sound would look damaged. A packet more or less at the edge of
 // the cut is allowed for. cut is the number of packets left out, shift the sync in ms.
-func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool) (same bool, cut, shift int, err error) {
+func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool, dur float64, cb media.Progress) (same bool, cut, shift int, err error) {
 	shift = int(math.RoundToEven(t.DelayMS))
 	if shift >= 0 || !mkvDonor {
-		a, e := media.StreamMD5(donorPath, "a", t.Ordinal, 0)
+		a, e := media.StreamMD5Progress(donorPath, "a", t.Ordinal, 0, dur, cb)
 		return e == nil && a == newMD5, 0, shift, e
 	}
 	skips, e := media.CutCandidates(donorPath, t.Ordinal, shift, t.Scale)
 	if e != nil {
 		return false, 0, shift, e
 	}
-	sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0)
+	sums, e := media.StreamMD5SkipsProgress(donorPath, t.Ordinal, skips, 0, dur, cb)
 	if e != nil {
 		return false, 0, shift, e
 	}
@@ -1408,7 +1416,7 @@ func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, st
 	if dur < 120 {
 		dur = 120
 	}
-	c.Step(key, "Comparing the pictures at several places", 40)
+	c.Step(key, "Comparing the pictures at several places", c.partsMean(key))
 	for i, f := range []float64{0.05, 0.25, 0.5, 0.75, 0.93} {
 		t := f * dur
 		x, e1 := media.PictureFrames(a, t, 12)
@@ -1416,7 +1424,7 @@ func (c *Ctx) samePictures(key, a, b string, dur float64, strict bool) (bool, st
 		if e1 != nil || e2 != nil || !media.SamePictureRun(x, y, 4) {
 			return false, fmt.Sprintf("%s; the pictures differ at %d %% of the film", detail, int(f*100))
 		}
-		c.Step(key, "Comparing the pictures at several places", 40+float64(i+1)*4)
+		c.part(key, "Comparing the pictures at several places", 0, 80+float64(i+1)*4, "Verifying")
 	}
 	return true, detail + "; 5 places compared"
 }

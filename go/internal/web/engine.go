@@ -544,6 +544,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			Stage    string             `json:"stage"`           // prepare | process | finalize
 			Since    float64            `json:"since"`           // seconds in the current step
 			Stuck    int                `json:"stuck"`           // minutes without any sign of life (only when over the limit)
+			Idle     int                `json:"idle"`            // seconds since something last moved
 			Times    map[string]float64 `json:"times,omitempty"` // seconds each step took (prepare, ready, download, assemble)
 			Chips    map[string]any     `json:"chips,omitempty"`
 		}
@@ -558,8 +559,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		mk := func(it engine.Item, full bool) row {
 			x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Stage: stageOf[it.Key], Slot: slots[stageOf[it.Key]+"|"+it.Key]}
-			if since, _, ok := e.StepClock(it.Key); ok {
-				x.Since = time.Since(since).Seconds()
+			if since, moved, ok := e.StepClock(it.Key); ok {
+				x.Since, x.Idle = time.Since(since).Seconds(), int(time.Since(moved).Seconds())
 			}
 			x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
 			x.Times = e.DB.StageTimes(it.Key)

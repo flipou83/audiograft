@@ -69,7 +69,7 @@ func TestRealToolsAfterMkvmerge(t *testing.T) {
 	do("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24000/1001:d=20", "-c:v", "libx265", "-preset", "ultrafast",
 		"-x265-params", "keyint=48:repeat-headers=0:log-level=error", "-pix_fmt", "yuv420p10le", mp4)
 	do("mkvmerge", "-q", "-o", mkv, mp4)
-	same, n, known, err := SameVideoData("hevc", mp4, mkv)
+	same, n, known, err := SameVideoData("hevc", mp4, mkv, nil)
 	if !same || !known || err != nil || n < 400 {
 		t.Errorf("same film not recognised: same=%v units=%d known=%v err=%v", same, n, known, err)
 	}

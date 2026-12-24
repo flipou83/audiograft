@@ -91,6 +91,7 @@ type Ctx struct {
 	stages     map[string][]*Stage
 	story      *BoundedMap[string, []StoryLine]
 	dlplan     map[string]*DlOverview
+	parts      map[string]*partState
 	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
 	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
 	cancelled  map[string]bool
@@ -253,6 +254,7 @@ func (c *Ctx) Stages(key string) []Stage {
 func (c *Ctx) ResetStages(key string) {
 	c.mu.Lock()
 	c.stages[key] = nil
+	delete(c.parts, key)
 	c.mu.Unlock()
 	c.story.Set(key, nil)
 }
@@ -302,11 +304,10 @@ func (c *Ctx) Step(key, step string, pct float64) {
 				c.DB.AddStage(key, "s:"+name, secs) // how long each step of the work took, shown in the file's card
 			}
 		}
-		si.text, si.since, si.moved = step, now, now
+		si.text, si.since, si.moved, si.pct = step, now, now, pct
 	} else if pct > si.pct+0.05 || pct < si.pct-0.05 {
-		si.moved = now
+		si.moved, si.pct = now, pct // the last mark moves only with it: many tiny steps add up to a movement
 	}
-	si.pct = pct
 	c.mu.Unlock()
 }
 
@@ -417,11 +418,14 @@ type JobView struct {
 	Story     []StoryLine `json:"story"`
 	Downloads *DlOverview `json:"downloads"`
 	Attempts  int         `json:"attempts"`
+	Parts     []Part      `json:"parts,omitempty"`
+	Reading   *Reading    `json:"reading,omitempty"`
 }
 
 // JobOf describes the work on one file.
 func (c *Ctx) JobOf(it Item) JobView {
-	return JobView{Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
+	parts, reading := c.Parts(it.Key)
+	return JobView{Parts: parts, Reading: reading, Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
 		Downloads: c.DlPlan(it.Key), Attempts: len(c.DB.Attempts(it.Key))}
 }
 

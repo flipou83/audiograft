@@ -220,6 +220,7 @@ export default [
   ['Video comes from another version; embedded subtitles/chapters of the old file are not kept', "La vidéo vient d'une autre version ; les sous-titres et chapitres intégrés de l'ancien fichier ne sont pas gardés"],
   ['Video: %s kb/s from %s', 'Vidéo : {1} kb/s, de {2}'],
   ['Video: %s -> %s, taken from %s', 'Vidéo : {1} -> {2}, prise de {3}'],
+  ['Audio kept: none', 'Audio conservé : aucun'],
   ['Audio kept: %s', 'Audio conservé : {1}'],
   ['Audio added from %s: %s (delay %v ms)', 'Audio ajouté depuis {1} : {2} (décalage {3} ms)'],
   ['Audio added from your current file: %s (delay %v ms)', 'Audio ajouté depuis ton fichier actuel : {1} (décalage {2} ms)'],

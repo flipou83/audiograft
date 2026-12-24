@@ -1,7 +1,7 @@
 <script>
   // One card of "Right now", the same frame for every step: closed it shows the title, the step, the five-part bar and
   // the work under way; touch it to see how long each step took, the file before and after, and the buttons.
-  import { t, dec, unit } from './i18n.svelte.js';
+  import { t, dec, unit, locale } from './i18n.svelte.js';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -56,13 +56,28 @@
       value: s.state === 'run' && s.pct != null ? Math.round(s.pct) + ' %' : s.state === 'done' ? '✓' : s.state === 'fail' ? '✗' : '' }));
   });
 
+  // the big bar in pieces: the picture, each sound track, the final assembly (during downloads, from what each one brings)
+  const langName = (l) => { if (!l || l === 'und') return ''; try { return new Intl.DisplayNames([locale()], { type: 'language' }).of(l); } catch { return l; } };
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  let parts = $derived.by(() => {
+    if (j.job?.parts?.length) return j.job.parts;
+    if (r.kind !== 'dl' || !items.length) return [];
+    const out = items.flatMap((it) => (it.gives ?? []).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
+      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' ? 'Waiting' : it.state === 'fail' ? 'Failed' : 'Downloading' })));
+    return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
+  });
+  const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final') : NAMES[p.cls] ?? p.cls ?? '');
+  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : cap([langName(p.lang), NAMES[p.cls] ?? p.cls, LAYOUT[p.ch] ?? ''].filter(Boolean).join(' ')));
+  let total = $derived(parts.length ? Math.round(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : r.pct);
+  let reading = $derived(j.job?.reading);
+
   let before = $derived([video(j.current?.video), gb(j.size), ...list(j.current?.audio ?? [])].filter(Boolean).join(' · '));
   let after = $derived.by(() => {
     const newVideo = gives.find((g) => g.video)?.video;
-    const added = list(gives.filter((g) => g.audio).map((g) => g.audio));
+    const added = gives.length ? list(gives.filter((g) => g.audio).map((g) => g.audio)) : parts.filter((x) => x.kind === 'audio').map(full);
     const size = gb(j.plan?.target_size);
     if (!newVideo && !added.length && !size) return t('Known once the plan is ready');
-    return [video(newVideo ?? j.current?.video), size, ...added.map((a) => '+ ' + a)].filter(Boolean).join(' · ');
+    return [video(newVideo ?? j.current?.video), size, ...added.map((a) => (gives.length ? '+ ' : '') + a)].filter(Boolean).join(' · ');
   });
   const stepTime = (i) => {
     const s = j.times?.[KEYS[i]];
@@ -77,16 +92,26 @@
     <span class="hl">
       <b class="title">{r.title}</b>
       <span class="badge">{r.stage}</span>
-      <span class="pc">{r.pct != null ? r.pct + ' %' : ''}</span>
+      <span class="pc">{total != null ? total + ' %' : ''}</span>
       <span class="chev" class:up={open} aria-hidden="true">▾</span>
     </span>
     <span class="meta">{[r.kind === 'dl' ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
-    <span class="seg" aria-hidden="true">
-      {#each STEPS as _, i}<i class:done={i < step} class:cur={i === step} class:live={i === step && r.live}></i>{/each}
-    </span>
-    {#each work as w}
-      <span class="wl" class:bad={w.bad}><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>
-    {/each}
+    {#if parts.length}
+      <span class="pseg" style="grid-template-columns: repeat({parts.length}, minmax(0, 1fr))">
+        {#each parts as p}<span><i><b class:ok={p.pct >= 100} style="width:{p.pct}%"></b></i><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
+      </span>
+      {#each parts as p}
+        <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
+      {/each}
+      <span class="meta">{[reading ? Math.round(reading.mbs) + ' ' + unit('MB/s') : '', j.idle != null ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
+    {:else}
+      <span class="seg" aria-hidden="true">
+        {#each STEPS as _, i}<i class:done={i < step} class:cur={i === step} class:live={i === step && r.live}></i>{/each}
+      </span>
+      {#each work as w}
+        <span class="wl" class:bad={w.bad}><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>
+      {/each}
+    {/if}
   </button>
   {#if open}
     <div class="more" transition:slide={{ duration: reduce ? 0 : 180 }}>
@@ -121,6 +146,17 @@
   .seg i.done { background: var(--c-done); }
   .seg i.cur { background: var(--c); }
   .seg i.live { animation: pulse 1.6s ease-in-out infinite; }
+  .pseg { display: grid; gap: 4px; margin: .6em 0 .5em; }
+  .pseg > span { min-width: 0; display: flex; flex-direction: column; }
+  .pseg i { display: block; height: 9px; border-radius: 4px; background: #151515; overflow: hidden; }
+  .pseg b { display: block; height: 100%; background: var(--c); }
+  .pseg b.ok, .pl u.ok { background: var(--c-done); }
+  .pseg small { font-size: .74em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .25em; }
+  .pseg em { font-style: normal; font-size: .82em; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pl { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 3.4em; gap: .6em; align-items: center; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .88em; }
+  .pl u { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: .5em; text-decoration: none; }
+  .pl .wv { overflow: hidden; text-overflow: ellipsis; }
+  .pp { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .wl { display: flex; justify-content: space-between; gap: 1em; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .9em; }
   .wn { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wv { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
