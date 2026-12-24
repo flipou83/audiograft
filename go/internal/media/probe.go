@@ -320,7 +320,9 @@ func videoOf(s ffStream, path string, scan bool) Video {
 
 // ExactSizes sums the bytes of every stream from packet sizes: one fast pass, nothing is decoded.
 func ExactSizes(path string) map[int]int64 {
-	cmd := exec.Command(Exe("ffprobe"), "-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour) // a dead network share must not block for ever
+	defer cancel()
+	cmd := exec.CommandContext(ctx, Exe("ffprobe"), "-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path)
 	pipe, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return map[int]int64{}
@@ -338,7 +340,9 @@ func ExactSizes(path string) map[int]int64 {
 			totals[i] += n
 		}
 	}
-	_ = cmd.Wait()
+	if cmd.Wait() != nil {
+		return map[int]int64{} // a count that stopped half way would give false bit rates: better none (they are estimated)
+	}
 	return totals
 }
 
@@ -356,6 +360,7 @@ func StreamMD5Progress(path, kind string, ordinal int, timeout time.Duration, du
 	}
 	out, stderr := runProgress(timeout, dur, cb, "-v", "error", "-nostdin", "-i", path, "-map", fmt.Sprintf("0:%s:%d", kind, ordinal),
 		"-c", "copy", "-f", "md5", "-")
+	DropCache(path) // the whole film was read: do not keep it in memory
 	m := md5Rx.FindStringSubmatch(out)
 	if m == nil {
 		return "", fmt.Errorf("%w: hash failed: %.200s", ErrMedia, strings.TrimSpace(stderr))
@@ -470,6 +475,7 @@ func StreamMD5SkipsProgress(path string, ordinal int, skips []int, timeout time.
 		args = append(args, "-f", "md5", filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
 	}
 	_, stderr := runProgress(timeout, dur, cb, args...)
+	DropCache(path)
 	out := make([]string, len(skips))
 	for i := range skips {
 		b, _ := os.ReadFile(filepath.Join(dir, fmt.Sprintf("%d.md5", i)))

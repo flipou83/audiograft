@@ -186,7 +186,11 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if work != "" && freeBytes(work) < need {
 			return skipf("not enough free disk space in the work folder %s", work)
 		}
-		c.startParts(key, plan, basePath)
+		donorCh := make([][]int, len(plan.Donors)) // channels of the lent tracks, read once per file
+		for k, d := range plan.Donors {
+			donorCh[k] = channelCounts(d.Path)
+		}
+		c.startParts(key, plan, basePath, donorCh)
 		c.Step(key, "Assembling the new file", c.partsMean(key))
 		spec := mux.Spec{Out: tmp, Base: basePath}
 		baseInfo, e := media.Probe(basePath, media.Options{})
@@ -194,7 +198,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 			return e
 		}
 		var donorIDs [][]int
-		for _, d := range plan.Donors {
+		for k, d := range plan.Donors {
 			ids, e := mux.AudioIDs(d.Path)
 			if e != nil {
 				return e
@@ -209,7 +213,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 				sel = append(sel, ids[t.Ordinal])
 				delay = append(delay, t.DelayMS)
 				lang = append(lang, t.Lang)
-				name = append(name, media.AudioTrack{Lang: t.Lang, Cls: t.Cls, Channels: channelsOf(d.Path, t.Ordinal), Title: t.Name}.StandardName())
+				name = append(name, media.AudioTrack{Lang: t.Lang, Cls: t.Cls, Channels: at(donorCh[k], t.Ordinal), Title: t.Name}.StandardName())
 			}
 			donorIDs = append(donorIDs, sel)
 			dn := mux.Donor{Path: d.Path, IDs: sel, DelayMs: delay, Lang: lang, Name: name}

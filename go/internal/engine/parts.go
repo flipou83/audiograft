@@ -28,16 +28,27 @@ type partState struct {
 	reading *Reading
 }
 
-func channelsOf(path string, ordinal int) int {
-	if mi, err := media.Probe(path, media.Options{}); err == nil && ordinal < len(mi.Audio) {
-		return mi.Audio[ordinal].Channels
+// channelCounts is the number of channels of each audio track of a file (empty when it cannot be read).
+func channelCounts(path string) []int {
+	var out []int
+	if mi, err := media.Probe(path, media.Options{}); err == nil {
+		for _, a := range mi.Audio {
+			out = append(out, a.Channels)
+		}
+	}
+	return out
+}
+
+func at(list []int, i int) int {
+	if i >= 0 && i < len(list) {
+		return list[i]
 	}
 	return 0
 }
 
 // startParts lays out the pieces: the picture, the tracks in the order of the new file, the final assembly. What was
 // downloaded and aligned before the assembly is already counted.
-func (c *Ctx) startParts(key string, plan StoredPlan, basePath string) {
+func (c *Ctx) startParts(key string, plan StoredPlan, basePath string, donorCh [][]int) {
 	keepPos, donorPos := outputPositions(plan)
 	n := len(keepPos)
 	for _, d := range donorPos {
@@ -56,7 +67,7 @@ func (c *Ctx) startParts(key string, plan StoredPlan, basePath string) {
 	}
 	for k, d := range plan.Donors {
 		for i, t := range d.Tracks {
-			list[1+donorPos[k][i]] = Part{Kind: "audio", Cls: t.Cls, Ch: channelsOf(d.Path, t.Ordinal), Lang: t.Lang, Pct: 60, Note: "Synced"}
+			list[1+donorPos[k][i]] = Part{Kind: "audio", Cls: t.Cls, Ch: at(donorCh[k], t.Ordinal), Lang: t.Lang, Pct: 60, Note: "Synced"}
 		}
 	}
 	c.mu.Lock()

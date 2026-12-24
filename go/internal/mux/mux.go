@@ -5,6 +5,7 @@ package mux
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,9 +44,11 @@ func trackIDs(path, kind string) ([]int, error) {
 		}
 		out.Reset()
 		errb.Reset()
-		cmd := exec.Command(media.Exe("mkvmerge"), "-J", path)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // a dead network share must not block a worker for ever
+		cmd := exec.CommandContext(ctx, media.Exe("mkvmerge"), "-J", path)
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err := cmd.Run()
+		cancel()
 		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 2 {
 			last = fmt.Errorf("%w cannot read %s: %s%s", ErrMux, path, trunc(out.String(), 200), trunc(errb.String(), 200))
 			continue
@@ -118,8 +121,15 @@ type Spec struct {
 // BuildCommand is the mkvmerge command line for a Spec.
 func BuildCommand(s Spec) ([]string, error) {
 	cmd := []string{media.Exe("mkvmerge"), "--gui-mode", "-o", s.Out}
+	var baseIDs []int // asked once: each question reads the file's header again
+	baseAudio := func() (_ []int, err error) {
+		if baseIDs == nil {
+			baseIDs, err = AudioIDs(s.Base)
+		}
+		return baseIDs, err
+	}
 	if !s.KeepAll {
-		ids, err := AudioIDs(s.Base)
+		ids, err := baseAudio()
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +147,7 @@ func BuildCommand(s Spec) ([]string, error) {
 		}
 	}
 	if len(s.BaseNames) > 0 {
-		bids, err := AudioIDs(s.Base)
+		bids, err := baseAudio()
 		if err != nil {
 			return nil, err
 		}
@@ -237,6 +247,16 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 		return 0, nil, fmt.Errorf("%w: %v", ErrMux, err)
 	}
 	w.Close()
+	ended := false
+	defer func() {
+		// "Cancel" reaches us as a panic out of the progress callback: mkvmerge must not be left running (or stuck on
+		// a pipe nobody reads), still writing a file of many gigabytes
+		if !ended {
+			_ = c.Process.Kill()
+			_ = c.Wait()
+			r.Close()
+		}
+	}()
 	var tail []string
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
@@ -253,6 +273,7 @@ func Run(cmd []string, progress func(int)) (int, []string, error) {
 		}
 	}
 	r.Close()
+	ended = true
 	code := 0
 	if err := c.Wait(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

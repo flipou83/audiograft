@@ -3,6 +3,7 @@ package media
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -143,8 +144,10 @@ func SameVideoData(codec, pathA, pathB string, cb Progress) (same bool, units in
 	default:
 		return false, 0, false, nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
+	defer cancel()
 	open := func(path string) (*exec.Cmd, *nalReader, error) {
-		cmd := exec.Command(Exe("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-c", "copy",
+		cmd := exec.CommandContext(ctx, Exe("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-c", "copy",
 			"-bsf:v", codec+"_mp4toannexb", "-f", codec, "-")
 		out, e := cmd.StdoutPipe()
 		if e != nil {
@@ -194,6 +197,8 @@ func SameVideoData(codec, pathA, pathB string, cb Progress) (same bool, units in
 	finished = true
 	e1 := stop(ca, same)
 	e2 := stop(cb2, same)
+	DropCache(pathA)
+	DropCache(pathB)
 	if same && (e1 != nil || e2 != nil) { // a reading that stopped half way proves nothing
 		return false, units, true, fmt.Errorf("%w: the video could not be read to the end (%v %v)", ErrMedia, e1, e2)
 	}
