@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS downloads(
   guid TEXT);
 CREATE TABLE IF NOT EXISTS jobs(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_key TEXT, state TEXT DEFAULT 'queued', ts REAL, UNIQUE(kind, item_key));
+CREATE TABLE IF NOT EXISTS care(
+  id TEXT PRIMARY KEY, item_key TEXT, title TEXT, state TEXT, detail TEXT, gpu INTEGER, checked REAL, cleaned INTEGER DEFAULT 0, ts REAL);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS timings(phase TEXT PRIMARY KEY, n INTEGER, total REAL, max REAL);
 CREATE TABLE IF NOT EXISTS stagetimes(key TEXT, phase TEXT, secs REAL, PRIMARY KEY(key, phase));
@@ -402,6 +404,7 @@ func (d *DB) Prune(logDays, keepLogs int) {
 	_ = d.x("DELETE FROM syncs WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM history WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
+	_ = d.x("DELETE FROM care WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")
 }
 

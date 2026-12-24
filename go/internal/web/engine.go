@@ -315,6 +315,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"queued": n})
 	})
+	// Integrity and cleaning of the library: what is done, what is left, what is damaged.
+	mux.HandleFunc("GET /api/care", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.CareReport()) })
 	// Files whose sound holds languages that were not asked for: put back in line to be cleaned.
 	mux.HandleFunc("POST /api/retry-unwanted-languages", func(w http.ResponseWriter, r *http.Request) {
 		l := e.RetryForUnwantedLanguages()

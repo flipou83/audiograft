@@ -95,6 +95,7 @@ type Info struct {
 	Video     *Video       `json:"video"`
 	NSub      int          `json:"n_sub"`
 	NAttach   int          `json:"n_attach"`
+	NCover    int          `json:"n_cover"` // pictures stuck to the film (posters)
 	NChapters int          `json:"n_chapters"`
 	Container string       `json:"container"`
 	ModTime   float64      `json:"-"` // date of the file when it was read (seconds since 1970)
@@ -191,6 +192,9 @@ func Probe(path string, o Options) (*Info, error) {
 				Default: s.Disposition["default"] != 0, Bitrate: br, Confirmed: true, Features: FeaturesOf(cls)})
 			ordinal++
 		case "video":
+			if s.Disposition["attached_pic"] != 0 || (info.Video != nil && (s.CodecName == "mjpeg" || s.CodecName == "png")) {
+				info.NCover++
+			}
 			if s.Disposition["attached_pic"] == 0 && info.Video == nil {
 				v := videoOf(s, path, o.ScanFrames)
 				info.Video = &v

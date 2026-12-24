@@ -77,6 +77,9 @@ type StoredPlan struct {
 	ArrScore    *int                `json:"arr_score"`
 	ArrScoreCur *int                `json:"arr_score_cur"`
 	NewTitle    string              `json:"new_title"`
+	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
+	CleanOnly bool   `json:"clean_only,omitempty"`
+	Was       string `json:"was,omitempty"`
 }
 
 // Real is a version that was downloaded and measured.
@@ -153,10 +156,11 @@ func dupeKey(s *planner.Source) string {
 	return fmt.Sprintf("%s|%.1f", n, sz)
 }
 
-func (c *Ctx) planOpts(cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
+func (c *Ctx) planOpts(item Item, cfg config.Map, scorer planner.Scorer, weight float64, caps map[string]CapInfo, minScore *int, trace *[]string) planner.Options {
 	o := planner.Options{VideoCaps: videoCaps(caps), MinScore: minScore, Trace: trace,
-		NoRemux: func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
-		NoLower: func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }()}
+		NoRemux:    func() bool { v := config.At(cfg, "preferences.video.no_remux"); return v == nil || v == true }(),
+		NoLower:    func() bool { v := config.At(cfg, "after.require_score_not_lower"); return v == nil || v == true }(),
+		CurrentBad: c.Damaged(item)}
 	if scorer != nil {
 		o.Scorer, o.ArrWeight = scorer, weight
 	}
@@ -291,7 +295,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			}
 			c.Step(key, "Working out the best combination", 0)
 			var trace []string
-			p0, why0 := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(cfg, scorer, weight, c.RemuxCaps(key, curSrc, P, cfg), minScore, &trace))
+			p0, why0 := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(item, cfg, scorer, weight, c.RemuxCaps(key, curSrc, P, cfg), minScore, &trace))
 			c.RecordDecision(key, trace)
 			nRel := 0
 			if r, ok := c.RelCache.Get(key); ok {
@@ -393,7 +397,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		}
 		c.Step(key, "Working out the best combination", 0)
 		var trace []string
-		plan, why := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(cfg, scorer, weight, caps, minScore, &trace))
+		plan, why := planner.Plan(P, orig, curSrc, sourcesOf(cands), c.planOpts(item, cfg, scorer, weight, caps, minScore, &trace))
 		c.RecordDecision(key, trace)
 		if plan == nil {
 			if len(real) == 0 && dlFailures == 0 {

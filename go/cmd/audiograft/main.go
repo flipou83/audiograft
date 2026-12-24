@@ -70,6 +70,7 @@ func main() {
 		selfupdate.MarkHealthy(dir)
 	}()
 	tools.Use(dir)
+	media.InstallGPUDriver = tools.GPUDriver
 	media.ToolDir = filepath.Join(dir, "bin")
 	cfg := config.Open("")
 	st, err := store.Open(filepath.Join(dir, "audiograft-go.db"))

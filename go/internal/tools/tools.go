@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
@@ -173,6 +174,26 @@ func UpdateMKVToolNix() (string, error) {
 		}
 	}
 	return "MKVToolNix / MediaInfo: update check done", nil
+}
+
+// GPUDriver installs the video driver of Intel chips when it is missing (images built before 1.83). Needs root and apt.
+func GPUDriver() {
+	if runtime.GOARCH != "amd64" || os.Geteuid() != 0 || exists("/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so") {
+		return
+	}
+	if _, err := exec.LookPath("apt-get"); err != nil {
+		return
+	}
+	updating.Lock()
+	defer updating.Unlock()
+	for _, c := range [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "install", "-y", "-qq", "--no-install-recommends", "intel-media-va-driver"}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		err := exec.CommandContext(ctx, c[0], c[1:]...).Run()
+		cancel()
+		if err != nil {
+			return // the check says by itself that the chip does not answer
+		}
+	}
 }
 
 // one update at a time: the weekly one and the button on the page share the same working folder

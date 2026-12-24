@@ -125,7 +125,7 @@
 
       {@render hd('after')}
       <div class="sec" class:hide={hide('after')}>
-        <SettingsMore flat only={['After the merge', 'Checks']} />
+        <SettingsMore flat only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files']} />
         <div class="card">
           <h3>{t('Audiograft tag')}</h3>
           <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>

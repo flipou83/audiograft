@@ -126,6 +126,12 @@ func intPtr(i int64) *int64 { return &i }
 func (c *Ctx) Finalize(key string) (err error) {
 	finalizing.Add(1)
 	defer finalizing.Add(-1)
+	if it := c.DB.GetItem(key); it != nil && it.Plan != "" {
+		var p StoredPlan
+		if json.Unmarshal([]byte(it.Plan), &p) == nil && p.CleanOnly {
+			return c.cleanItem(key, *it, p)
+		}
+	}
 	cfg := c.Config()
 	it := c.DB.GetItem(key)
 	if it == nil || it.Plan == "" {
@@ -210,6 +216,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		c.startParts(key, plan, baseInfo, donorCh)
 		c.Step(key, "Assembling the new file", c.partsMean(key))
 		spec := mux.Spec{Out: tmp, Base: basePath}
+		spec.Clean = c.cleanFor(key, basePath) // the file is rebuilt anyway: what is not wanted leaves at the same time
 		var donorIDs [][]int
 		for k, d := range plan.Donors {
 			ids, e := mux.AudioIDs(d.Path)
@@ -285,7 +292,12 @@ func (c *Ctx) Finalize(key string) (err error) {
 		for _, w := range warns {
 			c.Warn(key, "mkvmerge: %s", w)
 		}
-		built, e = c.verify(key, plan, baseInfo, basePath, tmp, cfg)
+		expected := *baseInfo // what must be found in the new file, once cleaned
+		if spec.Clean.Any() {
+			expected.NSub -= spec.Clean.DropSubs
+			expected.NCover -= spec.Clean.DropPosters
+		}
+		built, e = c.verify(key, plan, &expected, basePath, tmp, cfg)
 		if e != nil {
 			return e
 		}
@@ -438,6 +450,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		done["size"], done["mtime"] = fi.Size(), float64(fi.ModTime().UnixNano())/1e9
 	}
 	c.DB.UpdateItem(key, done)
+	c.careMoved(key, finalPath)
 	c.DB.ClearAttempts(key)
 	c.Log(key, "Done. New file in place and verified.")
 	return nil
@@ -533,6 +546,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	if !media.SameVideo(base.Video, nw.Video) {
 		problems = append(problems, "video properties changed (Dolby Vision / HDR10+ / format)")
 	}
+	if nw.NCover > max(0, base.NCover) {
+		c.Warn(key, "a poster is still in the new file")
+	}
 	if base.NSub != nw.NSub || base.NAttach != nw.NAttach || base.NChapters != nw.NChapters {
 		problems = append(problems, "subtitles/chapters/attachments differ")
 	}
@@ -627,6 +643,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				c.part(key, al, 1+j, 100, "Verified")
 			}
 		}
+	}
+	if len(problems) == 0 {
+		problems = c.checkNew(key, plan, nw, tmp, donorPos)
 	}
 	if len(problems) > 0 {
 		// a source that vanished while it was being checked proves nothing against it: it is not set aside

@@ -32,6 +32,34 @@ func trunc(s string, n int) string {
 }
 
 func trackIDs(path, kind string) ([]int, error) {
+	out, err := identify(path)
+	if err != nil {
+		// mkvmerge does not answer: the file is read by ffprobe instead, which numbers the tracks the same way in a Matroska file
+		if ids, ok := trackIDsFromProbe(path, kind); ok {
+			return ids, nil
+		}
+		return nil, err
+	}
+	var j struct {
+		Tracks []struct {
+			ID   int    `json:"id"`
+			Type string `json:"type"`
+		} `json:"tracks"`
+	}
+	if err := json.Unmarshal([]byte(out), &j); err != nil {
+		return nil, fmt.Errorf("%w: unreadable answer for %s: %v", ErrMux, path, err)
+	}
+	var ids []int
+	for _, t := range j.Tracks {
+		if t.Type == kind {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, nil
+}
+
+// identify is mkvmerge's description of a file (JSON).
+func identify(path string) (string, error) {
 	// A file that is still being moved or flushed by the download client can answer nothing at all: wait and ask again.
 	var out, errb strings.Builder
 	var last error
@@ -53,7 +81,7 @@ func trackIDs(path, kind string) ([]int, error) {
 			last = fmt.Errorf("%w cannot read %s: %s%s", ErrMux, path, trunc(out.String(), 200), trunc(errb.String(), 200))
 			continue
 		} else if err != nil && !ok {
-			return nil, fmt.Errorf("%w: %v", ErrMux, err)
+			return "", fmt.Errorf("%w: %v", ErrMux, err)
 		}
 		if strings.TrimSpace(out.String()) == "" {
 			last = fmt.Errorf("%w: mkvmerge gave no answer for %s (%v) %s", ErrMux, path, err, trunc(errb.String(), 200))
@@ -66,29 +94,7 @@ func trackIDs(path, kind string) ([]int, error) {
 		last = nil
 		break
 	}
-	if last != nil {
-		// mkvmerge does not answer: the file is read by ffprobe instead, which numbers the tracks the same way in a Matroska file
-		if ids, ok := trackIDsFromProbe(path, kind); ok {
-			return ids, nil
-		}
-		return nil, last
-	}
-	var j struct {
-		Tracks []struct {
-			ID   int    `json:"id"`
-			Type string `json:"type"`
-		} `json:"tracks"`
-	}
-	if err := json.Unmarshal([]byte(out.String()), &j); err != nil {
-		return nil, fmt.Errorf("%w: unreadable answer for %s: %v", ErrMux, path, err)
-	}
-	var ids []int
-	for _, t := range j.Tracks {
-		if t.Type == kind {
-			ids = append(ids, t.ID)
-		}
-	}
-	return ids, nil
+	return out.String(), last
 }
 
 // AudioIDs are the mkvmerge track ids of the audio tracks, in file order.
@@ -116,6 +122,7 @@ type Spec struct {
 	Donors    []Donor
 	Order     [][2]int // (file index, track id) of the audio tracks, best first; empty = untouched
 	BaseNames map[int]string
+	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
 }
 
 // BuildCommand is the mkvmerge command line for a Spec.
@@ -175,6 +182,7 @@ func BuildCommand(s Spec) ([]string, error) {
 			cmd = append(cmd, "--track-name", fmt.Sprintf("%d:%s", bids[o], nm))
 		}
 	}
+	cmd = append(cmd, s.Clean.args()...)
 	cmd = append(cmd, s.Base)
 	for _, d := range s.Donors {
 		cmd = append(cmd, "--no-video", "--no-subtitles", "--no-buttons", "--no-attachments", "--no-chapters",

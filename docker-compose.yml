@@ -11,6 +11,8 @@ services:
       - "8201:8201"
     environment:
       - TZ=America/Toronto
+    # devices:                          # integrity check with the graphics chip (Intel)
+    #   - /dev/dri:/dev/dri
     volumes:
       - ./config:/config                 # settings, database, updated ffmpeg
       - /mnt/tank/media:/data/media      # movies + series, read/write (same path as in Radarr/Sonarr)

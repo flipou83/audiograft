@@ -84,6 +84,15 @@ one that is not finished after 7 days (all adjustable). The time SABnzbd is down
 dropped torrent is deleted **with its files**. A second qBittorrent can be set as a backup, and both can be imported from
 Radarr/Sonarr (type each password once: Radarr/Sonarr never give it back).
 
+## Integrity and cleaning (off by default)
+
+Settings > After the download. **Integrity**: each film is read to the end and decoded, one at a time, with the graphics chip
+(give the container `/dev/dri`). What the chip cannot read (AV1) waits until no film is left to improve. A damaged film is
+never deleted: another version is looked for and takes its place once it is built and checked. A change of a few bytes can
+go unseen: only a file system with checksums (ZFS) finds those. **Cleaning** (`.mkv` only): subtitles in other languages,
+posters and commentary tracks are taken out when a file is improved, or once it has nothing more to gain; the picture and the
+sound that stay are compared bit for bit first.
+
 ## Watch by Claude (optional, off by default)
 
 Audiograft can write its journal (failures, warnings, queue) to a **private** GitHub repository of yours every few hours,

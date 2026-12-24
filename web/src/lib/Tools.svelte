@@ -39,6 +39,7 @@
     tools: () => run('tools', '/api/tools'),
     cleanup: () => run('cleanup', '/api/cleanup', 'POST', { dry: true }),
     unreadable: () => run('unreadable', '/api/unreadable'),
+    care: () => run('care', '/api/care'),
     doctor: () => run('doctor', '/api/doctor'),
     architect: () => run('architect', '/api/architect'),
     upscaled: () => run('upscaled', '/api/upscaled'),
@@ -215,6 +216,26 @@
   </div>
 
   <div class="card sc">
+    {@render head('care', 'Intégrité et nettoyage', 'Films vérifiés, films abîmés, fichiers nettoyés')}
+    {#if open.care}
+      {#if busy.care && !res.care}<p class="hint">…</p>{/if}
+      {#if res.care?.error}<p class="hint bad">{res.care.error}</p>{/if}
+      {#if res.care?.total != null}
+        {@const c = res.care}
+        <div class="cz">
+          <div><b class="g">{c.ok + c.slight}</b><small>{t('vérifiés')} / {c.total}</small></div>
+          <div><b class:r={c.damaged > 0}>{c.damaged}</b><small>{t('abîmés')}</small></div>
+          <div><b>{c.cpu_waiting}</b><small>{t('attendent le processeur')}</small></div>
+          <div><b class="g">{c.cleaned}</b><small>{t('propres')} / {c.total}</small></div>
+        </div>
+        {#if c.now}<p class="hint">{t(c.now.what === 'cleaning' ? 'Nettoyage en cours' : 'Vérification en cours')} : <b>{c.now.title}</b>{c.now.pct ? ' · ' + Math.round(c.now.pct) + ' %' : ''}{c.now.gpu ? ' · ' + t('puce graphique') : ''}</p>{/if}
+        {#if c.improving && c.cpu_waiting}<p class="hint">{t("Les films que la puce ne lit pas (AV1) attendent qu'il n'y ait plus rien à améliorer.")}</p>{/if}
+        {#if c.gpu_problem}<p class="hint bad">{t('Puce graphique')} : {t(c.gpu_problem)}</p>{/if}
+        {#each c.bad ?? [] as x}<div class="hint">• <b>{x.title}</b> — {x.detail}</div>{/each}
+        {#if (c.glitchy ?? []).length}<details><summary class="hint">{c.slight} {t('avec un petit défaut sans conséquence')}</summary>{#each c.glitchy as x}<div class="hint">• {x.title} — {x.detail}</div>{/each}</details>{/if}
+        <button class="small" onclick={LOADERS.care} disabled={busy.care}>{t('Actualiser')}</button>
+      {/if}
+    {/if}
     {@render head('unreadable', 'Fichiers illisibles', 'Ceux qu\'Audiograft ne peut pas lire : Radarr/Sonarr les lisent-ils ?')}
     {#if open.unreadable}
       {#if busy.unreadable && !res.unreadable}<p class="hint">…</p>{/if}
@@ -372,6 +393,12 @@
 </div>
 
 <style>
+  .cz { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .5em; margin: .5em 0; }
+  .cz div { border: 1px solid #242424; border-radius: 12px; padding: .45em .7em; }
+  .cz b { display: block; font-size: 1.35em; }
+  .cz b.g { color: var(--c-done); }
+  .cz b.r { color: var(--c-err); }
+  .cz small { color: var(--dim); }
   .rep { white-space: pre-wrap; font-size: .8em; color: var(--dim); max-height: 14em; overflow: auto; }
   .zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1em; align-items: start; }
   .zone { border: 1px solid var(--z); border-radius: 14px; padding: .6em .9em; }

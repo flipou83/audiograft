@@ -27,6 +27,7 @@ COPY --from=build /out/audiograft /audiograft
 # 3) What runs: the program + SQLite's library + the tools it calls (they are not rewritten, only called)
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg mediainfo mkvtoolnix libsqlite3-0 xz-utils \
+       $(dpkg --print-architecture | grep -qx amd64 && echo intel-media-va-driver) \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/audiograft /usr/local/bin/audiograft
 # Runs as root by default so an existing /config keeps working. For a non-root run, set the user in your TrueNAS app

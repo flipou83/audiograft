@@ -23,6 +23,16 @@
   "sync_tolerance_ms": 60,
   "verify_video_hash": true
  },
+ "clean": {
+  "commentary": false,
+  "library": false,
+  "posters": false,
+  "subtitle_languages": [
+   "fr",
+   "en"
+  ],
+  "subtitles": false
+ },
  "concurrency": 1,
  "download": {
   "cache_max_gb": 0,
@@ -36,6 +46,11 @@
   "torrent_start_minutes": 15
  },
  "import_notes": [],
+ "integrity": {
+  "gpu_device": "/dev/dri/renderD128",
+  "library": false,
+  "new": false
+ },
  "max_items_per_run": 0,
  "mode": "semi",
  "path_maps": {

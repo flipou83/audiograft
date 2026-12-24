@@ -52,6 +52,7 @@ type Worker struct {
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
+	care     *CareNow // what the quiet line is doing (see care.go)
 	pinned   []string
 	paused   bool
 	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
@@ -110,6 +111,7 @@ func (w *Worker) Start() {
 	}
 	go w.loop(-1, w.q2, nil)
 	go w.scheduler()
+	go w.careLoop()
 }
 
 // Stop ends the scheduler (running jobs finish their step).

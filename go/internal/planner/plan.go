@@ -82,7 +82,8 @@ func extra(t *media.AudioTrack) bool {
 	return strings.Contains(ti, "comment") || strings.Contains(ti, "descript")
 }
 
-func isCommentary(t *media.AudioTrack) bool {
+// IsCommentary: a track where somebody talks over the film.
+func IsCommentary(t *media.AudioTrack) bool {
 	low := strings.ToLower(t.Title) // "commentaire": the name Audiograft gives a French commentary track
 	return strings.Contains(low, "commentary") || strings.Contains(low, "commentaire")
 }
@@ -588,7 +589,7 @@ func DropSupersededTracks(p Prefs, final []Pair, base *Source) ([]Pair, []int) {
 	var out []Pair
 	var dropped []int
 	for _, pr := range final {
-		gone := isCommentary(pr.T) && len(final) > 1 // the directors' commentaries are not wanted (your Tdarr flow removes them too)
+		gone := IsCommentary(pr.T) && len(final) > 1 // the directors' commentaries are not wanted (your Tdarr flow removes them too)
 		if !gone && !extra(pr.T) {
 			for _, o := range final {
 				if o.T == pr.T || extra(o.T) || o.T.Lang != pr.T.Lang || o.T.Channels < pr.T.Channels {
@@ -916,7 +917,10 @@ type Options struct {
 	// NoRemux refuses an untouched Remux video from another release (the user wants a compressed video); the video of the
 	// current file is always allowed.
 	NoRemux bool
-	Trace   *[]string
+	// CurrentBad: the current file is damaged. It lends nothing and any version of the same rank is an improvement; the
+	// rules on resolution, codec and HDR still hold.
+	CurrentBad bool
+	Trace      *[]string
 }
 
 var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
@@ -1179,6 +1183,9 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	}
 	rmlBase := rml
 	for _, V := range sources {
+		if V == current && o.CurrentBad {
+			continue
+		}
 		rml = rmlBase
 		if ul := UnwantedLanguages(p, orig, V.Tracks); len(ul) > 0 { // the languages you did not ask for go too, whoever holds them
 			rml = map[string]bool{}
@@ -1193,7 +1200,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			in.vreason[V.ID] = "would downgrade your video (codec, resolution or HDR below what you have)"
 			continue
 		}
-		if V != current && !p.Audio.NoCodecPolicy && lowerBitrate(p, current, V) {
+		if V != current && !p.Audio.NoCodecPolicy && !o.CurrentBad && lowerBitrate(p, current, V) {
 			in.vreason[V.ID] = "would downgrade your video (same codec, resolution and HDR, but a clearly lower bit rate)"
 			continue
 		}
@@ -1225,7 +1232,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 		var others []*Source
 		for _, s := range sources {
-			if s != V && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
+			if s != V && !(s == current && o.CurrentBad) && s.Video.Edition == V.Video.Edition && (pool == nil || pool[s.ID]) {
 				if p.Audio.NoCodecPolicy || s == current { // the file's own tracks are handled by ApplyCodecPolicy
 					others = append(others, s)
 				} else {
@@ -1430,7 +1437,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			}
 			lost := false
 			for _, r := range curSat {
-				if !satisfiedBy(tracks, r) {
+				if !o.CurrentBad && !satisfiedBy(tracks, r) {
 					lost = true
 					break
 				}
@@ -1588,7 +1595,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		if len(poolC) == 0 {
 			return nil, "another cut of the film would not be rated higher than your current one"
 		}
-		if o.NoLower && curArr != nil {
+		if o.NoLower && curArr != nil && !o.CurrentBad {
 			var ok []*Combo
 			for _, f := range poolC {
 				if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) {
@@ -1628,7 +1635,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, orig, current.Tracks)) > 0
 	// video first: a clearly better video is worth taking whatever happens to the score of the sound
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
-	if best.ScoreNew < curTotal+MinGain && !cleanup && !better {
+	if best.ScoreNew < curTotal+MinGain && !cleanup && !better && !o.CurrentBad {
 		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
 	}
 	nd := []Donor{}

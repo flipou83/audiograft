@@ -122,6 +122,18 @@
       { k: 'checks.sync_tolerance_ms', kind: 'num', label: 'Sync difference allowed (milliseconds)' },
       { k: 'checks.sync_every_min', adv: true, kind: 'int', label: 'Sync check every N minutes of film' },
     ] },
+    { title: 'File integrity', sum: (v) => (v['integrity.library'] ? t('bibliothèque vérifiée') : t('désactivée')), hint: 'Each film is read to the end to find damaged ones. The graphics chip does the work; what it cannot read (AV1) waits until no film is left to improve. A damaged film is never deleted: another version is looked for, and takes its place only once it is ready.', fields: [
+      { k: 'integrity.new', kind: 'bool', label: 'Check each new file before it replaces yours' },
+      { k: 'integrity.library', kind: 'bool', label: 'Check the whole library, little by little' },
+      { k: 'integrity.gpu_device', adv: true, kind: 'text', label: 'Graphics chip (empty = processor only)' },
+    ] },
+    { title: 'Cleaning of the files', sum: (v) => (v['clean.library'] ? t('toute la bibliothèque') : t('fichiers améliorés')), hint: 'A file is cleaned when it is improved, or once it has nothing more to gain. The picture and the sound that stay are compared bit for bit before anything is replaced. Subtitles without a language are kept.', fields: [
+      { k: 'clean.subtitles', kind: 'bool', label: 'Remove the subtitles in other languages' },
+      { k: 'clean.subtitle_languages', kind: 'list', label: 'Subtitles to keep' },
+      { k: 'clean.posters', kind: 'bool', label: 'Remove the posters stuck to the file' },
+      { k: 'clean.commentary', kind: 'bool', label: 'Remove the commentary tracks' },
+      { k: 'clean.library', kind: 'bool', label: 'Clean the whole library, little by little' },
+    ] },
     { title: 'Video wishes', sum: (v) => (v['preferences.video.codec_order'] || t('ordre du profil')) + t(' · Remux max ') + (v['preferences.video.remux_cap.enabled'] ? v['preferences.video.remux_cap.percent'] + ' %' : t('sans limite')), hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },
       { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
