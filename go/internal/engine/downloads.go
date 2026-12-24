@@ -484,6 +484,9 @@ func (c *Ctx) noteRemoval(h Handle, why string) {
 	c.DB.AddHistory(key, "download_removed", fmt.Sprintf("%s | %s | by engine", short(title, 90), why))
 }
 
+// clientPatience is how many questions in a row (5 s apart: two minutes) a download client may leave unanswered.
+const clientPatience = 24
+
 // WaitDone blocks until the file is fully on disk and returns its local path. progress(pct, text) is called while waiting.
 func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (string, error) {
 	start := time.Now()
@@ -499,12 +502,21 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			fetchMax = 6 * time.Minute
 		}
 		var fetchSince time.Time
+		misses, lastPct, lastTxt := 0, 0.0, StepQueued
 		for {
 			var err error
 			st, err = s.Status(h.ID)
 			if err != nil {
-				return "", err
+				// SABnzbd restarting or a network hiccup is not a bad download: ask again for a while
+				if misses++; misses > clientPatience {
+					return "", err
+				}
+				progress(lastPct, lastTxt)
+				lastMove = time.Now()
+				c.sleep(5 * time.Second)
+				continue
 			}
+			misses = 0
 			txt := st.State
 			if st.State == "fetching" {
 				if fetchSince.IsZero() {
@@ -536,6 +548,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 				}
 			}
 			progress(pct, txt)
+			lastPct, lastTxt = pct, txt
 			if st.State == "completed" {
 				break
 			}
@@ -621,17 +634,26 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		p float64
 	}
 	var seen []reading
+	misses, lastPct := 0, 0.0
 	for {
 		t, err := q.One(h.ID)
-		if err != nil {
-			return "", err
+		var files []clients.File
+		if err == nil && t != nil {
+			files, err = q.Files(h.ID)
 		}
+		if err != nil {
+			// same patience as for SABnzbd: qBittorrent may only be restarting
+			if misses++; misses > clientPatience {
+				return "", err
+			}
+			progress(lastPct, StepTorrent)
+			lastMove = time.Now()
+			c.sleep(5 * time.Second)
+			continue
+		}
+		misses = 0
 		if t == nil {
 			return "", dlErr("torrent disappeared from qBittorrent")
-		}
-		files, err := q.Files(h.ID)
-		if err != nil {
-			return "", err
 		}
 		var fi *clients.File
 		for i := range files {
@@ -642,7 +664,8 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		if fi == nil {
 			return "", dlErr("the wanted file is no longer in the torrent")
 		}
-		progress(fi.Progress*100, StepTorrent)
+		lastPct = fi.Progress * 100
+		progress(lastPct, StepTorrent)
 		if fi.Progress >= 0.999 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
 			break
 		}
