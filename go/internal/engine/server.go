@@ -312,6 +312,9 @@ func (c *Ctx) blocks(s ServerState) []Block {
 	if s.Disk != nil && s.Disk.Low {
 		add("bad", "Nothing to do: the files being assembled give their room back.", "%s", s.Disk.text())
 	}
+	for _, x := range c.Waves() {
+		add("bad", "It is not the fault of the films: their new tries wait until something succeeds, or an hour has passed.", "%d films failed for the same reason within the hour: %s", x.Files, x.Title)
+	}
 	if n := s.Check.Waiting; n > 0 && s.Check.Idle > 600 {
 		add("bad", "It is stopped by itself after 15 minutes without a movement, and the line goes on.", "The video check of '%s' has not moved for %d min: %d films wait behind it", short(s.Check.Title, 50), s.Check.Idle/60, n)
 	} else if n > 2 {

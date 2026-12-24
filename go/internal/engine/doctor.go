@@ -22,6 +22,10 @@ type Finding struct {
 	Hypotheses []string `json:"hypotheses"`
 	TryFirst   []string `json:"try_first"`
 	Examples   []string `json:"examples"`
+	Files      int      `json:"files"`           // different files
+	Healed     int      `json:"healed"`          // among them, those that are fine since
+	Tried      string   `json:"tried,omitempty"` // the remedies that were tried, with their successes
+	Wave       bool     `json:"wave,omitempty"`  // many files at once, right now
 }
 
 // DoctorReport is everything the doctor knows at one moment.
@@ -167,6 +171,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 		n, day   int
 		hour     int
 		examples []string
+		files    map[string]float64 // each file, with its last failure of this kind
 	}
 	by := map[string]*agg{}
 	// cause and effect: a "cannot see the folder" failure that follows, for the same file, a removal by the disk cleanup
@@ -210,10 +215,11 @@ func (c *Ctx) Diagnose() DoctorReport {
 		}
 		a := by[id]
 		if a == nil {
-			a = &agg{sig: sg}
+			a = &agg{sig: sg, files: map[string]float64{}}
 			by[id] = a
 		}
 		a.n++
+		a.files[ch.Key] = max(a.files[ch.Key], ch.TS)
 		if now-ch.TS < 86400 {
 			a.day++
 		}
@@ -224,9 +230,27 @@ func (c *Ctx) Diagnose() DoctorReport {
 			a.examples = append(a.examples, fmt.Sprintf("%s: %.220s", ch.Title, note))
 		}
 	}
-	for _, a := range by {
+	lastGood, fine, wave := map[string]float64{}, map[string]bool{}, map[string]bool{}
+	for _, ch := range wins {
+		lastGood[ch.Key] = max(lastGood[ch.Key], ch.TS)
+	}
+	for _, it := range c.DB.ItemsWithStatus("up_to_date", "done") {
+		fine[it.Key] = true
+	}
+	for _, x := range c.Waves() {
+		wave[x.Class] = true
+	}
+	scores := c.remedyScores()
+	for id, a := range by {
+		healed := 0
+		for k, ts := range a.files {
+			if fine[k] || lastGood[k] > ts {
+				healed++
+			}
+		}
 		rep.Findings = append(rep.Findings, Finding{ID: a.sig.id, Severity: a.sig.severity, Title: a.sig.title, Count: a.n, Recent: a.day,
-			LastHour: a.hour, Hypotheses: a.sig.hypotheses, TryFirst: a.sig.tryFirst, Examples: a.examples})
+			LastHour: a.hour, Hypotheses: a.sig.hypotheses, TryFirst: a.sig.tryFirst, Examples: a.examples,
+			Files: len(a.files), Healed: healed, Tried: remedyText(scores[id]), Wave: wave[id]})
 	}
 	// files that keep failing: the same file again and again
 	loops := 0
@@ -285,6 +309,16 @@ func (r DoctorReport) Text(version string) string {
 	}
 	for i, f := range r.Findings {
 		fmt.Fprintf(&b, "\n%d. [%s] %s — %d / %d / %d\n", i+1, f.Severity, f.Title, f.Count, f.Recent, f.LastHour)
+		if f.Files > 0 {
+			fmt.Fprintf(&b, "   %d files, %d of them fine since", f.Files, f.Healed)
+			if f.Tried != "" {
+				fmt.Fprintf(&b, "; remedies (successes/tries): %s", f.Tried)
+			}
+			if f.Wave {
+				b.WriteString("; MANY FILES AT ONCE RIGHT NOW")
+			}
+			b.WriteString("\n")
+		}
 		for _, h := range f.Hypotheses {
 			fmt.Fprintf(&b, "   probable cause: %s\n", h)
 		}

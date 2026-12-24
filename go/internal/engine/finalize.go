@@ -469,6 +469,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 	}
 	c.DB.AddChange(key, "applied", ch)
+	c.remedyResult(key, true)
 	expl := strings.Join(plan.Explain[:min(3, len(plan.Explain))], "; ")
 	hist := expl
 	if b != nil && n != nil {
@@ -1323,6 +1324,7 @@ func (c *Ctx) Reject(key string) {
 }
 
 func (c *Ctx) recordChange(key, outcome, note string) {
+	c.remedyResult(key, outcome != "failed")
 	c.DB.AddChange(key, outcome, Change{Note: short(note, 300)})
 }
 

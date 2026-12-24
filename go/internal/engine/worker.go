@@ -693,15 +693,33 @@ func (w *Worker) autoRetry(cfg config.Map) {
 		return
 	}
 	now, started := Now(), 0
+	wave := map[string]bool{}
+	for _, x := range w.c.Waves() {
+		wave[x.Class] = true
+	}
 	for _, it := range w.c.DB.ItemsWithStatus("failed", "no_source") {
 		at := NextTry(it, now)
 		if at == 0 || at > now {
+			continue
+		}
+		remedy, class := w.c.remedyFor(it)
+		if remedy == remedyStop || wave[class] {
 			continue
 		}
 		tries := it.FailCount + 1
 		w.c.DB.UpdateItem(it.Key, F{"fail_count": tries})
 		w.c.DB.AddHistory(it.Key, "auto_retry", fmt.Sprintf("try %d of %d, by itself", tries, MaxAuto))
 		w.c.Logf(it.Key, "Trying again by itself (try %d of %d): %s", tries, MaxAuto, short(it.Note, 120))
+		if remedy == remedyOther || remedy == remedyFresh {
+			n := w.c.setAside(it, it.Note)
+			if remedy == remedyFresh {
+				w.c.DB.UpdateItem(it.Key, F{"last_names": 0, "last_detail": 0, "available": nil})
+				w.c.Log(it.Key, "The same failure came back: everything is searched again from zero")
+			} else if n > 0 {
+				w.c.Logf(it.Key, "The same failure came back: %d version(s) set aside, another one is looked for", n)
+			}
+		}
+		w.c.noteRemedy(it.Key, class, remedy)
 		w.Submit("prepare", it.Key)
 		started++
 		if started >= w.prepareWorkers() { // never flood the queue

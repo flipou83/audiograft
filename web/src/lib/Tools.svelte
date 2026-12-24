@@ -157,6 +157,8 @@
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>
           <span class="hint">{t('24 h')} : {f.recent} · {t('dernière heure')} : {f.last_hour}</span>
+          {#if f.files}<div class="hint" class:ok={f.healed === f.files}>{f.healed} / {f.files} {t('films fixed since')}{f.wave ? ' · ⚠ ' + t('many films at once right now') : ''}</div>{/if}
+          {#if f.tried}<div class="hint">{t('What Audiograft tried by itself')} : {f.tried.replace('the same again', t('the same again')).replace('another version', t('another version')).replace('a new search', t('a new search'))}</div>{/if}
           {#each f.hypotheses ?? [] as h}<div class="hint">• {t('probable cause')} : {h}</div>{/each}
           {#each f.try_first ?? [] as h}<div class="hint">→ {t('à essayer')} : {h}</div>{/each}
         </div>

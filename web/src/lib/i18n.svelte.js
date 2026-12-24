@@ -714,6 +714,12 @@ const FR = {
   "Waiting for the assembly": "En file pour l'assemblage",
   "Quick video check: start and end": "Vérification vidéo rapide : début et fin",
   "Video check of the whole new film": "Vérification vidéo du film au complet",
+  "films fixed since": "films réglés depuis",
+  "many films at once right now": "beaucoup de films en même temps en ce moment",
+  "What Audiograft tried by itself": "Ce qu'Audiograft a essayé tout seul (réussites / essais)",
+  "the same again": "recommencer pareil",
+  "another version": "une autre version",
+  "a new search": "une nouvelle recherche",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

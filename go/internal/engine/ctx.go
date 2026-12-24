@@ -80,8 +80,9 @@ type Ctx struct {
 	out      outageBoard // the services that do not answer
 	health   indexerHealth
 	disk     diskGuard
-	checks   workLine          // the video check, one film at a time
-	builds   workLine          // the assemblies
+	checks   workLine // the video check, one film at a time
+	builds   workLine // the assemblies
+	remedyMu sync.Mutex
 	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
 	server   serverProbe
 	space    spaceBook

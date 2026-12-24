@@ -892,4 +892,8 @@ export default [
   ["The video check of '%s' has not moved for %d min: %d films wait behind it", "La vérification vidéo de « {1} » n'a pas bougé depuis {2} min : {3} films attendent derrière"],
   ["It is stopped by itself after 15 minutes without a movement, and the line goes on.", "Elle s'arrête d'elle-même après 15 minutes sans mouvement, et la file continue."],
   ["The new file is identical to its sources: the downloads are removed now, before the video check", "Le nouveau fichier est identique à ses sources : les téléchargements sont supprimés maintenant, avant la vérification vidéo"],
+  ["%d films failed for the same reason within the hour: %s", "{1} films ont échoué pour la même raison dans la dernière heure : {2}"],
+  ["It is not the fault of the films: their new tries wait until something succeeds, or an hour has passed.", "Ce n'est pas la faute des films : leurs nouveaux essais attendent qu'un autre réussisse, ou qu'une heure passe."],
+  ["The same failure came back: everything is searched again from zero", "Le même échec est revenu : tout est cherché de nouveau à partir de zéro"],
+  ["The same failure came back: %d version(s) set aside, another one is looked for", "Le même échec est revenu : {1} version(s) mise(s) de côté, une autre est cherchée"],
 ];
