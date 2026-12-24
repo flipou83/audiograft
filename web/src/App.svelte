@@ -1,5 +1,5 @@
 <script>
-  import { api, localize } from './lib/api.js';
+  import { api, localize, every } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
   import { t, i18n } from './lib/i18n.svelte.js';
   import Shell from './lib/Shell.svelte';
@@ -43,23 +43,35 @@
 
   // Live: the server pushes the state the moment it changes (Server-Sent Events). If the stream breaks, the browser
   // reconnects by itself; meanwhile a slow poll keeps the page honest.
+  // While the tab is hidden the stream is closed: the server then has nothing to work out for this page.
   $effect(() => {
+    let es = null;
+    const listen = () => {
+      try {
+        es = new EventSource('/api/events');
+        es.addEventListener('state', (e) => {
+          snap = localize(JSON.parse(e.data));
+          offline = false;
+        });
+        es.onerror = () => (offline = true);
+      } catch {
+        /* no EventSource: the slow poll below is enough */
+      }
+    };
+    const watch = () => {
+      if (document.hidden) {
+        es?.close();
+        es = null;
+      } else if (!es) listen();
+    };
     refresh();
-    let es;
-    try {
-      es = new EventSource('/api/events');
-      es.addEventListener('state', (e) => {
-        snap = localize(JSON.parse(e.data));
-        offline = false;
-      });
-      es.onerror = () => (offline = true);
-    } catch {
-      /* no EventSource: the slow poll below is enough */
-    }
-    const slow = setInterval(refresh, 30000);
+    watch();
+    document.addEventListener('visibilitychange', watch);
+    const slow = every(refresh, 30000);
     return () => {
       es?.close();
-      clearInterval(slow);
+      slow();
+      document.removeEventListener('visibilitychange', watch);
     };
   });
 

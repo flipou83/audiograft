@@ -62,7 +62,19 @@ function sentence(s, depth) {
   return s;
 }
 
+// The same sentences come back every few seconds (the journal, the notes): each is worked out once. There are hundreds
+// of patterns, so this is what keeps the page light on a phone or an old computer.
+const done = new Map();
 export function fr(s) {
+  let out = done.get(s);
+  if (out !== undefined) return out;
+  out = translated(s);
+  if (done.size >= 6000) done.clear(); // never grows without end
+  done.set(s, out);
+  return out;
+}
+
+function translated(s) {
   // a journal line starts with its date: the sentence comes after
   const dated = /^(\d{4}-\d\d-\d\d \d\d:\d\d )([\s\S]*)$/.exec(s);
   if (dated) return dated[1] + fr(dated[2]);

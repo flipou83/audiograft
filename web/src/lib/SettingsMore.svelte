@@ -198,11 +198,14 @@
     }).catch((e) => (msg = String(e)));
   });
 
+  // Several of these blocks are on the page at the same time, each with the values read when it opened: each one saves
+  // ONLY the cards it shows, so that saving one section never puts back the old values of another.
+  const mine = () => CARDS.filter((c) => !only || only.includes(c.title));
   async function save() {
     msg = '';
     const body = {};
     try {
-      for (const c of CARDS) for (const f of c.fields) {
+      for (const c of mine()) for (const f of c.fields) {
         let v = vals[f.k];
         if (f.kind === 'int') v = Math.round(Number(v) || 0);
         else if (f.kind === 'num') v = Number(v) || 0;
@@ -225,6 +228,7 @@
   async function test(svc) {
     tests[svc] = t('Testing...');
     const sec = svc;
+    if (svc === 'surveillance') await save(); // what was typed is kept: the journal then leaves by itself
     try {
       const r = await api(`/api/test/${svc}`, 'POST', { url: vals[sec + '.url'], api_key: vals[sec + '.api_key'], username: vals[sec + '.username'], password: vals[sec + '.password'], repo: vals[sec + '.repo'], token: vals[sec + '.token'] }, 60000);
       tests[svc] = (r.ok ? '✓ ' : '✗ ') + r.message;
@@ -252,7 +256,7 @@
 
 {#if vals}
   <div class="grid">
-    {#each CARDS.filter((c) => !only || only.includes(c.title)) as c}
+    {#each mine() as c}
       <div class="card sc" class:opened={flat || open[c.title]}>
         {#if flat}
           <h3 class="ttl flat">{t(c.title)}</h3>
