@@ -28,44 +28,25 @@ var sources = map[string]map[string]int{
 }
 
 // bounded is a pattern with Python-style "not preceded / not followed by a letter" checks, which Go's regexp lacks.
-// The trailing boundary is matched (a following non-letter or the end) so the engine backtracks like Python does.
-type bounded struct {
-	re          *regexp.Regexp
-	lead, trail bool
-	cls         string // characters that must NOT be adjacent: "a-z" or "a-z0-9"
-}
+// Both neighbours are matched as ordinary characters (or the start / end of the text), in one single search.
+type bounded struct{ re *regexp.Regexp }
 
+// bnd builds such a pattern: lead / trail ask for the check before / after, cls names the characters that must NOT be
+// adjacent ("a-z" or "a-z0-9", upper case included).
 func bnd(pat string, lead, trail bool, cls string) bounded {
-	t := ""
+	p := `(?:` + pat + `)`
+	if lead {
+		p = `(?:^|[^` + cls + `])` + p
+	}
 	if trail {
-		t = `(?:$|[^` + cls + `])`
+		p += `(?:$|[^` + cls + `])`
 	}
-	return bounded{re: regexp.MustCompile(`(?i)^(?:` + pat + `)` + t), lead: lead, trail: trail, cls: cls}
-}
-
-func isIn(b byte, cls string) bool {
-	lo := b | 0x20
-	if lo >= 'a' && lo <= 'z' {
-		return true
-	}
-	return cls == "a-z0-9" && b >= '0' && b <= '9'
-}
-
-func (b bounded) match(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if b.lead && i > 0 && isIn(s[i-1], b.cls) {
-			continue
-		}
-		if b.re.MatchString(s[i:]) {
-			return true
-		}
-	}
-	return false
+	return bounded{re: regexp.MustCompile(`(?i)` + p)}
 }
 
 func anyOf(s string, alts ...bounded) bool {
 	for _, a := range alts {
-		if a.match(s) {
+		if a.re.MatchString(s) {
 			return true
 		}
 	}
@@ -132,17 +113,22 @@ func source(title, app string) (src *int, mod int) {
 	return &v, mod
 }
 
+// lineCounts are the other picture heights a release name can carry (2160p is looked for first).
+var lineCounts = []struct {
+	rx *regexp.Regexp
+	v  int
+}{{regexp.MustCompile(`1080[pi]`), 1080}, {regexp.MustCompile(`720p`), 720}, {regexp.MustCompile(`576p`), 576},
+	{regexp.MustCompile(`480p`), 480}, {regexp.MustCompile(`540p`), 540}, {regexp.MustCompile(`360p`), 360}}
+
+// resolution is the picture height a release name announces (nil: not said).
 func resolution(title string) *int {
 	low := strings.ToLower(title)
 	if anyOf(low, res2160...) {
 		v := 2160
 		return &v
 	}
-	for _, c := range []struct {
-		rx string
-		v  int
-	}{{`1080[pi]`, 1080}, {`720p`, 720}, {`576p`, 576}, {`480p`, 480}, {`540p`, 540}, {`360p`, 360}} {
-		if regexp.MustCompile(c.rx).MatchString(low) {
+	for _, c := range lineCounts {
+		if c.rx.MatchString(low) {
 			v := c.v
 			return &v
 		}

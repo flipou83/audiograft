@@ -53,25 +53,12 @@ type Release struct {
 }
 
 // Python: (?<![a-z0-9])(?:ai[ ._-]?)?(?:up[ ._-]?scal(?:e|ed|ing|er)|upres(?:ed)?|ai[ ._-]?(?:enhanc|remaster)\w*)(?![a-z0-9])
-// Go has no look-around, so the neighbours are checked by hand and the trailing one is matched.
-var upscale = regexp.MustCompile(`(?i)^(?:ai[ ._-]?)?(?:up[ ._-]?scal(?:e|ed|ing|er)|upres(?:ed)?|ai[ ._-]?(?:enhanc|remaster)\w*)(?:$|[^a-z0-9])`)
-
-func alnum(b byte) bool {
-	return (b >= '0' && b <= '9') || (b|0x20 >= 'a' && b|0x20 <= 'z')
-}
+// Go has no look-around, so both neighbours are matched as ordinary characters (or the start / end of the name).
+var upscale = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:ai[ ._-]?)?(?:up[ ._-]?scal(?:e|ed|ing|er)|upres(?:ed)?|ai[ ._-]?(?:enhanc|remaster)\w*)(?:$|[^a-z0-9])`)
 
 // LooksUpscaled is true when the name says it is an upscale ("Upscale", "AI.Upscaled", "Upres"...).
 func LooksUpscaled(title string) bool {
-	t := strings.ReplaceAll(title, "_", ".")
-	for i := 0; i < len(t); i++ {
-		if i > 0 && alnum(t[i-1]) {
-			continue
-		}
-		if upscale.MatchString(t[i:]) {
-			return true
-		}
-	}
-	return false
+	return upscale.MatchString(strings.ReplaceAll(title, "_", "."))
 }
 
 // VideoBlockReasons says why a release must not be used as the video of a file (plain sentences; empty = fine).

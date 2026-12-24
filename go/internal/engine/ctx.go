@@ -154,7 +154,7 @@ func (c *Ctx) Parse(app, title string) *arr.ParseResult {
 	}
 	p, err := c.Arr(app).Parse(title)
 	if err != nil {
-		p = nil
+		return nil // not remembered: Radarr/Sonarr may only be restarting, so the next call asks again
 	}
 	c.parsed.Set(k, p)
 	return p

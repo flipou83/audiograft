@@ -107,13 +107,28 @@ func (d *Data) set(app string, s *Snapshot) {
 type Store struct {
 	Path string
 	mu   sync.Mutex
+
+	// The last file read, with its date and size. Scoring asks for the copy thousands of times while choosing a
+	// version: the file is only read and decoded again when it changed.
+	cached *Data
+	mtime  time.Time
+	size   int64
 }
 
-// Load reads the file (an empty Data when missing or unreadable).
+// Load gives the copy (an empty Data when missing or unreadable). The result is shared: read it, never change it
+// (changes go through Update).
 func (s *Store) Load() *Data {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.load()
+	st, err := os.Stat(s.Path)
+	if err != nil {
+		s.cached = nil
+		return &Data{}
+	}
+	if s.cached == nil || !st.ModTime().Equal(s.mtime) || st.Size() != s.size {
+		s.cached, s.mtime, s.size = s.load(), st.ModTime(), st.Size()
+	}
+	return s.cached
 }
 
 func (s *Store) load() *Data {
@@ -133,6 +148,7 @@ func (s *Store) save(d *Data) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
+	s.cached = nil // read again at the next Load
 	return os.Rename(tmp, s.Path)
 }
 

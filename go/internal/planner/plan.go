@@ -594,8 +594,8 @@ func DropSupersededTracks(p Prefs, final []Pair, base *Source) ([]Pair, []int) {
 				if o.T == pr.T || extra(o.T) || o.T.Lang != pr.T.Lang || o.T.Channels < pr.T.Channels {
 					continue
 				}
-				for _, c := range supersedes[o.T.Cls] {
-					if c == pr.T.Cls && !(o.T.Cls == pr.T.Cls) {
+				for _, c := range supersedes[o.T.Cls] { // a class never lists itself
+					if c == pr.T.Cls {
 						gone = true
 					}
 				}
@@ -924,7 +924,9 @@ var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
 // discName is an untouched disc copy that does not say "remux" in its name.
 var discName = regexp.MustCompile(`(?i)\b(bd[ .-]?remux|complete[ .](u?hd[ .])?blu-?ray|blu-?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu-?ray[ .](hevc|h[ .]?265)|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
 
-var encodedName = regexp.MustCompile(`(?i)\\b(x26[45]|h[ .]?26[45]-|av1|svt|encode)`)
+// encodedName is the sign of a re-compressed video (x264/x265, scene "H265-GROUP", AV1): such a release is not a disc copy
+// even when its name also says "UHD BluRay HEVC".
+var encodedName = regexp.MustCompile(`(?i)\b(x26[45]|h[ .]?26[45]-|av1|svt|encode)`)
 
 // IsUntouchedDisc is true for a video that is a Remux or a raw disc copy: by its name, or by a bit rate no encode reaches
 // (over 22 Mb/s in 1080p, over 45 Mb/s in 2160p, over 12 Mb/s in 720p).
