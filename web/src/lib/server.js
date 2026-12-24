@@ -1,5 +1,6 @@
 // Turns the server's English messages into French (see server-fr.js). In English nothing is changed.
 import FR from './server-fr.js';
+import { tidy } from './names.js';
 
 const exact = new Map();
 const patterns = [];
@@ -68,7 +69,7 @@ const done = new Map();
 export function fr(s) {
   let out = done.get(s);
   if (out !== undefined) return out;
-  out = translated(s);
+  out = tidy(translated(s));
   if (done.size >= 6000) done.clear(); // never grows without end
   done.set(s, out);
   return out;
@@ -88,12 +89,12 @@ const TEXT = new Set(['msg', 'message', 'note', 'step', 'detail', 'details', 'pr
 // never translated: the person's own files and settings
 const SKIP = new Set(['path', 'release', 'settings', 'preferences', 'item_key', 'key']);
 
-export function translate(data, key = '') {
-  if (typeof data === 'string') return TEXT.has(key) ? fr(data) : data;
-  if (Array.isArray(data)) return data.map((x) => translate(x, key));
+export function translate(data, key = '', french = true) {
+  if (typeof data === 'string') return TEXT.has(key) ? (french ? fr(data) : key === 'title' ? data : tidy(data)) : data;
+  if (Array.isArray(data)) return data.map((x) => translate(x, key, french));
   if (data && typeof data === 'object') {
     const out = {};
-    for (const [k, v] of Object.entries(data)) out[k] = SKIP.has(k) ? v : translate(v, k);
+    for (const [k, v] of Object.entries(data)) out[k] = SKIP.has(k) ? v : translate(v, k, french);
     // the journal is filtered on its original wording
     if (typeof data.msg === 'string') out.raw = data.msg;
     return out;

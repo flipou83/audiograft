@@ -184,6 +184,16 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		}
 		total, rows := e.DB.Changes(out, q.Get("q"), lim, off)
 		for i := range rows {
+			if v := &rows[i]; v.Remux == nil && v.SizeAfter != nil { // changes made before the comparison was written down
+				for _, w := range strings.Fields(v.VideoAfter) {
+					if strings.HasSuffix(w, "p") {
+						if n := e.DB.BiggestRemux(v.Key, w); n > 0 {
+							v.Remux = &engine.RemuxRef{Size: n, Res: w}
+						}
+						break
+					}
+				}
+			}
 			// a failure line often has no text of its own: show what the file itself says now
 			if rows[i].Note == "" && out == "failed" {
 				if it := e.DB.GetItem(rows[i].Key); it != nil {

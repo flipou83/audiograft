@@ -128,6 +128,7 @@ func OpenDB(path string) (*DB, error) {
 		h.Close()
 		return nil, err
 	}
+	_ = h.Exec("ALTER TABLE changes ADD COLUMN remux TEXT") // (an error means that the column is already there)
 	return &DB{db: h}, nil
 }
 
@@ -572,24 +573,43 @@ func (d *DB) AddSource(key, title, release, indexer, protocol string, sizeGB flo
 
 // Change is one line of the History page.
 type Change struct {
-	ID          int      `json:"id"`
-	Key         string   `json:"item_key"`
-	Title       string   `json:"title"`
-	App         string   `json:"app"`
-	TS          float64  `json:"ts"`
-	Outcome     string   `json:"outcome"`
-	SizeBefore  *int64   `json:"size_before"`
-	SizeAfter   *int64   `json:"size_after"`
-	ScoreBefore *int     `json:"score_before"`
-	ScoreAfter  *int     `json:"score_after"`
-	VideoBefore string   `json:"video_before"`
-	VideoAfter  string   `json:"video_after"`
-	AudioBefore []string `json:"audio_before"`
-	AudioAfter  []string `json:"audio_after"`
-	Added       []string `json:"added"`
-	Removed     []string `json:"removed"`
-	Sources     any      `json:"sources"`
-	Note        string   `json:"note"`
+	ID          int       `json:"id"`
+	Key         string    `json:"item_key"`
+	Title       string    `json:"title"`
+	App         string    `json:"app"`
+	TS          float64   `json:"ts"`
+	Outcome     string    `json:"outcome"`
+	SizeBefore  *int64    `json:"size_before"`
+	SizeAfter   *int64    `json:"size_after"`
+	ScoreBefore *int      `json:"score_before"`
+	ScoreAfter  *int      `json:"score_after"`
+	VideoBefore string    `json:"video_before"`
+	VideoAfter  string    `json:"video_after"`
+	AudioBefore []string  `json:"audio_before"`
+	AudioAfter  []string  `json:"audio_after"`
+	Added       []string  `json:"added"`
+	Removed     []string  `json:"removed"`
+	Sources     any       `json:"sources"`
+	Note        string    `json:"note"`
+	Remux       *RemuxRef `json:"remux,omitempty"`
+}
+
+// RemuxRef is the biggest Remux seen for a title: the size of reference of the History.
+type RemuxRef struct {
+	Size  int64   `json:"size"`
+	Res   string  `json:"res"`
+	Kbps  float64 `json:"kbps,omitempty"`  // its video bit rate
+	Share float64 `json:"share,omitempty"` // the video of the new file, in % of the video of the Remux
+	Limit float64 `json:"limit,omitempty"` // the limit of the settings, in %
+}
+
+// BiggestRemux is the size of the largest Remux of one resolution among the versions seen for a file (0 = none).
+func (d *DB) BiggestRemux(key, res string) int64 {
+	r := d.q("SELECT MAX(size) FROM releases WHERE item_key=? AND title LIKE '%remux%' AND title LIKE ? AND COALESCE(raw,'') NOT LIKE '%\"fullSeason\":true%'", key, "%"+res+"%")
+	if res == "" || len(r) == 0 {
+		return 0
+	}
+	return r[0].Int(0)
 }
 
 // AddChange writes one line of the History: outcome 'applied', 'failed' or 'nothing' (only the latest 'nothing' of a
@@ -606,7 +626,7 @@ func (d *DB) AddChange(key, outcome string, c Change) {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	note := short(c.Note, 300)
+	note := wholeLines(c.Note, 700)
 	src := c.Sources
 	if src == nil {
 		src = []any{}
@@ -618,6 +638,10 @@ func (d *DB) AddChange(key, outcome string, c Change) {
 	if c.SizeAfter != nil {
 		sa = *c.SizeAfter
 	}
+	remux := ""
+	if c.Remux != nil {
+		remux = js(c.Remux).(string)
+	}
 	var scb, sca any
 	if c.ScoreBefore != nil {
 		scb = *c.ScoreBefore
@@ -626,9 +650,9 @@ func (d *DB) AddChange(key, outcome string, c Change) {
 		sca = *c.ScoreAfter
 	}
 	_ = d.x("INSERT INTO changes(item_key,title,app,ts,outcome,size_before,size_after,score_before,score_after,video_before,video_after,"+
-		"audio_before,audio_after,added,removed,sources,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		"audio_before,audio_after,added,removed,sources,note,remux) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		key, title, app, Now(), outcome, sb, sa, scb, sca, c.VideoBefore, c.VideoAfter, js(nz1(c.AudioBefore)), js(nz1(c.AudioAfter)),
-		js(nz1(c.Added)), js(nz1(c.Removed)), js(src), note)
+		js(nz1(c.Added)), js(nz1(c.Removed)), js(src), note, remux)
 }
 
 func nz1(s []string) []string {
@@ -665,7 +689,7 @@ func (d *DB) ChangesOf(key string) []Change {
 func (d *DB) changeRows(where string, args []any) []Change {
 	var out []Change
 	for _, r := range d.q("SELECT id,item_key,title,app,ts,outcome,size_before,size_after,score_before,score_after,video_before,video_after,"+
-		"audio_before,audio_after,added,removed,sources,note FROM changes WHERE "+where+" ORDER BY ts DESC LIMIT ? OFFSET ?", args...) {
+		"audio_before,audio_after,added,removed,sources,note,remux FROM changes WHERE "+where+" ORDER BY ts DESC LIMIT ? OFFSET ?", args...) {
 		c := Change{ID: int(r.Int(0)), Key: r.Str(1), Title: r.Str(2), App: r.Str(3), TS: r.Float(4), Outcome: r.Str(5),
 			ScoreBefore: nz(r, 8), ScoreAfter: nz(r, 9), VideoBefore: r.Str(10), VideoAfter: r.Str(11), Note: r.Str(17)}
 		if r[6] != nil {
@@ -681,6 +705,9 @@ func (d *DB) changeRows(where string, args []any) []Change {
 			_ = json.Unmarshal([]byte(r.Str(12+i)), dst)
 		}
 		_ = json.Unmarshal([]byte(r.Str(16)), &c.Sources)
+		if s := r.Str(18); s != "" {
+			_ = json.Unmarshal([]byte(s), &c.Remux)
+		}
 		out = append(out, c)
 	}
 	return out
@@ -828,3 +855,15 @@ func (d *DB) OldBackups(days int) []string {
 func (d *DB) DelBackup(path string) { _ = d.x("DELETE FROM backups WHERE path=?", path) }
 
 func (d *DB) String() string { return fmt.Sprintf("engine.DB(%p)", d.db) }
+
+// wholeLines keeps the first lines of a text, never a piece of one (unless the first is too long by itself).
+func wholeLines(s string, max int) string {
+	if len([]rune(s)) <= max {
+		return s
+	}
+	cut := string([]rune(s)[:max])
+	if i := strings.LastIndex(cut, "\n"); i > 0 {
+		return cut[:i]
+	}
+	return short(s, max)
+}

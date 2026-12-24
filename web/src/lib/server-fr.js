@@ -238,6 +238,7 @@ export default [
   ['Audio added from your current file: %s (delay %v ms)', 'Audio ajouté depuis ton fichier actuel : {1} (décalage {2} ms)'],
   ['Audio removed: %s', 'Audio retiré : {1}'],
   ['your current file', 'ton fichier actuel'], ['your own file', 'ton propre fichier'],
+  ['The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most', 'Le débit vidéo est passé de {1} à {2} Mbps : c’est ce qui change le plus la taille du fichier'],
   ['The video bit rate changed from %d to %d kb/s: this is what changes the file size most', 'Le débit vidéo est passé de {1} à {2} kb/s : c’est ce qui change le plus la taille du fichier'],
   ['Score %d -> %d (%+d). Lost: %s. Gained: %s. Radarr/Sonarr reads these from the file NAME (release group, audio and video tags): a format that depends on the original release group cannot be kept by a file made from several releases.', 'Score {1} -> {2} ({3}). Perdu : {4}. Gagné : {5}. Radarr/Sonarr lisent cela dans le NOM du fichier (groupe, étiquettes audio et vidéo) : un format qui dépend du groupe d’origine ne peut pas être gardé par un fichier fait de plusieurs versions.'],
   ['File name chosen for the best %s score: %d (the planned name would give %d; %d honest names tried: release group and audio tags that the file really has)', 'Nom de fichier choisi pour le meilleur score {1} : {2} (le nom prévu donnerait {3} ; {4} noms honnêtes essayés : groupe et étiquettes audio que le fichier contient vraiment)'],

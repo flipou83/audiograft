@@ -115,7 +115,7 @@ func labVideo(v *media.Video) string {
 		}
 	}
 	if v.Kbps > 0 {
-		p = append(p, fmt.Sprintf("~%.1f Mb/s", float64(v.Kbps)/1000))
+		p = append(p, fmt.Sprintf("~%.1f Mbps", float64(v.Kbps)/1000))
 	}
 	return strings.Join(p, " ")
 }
@@ -421,7 +421,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		kept[o] = true
 	}
 	ch := Change{SizeBefore: intPtr(st.Size()), ScoreBefore: b, ScoreAfter: n, VideoBefore: labVideo(bc.Video), VideoAfter: labVideo(nw.Video),
-		Note: c.whyLines(item, plan, bc.Video, &nw, target, finalPath, b, n) + or2(nameNote), Sources: plan.Sources}
+		Note: c.whyLines(item, plan, bc.Video, &nw, target, finalPath, b, n) + or2(nameNote), Sources: plan.Sources, Remux: c.remuxRef(item, nw.Video, nw.Duration)}
 	if fi, e := os.Stat(finalPath); e == nil {
 		ch.SizeAfter = intPtr(fi.Size())
 	}
@@ -1368,10 +1368,7 @@ func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *medi
 	}
 	l = append(l, fmt.Sprintf("Video: %s -> %s, taken from %s", or(labVideo(before), "?"), or(labVideo(nw.Video), "?"), src))
 	if before != nil && nw.Video != nil && before.Kbps > 0 && nw.Video.Kbps > 0 && absf(float64(nw.Video.Kbps-before.Kbps)) > float64(before.Kbps)/10 {
-		l = append(l, fmt.Sprintf("The video bit rate changed from %d to %d kb/s: this is what changes the file size most", before.Kbps, nw.Video.Kbps))
-	}
-	if nw.Video != nil {
-		l = append(l, c.remuxShare(item, nw.Video, nw.Duration))
+		l = append(l, fmt.Sprintf("The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most", float64(before.Kbps)/1000, float64(nw.Video.Kbps)/1000))
 	}
 	l = append(l, plan.Explain...)
 	var dec []string
@@ -1428,16 +1425,23 @@ var finalizing atomic.Int32
 // FinalizeRunning tells whether a file is being swapped right now (an update must wait for it).
 func (c *Ctx) FinalizeRunning() bool { return finalizing.Load() > 0 }
 
-// remuxShare tells how the video of the new file compares with the video of the Remux versions of this title (your rule:
-// the video never goes over a share of it; the sound does not count).
-func (c *Ctx) remuxShare(item Item, v *media.Video, duration float64) string {
-	rate := float64(v.Kbps) / 1000
-	cfg := c.Config()
-	ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: duration}, c.EffectivePrefs(item), cfg)[v.Res]
-	if !ok || ci.Ref <= 0 || v.Kbps <= 0 {
-		return fmt.Sprintf("Video %.1f Mb/s. No %s Remux was seen in the searches, so the share of the Remux is unknown.", rate, v.Res)
+// remuxRef compares the new file with the biggest Remux seen for this title: its size, and the bit rate of its video
+// (the limit of the settings is a share of that). nil when no Remux was seen.
+func (c *Ctx) remuxRef(item Item, v *media.Video, duration float64) *RemuxRef {
+	if v == nil {
+		return nil
 	}
-	return fmt.Sprintf("Video %.1f Mb/s = %.0f%% of the video of the %s Remux (%.1f Mb/s). Your limit: %v%%.", rate, float64(v.Kbps)/ci.Ref*100, v.Res, ci.Ref/1000, c.remuxLimit())
+	ref := &RemuxRef{Size: c.DB.BiggestRemux(item.Key, v.Res), Res: v.Res}
+	if ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: duration}, c.EffectivePrefs(item), c.Config())[v.Res]; ok && ci.Ref > 0 {
+		ref.Kbps, ref.Limit = pyRound(ci.Ref, 0), c.remuxLimit()
+		if v.Kbps > 0 {
+			ref.Share = pyRound(float64(v.Kbps)/ci.Ref*100, 0)
+		}
+	}
+	if ref.Size == 0 && ref.Kbps == 0 {
+		return nil
+	}
+	return ref
 }
 
 func (c *Ctx) remuxLimit() float64 {

@@ -1,6 +1,7 @@
 <script>
   import { api } from './api.js';
   import { t, locale, dec, unit } from './i18n.svelte.js';
+  import { tidy } from './names.js';
 
   let { item } = $props();
   let data = $state(null);
@@ -41,7 +42,7 @@
             <span class="pill">{c.score_before ?? '?'} → {c.score_after ?? '?'}
               {#if c.score_before != null && c.score_after != null}({sign(c.score_after - c.score_before)}){/if}</span>
           </div>
-          <div class="hint">{c.video_before} → {c.video_after} · {gb(c.size_before)} → {gb(c.size_after)}</div>
+          <div class="hint">{tidy(c.video_before ?? '')} → {tidy(c.video_after ?? '')} · {gb(c.size_before)} → {gb(c.size_after)}</div>
           <div class="hint">{t('Audio')}: {(c.audio_before ?? []).join(', ')} → {(c.audio_after ?? []).join(', ')}</div>
           {#if c.note}<pre>{c.note}</pre>{/if}
         </div>

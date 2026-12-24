@@ -5,6 +5,7 @@
   import { fade, slide } from 'svelte/transition';
   import Chip from './Chip.svelte';
   import Chips from './Chips.svelte';
+  import { soundName, codecName, HDR } from './names.js';
   import Details from './Details.svelte';
   import Dashboard from './Dashboard.svelte';
 
@@ -66,16 +67,13 @@
 
   // The grey chips of what the file has now: video codec, resolution, HDR, then one chip per audio track.
   const haveChips = (e) => [
-    e.video?.codec && e.video.codec.toUpperCase(),
+    codecName(e.video?.codec),
     e.video?.res,
-    e.video?.hdr && e.video.hdr.toUpperCase(),
-    ...(e.audio ?? []).map((a) => pretty(a.cls) + ' ' + layout(a.channels)),
+    HDR[e.video?.hdr] ?? e.video?.hdr,
+    ...(e.audio ?? []).map((a) => soundName(a.cls, a.channels, a.lang)),
   ].filter(Boolean);
 
   const gb = (n) => dec(n / 1e9) + ' ' + unit('GB');
-  const layout = (c) => ({ 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' })[c] ?? c + 'ch';
-  const pretty = (c) => ({ truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA',
-    dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus' })[c] ?? c;
 </script>
 
 <div class="layout">

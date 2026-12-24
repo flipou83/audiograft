@@ -4,6 +4,7 @@
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
   import Chips from './Chips.svelte';
+  import { soundName, videoName, fromMBs } from './names.js';
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
   import ActivityCard from './ActivityCard.svelte';
@@ -58,12 +59,10 @@
   let card = $state(null); // the key of the file whose card is open
   let allLog = $state(false);
   let onlyProblems = $state(false);
-  const LAYOUT = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' };
-  const NAMES = { truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA', dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus' };
   // what a downloaded version brings to the final file
   function gives(g) {
-    if (g.video) return t('Video') + ' ' + [g.video.codec, g.video.res].filter(Boolean).join(' ').toUpperCase();
-    if (g.audio) return t('Audio') + ' ' + (NAMES[g.audio.cls] ?? g.audio.cls) + ' ' + (LAYOUT[g.audio.ch] ?? '') + (g.audio.lang ? ' (' + g.audio.lang + ')' : '');
+    if (g.video) return t('Video') + ' ' + videoName(g.video);
+    if (g.audio) return t('Audio') + ' ' + soundName(g.audio.cls, g.audio.ch, g.audio.lang);
     return '';
   }
   function dur(sec) {
@@ -280,7 +279,7 @@
         <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
           {#each torrents as j (j.key)}
             <button class="li" onclick={() => (card = j.key)}><span class="lt">{j.title}</span>
-              <span class="lr">{Math.round(j.progress)} % · {t('since')} {clock(j.since)}{speedOf(j) ? ' · ' + dec(speedOf(j), 1) + ' ' + unit('MB/s') : ''}</span></button>
+              <span class="lr">{Math.round(j.progress)} % · {t('since')} {clock(j.since)}{speedOf(j) ? ' · ' + fromMBs(speedOf(j)) : ''}</span></button>
           {/each}
         </div>
       {/if}

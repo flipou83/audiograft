@@ -2,7 +2,7 @@ import { i18n } from './i18n.svelte.js';
 import { translate } from './server.js';
 
 // the server speaks English: its sentences are translated here, in one place, when the page is in French
-export const localize = (data) => (i18n.lang === 'fr' ? translate(data) : data);
+export const localize = (data) => translate(data, '', i18n.lang === 'fr');
 
 // One place that talks to the server. Every call has a time limit and turns failures into readable errors.
 export async function api(path, method = 'GET', body = undefined, ms = 20000) {

@@ -2,11 +2,12 @@
   // How the points are calculated, written out, plus a calculator that uses the wishes currently SAVED.
   import { api } from './api.js';
   import { t } from './i18n.svelte.js';
+  import { tidy } from './names.js';
 
   let info = $state(null);
   let Vs = $state([
-    { name: 'Version A', codec: 'av1', res: '2160p', hdr: 'dv_hdr10plus', edition: 'special', kbps: 12000 },
-    { name: 'Version B', codec: 'hevc', res: '2160p', hdr: 'dv_hdr10plus', edition: 'theatrical', kbps: 18000 },
+    { name: 'Version A', codec: 'av1', res: '2160p', hdr: 'dv_hdr10plus', edition: 'special', mbps: 12 },
+    { name: 'Version B', codec: 'hevc', res: '2160p', hdr: 'dv_hdr10plus', edition: 'theatrical', mbps: 18 },
   ]);
   let res = $state(null);
   let err = $state('');
@@ -15,7 +16,7 @@
   async function calc() {
     const mine = ++seq;
     try {
-      const r = await api('/api/score-preview', 'POST', { versions: Vs.map((v) => ({ ...v })) });
+      const r = await api('/api/score-preview', 'POST', { versions: Vs.map(({ mbps, ...v }) => ({ ...v, kbps: Math.round((mbps || 0) * 1000) })) });
       if (mine === seq) {
         res = r;
         info = r;
@@ -66,12 +67,12 @@
         <label>{t('Résolution')} <input bind:value={Vs[i].res} /></label>
         <label>HDR <input bind:value={Vs[i].hdr} /></label>
         <label>{t('Édition')} <input bind:value={Vs[i].edition} /></label>
-        <label>{t('Débit (kb/s)')} <input type="number" bind:value={Vs[i].kbps} /></label>
+        <label>{t('Débit (Mbps)')} <input type="number" step="0.1" bind:value={Vs[i].mbps} /></label>
         {#if res?.versions?.[i]}
           <table class="pts">
             <tbody>
               {#each res.versions[i].rows as r}
-                <tr><td>{r.label}</td><td>{r.value}</td><td class="n">{fmt(r.pts)} / {fmt(r.max)}</td></tr>
+                <tr><td>{r.label}</td><td>{tidy(String(r.value))}</td><td class="n">{fmt(r.pts)} / {fmt(r.max)}</td></tr>
                 {#if r.note}<tr class="note"><td colspan="3">{r.note}</td></tr>{/if}
               {/each}
               <tr class="tot"><td colspan="2">{t('Total')}</td><td class="n">{fmt(res.versions[i].total)}</td></tr>

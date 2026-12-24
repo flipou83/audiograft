@@ -1,22 +1,18 @@
 <script>
   // One card of "Right now", the same frame for every step: closed it shows the title, the step, the five-part bar and
   // the work under way; touch it to see how long each step took, the file before and after, and the buttons.
-  import { t, dec, unit, locale } from './i18n.svelte.js';
+  import { t, dec, unit } from './i18n.svelte.js';
+  import { SOUND as NAMES, soundName, videoName as video, fromMBs } from './names.js';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
   let { r, open = false, ontoggle, children } = $props();
 
-  const NAMES = { truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA', dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus', pcm: 'PCM', mp3: 'MP3' };
-  const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 6: '5.1', 7: '6.1', 8: '7.1' };
-  const CODEC = { av1: 'AV1', hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264' };
-  const HDR = { dv_hdr10plus: 'DV + HDR10+', dv: 'Dolby Vision', hdr10plus: 'HDR10+', hdr10: 'HDR10', hdr: 'HDR' };
   const STEPS = ['Preparation', 'Prepared', 'Download', 'Assembly', 'Done'];
   const KEYS = ['prepare', 'ready', 'download', 'assemble'];
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const video = (v) => (v ? [CODEC[v.codec] ?? (v.codec ?? '').toUpperCase(), v.res, HDR[v.hdr] ?? ''].filter(Boolean).join(' ') : '');
-  const audio = (a) => [NAMES[a.cls] ?? a.cls, LAYOUT[a.ch] ?? '', a.lang && a.lang !== 'und' ? a.lang : ''].filter(Boolean).join(' ');
+  const audio = (a) => soundName(a.cls, a.ch, a.lang);
   const gb = (n) => (n ? dec((n / 1e9), 1) + ' ' + unit('GB') : '');
   const list = (tracks) => [...new Set(tracks.map(audio).filter(Boolean))];
   function fmt(s) {
@@ -39,7 +35,7 @@
     if (it.phase === 'queued') return t('Queue');
     if (it.phase === 'post') return it.sub === 'repair' || it.sub === 'verify' ? t('Repair') : t('Unpacking');
     const bits = [Math.round(it.pct ?? 0) + ' %'];
-    if (it.speed) bits.push(dec(it.speed, 1) + ' ' + unit('MB/s'));
+    if (it.speed) bits.push(fromMBs(it.speed));
     return bits.join(' · ');
   }
   // the lines of work under way: what is being fetched, or the step of the assembly
@@ -57,8 +53,6 @@
   });
 
   // the big bar in pieces: the picture, each sound track, the final assembly (during downloads, from what each one brings)
-  const langName = (l) => { if (!l || l === 'und') return ''; try { return new Intl.DisplayNames([locale()], { type: 'language' }).of(l); } catch { return l; } };
-  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   let parts = $derived.by(() => {
     if (j.job?.parts?.length) return j.job.parts;
     if (r.kind !== 'dl' || !items.length) return [];
@@ -67,7 +61,7 @@
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
   const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final') : NAMES[p.cls] ?? p.cls ?? '');
-  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : cap([langName(p.lang), NAMES[p.cls] ?? p.cls, LAYOUT[p.ch] ?? ''].filter(Boolean).join(' ')));
+  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : soundName(p.cls, p.ch, p.lang));
   let total = $derived(parts.length ? Math.round(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : r.pct);
   let reading = $derived(j.job?.reading);
 
@@ -103,7 +97,7 @@
       {#each parts as p}
         <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
       {/each}
-      <span class="meta">{[reading ? Math.round(reading.mbs) + ' ' + unit('MB/s') : '', j.idle != null ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
+      <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
       <span class="seg" aria-hidden="true">
         {#each STEPS as _, i}<i class:done={i < step} class:cur={i === step} class:live={i === step && r.live}></i>{/each}

@@ -3,6 +3,7 @@
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
   import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
+  import { tidy, mbps, codecName, langName } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', "Aujourd'hui"], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
@@ -110,17 +111,27 @@
     const u = String(s).toUpperCase();
     const V = [['AV1', 'av1'], ['HEVC', 'hevc'], ['H265', 'hevc'], ['X265', 'hevc'], ['H264', 'h264'], ['X264', 'h264'], ['AVC', 'h264']];
     for (const [k, c] of V) if (u.startsWith(k)) return `var(--v-${c})`;
-    const A = [['ATMOS', 'truehd'], ['TRUEHD', 'truehd'], ['DD+', 'ddp'], ['E-AC', 'ddp'], ['DTS-HD', 'dtshd'], ['DTS:X', 'dtsx'], ['DTS', 'dts'], ['FLAC', 'flac'], ['AAC', 'aac'], ['OPUS', 'opus'], ['AC3', 'ac3'], ['AC-3', 'ac3']];
+    const A = [['DDP', 'ddp'], ['DD+', 'ddp'], ['PLUS', 'ddp'], ['ATMOS', 'truehd'], ['TRUEHD', 'truehd'], ['DTSHD', 'dtshd'], ['DTS_X', 'dtsx'], ['E-AC', 'ddp'], ['DTS-HD', 'dtshd'], ['DTS:X', 'dtsx'], ['DTS', 'dts'], ['FLAC', 'flac'], ['AAC', 'aac'], ['OPUS', 'opus'], ['AC3', 'ac3'], ['AC-3', 'ac3']];
     for (const [k, c] of A) if (u.includes(k)) return `var(--a-${c})`;
     if (/\b(FR|FRA|FRE|FRENCH)\b/.test(u)) return 'var(--l-fr)';
     if (/\b(EN|ENG|ENGLISH)\b/.test(u)) return 'var(--l-en)';
     return 'var(--a-other)';
   }
-  const gb = (n) => (n == null ? '?' : dec((n / 1e9), 1) + ' ' + unit('GB'));
+  const gb = (n) => (n == null ? '?' : dec((n / 1e9), 1) + '\u00a0' + unit('GB'));
   const big = (n) => { const a = Math.abs(n ?? 0); return a >= 1e12 ? dec((n / 1e12), 2) + ' ' + unit('TB') : dec((n / 1e9), a >= 1e11 ? 0 : 1) + ' ' + unit('GB'); };
   const when = (ts) => new Date(ts * 1000).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const delta = (r) => (r.size_before != null && r.size_after != null ? r.size_after - r.size_before : null);
   const dtxt = (d) => (d == null ? '' : (d < 0 ? '−' : '+') + gb(Math.abs(d)));
+  const FAMILY = { Atmos: 'Dolby Atmos', TrueHD: 'Dolby TrueHD', 'DD+': 'Dolby Digital Plus', DD: 'Dolby Digital', AC3: 'Dolby Digital', 'DTS-HD': 'DTS-HD MA' };
+  const pct = (a, b) => { const p = (b / a - 1) * 100; return (p < 0 ? '−' : '+') + dec(Math.abs(p), Math.abs(p) < 10 ? 1 : 0) + '\u00a0%'; };
+  const dpct = (r) => (r.size_before > 0 && r.size_after != null ? ' · ' + pct(r.size_before, r.size_after) : '');
+  // the comparison with the biggest Remux, which is the limit; older lines only have it as a sentence in their note
+  function remuxOf(r) {
+    const m = /Vid[eé]o :? ?[\d.,]+ M\S+ = (\d+) ?%/.exec(r.note ?? '');
+    const x = r.remux ?? (m ? {} : null);
+    return x && { ...x, share: x.share || (m ? +m[1] : 0), res: x.res ?? /\d+p/.exec(r.video_after ?? '')?.[0] ?? '' };
+  }
+  const isRemuxLine = (l) => /^Vid[eé]o :? ?[\d.,]+ M/.test(l);
   const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : dec((s / 3600), 1) + ' h'; };
   function plain(line) {
     const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
@@ -170,8 +181,8 @@
       <h3><span>{t('Audio and languages')}</span></h3>
       <div class="hint">{t('Tracks added over the period')}</div>
       <div class="chips">
-        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="chip" style="--cc:{pill(l)}">{l} +{n}</span>{/each}
-        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} +{n}</span>{/each}
+        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="chip" style="--cc:{pill(l)}">{langName(l) || l} +{n}</span>{/each}
+        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{FAMILY[k] ?? k} +{n}</span>{/each}
       </div>
     </div>
   </div>
@@ -248,12 +259,12 @@
           <thead><tr><th></th><th>{t('Before')}</th><th>{t('After')}</th></tr></thead>
           <tbody>
             <tr><td>{t('Video')}</td>
-              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td>
-              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td>
+              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td></tr>
             <tr><td>{t('Added')}</td><td></td>
-              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{k} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{tidy(k)} ×{n}</span> {/each}</td></tr>
             <tr><td>{t('Size')}</td><td>{gb(rs.reduce((a, r) => a + (r.size_before ?? 0), 0))}</td>
-              <td style="color:{sumDelta(rs) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(sumSize(rs))} · {dtxt(sumDelta(rs))} <span class="hint">({gb(sumSize(rs) / rs.length)} {t('per episode')})</span></td></tr>
+              <td style="color:{sumDelta(rs) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(sumSize(rs))} · {dtxt(sumDelta(rs))}{dpct({ size_before: rs.reduce((a, r) => a + (r.size_before ?? 0), 0), size_after: sumSize(rs) })} <span class="hint">({gb(sumSize(rs) / rs.length)} {t('per episode')})</span></td></tr>
           </tbody>
         </table>
         <div class="lab">{t('Episodes')}</div>
@@ -276,17 +287,24 @@
           <tbody>
             {#if selRow.video_before || selRow.video_after}
               <tr><td>{t('Video')}</td>
-                <td>{#if selRow.video_before}<span class="chip" style="--cc:{pill(selRow.video_before)}">{selRow.video_before}</span>{/if}</td>
-                <td>{#if selRow.video_after}<span class="chip" style="--cc:{pill(selRow.video_after)}">{selRow.video_after}</span>{/if}</td></tr>
+                <td>{#if selRow.video_before}<span class="chip" style="--cc:{pill(selRow.video_before)}">{tidy(selRow.video_before)}</span>{/if}</td>
+                <td>{#if selRow.video_after}<span class="chip" style="--cc:{pill(selRow.video_after)}">{tidy(selRow.video_after)}</span>{/if}</td></tr>
             {/if}
             {#each Array(Math.max((selRow.audio_before ?? []).length, (selRow.audio_after ?? []).length)) as _, i}
               {@const a = (selRow.audio_before ?? [])[i]}{@const b = (selRow.audio_after ?? [])[i]}
               <tr><td>{t('Audio')} {i + 1}</td>
-                <td>{#if a}<span class="chip" style="--cc:{pill(a)}">{a}</span>{:else}<span class="hint">—</span>{/if}</td>
-                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{b}</span>{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
+                <td>{#if a}<span class="chip" style="--cc:{pill(a)}">{tidy(a)}</span>{:else}<span class="hint">—</span>{/if}</td>
+                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{tidy(b)}</span>{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
             {/each}
             {#if selRow.size_before != null}
-              <tr><td>{t('Size')}</td><td>{gb(selRow.size_before)}</td><td style="color:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(selRow.size_after)} · {dtxt(d)}</td></tr>
+              <tr><td>{t('Size')}</td><td>{gb(selRow.size_before)}</td><td style="color:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(selRow.size_after)} · {dtxt(d)}{dpct(selRow)}</td></tr>
+            {/if}
+            {#if remuxOf(selRow)}
+              {@const x = remuxOf(selRow)}
+              <tr><td>Remux {x.res}</td>
+                <td>{#if x.size}{gb(x.size)}{/if}{#if x.kbps}<div class="hint">{mbps(x.kbps / 1000)}</div>{/if}{#if !x.size && !x.kbps}<span class="hint">—</span>{/if}</td>
+                <td>{#if x.size && selRow.size_after}{dec(selRow.size_after / x.size * 100, 0)} % {t('of its size')}{/if}
+                  {#if x.share}<div class="hint">{t('Video')} : {x.share} % {t('of its bit rate')}{x.limit ? ` (${t('limit')} ${x.limit} %)` : ''}</div>{/if}</td></tr>
             {/if}
             {#if selRow.score_before != null}
               <tr><td>{t('Score')}</td><td>{selRow.score_before}</td><td style="color:{selRow.score_after >= selRow.score_before ? 'var(--c-done)' : 'var(--c-err)'}">{selRow.score_after} · {selRow.score_after > selRow.score_before ? '+' : ''}{selRow.score_after - selRow.score_before}</td></tr>
@@ -295,7 +313,7 @@
         </table>
         {#if selRow.note}
           <div class="lab">{t('Why')}</div>
-          {#each selRow.note.split('\n') as line}{#if line.trim()}<div class="hint">{plain(line)}</div>{/if}{/each}
+          {#each selRow.note.split('\n') as line}{#if line.trim() && !isRemuxLine(line)}<div class="hint">{plain(line)}</div>{/if}{/each}
         {/if}
         <div class="act"><button class="small primary" onclick={() => again([selRow.item_key])}>{t('Search again')}</button></div>
       </div>
@@ -332,7 +350,10 @@
   .list .r.sel { background: #0b0b0b; }
   .list .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .find { margin-bottom: .5em; }
-  table { width: 100%; border-collapse: collapse; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th:first-child { width: 20%; }
+  td { vertical-align: top; overflow-wrap: anywhere; }
+  td .chip { display: inline-block; white-space: normal; border-radius: 10px; margin: 0 0 2px; }
   th { text-align: left; font-size: .75em; color: var(--dim); font-weight: 500; text-transform: uppercase; }
   td, th { padding: .35em .4em; border-bottom: 1px solid #111; }
   .row2 { display: flex; gap: .8em; align-items: center; margin: .5em 0; }

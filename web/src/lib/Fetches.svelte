@@ -1,25 +1,13 @@
 <script>
-  import { t, dec, unit } from './i18n.svelte.js';
+  import { t } from './i18n.svelte.js';
+  import { soundName, videoName, fromMBs } from './names.js';
 
   // What the downloads of one file are for: one line per wanted item (a video, a sound), each with its own bar.
   let { dl } = $props();
 
-  const NAMES = { truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos', ddp: 'DD+', ddp_atmos: 'DD+ Atmos', ac3: 'DD', dtshd_ma: 'DTS-HD MA', dts_x: 'DTS:X', dts: 'DTS', flac: 'FLAC', aac: 'AAC', opus: 'Opus', pcm: 'PCM', mp3: 'MP3' };
-  const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 6: '5.1', 7: '6.1', 8: '7.1' };
-  const LANG = { eng: 'Anglais', fra: 'Français', fre: 'Français', spa: 'Espagnol', deu: 'Allemand', ger: 'Allemand', ita: 'Italien', por: 'Portugais', jpn: 'Japonais', kor: 'Coréen', zho: 'Chinois', chi: 'Chinois', rus: 'Russe', nld: 'Néerlandais', dut: 'Néerlandais', swe: 'Suédois', dan: 'Danois', nor: 'Norvégien', fin: 'Finnois', pol: 'Polonais', hin: 'Hindi', ara: 'Arabe', tur: 'Turc', und: '' };
-  const HDR = { dv_hdr10plus: 'Dolby Vision + HDR10+', dv: 'Dolby Vision', hdr10plus: 'HDR10+', hdr10: 'HDR10', hdr: 'HDR', sdr: '' };
-  const CODEC = { av1: 'AV1', hevc: 'HEVC', h264: 'H.264' };
-
   function goal(g) {
-    if (g.video) {
-      const v = g.video;
-      return t('Video') + ' ' + [CODEC[v.codec] ?? (v.codec ?? '').toUpperCase(), v.res, HDR[v.hdr] ?? ''].filter(Boolean).join(' ');
-    }
-    if (g.audio) {
-      const a = g.audio;
-      const lang = a.lang in LANG ? t(LANG[a.lang]) : a.lang;
-      return [NAMES[a.cls] ?? a.cls, LAYOUT[a.ch] ?? '', lang].filter(Boolean).join(' · ');
-    }
+    if (g.video) return t('Video') + ' ' + videoName(g.video);
+    if (g.audio) return soundName(g.audio.cls, g.audio.ch, g.audio.lang);
     return t('Content');
   }
   const mins = (s) => (s == null ? '' : s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min');
@@ -51,7 +39,7 @@
       return t(verb) + ' ' + label + (it.pct > 0 && it.pct < 100 ? ' · ' + Math.round(it.pct) + ' %' : '');
     }
     const bits = [t('Download of') + ' ' + label + ' · ' + Math.round(it.pct ?? 0) + ' %'];
-    if (it.speed) bits.push(dec(it.speed) + ' ' + unit('MB/s'));
+    if (it.speed) bits.push(fromMBs(it.speed));
     if (it.eta != null) bits.push(t('about') + ' ' + mins(it.eta) + ' ' + t('left'));
     return bits.join(' · ');
   }
