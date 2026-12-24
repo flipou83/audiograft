@@ -18,7 +18,6 @@
   let disk = $derived(s?.disk);
   let used = $derived(disk ? 100 - (disk.free_gb / disk.total_gb) * 100 : null);
   let lib = $derived(s?.lib_read == null ? null : s.lib_read + (s.lib_write ?? 0));
-  let net = $derived(s?.down == null && lib == null ? null : (s?.down ?? 0) + (lib ?? 0));
   let blocks = $derived(s?.blocks ?? []);
   let steps = $derived(s?.steps ?? []);
 </script>
@@ -27,12 +26,13 @@
   <section class="sb" aria-label={t('State of the server')}>
     <button class="row" aria-expanded={open} onclick={() => (open = !open)}>
       <span class="m" style="--c:{tone(s.cpu)}"><small>{t('Processor')}</small><b>{pct(s.cpu)}</b><i><u style="width:{s.cpu ?? 0}%"></u></i></span>
-      <span class="m" style="--c:var(--c-dl)"><small>{t('Network')}</small><b>{net == null ? '–' : mbps(net)}</b><i><u style="width:{Math.min(100, (net ?? 0) / 30)}%"></u></i></span>
+      <span class="m" style="--c:var(--c-dl)" title={t('What SABnzbd receives from the Internet')}><small>{t('Internet')}</small><b>{s.down == null ? '–' : mbps(s.down)}</b><i><u style="width:{Math.min(100, (s.down ?? 0) / 30)}%"></u></i></span>
+      {#if lib != null}<span class="m" style="--c:var(--c-prep)" title={t('Films read and written on your other servers, without the Internet')}><small>{t('Home network')}</small><b>{mbps(lib)}</b><i><u style="width:{Math.min(100, lib / 100)}%"></u></i></span>{/if}
       <span class="m" style="--c:{disk?.low ? 'var(--c-err)' : tone(used)}"><small>{t('Free space')}</small><b>{disk ? size(disk.free_gb * 1.073741824e9) : '–'}</b><i><u style="width:{used ?? 0}%"></u></i></span>
       <span class="m" style="--c:var(--c-asm)"><small>{t('Graphics chip')}</small><b>{s.gpu_on ? pct(s.gpu) : t('not used')}</b><i><u style="width:{s.gpu ?? 0}%"></u></i></span>
     </button>
     <button class="why" onclick={() => (open = !open)}>
-      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{blocks[0].text}{blocks.length > 1 ? ` (+${blocks.length - 1})` : ''}</span>
+      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{blocks[0].text}{blocks.length > 1 ? ' · ' + t(blocks.length > 2 ? 'and {n} other causes' : 'and {n} other cause').replace('{n}', blocks.length - 1) : ''}</span>
       {:else}<span class="tag ok">{t('Nothing is blocking')}</span>{/if}
       <span class="ch" class:up={open}>▾</span>
     </button>
@@ -50,7 +50,7 @@
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>
         {#if s.lib_read != null}<div class="kv"><span>{t('Library over the network')}</span><b>↓ {mbps(s.lib_read)} · ↑ {mbps(s.lib_write)}</b></div>{/if}
         {#if disk}<div class="kv"><span>{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
-        <div class="kv"><span>{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
+        <div class="kv"><span>{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.fps ? ` · ${Math.round(s.check.fps)} ${t('frames/s')} (${dec(s.check.speed, 1)}×)` : '') + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
       </div>
     {/if}
   </section>
@@ -60,7 +60,7 @@
   .sb { border: 1px solid #1f1f1f; border-radius: 14px; background: #000; padding: .55em .8em; margin-bottom: 1em; }
   button { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; }
   button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
-  .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2em; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1.2em; }
   .m { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .1em .5em; min-width: 0; }
   .m small { color: var(--dim); font-size: .78em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .m b { font-size: .95em; font-variant-numeric: tabular-nums; white-space: nowrap; }

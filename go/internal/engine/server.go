@@ -28,7 +28,6 @@ type ServerState struct {
 	LibWrite *float64   `json:"lib_write"` // Mbps written to it
 	GPU      *float64   `json:"gpu"`       // percent of the time the graphics chip is awake, or its video part for our checks
 	GPUOn    bool       `json:"gpu_on"`    // the chip is used for the checks
-	GPUSpeed float64    `json:"gpu_speed"` // times the normal speed, for the check under way (0 = unknown)
 	Disk     *DiskState `json:"disk"`      //
 	Check    CheckState `json:"check"`     //
 	Steps    []StepNow  `json:"steps"`     // what the files being assembled are doing
@@ -275,6 +274,10 @@ func (c *Ctx) assemblySteps() []StepNow {
 			add("Waiting for the video check", true)
 		case strings.HasPrefix(text, "Waiting for the assembly"):
 			add("Waiting for the assembly", true)
+		case strings.HasPrefix(text, "Waiting for the sound check"):
+			add("Waiting for the sound check", true)
+		case strings.HasPrefix(text, "Check of the added sound"):
+			add("Sound check", false)
 		case strings.HasPrefix(text, "Video check"), strings.HasPrefix(text, "Quick video check"), strings.HasPrefix(text, "Checking the integrity"):
 			add("Video check", false)
 		case strings.HasPrefix(text, "Verifying"), strings.HasPrefix(text, "Comparing"):
@@ -317,8 +320,18 @@ func (c *Ctx) blocks(s ServerState) []Block {
 	}
 	if n := s.Check.Waiting; n > 0 && s.Check.Idle > 600 {
 		add("bad", "It is stopped by itself after 15 minutes without a movement, and the line goes on.", "The video check of '%s' has not moved for %d min: %d films wait behind it", short(s.Check.Title, 50), s.Check.Idle/60, n)
-	} else if n > 2 {
-		add("wait", "Everything goes on: one film at a time is as fast as several together, and the first ones are ready sooner.", "%d films wait for the video check: '%s' is at %.0f %%", n, short(s.Check.Title, 50), s.Check.Pct)
+	} else if n > 0 && s.Check.FPS > 0 {
+		who := "the graphics chip"
+		if !s.Check.GPU {
+			who = "the processor"
+		}
+		add("wait", "One film at a time is as fast as several together, and the first ones are ready sooner.", "%d film(s) wait for the video check: '%s' is at %.0f %%, %.0f frames/s by %s, %s left", n,
+			short(s.Check.Title, 50), s.Check.Pct, s.Check.FPS, who, minutes(s.Check.ETA))
+	} else if n > 0 {
+		add("wait", "One film at a time is as fast as several together, and the first ones are ready sooner.", "%d film(s) wait for the video check: '%s' is at %.0f %%", n, short(s.Check.Title, 50), s.Check.Pct)
+	}
+	if s.Check.Busy && s.Check.Reason != "" {
+		add("wait", "The film is read by the processor instead: it is as reliable, only slower.", "The graphics chip could not read '%s': %s", short(s.Check.Title, 50), s.Check.Reason)
 	}
 	if s.IOWait != nil && *s.IOWait >= 25 {
 		add("wait", "The files are bigger than what the disks can give at once.", "The disks are the limit: the processor waits for them %.0f %% of the time", *s.IOWait)

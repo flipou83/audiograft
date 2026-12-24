@@ -82,6 +82,7 @@ type Ctx struct {
 	disk     diskGuard
 	checks   workLine // the video check, one film at a time
 	builds   workLine // the assemblies
+	sounds   workLine // the added sound, decoded by the processor
 	remedyMu sync.Mutex
 	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
 	server   serverProbe

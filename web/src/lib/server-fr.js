@@ -896,4 +896,11 @@ export default [
   ["It is not the fault of the films: their new tries wait until something succeeds, or an hour has passed.", "Ce n'est pas la faute des films : leurs nouveaux essais attendent qu'un autre réussisse, ou qu'une heure passe."],
   ["The same failure came back: everything is searched again from zero", "Le même échec est revenu : tout est cherché de nouveau à partir de zéro"],
   ["The same failure came back: %d version(s) set aside, another one is looked for", "Le même échec est revenu : {1} version(s) mise(s) de côté, une autre est cherchée"],
+  ["%d film(s) wait for the video check: '%s' is at %.0f %%, %.0f frames/s by %s, %s left", "{1} film(s) en file pour la vérification vidéo : « {2} » est à {3} %, {4} images/s par {5}, encore {6}"],
+  ["%d film(s) wait for the video check: '%s' is at %.0f %%", "{1} film(s) en file pour la vérification vidéo : « {2} » est à {3} %"],
+  ["One film at a time is as fast as several together, and the first ones are ready sooner.", "Un film à la fois va aussi vite que plusieurs ensemble, et les premiers sont prêts plus tôt."],
+  ["The graphics chip could not read '%s': %s", "La carte vidéo n'a pas pu lire « {1} » : {2}"],
+  ["The film is read by the processor instead: it is as reliable, only slower.", "C'est le processeur qui lit le film : c'est aussi fiable, seulement plus lent."],
+  ["Waiting for the sound check: number %d of %d", "En file pour la vérification du son : {1} sur {2}"],
+  ["Video check: %s, %.1f times the normal speed, by %s", "Vérification vidéo : {1}, {2} fois la vitesse normale, par {3}"],
 ];

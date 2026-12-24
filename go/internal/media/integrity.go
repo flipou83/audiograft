@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,20 +136,180 @@ type CheckOptions struct {
 	Device string // graphics chip to use ("" = the processor)
 	Audio  []int  // only these audio tracks, and no picture (nil = everything)
 	Stop   func() bool
+	Front  bool // films wait behind this one: it does not give way to the rest of the machine
+	Rate   func(Rate)
 }
 
-// CheckIntegrity reads and decodes a file. An error seen by the graphics chip is confirmed with the processor before the
-// file is called damaged: some chips stumble over perfectly good films.
+// Rate is how fast the check goes.
+type Rate struct {
+	FPS    float64 // pictures per second
+	Speed  float64 // times the normal speed of the film
+	Left   float64 // seconds, if it goes on like this
+	GPU    bool
+	Reason string // why the graphics chip does not do it, when it should have
+}
+
+// CheckIntegrity decodes everything (or only some sound tracks). With the graphics chip, the picture and the sound are
+// read by two programs side by side: the sound is always the work of the processor, and in one program it held the
+// picture back. The places the chip complains about are looked at again by the processor: a chip can stumble on a
+// picture that is perfectly good.
 func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
-	if o.Device != "" && o.Audio == nil {
-		r, err := decodeAll(path, mi, o, cb)
-		if err != nil || r.State == "ok" {
-			r.GPU = true
-			return r, err
+	if o.Device == "" || o.Audio != nil {
+		p, err := decode(context.Background(), path, mi, o, "", cb)
+		if err != nil {
+			return IntegrityResult{}, err
 		}
-		o.Device = ""
+		return judge(p.times, p.end, mi.Duration, p.sample), nil
 	}
-	return decodeAll(path, mi, o, cb)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type heard struct {
+		p   pass
+		err error
+	}
+	sound := make(chan heard, 1)
+	if len(mi.Audio) > 0 {
+		so := o
+		so.Device, so.Stop, so.Rate, so.Audio = "", nil, nil, nil
+		for i := range mi.Audio {
+			so.Audio = append(so.Audio, i)
+		}
+		go func() {
+			p, err := decode(ctx, path, mi, so, "", nil)
+			sound <- heard{p, err}
+		}()
+	} else {
+		sound <- heard{}
+	}
+	why := ""
+	pic, err := decode(ctx, path, mi, o, o.Device, cb)
+	if err != nil {
+		if errors.Is(err, ErrStopped) {
+			return IntegrityResult{}, err
+		}
+		if _, e := os.Stat(path); e != nil {
+			return IntegrityResult{}, e
+		}
+		why = strings.TrimPrefix(err.Error(), ErrMedia.Error()+": ")
+	}
+	var snd heard
+	for got := false; !got; { // the sound is nearly always done long before
+		select {
+		case snd = <-sound:
+			got = true
+		case <-time.After(time.Second):
+			if o.Stop != nil && o.Stop() {
+				return IntegrityResult{}, ErrStopped
+			}
+			if cb != nil && why == "" {
+				cb(0.99)
+			}
+		}
+	}
+	if snd.err != nil {
+		return IntegrityResult{}, snd.err
+	}
+	end := max(pic.end, snd.p.end)
+	if why == "" && mi.Duration-pic.end > math.Max(20, mi.Duration/100) && mi.Duration-snd.p.end <= math.Max(20, mi.Duration/100) {
+		why = "it stopped before the end of the film"
+	}
+	if why != "" { // the chip could not do it: the processor reads the picture
+		po := o
+		po.Device = ""
+		if o.Rate != nil {
+			po.Rate = func(r Rate) { r.Reason = why; o.Rate(r) }
+		}
+		if pic, err = decode(ctx, path, mi, po, "picture", cb); err != nil {
+			return IntegrityResult{}, err
+		}
+		end = max(pic.end, snd.p.end)
+		all := append(pic.times, snd.p.times...)
+		sort.Float64s(all)
+		r := judge(all, end, mi.Duration, or(pic.sample, snd.p.sample))
+		return r, nil
+	}
+	n, _ := glitches(pic.times)
+	real, sample := pic.times, pic.sample
+	if n > 0 {
+		if real, sample, err = lookAgain(ctx, path, pic.times, pic.sample, o); err != nil {
+			return IntegrityResult{}, err
+		}
+	}
+	all := append(real, snd.p.times...)
+	sort.Float64s(all)
+	r := judge(all, end, mi.Duration, or(sample, snd.p.sample))
+	r.GPU = true
+	return r, nil
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+const maxLooks = 6
+
+// lookAgain has the processor decode half a minute around the places the graphics chip complained about, and keeps the
+// ones that are really damaged. With many places, a few of them, spread over the film, speak for all.
+func lookAgain(ctx context.Context, path string, times []float64, sample string, o CheckOptions) ([]float64, string, error) {
+	var places []float64
+	last := math.Inf(-1)
+	for _, t := range times {
+		if t >= 1 && t-last > 2 {
+			places = append(places, t)
+		}
+		last = max(last, t)
+	}
+	pick := places
+	if len(places) > maxLooks {
+		pick = nil
+		for i := 0; i < maxLooks; i++ {
+			pick = append(pick, places[i*(len(places)-1)/(maxLooks-1)])
+		}
+	}
+	var bad []float64
+	why := ""
+	for _, t := range pick {
+		if o.Stop != nil && o.Stop() {
+			return nil, "", ErrStopped
+		}
+		from := math.Max(0, t-15)
+		c, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		var out bytes.Buffer
+		cmd := exec.CommandContext(c, Exe("ffmpeg"), "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.1", "-nostats",
+			"-ss", strconv.FormatFloat(from, 'f', 3, 64), "-i", path, "-t", "30", "-map", "0:v:0", "-f", "null", "-")
+		cmd.Stderr = &out
+		err := cmd.Run()
+		late := c.Err() != nil
+		cancel()
+		if _, e := os.Stat(path); e != nil {
+			return nil, "", e
+		}
+		if late {
+			return nil, "", fmt.Errorf("%w: the check took too long", ErrMedia)
+		}
+		p := pass{}
+		for _, l := range strings.Split(out.String(), "\n") {
+			p.read(l)
+		}
+		var here []float64
+		for _, x := range p.times {
+			if from > 0 && x < 1 || from == 0 && x == 0 && t >= 1 && p.end > 1 {
+				continue // the pictures before the place asked for: their references are missing
+			}
+			here = append(here, x)
+		}
+		if len(here) > 0 || err != nil {
+			bad = append(bad, t)
+			why = or(why, p.first)
+		}
+	}
+	if len(bad) == len(pick) {
+		return times, or(why, sample), nil
+	}
+	return bad, or(why, sample), nil
 }
 
 // QuickCheck decodes only the first and the last twenty seconds. It finds a file cut short, an empty end, a wrong header;
@@ -221,31 +384,84 @@ var stallAfter = 15 * time.Minute
 // ErrStopped means the check was interrupted on purpose: nothing is known of the file.
 var ErrStopped = fmt.Errorf("%w: stopped", ErrMedia)
 
-func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
-	defer cancel()
-	// nice: the check gives way to everything else on the machine
-	args := []string{"-n", "19"}
-	if o.Device != "" {
-		args = append(args, SystemFFmpeg, "-hwaccel", "vaapi", "-hwaccel_device", o.Device, "-hwaccel_output_format", "vaapi")
-	} else {
-		args = append(args, Exe("ffmpeg"), "-threads", "2")
+// pass is what one reading of the film gave.
+type pass struct {
+	times  []float64 // when each complaint came
+	end    float64   // the last second that was decoded
+	frames float64
+	sample string // the first complaint, after the first second
+	first  string // the first one of all
+	soft   string // the graphics chip refused this film: ffmpeg would go on with the processor without a word
+}
+
+var refused = regexp.MustCompile(`(?i)failed setup for format|hwaccel initiali[sz]ation|no support for codec|no usable (encoding|decoding)|impossible to convert between|device creation failed`)
+
+// read takes one line of ffmpeg. true = it says how far the reading is.
+func (p *pass) read(line string) bool {
+	if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
+		if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
+			p.end = max(p.end, us/1e6)
+		}
+		return true
 	}
-	args = append(args, "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.1", "-nostats", "-i", path)
-	if o.Audio == nil {
+	if v, ok := strings.CutPrefix(line, "frame="); ok {
+		if n, e := strconv.ParseFloat(strings.TrimSpace(v), 64); e == nil {
+			p.frames = n
+		}
+		return false
+	}
+	if i := strings.IndexByte(line, '='); (i >= 0 && !strings.Contains(line[:i], " ")) || strings.TrimSpace(line) == "" || harmless.MatchString(line) {
+		return false
+	}
+	if p.soft == "" && refused.MatchString(line) {
+		p.soft = trimTo(strings.TrimSpace(line), 140)
+	}
+	if len(p.times) < 100000 {
+		p.times = append(p.times, p.end)
+	}
+	if p.first == "" {
+		p.first = trimTo(line, 140)
+	}
+	if p.end >= 1 && p.sample == "" {
+		p.sample = trimTo(line, 140)
+	}
+	return false
+}
+
+// decode reads the film once. device: "" = picture and sound (or o.Audio) with the processor, "picture" = the picture
+// alone with the processor, otherwise the graphics chip, which only gets the picture.
+func decode(parent context.Context, path string, mi *Info, o CheckOptions, device string, cb Progress) (pass, error) {
+	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
+	defer cancel()
+	chip := device != "" && device != "picture"
+	var args []string
+	switch {
+	case chip: // it needs very little of the processor, but at once: when it had to give way, the chip slept
+		args = []string{"-n", "0", SystemFFmpeg, "-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"}
+	case o.Front:
+		args = []string{"-n", "5", Exe("ffmpeg"), "-threads", strconv.Itoa(max(2, runtime.NumCPU()-1))}
+	default: // it gives way to everything else on the machine
+		args = []string{"-n", "19", Exe("ffmpeg"), "-threads", "2"}
+	}
+	args = append(args, "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.25", "-nostats", "-i", path)
+	switch {
+	case device != "":
+		args = append(args, "-map", "0:v:0")
+	case o.Audio == nil:
 		args = append(args, "-map", "0:v:0", "-map", "0:a?")
-	} else {
+	default:
 		for _, a := range o.Audio {
 			args = append(args, "-map", fmt.Sprintf("0:a:%d", a))
 		}
 	}
 	cmd := exec.CommandContext(ctx, "nice", append(args, "-f", "null", "-")...)
+	var p pass
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
-		return IntegrityResult{}, err
+		return p, err
 	}
 	if err := cmd.Start(); err != nil {
-		return IntegrityResult{}, err
+		return p, err
 	}
 	done := false
 	defer func() { // the caller may stop the work by panicking
@@ -254,55 +470,63 @@ func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityRes
 			_ = cmd.Wait()
 		}
 	}()
-	var times []float64
-	var end float64
-	sample := ""
 	sc := bufio.NewScanner(pipe)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	var stalled atomic.Bool
 	idle := time.AfterFunc(stallAfter, func() { stalled.Store(true); cancel() })
 	defer idle.Stop()
+	at, was := time.Now(), pass{}
+	var rate Rate
 	for sc.Scan() {
-		line := sc.Text()
-		if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
-			if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
-				if us/1e6 > end {
-					idle.Reset(stallAfter)
-				}
-				end = us / 1e6
-				if cb != nil && mi.Duration > 0 {
-					cb(min(1, end/mi.Duration))
-				}
-			}
-			if o.Stop != nil && o.Stop() {
-				return IntegrityResult{}, ErrStopped
-			}
+		before := p.end
+		tick := p.read(sc.Text())
+		if chip && p.soft != "" {
+			return p, fmt.Errorf("%w: the graphics chip cannot read this film (%s)", ErrMedia, p.soft)
+		}
+		if !tick {
 			continue
 		}
-		if i := strings.IndexByte(line, '='); (i >= 0 && !strings.Contains(line[:i], " ")) || strings.TrimSpace(line) == "" || harmless.MatchString(line) {
-			continue
+		if p.end > before {
+			idle.Reset(stallAfter)
+			if cb != nil && mi.Duration > 0 {
+				cb(min(1, p.end/mi.Duration))
+			}
 		}
-		if len(times) < 100000 {
-			times = append(times, end)
+		if d := time.Since(at).Seconds(); o.Rate != nil && d >= rateEvery.Seconds() {
+			x := (p.end - was.end) / d
+			fps := (p.frames - was.frames) / d
+			if rate.Speed > 0 { // smoothed: a film has easy and hard moments
+				x, fps = 0.7*rate.Speed+0.3*x, 0.7*rate.FPS+0.3*fps
+			}
+			rate = Rate{FPS: fps, Speed: x, GPU: chip}
+			if x > 0 {
+				rate.Left = max(0, mi.Duration-p.end) / x
+			}
+			at, was = time.Now(), p
+			o.Rate(rate)
 		}
-		if end >= 1 && sample == "" {
-			sample = trimTo(line, 140)
+		if o.Stop != nil && o.Stop() {
+			return p, ErrStopped
 		}
 	}
 	err = cmd.Wait()
 	done = true
-	DropCache(path)
+	if chip || device == "" {
+		DropCache(path)
+	}
 	if _, e := os.Stat(path); e != nil {
-		return IntegrityResult{}, e // the file went away: that says nothing about its content
+		return p, e // the file went away: that says nothing about its content
 	}
 	if ctx.Err() != nil {
 		if stalled.Load() {
-			return IntegrityResult{}, fmt.Errorf("%w: the check stopped moving (graphics chip or disk)", ErrMedia)
+			return p, fmt.Errorf("%w: the check stopped moving (graphics chip or disk)", ErrMedia)
 		}
-		return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
+		return p, fmt.Errorf("%w: the check took too long", ErrMedia)
 	}
-	if err != nil && end == 0 {
-		return IntegrityResult{}, fmt.Errorf("%w: the check could not run (%v) %s", ErrMedia, err, sample)
+	if err != nil && p.end == 0 {
+		return p, fmt.Errorf("%w: the check could not run (%v) %s", ErrMedia, err, p.first)
 	}
-	return judge(times, end, mi.Duration, sample), nil
+	return p, nil
 }
+
+var rateEvery = 3 * time.Second

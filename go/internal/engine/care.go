@@ -352,10 +352,24 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		c.checks.enter(c, key, title, dev != "", one, func(place, of int) {
 			c.part(key, waitText("the video check", place, of), partCheck, 0, "In the queue")
 		})
+		var last media.Rate
+		t0 := time.Now()
 		r, err := func() (media.IntegrityResult, error) {
 			defer c.checks.free(key) // also when the work is cancelled
-			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev}, say)
+			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: true, Rate: func(r media.Rate) {
+				c.checks.speed(key, r)
+				last = r
+			}}, say)
 		}()
+		if secs := time.Since(t0).Seconds(); err == nil && secs > 1 {
+			who := "the processor"
+			if r.GPU {
+				who = "the graphics chip"
+			} else if last.Reason != "" {
+				who += " (" + last.Reason + ")"
+			}
+			c.Logf(key, "Video check: %s, %.1f times the normal speed, by %s", minutes(int(secs)), nw.Duration/secs, who)
+		}
 		switch {
 		case err != nil:
 			c.Warn(key, "The integrity check could not run: %v", err)
@@ -374,8 +388,15 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 	if len(added) == 0 {
 		return nil
 	}
-	// sound alone: quick, and it does not use the graphics chip: no line
-	r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Audio: added}, say)
+	// sound alone: it does not use the graphics chip, so it has a line of its own, for the processor
+	c.sounds.enter(c, key, key, false, two, func(place, of int) {
+		c.part(key, waitText("the sound check", place, of), partCheck, 0, "In the queue")
+	})
+	defer c.sounds.free(key)
+	r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Audio: added}, func(p float64) {
+		c.sounds.move(key, p*100)
+		c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
+	})
 	if err == nil && r.State == "damaged" {
 		problems = append(problems, "added audio is damaged: "+r.Detail)
 	}
@@ -626,7 +647,8 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 	if c.checks.wanted() || !c.checks.try(libraryKey, it.Title, dev != "") {
 		return false // the new files first
 	}
-	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Stop: func() bool { return w.Paused() || c.checks.wanted() }}, func(p float64) {
+	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Rate: func(r media.Rate) { c.checks.speed(libraryKey, r) },
+		Stop: func() bool { return w.Paused() || c.checks.wanted() }}, func(p float64) {
 		n := *now
 		n.Pct = p * 100
 		c.checks.move(libraryKey, n.Pct)

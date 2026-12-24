@@ -150,10 +150,10 @@
     for (const j of finals) {
       const ap = j.status === 'awaiting_approval';
       const line = j.line;
-      const check = line?.line === 'check';
+      const check = line?.line === 'check' || line?.line === 'sound';
       const wait = (line?.place ?? 0) > 0;
-      const left = line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '';
-      out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t('Video check') : t('Assembly'),
+      const left = (line?.fps ? ' · ' + Math.round(line.fps) + ' ' + t('frames/s') : '') + (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
+      out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t(line.line === 'sound' ? 'Sound check' : 'Video check') : t('Assembly'),
         sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
         wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
@@ -230,8 +230,9 @@
   <div class="strip">
     <span style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
     <span style="--c: var(--c-dl)">{t('Download')} <b>{lane('process').running ?? 0} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
-    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => j.line?.line !== 'check').length}</b></span>
+    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length}</b></span>
     <span style="--c: var(--c-check)">{t('Video check')} <b>{finals.filter((j) => j.line?.line === 'check').length}</b></span>
+    {#if finals.some((j) => j.line?.line === 'sound')}<span style="--c: var(--c-check)">{t('Sound check')} <b>{finals.filter((j) => j.line?.line === 'sound').length}</b></span>{/if}
     {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
   </div>
   <div class="now">

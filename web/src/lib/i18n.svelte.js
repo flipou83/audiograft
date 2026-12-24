@@ -720,6 +720,15 @@ const FR = {
   "the same again": "recommencer pareil",
   "another version": "une autre version",
   "a new search": "une nouvelle recherche",
+  "Sound check": "Vérification du son",
+  "frames/s": "images/s",
+  "and {n} other cause": "et {n} autre cause",
+  "and {n} other causes": "et {n} autres causes",
+  "Waiting for the sound check": "En file pour la vérification du son",
+  "Internet": "Internet",
+  "Home network": "Réseau maison",
+  "What SABnzbd receives from the Internet": "Ce que SABnzbd reçoit d'Internet",
+  "Films read and written on your other servers, without the Internet": "Les films lus et écrits sur tes autres serveurs, sans compter Internet",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

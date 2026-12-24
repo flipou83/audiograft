@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
 )
 
 // Two lines, one after the other, for a film whose versions are all downloaded:
@@ -29,6 +30,7 @@ type hold struct {
 	since      time.Time
 	pct        float64
 	gpu        bool
+	rate       media.Rate
 }
 
 const libraryKey = "\x00library" // the check of the library: it gives its place to the new films
@@ -79,6 +81,17 @@ func (l *workLine) move(key string, pct float64) {
 	}
 }
 
+// speed notes how fast the film at the front goes.
+func (l *workLine) speed(key string, r media.Rate) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, h := range l.holders {
+		if h.key == key {
+			h.rate, h.gpu = r, r.GPU
+		}
+	}
+}
+
 // enter waits for the turn of a film, for as long as it takes. tell receives its place and how many wait.
 func (l *workLine) enter(c *Ctx, key, title string, gpu bool, limit func() int, tell func(place, of int)) {
 	l.mu.Lock()
@@ -125,6 +138,8 @@ var checkTick = 2 * time.Second
 
 func one() int { return 1 }
 
+func two() int { return 2 }
+
 // assembliesAtOnce is how many films are put together at the same time (0 = automatic: 2).
 func (c *Ctx) assembliesAtOnce() int {
 	if n := config.Int(c.Config(), "finalize_workers"); n > 0 {
@@ -135,11 +150,13 @@ func (c *Ctx) assembliesAtOnce() int {
 
 // LineNow is where a film stands: which line, waiting (its place) or at work (how far, how long is left).
 type LineNow struct {
-	Line  string  `json:"line"`            // assembly | check
+	Line  string  `json:"line"`            // assembly | check | sound
 	Place int     `json:"place,omitempty"` // 1 = the next one; 0 = at work
 	Of    int     `json:"of,omitempty"`
 	Pct   float64 `json:"pct"`
 	ETA   int     `json:"eta,omitempty"` // seconds
+	FPS   float64 `json:"fps,omitempty"` // pictures per second (video check)
+	GPU   bool    `json:"gpu,omitempty"`
 }
 
 func (l *workLine) where(name, key string) *LineNow {
@@ -147,7 +164,7 @@ func (l *workLine) where(name, key string) *LineNow {
 	defer l.mu.Unlock()
 	for _, h := range l.holders {
 		if h.key == key {
-			return &LineNow{Line: name, Pct: h.pct, ETA: h.eta()}
+			return &LineNow{Line: name, Pct: h.pct, ETA: h.eta(), FPS: h.rate.FPS, GPU: h.gpu}
 		}
 	}
 	for i, k := range l.waiting {
@@ -159,6 +176,9 @@ func (l *workLine) where(name, key string) *LineNow {
 }
 
 func (h *hold) eta() int {
+	if h.rate.Left > 0 {
+		return int(h.rate.Left)
+	}
 	if el := time.Since(h.since).Seconds(); el > 5 && h.pct > 1 {
 		return int(el * (100 - h.pct) / h.pct)
 	}
@@ -168,6 +188,9 @@ func (h *hold) eta() int {
 // LineOf says where a film stands in the two lines (nil = in none of them).
 func (c *Ctx) LineOf(key string) *LineNow {
 	if x := c.checks.where("check", key); x != nil {
+		return x
+	}
+	if x := c.sounds.where("sound", key); x != nil {
 		return x
 	}
 	return c.builds.where("assembly", key)
@@ -181,6 +204,9 @@ type CheckState struct {
 	Pct     float64 `json:"pct"`
 	ETA     int     `json:"eta,omitempty"`
 	GPU     bool    `json:"gpu"`
+	FPS     float64 `json:"fps,omitempty"`     // pictures per second
+	Speed   float64 `json:"speed,omitempty"`   // times the normal speed
+	Reason  string  `json:"reason,omitempty"`  // why the graphics chip does not do it
 	Library bool    `json:"library,omitempty"` // a film that was already there, not a new one
 	Waiting int     `json:"waiting"`
 	Idle    int     `json:"idle"` // seconds since something last moved
@@ -193,6 +219,7 @@ func (l *workLine) state() CheckState {
 	if len(l.holders) > 0 {
 		h := l.holders[0]
 		s.Busy, s.Title, s.GPU, s.Pct, s.ETA, s.Library = true, h.title, h.gpu, h.pct, h.eta(), h.key == libraryKey
+		s.FPS, s.Speed, s.Reason = h.rate.FPS, h.rate.Speed, h.rate.Reason
 		s.Since, s.Idle = Now()-time.Since(h.since).Seconds(), int(time.Since(l.moved).Seconds())
 	}
 	return s
@@ -200,4 +227,15 @@ func (l *workLine) state() CheckState {
 
 func waitText(what string, place, of int) string {
 	return fmt.Sprintf("Waiting for %s: number %d of %d", what, place, of)
+}
+
+// minutes writes a length of time the way it is said.
+func minutes(secs int) string {
+	switch {
+	case secs < 60:
+		return fmt.Sprintf("%d s", max(1, secs))
+	case secs < 3600:
+		return fmt.Sprintf("%d min", (secs+30)/60)
+	}
+	return fmt.Sprintf("%d h %02d", secs/3600, secs%3600/60)
 }

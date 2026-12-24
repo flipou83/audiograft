@@ -59,7 +59,7 @@ func TestCheckLine(t *testing.T) {
 	if x := c.LineOf("b"); x == nil || x.Place != 2 || x.Of != 3 || x.Line != "check" {
 		t.Fatalf("%+v", x)
 	}
-	if b := c.blocks(ServerState{Check: c.checks.state()}); len(b) != 1 || !strings.Contains(b[0].Text, "3 films wait") || !strings.Contains(b[0].Text, "40 %") {
+	if b := c.blocks(ServerState{Check: c.checks.state()}); len(b) != 1 || !strings.Contains(b[0].Text, "3 film(s) wait") || !strings.Contains(b[0].Text, "40 %") {
 		t.Fatalf("%+v", b)
 	}
 	// those who wait live as long as the front of the line moves, and only that long
