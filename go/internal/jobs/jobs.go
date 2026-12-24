@@ -182,7 +182,8 @@ func (r *Runner) setNote(n string) { r.mu.Lock(); r.scan.Note = n; r.mu.Unlock()
 
 func (r *Runner) runScan() error {
 	cfg := r.Cfg.Get()
-	maps, _ := cfg["path_maps"].(config.Map)["arr"].([]any)
+	pathMaps, _ := cfg["path_maps"].(config.Map)
+	maps, _ := pathMaps["arr"].([]any)
 	for _, app := range []string{"radarr", "sonarr"} {
 		c, ok := r.client(app)
 		if !ok {
@@ -252,7 +253,7 @@ func (r *Runner) runScan() error {
 // start-up). Call Stop to end it.
 func (r *Runner) Start() {
 	go func() {
-		t := time.NewTicker(4 * time.Second)
+		t := time.NewTicker(15 * time.Second) // the refresh is counted in hours: no need to look more often
 		defer t.Stop()
 		r.tick() // right at start-up: the scoring copy is read without waiting
 		for {

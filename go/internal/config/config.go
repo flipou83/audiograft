@@ -6,6 +6,7 @@ package config
 import (
 	_ "embed"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,9 +113,12 @@ func Open(path string) *Settings {
 	section(s.data, "after")["protect"] = "auto" // a new installation protects from the start (see migrate, step 8)
 	if b, err := os.ReadFile(path); err == nil {
 		var saved Map
-		if json.Unmarshal(b, &saved) == nil {
+		if err := json.Unmarshal(b, &saved); err == nil {
 			s.data = merge(Defaults(), saved)
 			migrate(s.data)
+		} else { // never lose what was typed: the next save would replace the damaged file with the defaults
+			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
+			_ = os.WriteFile(path+".damaged", b, 0o600)
 		}
 	}
 	return s
