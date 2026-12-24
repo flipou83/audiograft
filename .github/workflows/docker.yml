@@ -33,7 +33,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: "Version: date and commit, the same one in the image and in the update"
         id: ver
-        run: echo "v=$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The name of the update is the number of go/internal/web/release.go ("1.80"): it is what the Update button shows.
+        # The program only sees that something is new when the name changes, so a push that kept the same number gets
+        # the commit added to it ("1.80-abc1234"). No spaces: the name goes into the compiler's flags.
+        run: |
+          n=$(sed -n 's/^const Release = "\([0-9.]*\)"$/\1/p' go/internal/web/release.go)
+          test -n "$n"
+          last=$(gh release view latest-build --json name -q .name 2>/dev/null || true)
+          case "$last" in
+            "$n"|"$n"-*) n="$n-${GITHUB_SHA::7}" ;;
+          esac
+          echo "v=$n" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
