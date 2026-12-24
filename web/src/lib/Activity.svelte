@@ -149,9 +149,15 @@
     const out = [];
     for (const j of finals) {
       const ap = j.status === 'awaiting_approval';
-      out.push({ id: j.key, kind: 'asm', key: j.key, title: j.title, color: 'var(--c-asm)', stage: ap ? t('to approve') : t('Assembly'), sub: stepText(j), pct: pct(j.progress), time: clock(j.since),
-        live: !ap, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
+      const line = j.line;
+      const check = line?.line === 'check';
+      const wait = (line?.place ?? 0) > 0;
+      const left = line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '';
+      out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t('Video check') : t('Assembly'),
+        sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
+        wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
+    out.sort((a, b) => a.order - b.order); // those at work, then the ones that wait, then the video check in its order
     remember(jobs);
     const busy = boxes.filter((b) => b.job).sort((a, b) => steady(a.job, b.job));
     for (const b of [...busy, ...boxes.filter((b) => !b.job)]) {
@@ -190,7 +196,7 @@
   const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
   const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
   const n = (v) => (v ?? 0).toLocaleString(locale());
-  let nowRows = $derived(rows.filter((r) => r.kind === 'asm' || r.kind === 'dl'));
+  let nowRows = $derived(rows.filter((r) => r.kind === 'asm' || r.kind === 'check' || r.kind === 'dl'));
   let readyN = $derived(act?.worker?.ready ?? 0);
   let nextN = $derived(act?.worker?.next_total ?? 0);
   let readyList = $derived((act?.ready ?? []).slice(0, 8));
@@ -224,7 +230,8 @@
   <div class="strip">
     <span style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
     <span style="--c: var(--c-dl)">{t('Download')} <b>{lane('process').running ?? 0} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
-    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.length}</b></span>
+    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => j.line?.line !== 'check').length}</b></span>
+    <span style="--c: var(--c-check)">{t('Video check')} <b>{finals.filter((j) => j.line?.line === 'check').length}</b></span>
     {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
   </div>
   <div class="now">

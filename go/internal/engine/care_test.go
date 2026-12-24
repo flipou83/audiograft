@@ -231,6 +231,28 @@ func TestADamagedFileTakesAnEqualVersion(t *testing.T) {
 	}
 }
 
+// The downloads go as soon as the new file is proved identical to them: they do not wait for the video check.
+func TestDownloadsAreRemovedBeforeTheVideoCheck(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "gpu_device": ""}, "checks": config.Map{"verify_video_hash": true}})
+	p := filepath.Join(dir, "x.mkv")
+	makeFilm(t, p, "20", "1")
+	nw, err := media.Probe(p, media.DefaultOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DB.UpsertItem("k", F{"app": "radarr", "title": "k"})
+	plan := StoredPlan{Keep: []int{0}}
+	plan.Base.ID = "g"
+	c.startParts("k", plan, nw, nil)
+	given := false
+	c.early = map[string]func(){"k": func() { given = c.checks.state().Busy == false }}
+	if pb := c.checkNew("k", plan, nw, p, nil); len(pb) > 0 || !given {
+		t.Fatal(pb, given)
+	}
+}
+
 // A version downloaded with holes is refused before it takes the place of the film, and it is the one set aside.
 func TestADamagedNewVersionIsRefused(t *testing.T) {
 	needTools(t)

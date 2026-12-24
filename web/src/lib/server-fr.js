@@ -885,4 +885,11 @@ export default [
   ["%d indexers are left out: they only have what you do not download (torrent or Usenet)", "{1} indexeurs laissés de côté : ils n'ont que ce que tu ne télécharges pas (torrent ou Usenet)"],
   ["Found at home (local indexers) for: %s", "Trouvé chez toi (indexeurs locaux) pour : {1}"],
   ["the start of '%s' had said %s, the whole file has %s", "le début de « {1} » annonçait {2}, le fichier entier contient {3}"],
+  ["Waiting for the video check: number %d of %d", "En file pour la vérification vidéo : {1} sur {2}"],
+  ["Waiting for the assembly: number %d of %d", "En file pour l'assemblage : {1} sur {2}"],
+  ["%d films wait for the video check: '%s' is at %.0f %%", "{1} films en file pour la vérification vidéo : « {2} » est à {3} %"],
+  ["Everything goes on: one film at a time is as fast as several together, and the first ones are ready sooner.", "Tout avance : un film à la fois va aussi vite que plusieurs ensemble, et les premiers sont prêts plus tôt."],
+  ["The video check of '%s' has not moved for %d min: %d films wait behind it", "La vérification vidéo de « {1} » n'a pas bougé depuis {2} min : {3} films attendent derrière"],
+  ["It is stopped by itself after 15 minutes without a movement, and the line goes on.", "Elle s'arrête d'elle-même après 15 minutes sans mouvement, et la file continue."],
+  ["The new file is identical to its sources: the downloads are removed now, before the video check", "Le nouveau fichier est identique à ses sources : les téléchargements sont supprimés maintenant, avant la vérification vidéo"],
 ];

@@ -2,7 +2,7 @@
   // The state of the machine, always at the top: processor, network, free space, graphics chip; and what the work is
   // waiting for. Touch it for the details.
   import { api, every } from './api.js';
-  import { t, dec } from './i18n.svelte.js';
+  import { t, dec, unit } from './i18n.svelte.js';
   import { mbps, size } from './names.js';
 
   let s = $state(null);
@@ -46,11 +46,11 @@
         <div class="lab">{t('Details')}</div>
         <div class="kv"><span>{t('Processor')}</span><b>{pct(s.cpu)} · {s.cores} {t('cores')}</b></div>
         <div class="kv"><span>{t('Time lost waiting for the disks')}</span><b>{pct(s.iowait)}</b></div>
-        <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {t('GB')}</b></div>
+        <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {unit('GB')}</b></div>
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>
         {#if s.lib_read != null}<div class="kv"><span>{t('Library over the network')}</span><b>↓ {mbps(s.lib_read)} · ↑ {mbps(s.lib_write)}</b></div>{/if}
         {#if disk}<div class="kv"><span>{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
-        <div class="kv"><span>{t('Integrity check')}</span><b>{s.check.busy ? s.check.title + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
+        <div class="kv"><span>{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
       </div>
     {/if}
   </section>

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -214,6 +215,9 @@ func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 	return IntegrityResult{State: "ok"}, nil
 }
 
+// stallAfter: a decoder that shows no new picture for so long is stopped, so that it never holds the line.
+var stallAfter = 15 * time.Minute
+
 // ErrStopped means the check was interrupted on purpose: nothing is known of the file.
 var ErrStopped = fmt.Errorf("%w: stopped", ErrMedia)
 
@@ -255,10 +259,16 @@ func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityRes
 	sample := ""
 	sc := bufio.NewScanner(pipe)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	var stalled atomic.Bool
+	idle := time.AfterFunc(stallAfter, func() { stalled.Store(true); cancel() })
+	defer idle.Stop()
 	for sc.Scan() {
 		line := sc.Text()
 		if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
 			if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
+				if us/1e6 > end {
+					idle.Reset(stallAfter)
+				}
 				end = us / 1e6
 				if cb != nil && mi.Duration > 0 {
 					cb(min(1, end/mi.Duration))
@@ -286,6 +296,9 @@ func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityRes
 		return IntegrityResult{}, e // the file went away: that says nothing about its content
 	}
 	if ctx.Err() != nil {
+		if stalled.Load() {
+			return IntegrityResult{}, fmt.Errorf("%w: the check stopped moving (graphics chip or disk)", ErrMedia)
+		}
 		return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
 	}
 	if err != nil && end == 0 {

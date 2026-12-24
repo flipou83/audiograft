@@ -4,12 +4,13 @@ import (
 	"os"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 )
 
 // Part is one piece of the big bar of a file being built: the picture, each sound track, then the final assembly.
 type Part struct {
-	Kind string  `json:"kind"` // video | audio | final
+	Kind string  `json:"kind"` // video | audio | final | check
 	Cls  string  `json:"cls,omitempty"`
 	Ch   int     `json:"ch,omitempty"`
 	Lang string  `json:"lang,omitempty"`
@@ -54,7 +55,7 @@ func (c *Ctx) startParts(key string, plan StoredPlan, base *media.Info, donorCh 
 	for _, d := range donorPos {
 		n += len(d)
 	}
-	list := make([]Part, n+2)
+	list := make([]Part, n+2, n+3)
 	list[0] = Part{Kind: "video", Pct: 50, Note: "Downloaded"}
 	list[n+1] = Part{Kind: "final", Note: "Waiting"}
 	if base != nil {
@@ -69,6 +70,13 @@ func (c *Ctx) startParts(key string, plan StoredPlan, base *media.Info, donorCh 
 		for i, t := range d.Tracks {
 			list[1+donorPos[k][i]] = Part{Kind: "audio", Cls: t.Cls, Ch: at(donorCh[k], t.Ordinal), Lang: t.Lang, Pct: 60, Note: "Synced"}
 		}
+	}
+	if config.Bool(c.Config(), "integrity.new") {
+		p := Part{Kind: "check", Note: "Waiting"}
+		if plan.Base.ID == "existing" {
+			p.Cls = "audio" // your own picture did not change: only the added sound is decoded
+		}
+		list = append(list, p)
 	}
 	c.mu.Lock()
 	if c.parts == nil {
@@ -101,20 +109,44 @@ func (c *Ctx) partsMean(key string) float64 {
 	return sum / float64(len(list))
 }
 
-// part moves one piece (i = -1: the final one) and tells the page. Kept tracks are done once everything is in place.
+// Places of the last two pieces, for part.
+const (
+	partFinal = -1
+	partCheck = -2
+)
+
+// part moves one piece (a track, partFinal or partCheck) and tells the page. Kept tracks are done once everything is in place.
 func (c *Ctx) part(key, step string, i int, pct float64, note string) {
+	c.builds.move(key, float64(i*1000)+pct)
 	c.mu.Lock()
 	if p := c.parts[key]; p != nil {
-		if i < 0 {
-			i = len(p.list) - 1
+		last := len(p.list) - 1
+		hasCheck := p.list[last].Kind == "check"
+		if i < 0 && hasCheck == (i == partCheck) {
+			i = last
+		} else if i == partFinal {
+			i = last - 1
+		} else if i == partCheck {
+			i = len(p.list) // there is none
+		} else if note == "Verified" || note == "Verifying" { // the pieces already exist in the new file
+			f := last
+			if hasCheck {
+				f--
+			}
+			p.list[f].Pct, p.list[f].Note = 95, "Verifying"
 		}
 		if i < len(p.list) {
 			p.list[i].Pct, p.list[i].Note = pct, note
 		}
 		p.reading = nil
-		if note == "Putting in place" {
-			for k := range p.list[:len(p.list)-1] {
-				p.list[k].Pct, p.list[k].Note = 100, "Verified"
+		if hasCheck && i == last || note == "Putting in place" { // from here everything has been compared with its source
+			for k := range p.list {
+				if x := &p.list[k]; k != i && x.Kind != "check" {
+					x.Pct, x.Note = 100, "Verified"
+					if x.Kind == "final" {
+						x.Note = "Done"
+					}
+				}
 			}
 		}
 	}

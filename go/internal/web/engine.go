@@ -559,6 +559,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			Idle     int                `json:"idle"`              // seconds since something last moved
 			Times    map[string]float64 `json:"times,omitempty"`   // seconds each step took (prepare, ready, download, assemble)
 			Chips    map[string]any     `json:"chips,omitempty"`
+			Line     *engine.LineNow    `json:"line,omitempty"` // its place in the line of the assembly or of the video check
 		}
 		st0 := e.Worker.Status()
 		slots, _ := st0["slots"].(map[string]int)
@@ -581,6 +582,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 			}
 			x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
 			x.Times = e.DB.StageTimes(it.Key)
+			x.Line = e.LineOf(it.Key)
 			if !full {
 				return x
 			}

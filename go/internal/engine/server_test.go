@@ -3,9 +3,13 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
 )
 
 func TestNFSBytesCountsEachServerOnce(t *testing.T) {
@@ -22,57 +26,104 @@ func TestNFSBytesCountsEachServerOnce(t *testing.T) {
 
 func TestCheckLine(t *testing.T) {
 	c, _ := newTestCtx(t)
-	oldTick, oldMax := checkTick, maxCheckWait
-	checkTick, maxCheckWait = 5*time.Millisecond, time.Hour
-	defer func() { checkTick, maxCheckWait = oldTick, oldMax }()
-	for _, k := range []string{"a", "b", "z"} {
+	old := checkTick
+	checkTick = 5 * time.Millisecond
+	defer func() { checkTick = old }()
+	keys := []string{"a", "b", "d", "z"}
+	for _, k := range keys {
 		c.DB.UpsertItem(k, F{"app": "radarr", "title": k})
+		c.Step(k, "x", 0)
 	}
-	if !c.checks.try("library film", true) || c.checks.try("another", true) {
+	if !c.checks.try(libraryKey, "library film", true) || c.checks.try("y", "another", true) {
 		t.Fatal("one at a time")
 	}
-	order := make(chan string, 2)
-	for _, k := range []string{"a", "b"} {
+	enter := func(k string) {
+		c.checks.enter(c, k, k, true, one, func(p, of int) { c.Step(k, waitText("the video check", p, of), 0) })
+	}
+	order := make(chan string, 3)
+	for n, k := range keys[:3] {
 		go func() {
-			if c.checks.enter(c, k, k, true) {
-				order <- k
-				time.Sleep(10 * time.Millisecond)
-				c.checks.free()
-			}
+			enter(k)
+			order <- k
+			time.Sleep(10 * time.Millisecond)
+			c.checks.free(k)
 		}()
-		for i := 0; i < 200 && c.checks.state().Waiting < map[string]int{"a": 1, "b": 2}[k]; i++ {
+		for i := 0; i < 400 && c.checks.state().Waiting <= n; i++ {
 			time.Sleep(time.Millisecond)
 		}
 	}
 	if !c.checks.wanted() {
 		t.Fatal("the check of the library must give its place back")
 	}
-	if b := c.blocks(ServerState{Check: c.checks.state()}); len(b) != 1 || !strings.Contains(b[0].Text, "2 files wait") {
+	c.checks.move(libraryKey, 40)
+	if x := c.LineOf("b"); x == nil || x.Place != 2 || x.Of != 3 || x.Line != "check" {
+		t.Fatalf("%+v", x)
+	}
+	if b := c.blocks(ServerState{Check: c.checks.state()}); len(b) != 1 || !strings.Contains(b[0].Text, "3 films wait") || !strings.Contains(b[0].Text, "40 %") {
 		t.Fatalf("%+v", b)
 	}
-	c.checks.free()
-	if x, y := <-order, <-order; x != "a" || y != "b" {
-		t.Fatal("the order is not kept", x, y)
-	}
+	// those who wait live as long as the front of the line moves, and only that long
+	w := &Worker{c: c}
+	c.checks.mu.Lock()
+	c.checks.moved = time.Now().Add(-3 * time.Hour)
+	c.checks.mu.Unlock()
 	time.Sleep(20 * time.Millisecond)
+	if w.StuckFor("finalize", "b") == 0 {
+		t.Fatal("the line is frozen: it must be said")
+	}
+	c.checks.move(libraryKey, 41)
+	time.Sleep(20 * time.Millisecond)
+	if w.StuckFor("finalize", "b") != 0 {
+		t.Fatal("the line moves: a film that waits is not a problem")
+	}
+	c.checks.free(libraryKey)
+	if x, y, z := <-order, <-order, <-order; x+y+z != "abd" {
+		t.Fatal("the order is not kept", x, y, z)
+	}
+	time.Sleep(30 * time.Millisecond)
 	if s := c.checks.state(); s.Busy || s.Waiting != 0 {
 		t.Fatalf("%+v", s)
 	}
-	// a cancelled file leaves the line, one that waited long enough goes on
-	c.checks.try("long", false)
+	// a cancelled film leaves the line
+	c.checks.try("long", "long", false)
 	done := make(chan bool, 1)
 	go func() {
 		defer func() { done <- IsCancelled(recover()) }()
-		c.checks.enter(c, "z", "z", false)
+		enter("z")
 	}()
 	time.Sleep(20 * time.Millisecond)
 	c.Cancel("z", false)
 	if !<-done || c.checks.wanted() {
 		t.Fatal("still in the line after a cancel")
 	}
-	maxCheckWait = 10 * time.Millisecond
-	if c.checks.enter(c, "a", "a", false) {
-		t.Fatal("must not wait for ever")
+}
+
+func TestPartsWithTheVideoCheck(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true}})
+	c.DB.UpsertItem("k", F{"app": "radarr", "title": "k"})
+	plan := StoredPlan{Keep: []int{0}}
+	plan.Base.ID = "x"
+	c.startParts("k", plan, &media.Info{Audio: []media.AudioTrack{{Cls: "dd", Channels: 6}}}, nil)
+	kinds := func() (s string) {
+		l, _ := c.Parts("k")
+		for _, p := range l {
+			s += fmt.Sprintf("%s %.0f, ", p.Kind, p.Pct)
+		}
+		return s
+	}
+	c.part("k", "s", partFinal, 40, "Assembling")
+	if x := kinds(); x != "video 50, audio 60, final 40, check 0, " {
+		t.Fatal(x)
+	}
+	c.part("k", "s", partCheck, 0, "In the queue")
+	if x := kinds(); x != "video 100, audio 100, final 100, check 0, " {
+		t.Fatal(x)
+	}
+	c.part("k", "s", partCheck, 100, "Checked")
+	c.part("k", "s", partFinal, 95, "Putting in place")
+	if x := kinds(); x != "video 100, audio 100, final 95, check 100, " {
+		t.Fatal(x)
 	}
 }
 

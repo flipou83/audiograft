@@ -702,6 +702,18 @@ const FR = {
   "not readable, downloaded as before": "illisibles, téléchargés comme avant",
   "GB not downloaded": "Go non téléchargés",
   "results": "résultats",
+  "Video check": "Vérification vidéo",
+  "Check of the added sound": "Vérification du son ajouté",
+  "about {n} left": "encore environ {n}",
+  "In the queue: {a} of {b}": "En file : {a} sur {b}",
+  "In the queue": "En file",
+  "Checking": "En vérification",
+  "Checked": "Vérifiée",
+  "Assemblies at the same time (0 = automatic: 2)": "Assemblages en même temps (0 = automatique : 2)",
+  "Waiting for the video check": "En file pour la vérification vidéo",
+  "Waiting for the assembly": "En file pour l'assemblage",
+  "Quick video check: start and end": "Vérification vidéo rapide : début et fin",
+  "Video check of the whole new film": "Vérification vidéo du film au complet",
 };
 
 // English for the texts that are written in French in the code (the key is the French sentence).

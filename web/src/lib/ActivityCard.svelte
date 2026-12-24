@@ -8,8 +8,8 @@
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
   let { r, open = false, ontoggle, children } = $props();
 
-  const STEPS = ['Preparation', 'Prepared', 'Download', 'Assembly', 'Done'];
-  const KEYS = ['prepare', 'ready', 'download', 'assemble'];
+  const STEPS = ['Preparation', 'Prepared', 'Download', 'Assembly', 'Video check', 'Done'];
+  const KEYS = ['prepare', 'ready', 'download'];
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const audio = (a) => soundName(a.cls, a.ch, a.lang);
@@ -25,8 +25,8 @@
   let j = $derived(r.job ?? {});
   let items = $derived(j.job?.downloads?.items ?? []);
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
-  let step = $derived(r.kind === 'asm' ? 3 : 2);
-  const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-done)'];
+  let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
+  const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
 
   function state(it) {
     if (it.state === 'done') return t('Received');
@@ -60,9 +60,11 @@
       pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' ? 'Waiting' : it.state === 'fail' ? 'Failed' : 'Downloading' })));
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
-  const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final') : NAMES[p.cls] ?? p.cls ?? '');
-  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : soundName(p.cls, p.ch, p.lang));
-  let total = $derived(parts.length ? Math.round(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : r.pct);
+  const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t(r.kind === 'check' ? 'Assembly' : 'Final') : p.kind === 'check' ? t('Video check') : NAMES[p.cls] ?? p.cls ?? '');
+  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : soundName(p.cls, p.ch, p.lang));
+  // a film at the video check is already assembled: two pieces say it all, the others come back when the card is open
+  let shown = $derived(r.kind === 'check' && !open ? [{ kind: 'final', pct: 100, note: 'Done' }, ...parts.filter((p) => p.kind === 'check')] : parts);
+  let total = $derived(r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : r.pct);
   let reading = $derived(j.job?.reading);
 
   let before = $derived([video(j.current?.video), gb(j.size), ...list(j.current?.audio ?? [])].filter(Boolean).join(' · '));
@@ -89,15 +91,15 @@
       <span class="pc">{total != null ? total + ' %' : ''}</span>
       <span class="chev" class:up={open} aria-hidden="true">▾</span>
     </span>
-    <span class="meta">{[r.kind === 'dl' ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
+    <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
     {#if parts.length}
-      <span class="pseg" style="grid-template-columns: repeat({parts.length}, minmax(0, 1fr))">
-        {#each parts as p}<span><i><b class:ok={p.pct >= 100} style="width:{p.pct}%"></b></i><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
+      <span class="pseg" style="grid-template-columns: repeat({shown.length}, minmax(0, 1fr))">
+        {#each shown as p}<span><i><b class:ok={p.pct >= 100} style="width:{p.pct}%"></b></i><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
       </span>
-      {#each parts as p}
+      {#each r.kind === 'check' && !open ? [] : shown as p}
         <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
       {/each}
-      <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
+      <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
       <span class="seg" aria-hidden="true">
         {#each STEPS as _, i}<i class:done={i < step} class:cur={i === step} class:live={i === step && r.live}></i>{/each}

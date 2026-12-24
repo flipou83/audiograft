@@ -176,6 +176,20 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		return hs
 	}
+	// The new file holds an exact copy of everything that was taken from the downloads: once that is proved, they only
+	// fill the drive while the film waits for its video check. (A damaged version would be downloaded elsewhere anyway.)
+	c.mu.Lock()
+	if c.early == nil {
+		c.early = map[string]func(){}
+	}
+	c.early[key] = func() {
+		if hs := handles(); len(hs) > 0 {
+			c.Log(key, "The new file is identical to its sources: the downloads are removed now, before the video check")
+			c.Cleanup(hs)
+		}
+	}
+	c.mu.Unlock()
+	defer func() { c.mu.Lock(); delete(c.early, key); c.mu.Unlock() }()
 	basePath := plan.Base.Path
 	var finalPath string
 	var built *media.Info // what the new file contains, read while verifying it
@@ -298,6 +312,10 @@ func (c *Ctx) Finalize(key string) (err error) {
 		if e != nil {
 			return e
 		}
+		c.builds.enter(c, key, item.Title, false, c.assembliesAtOnce, func(place, of int) {
+			c.part(key, waitText("the assembly", place, of), partFinal, 0, "In the queue")
+		})
+		defer c.builds.free(key)
 		_, warns, e := mux.Run(cmd, func(p int) {
 			c.part(key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
 		})

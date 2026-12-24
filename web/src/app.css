@@ -3,7 +3,7 @@
   --text: #d6dbd9; --dim: #7d8582; --gold: #2dd4bf; --gold2: #7ee8d8;
   --ok: #86efac; --bad: #fca5a5; --warn: #fcd34d;
   /* legend of colours: one colour per step, codec, language and size change (editable in Settings > Colors) */
-  --c-prep: #a5b4fc; --c-ready: #fcd34d; --c-dl: #5eead4; --c-asm: #f9a8d4; --c-done: #86efac; --c-err: #fca5a5;
+  --c-prep: #a5b4fc; --c-ready: #fcd34d; --c-dl: #5eead4; --c-asm: #f9a8d4; --c-check: #fdba74; --c-done: #86efac; --c-err: #fca5a5;
   --v-av1: #c4b5fd; --v-hevc: #7dd3fc; --v-h264: #fdba74; --v-other: #d4d4d8;
   --a-truehd: #f0abfc; --a-ddp: #bef264; --a-dtshd: #fde68a; --a-dtsx: #fda4af; --a-dts: #fdba74; --a-ac3: #cbd5e1; --a-aac: #94a3b8; --a-flac: #a7f3d0; --a-opus: #d9f99d; --a-other: #d4d4d8;
   --l-fr: #93c5fd; --l-en: #fbcfe8; --l-other: #d4d4d8; --s-small: #86efac; --s-big: #fca5a5;

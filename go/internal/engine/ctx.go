@@ -80,7 +80,9 @@ type Ctx struct {
 	out      outageBoard // the services that do not answer
 	health   indexerHealth
 	disk     diskGuard
-	checks   checkLine
+	checks   workLine          // the video check, one film at a time
+	builds   workLine          // the assemblies
+	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
 	server   serverProbe
 	space    spaceBook
 	building buildBook
@@ -343,6 +345,15 @@ func (c *Ctx) TouchStep(key string) {
 	c.mu.Lock()
 	if si := c.steps[key]; si != nil {
 		si.moved = time.Now()
+	}
+	c.mu.Unlock()
+}
+
+// touchAt says when something last moved for a file that waits behind another one.
+func (c *Ctx) touchAt(key string, at time.Time) {
+	c.mu.Lock()
+	if si := c.steps[key]; si != nil {
+		si.moved = at
 	}
 	c.mu.Unlock()
 }

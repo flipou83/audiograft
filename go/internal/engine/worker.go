@@ -285,7 +285,7 @@ func (w *Worker) Status() map[string]any {
 	}
 	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": cycle,
 		"concurrency": w.concurrency(), "torrent_wait": torrentWait, "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
-		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.finalizeLimit()},
+		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.c.assembliesAtOnce()},
 		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead(), "disk": w.c.Disk()}
 }
 
@@ -396,12 +396,6 @@ func (w *Worker) prepareWorkers() int {
 	return max(1, min(6, w.effPrepare(n)))
 }
 
-// finalizeLimit is how many new files may be assembled at the same time: 0 (the default) = as many as there are files
-// to assemble, there is no waiting line: freeing the downloaded copies is the priority.
-func (w *Worker) finalizeLimit() int {
-	return max(0, config.Int(w.c.Config(), "finalize_workers"))
-}
-
 // readyAhead is how many prepared files wait for a download slot at most (default 24): old searches go stale.
 func (w *Worker) readyAhead() int {
 	n := config.Int(w.c.Config(), "search.ready_ahead")
@@ -459,22 +453,6 @@ func (w *Worker) run(t tag) {
 	switch t.Kind {
 	case "process", "prepare":
 	case "finalize": // several files may be assembled together, but never while the inventory runs
-		if n := w.finalizeLimit(); n > 0 {
-			for {
-				w.mu.Lock()
-				run := 0
-				for x := range w.running {
-					if x.Kind == "finalize" {
-						run++
-					}
-				}
-				w.mu.Unlock()
-				if run < n {
-					break
-				}
-				time.Sleep(2 * time.Second)
-			}
-		}
 		w.heavy.RLock()
 		defer w.heavy.RUnlock()
 	default:

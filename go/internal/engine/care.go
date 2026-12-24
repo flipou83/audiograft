@@ -311,7 +311,12 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		return nil
 	}
 	var problems []string
-	say := func(p float64) { c.Step(key, "Checking the integrity of the new file", p*100) }
+	c.builds.free(key) // the assembly is done: the next film can start its own
+	const step = "Video check of the whole new film"
+	say := func(p float64) {
+		c.checks.move(key, p*100)
+		c.part(key, step, partCheck, p*100, "Checking")
+	}
 	if plan.Base.ID != "existing" {
 		dev := ""
 		if media.GPUReads(nw.Video) {
@@ -321,14 +326,10 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if it := c.DB.GetItem(key); it != nil {
 			title = it.Title
 		}
-		quick := dev == "" && c.Worker != nil && c.Worker.Improving(key)
-		if !quick && !c.checks.enter(c, key, title, dev != "") {
-			quick = true
-			c.Logf(key, "The integrity check has been busy for %.0f minutes: this file goes on with a quick check", maxCheckWait.Minutes())
-		}
-		if quick {
-			// needs the processor while other films wait: the picture was already read to its end and compared with its source,
-			// the full check comes when the work is done
+		// always the whole film, however long the line is. Only AV1 (that this graphics chip cannot read) has its start and
+		// its end read while other films wait (or any film, on a machine without a graphics chip); the rest is read later.
+		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.gpuDevice() == "") {
+			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
 			if err == nil && r.State == "damaged" {
 				return append(problems, "video data: damaged file, "+r.Detail)
@@ -338,10 +339,21 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 				c.newState(key, r)
 			}
 			c.Log(key, "Integrity: start and end checked for now, the whole film is read later")
+			c.part(key, "Quick video check: start and end", partCheck, 100, "Checked")
 			return nil
 		}
+		c.part(key, waitText("the video check", 1, 1), partCheck, 0, "In the queue")
+		c.mu.Lock()
+		give := c.early[key]
+		c.mu.Unlock()
+		if give != nil && len(problems) == 0 && config.Bool(c.Config(), "checks.verify_video_hash") {
+			give()
+		}
+		c.checks.enter(c, key, title, dev != "", one, func(place, of int) {
+			c.part(key, waitText("the video check", place, of), partCheck, 0, "In the queue")
+		})
 		r, err := func() (media.IntegrityResult, error) {
-			defer c.checks.free() // also when the work is cancelled
+			defer c.checks.free(key) // also when the work is cancelled
 			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev}, say)
 		}()
 		switch {
@@ -352,6 +364,7 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		default:
 			c.newState(key, r)
 		}
+		c.part(key, step, partCheck, 100, "Checked")
 		return problems
 	}
 	var added []int
@@ -610,15 +623,16 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 	}
 	now := &CareNow{Key: it.Key, Title: it.Title, What: "integrity", GPU: dev != ""}
 	w.setCare(now)
-	if c.checks.wanted() || !c.checks.try(it.Title, dev != "") {
+	if c.checks.wanted() || !c.checks.try(libraryKey, it.Title, dev != "") {
 		return false // the new files first
 	}
 	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Stop: func() bool { return w.Paused() || c.checks.wanted() }}, func(p float64) {
 		n := *now
 		n.Pct = p * 100
+		c.checks.move(libraryKey, n.Pct)
 		w.setCare(&n)
 	})
-	c.checks.free()
+	c.checks.free(libraryKey)
 	if err != nil {
 		if !errors.Is(err, media.ErrStopped) {
 			c.Warn(it.Key, "The integrity check could not run: %v", err)

@@ -271,10 +271,12 @@ func (c *Ctx) assemblySteps() []StepNow {
 			text = s.text
 		}
 		switch {
-		case strings.HasPrefix(text, "Waiting for the integrity check"):
-			add("Waiting for the integrity check", true)
-		case strings.HasPrefix(text, "Checking the integrity"):
-			add("Integrity check", false)
+		case strings.HasPrefix(text, "Waiting for the video check"):
+			add("Waiting for the video check", true)
+		case strings.HasPrefix(text, "Waiting for the assembly"):
+			add("Waiting for the assembly", true)
+		case strings.HasPrefix(text, "Video check"), strings.HasPrefix(text, "Quick video check"), strings.HasPrefix(text, "Checking the integrity"):
+			add("Video check", false)
 		case strings.HasPrefix(text, "Verifying"), strings.HasPrefix(text, "Comparing"):
 			add("Verification of the result", false)
 		case strings.HasPrefix(text, "Assembling"):
@@ -310,13 +312,10 @@ func (c *Ctx) blocks(s ServerState) []Block {
 	if s.Disk != nil && s.Disk.Low {
 		add("bad", "Nothing to do: the files being assembled give their room back.", "%s", s.Disk.text())
 	}
-	if n := s.Check.Waiting; n > 0 {
-		who := "the processor"
-		if s.Check.GPU {
-			who = "the graphics chip"
-		}
-		add("wait", "One film at a time: two together would each go half as fast. After 15 minutes a file goes on with a quick check, and is read in full later.",
-			"%d files wait for the integrity check: %s is reading '%s' for %.0f min", n, who, short(s.Check.Title, 50), (Now()-s.Check.Since)/60)
+	if n := s.Check.Waiting; n > 0 && s.Check.Idle > 600 {
+		add("bad", "It is stopped by itself after 15 minutes without a movement, and the line goes on.", "The video check of '%s' has not moved for %d min: %d films wait behind it", short(s.Check.Title, 50), s.Check.Idle/60, n)
+	} else if n > 2 {
+		add("wait", "Everything goes on: one film at a time is as fast as several together, and the first ones are ready sooner.", "%d films wait for the video check: '%s' is at %.0f %%", n, short(s.Check.Title, 50), s.Check.Pct)
 	}
 	if s.IOWait != nil && *s.IOWait >= 25 {
 		add("wait", "The files are bigger than what the disks can give at once.", "The disks are the limit: the processor waits for them %.0f %% of the time", *s.IOWait)

@@ -6,48 +6,88 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
 )
 
-// The full check decodes a whole film, one at a time: two together would each go half as fast. This is the line in front
-// of it. The new files come first: the check of the library gives its place back when one of them arrives.
-type checkLine struct {
+// Two lines, one after the other, for a film whose versions are all downloaded:
+//
+//	the assembly: the tracks are put together and compared with their sources (a few films at a time: more would only
+//	make the disks jump from one to the other);
+//	the video check: the whole new film is decoded, one at a time, by the graphics chip whenever it can.
+//
+// A film that waits is not a problem as long as the one at the front moves.
+type workLine struct {
 	mu      sync.Mutex
-	busy    bool
-	holder  string  // title of the film being read
-	started float64 // since when
-	gpu     bool
-	waiting []string // keys of the new files, in order
+	holders []*hold
+	waiting []string // keys, in order
+	moved   time.Time
 }
 
-// maxCheckWait: past this time a new file has only its start and its end read, and takes its place. It is then read in
-// full later, by the check of the library ("light" state), and replaced if something is wrong.
-var maxCheckWait = 15 * time.Minute
+type hold struct {
+	key, title string
+	since      time.Time
+	pct        float64
+	gpu        bool
+}
 
-func (l *checkLine) wanted() bool {
+const libraryKey = "\x00library" // the check of the library: it gives its place to the new films
+
+func (l *workLine) wanted() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.waiting) > 0
 }
 
-func (l *checkLine) try(title string, gpu bool) bool {
+func (l *workLine) take(key, title string, gpu bool) {
+	l.moved = time.Now()
+	l.holders = append(l.holders, &hold{key: key, title: title, since: l.moved, gpu: gpu})
+}
+
+// try takes the place only when nobody has it nor waits for it.
+func (l *workLine) try(key, title string, gpu bool) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.busy {
+	if len(l.holders) > 0 || len(l.waiting) > 0 {
 		return false
 	}
-	l.busy, l.holder, l.started, l.gpu = true, title, Now(), gpu
+	l.take(key, title, gpu)
 	return true
 }
 
-func (l *checkLine) free() {
+// free gives the place back (nothing happens when the file has none).
+func (l *workLine) free(key string) {
 	l.mu.Lock()
-	l.busy, l.holder = false, ""
-	l.mu.Unlock()
+	defer l.mu.Unlock()
+	for i, h := range l.holders {
+		if h.key == key {
+			l.holders = append(l.holders[:i], l.holders[i+1:]...)
+			l.moved = time.Now()
+			return
+		}
+	}
 }
 
-// enter waits for the turn of a new file; false = it waited long enough.
-func (l *checkLine) enter(c *Ctx, key, title string, gpu bool) bool {
+// move notes that the film at the front goes on.
+func (l *workLine) move(key string, pct float64) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, h := range l.holders {
+		if h.key == key && h.pct != pct {
+			h.pct, l.moved = pct, time.Now()
+		}
+	}
+}
+
+// enter waits for the turn of a film, for as long as it takes. tell receives its place and how many wait.
+func (l *workLine) enter(c *Ctx, key, title string, gpu bool, limit func() int, tell func(place, of int)) {
+	l.mu.Lock()
+	for _, h := range l.holders {
+		if h.key == key {
+			l.mu.Unlock()
+			return
+		}
+	}
 	l.waiting = append(l.waiting, key)
 	l.mu.Unlock()
 	defer func() { // also when the work is cancelled meanwhile
@@ -60,44 +100,104 @@ func (l *checkLine) enter(c *Ctx, key, title string, gpu bool) bool {
 		}
 		l.mu.Unlock()
 	}()
-	t0 := time.Now()
 	for {
 		l.mu.Lock()
-		before := 0
+		place := 0
 		for i, k := range l.waiting {
 			if k == key {
-				before = i
+				place = i
 			}
 		}
-		if !l.busy && before == 0 {
-			l.busy, l.holder, l.started, l.gpu = true, title, Now(), gpu
+		if place == 0 && len(l.holders) < limit() {
+			l.take(key, title, gpu)
 			l.mu.Unlock()
-			return true
+			return
 		}
-		holder := l.holder
+		of, moved := len(l.waiting), l.moved
 		l.mu.Unlock()
-		if time.Since(t0) > maxCheckWait {
-			return false
-		}
-		c.Step(key, fmt.Sprintf("Waiting for the integrity check: %d before this file (now: %s)", before+1, short(holder, 50)), 0)
-		c.TouchStep(key)
+		tell(place+1, of)
+		c.touchAt(key, moved) // it lives as long as the front of the line lives
 		time.Sleep(checkTick)
 	}
 }
 
 var checkTick = 2 * time.Second
 
-// CheckState is what the page shows of it.
+func one() int { return 1 }
+
+// assembliesAtOnce is how many films are put together at the same time (0 = automatic: 2).
+func (c *Ctx) assembliesAtOnce() int {
+	if n := config.Int(c.Config(), "finalize_workers"); n > 0 {
+		return n
+	}
+	return 2
+}
+
+// LineNow is where a film stands: which line, waiting (its place) or at work (how far, how long is left).
+type LineNow struct {
+	Line  string  `json:"line"`            // assembly | check
+	Place int     `json:"place,omitempty"` // 1 = the next one; 0 = at work
+	Of    int     `json:"of,omitempty"`
+	Pct   float64 `json:"pct"`
+	ETA   int     `json:"eta,omitempty"` // seconds
+}
+
+func (l *workLine) where(name, key string) *LineNow {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, h := range l.holders {
+		if h.key == key {
+			return &LineNow{Line: name, Pct: h.pct, ETA: h.eta()}
+		}
+	}
+	for i, k := range l.waiting {
+		if k == key {
+			return &LineNow{Line: name, Place: i + 1, Of: len(l.waiting)}
+		}
+	}
+	return nil
+}
+
+func (h *hold) eta() int {
+	if el := time.Since(h.since).Seconds(); el > 5 && h.pct > 1 {
+		return int(el * (100 - h.pct) / h.pct)
+	}
+	return 0
+}
+
+// LineOf says where a film stands in the two lines (nil = in none of them).
+func (c *Ctx) LineOf(key string) *LineNow {
+	if x := c.checks.where("check", key); x != nil {
+		return x
+	}
+	return c.builds.where("assembly", key)
+}
+
+// CheckState is what the page shows of the video check.
 type CheckState struct {
 	Busy    bool    `json:"busy"`
 	Title   string  `json:"title,omitempty"`
 	Since   float64 `json:"since,omitempty"`
+	Pct     float64 `json:"pct"`
+	ETA     int     `json:"eta,omitempty"`
 	GPU     bool    `json:"gpu"`
+	Library bool    `json:"library,omitempty"` // a film that was already there, not a new one
 	Waiting int     `json:"waiting"`
+	Idle    int     `json:"idle"` // seconds since something last moved
 }
 
-func (l *checkLine) state() CheckState {
+func (l *workLine) state() CheckState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return CheckState{Busy: l.busy, Title: l.holder, Since: l.started, GPU: l.gpu, Waiting: len(l.waiting)}
+	s := CheckState{Waiting: len(l.waiting)}
+	if len(l.holders) > 0 {
+		h := l.holders[0]
+		s.Busy, s.Title, s.GPU, s.Pct, s.ETA, s.Library = true, h.title, h.gpu, h.pct, h.eta(), h.key == libraryKey
+		s.Since, s.Idle = Now()-time.Since(h.since).Seconds(), int(time.Since(l.moved).Seconds())
+	}
+	return s
+}
+
+func waitText(what string, place, of int) string {
+	return fmt.Sprintf("Waiting for %s: number %d of %d", what, place, of)
 }
