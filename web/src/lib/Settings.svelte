@@ -107,7 +107,7 @@
 
       {@render hd('engine')}
       <div class="sec" class:hide={hide('engine')}>
-        <SettingsMore flat only={['Engine', 'Download']} />
+        <SettingsMore flat only={['Engine', 'Download', 'Torrent line']} />
       </div>
 
       {@render hd('search')}

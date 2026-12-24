@@ -262,6 +262,8 @@ export default [
   ['torrent dead: nothing received after %d min', 'torrent mort : rien reçu après {1} min'],
   ['torrent too slow: about %.1f h left, the limit is %d min', 'torrent trop lent : environ {1} h restantes, la limite est de {2} min'],
   ['torrent download stalled', 'téléchargement torrent bloqué'],
+  ['torrent stalled: not one new byte for %d h', 'torrent arrêté : plus un seul octet depuis {1} h'],
+  ['torrent too slow: not finished after %d days', 'torrent trop lent : pas fini après {1} jours'],
   ["Indexer %q made SABnzbd wait for the NZB: its versions are set aside for %d min", 'L’indexeur {1} a fait attendre SABnzbd pour le NZB : ses versions sont mises de côté {2} min'],
   ['%s set aside for %d min (it asked to wait)', '{1} mis de côté {2} min (il a demandé d’attendre)'],
   ['SABnzbd could not be paused before the update: %s', 'SABnzbd n’a pas pu être mis en pause avant la mise à jour : {1}'],

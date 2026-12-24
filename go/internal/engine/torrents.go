@@ -169,24 +169,13 @@ func (w *torrentWatch) see(r torrentRules, now, added time.Time, progress float6
 	nothing := w.progress <= 0 && w.bytes <= 0
 	switch {
 	case nothing && r.start > 0 && w.idle > r.start:
-		return fmt.Sprintf("torrent dead: nothing received after %s", spell(w.idle))
+		return fmt.Sprintf("torrent dead: nothing received after %d min", int(w.idle.Minutes()))
 	case !nothing && r.stall > 0 && w.idle > r.stall:
-		return fmt.Sprintf("torrent stalled: not one new byte for %s", spell(w.idle))
+		return fmt.Sprintf("torrent stalled: not one new byte for %d h", int(w.idle.Hours()))
 	case r.max > 0 && now.Sub(added) > r.max:
-		return fmt.Sprintf("torrent too slow: not finished after %s", spell(now.Sub(added)))
+		return fmt.Sprintf("torrent too slow: not finished after %d days", int(now.Sub(added).Hours()/24))
 	}
 	return ""
-}
-
-// spell writes a long duration the short way: minutes, hours or days.
-func spell(d time.Duration) string {
-	switch {
-	case d < 2*time.Hour:
-		return fmt.Sprintf("%d min", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%d h", int(d.Hours()))
-	}
-	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
 
 // notItsTurn: states of qBittorrent in which a torrent cannot receive anything, through no fault of its own.
