@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // nalReader cuts an Annex-B video stream into its NAL units (the pieces between two start codes).
