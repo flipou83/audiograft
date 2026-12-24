@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -424,7 +425,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				c.Tell(key, "unused", short(t, 70))
 			}
 		}
-		sortStrings(dsrc)
+		slices.Sort(dsrc)
 		sig := plan.VideoSource + "|" + strings.Join(dsrc, ",")
 		if sig != lastSig {
 			lastSig = sig
@@ -608,14 +609,6 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		return nil
 	}
 	return skipf("no suitable version found after several attempts")
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
 
 func roundTo(x float64, n int) float64 { return pyRound(x, n) }
@@ -810,6 +803,7 @@ func (p *Pace) Speed(sizeGB float64) *float64 {
 
 var probeSem = make(chan struct{}, 2)
 
+// remember writes in the release database what a version really contains.
 func (c *Ctx) remember(key string, cd *Cand, mi *media.Info) {
 	for _, r := range c.DB.ListReleases(key) {
 		if r.Guid == cd.S.ID {
@@ -1080,7 +1074,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	for g := range real {
 		gids = append(gids, g)
 	}
-	sortStrings(gids)
+	slices.Sort(gids)
 	for _, g := range gids {
 		cd := findCand(cands, g)
 		if cd == nil {

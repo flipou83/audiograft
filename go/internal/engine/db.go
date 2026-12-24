@@ -442,6 +442,16 @@ func dlOf(r sqlite.Row) Dl {
 
 const dlSel = "ref,client,dl_id,item_key,title,root,size_gb,started,released,guid"
 
+// DlByID is the written-down download of a client's job (nil when unknown).
+func (d *DB) DlByID(client, id string) *Dl {
+	r := d.q("SELECT "+dlSel+" FROM downloads WHERE ref=?", client+":"+id)
+	if len(r) == 0 {
+		return nil
+	}
+	x := dlOf(r[0])
+	return &x
+}
+
 // DlFind is the newest download still needed that was started for this file and this release.
 func (d *DB) DlFind(itemKey, guid string) *Dl {
 	r := d.q("SELECT "+dlSel+" FROM downloads WHERE item_key=? AND guid=? AND released IS NULL ORDER BY started DESC LIMIT 1", itemKey, guid)

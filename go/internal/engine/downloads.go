@@ -413,7 +413,7 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 		proto = "usenet"
 	}
 	if Blocked(cfg, proto) {
-		c.DeleteDownloads([]Handle{{Client: row.Client, ID: row.ID}}, "")
+		c.DeleteDownloads([]Handle{{Client: row.Client, ID: row.ID}}, "this protocol was turned off in the settings")
 		return nil
 	}
 	if row.Client == "sab" {
@@ -466,14 +466,7 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 }
 
 func (c *Ctx) noteRemoval(h Handle, why string) {
-	var row *Dl
-	for _, r := range c.DB.DlRows() {
-		if r.Client == h.Client && r.ID == h.ID {
-			x := r
-			row = &x
-			break
-		}
-	}
+	row := c.DB.DlByID(h.Client, h.ID)
 	title, key := h.ID, ""
 	if row != nil {
 		title, key = row.Title, row.ItemKey
@@ -848,6 +841,7 @@ var (
 	prowlarrOff   = map[int]time.Time{}
 )
 
+// kvSabPaused remembers that an update paused the SABnzbd queue.
 const kvSabPaused = "sab_paused_for_update"
 
 // sabResumeEvery is the pause between two tries to start SABnzbd again (shortened by tests).
