@@ -41,7 +41,7 @@ const KINDS = Object.keys(SHORT).sort((a, b) => b.length - a.length).map((x) => 
 const CODES = ['eng', 'fra', 'spa', 'deu', 'ita', 'por', 'jpn', 'kor', 'zho', 'rus', 'nld', 'swe', 'dan', 'nor', 'fin', 'pol', 'ara', 'tur', 'hin', 'ces', 'hun', 'ell', 'heb', 'tha',
   'vie', 'yue', 'ukr', 'ron', 'ind'];
 const WORDS = {}; // "English" and "Anglais" -> eng
-for (const l of ['en', 'fr']) {
+for (const l of ['en', 'fr', locale()]) {
   try {
     const d = new Intl.DisplayNames([l], { type: 'language' });
     for (const c of CODES) { const n = d.of(c); WORDS[n.charAt(0).toUpperCase() + n.slice(1)] = c; }

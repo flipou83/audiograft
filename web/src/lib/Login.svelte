@@ -1,7 +1,8 @@
 <script>
   // The login form. It is an ordinary form with the usual names, so that a password manager (Bitwarden...) finds it.
   import { api } from './api.js';
-  import { t, i18n } from './i18n.svelte.js';
+  import { t } from './i18n.svelte.js';
+  import LangMenu from './LangMenu.svelte';
   let { user = false } = $props(); // user: a user name was chosen too
   let name = $state('');
   let password = $state('');
@@ -33,7 +34,7 @@
     <label><span>{t('Password')}</span><input name="password" type="password" autocomplete="current-password" required bind:value={password} /></label>
     <button class="primary" type="submit" disabled={busy}>{busy ? '…' : t('Log in')}</button>
     <p class="bad" role="alert">{t(msg)}</p>
-    <button type="button" class="lang" onclick={() => { i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr'; }}>{i18n.lang === 'fr' ? 'English' : 'Français'}</button>
+    <LangMenu />
   </form>
 </div>
 
@@ -48,5 +49,4 @@
   input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; }
   .primary { width: 100%; min-height: 44px; }
   .bad { min-height: 1.3em; margin: 0; }
-  .lang { background: transparent; border: 0; color: var(--dim); }
 </style>

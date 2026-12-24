@@ -3,7 +3,8 @@
   import { unsaved } from './lib/live.svelte.js';
   import { api, localize, every } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
-  import { t, i18n } from './lib/i18n.svelte.js';
+  import { t } from './lib/i18n.svelte.js';
+  import LangMenu from './lib/LangMenu.svelte';
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
   import Bilan from './lib/Bilan.svelte';
@@ -149,7 +150,7 @@
     {#if upd?.refused}<span class="bad" title={upd.refused}>{t('A new version kept stopping and was put aside')}</span>{/if}
     {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
     <button class="primary" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
-    <button onclick={() => { i18n.lang = i18n.lang === 'fr' ? 'en' : 'fr'; location.reload(); /* every answer of the server is read again */ }}>{i18n.lang === 'fr' ? 'EN' : 'FR'}</button>
+    <LangMenu />
   </div>
 </header>
 

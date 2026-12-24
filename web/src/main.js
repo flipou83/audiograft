@@ -1,6 +1,6 @@
 import { mount } from 'svelte';
 import './app.css';
-import App from './App.svelte';
+import { loadLang } from './lib/i18n.svelte.js';
 
 // If the page cannot be drawn, say why on the page itself (instead of a blank screen).
 function show(err) {
@@ -14,10 +14,8 @@ function show(err) {
 window.addEventListener('error', (e) => show(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => show(e.reason));
 
-let app;
-try {
-  app = mount(App, { target: document.getElementById('app') });
-} catch (e) {
-  show(e);
-}
-export default app;
+// the language first: the page is written with it from its first line
+loadLang()
+  .then(() => import('./App.svelte'))
+  .then((m) => mount(m.default, { target: document.getElementById('app') }))
+  .catch(show);
