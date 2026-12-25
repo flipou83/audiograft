@@ -949,10 +949,10 @@ type Options struct {
 	Trace    *[]string
 }
 
-var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
+var remuxName = regexp.MustCompile(`(?i)(?:\b|bd|uhd|dvd|ray)remux(?:\b|\d)`) // "UHDRemux" too
 
 // discName is an untouched disc copy that does not say "remux" in its name.
-var discName = regexp.MustCompile(`(?i)\b(bd[ .-]?remux|complete[ .](u?hd[ .])?blu-?ray|blu-?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu-?ray[ .](hevc|h[ .]?265)|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
+var discName = regexp.MustCompile(`(?i)\b(complete[ .](u?hd[ .])?blu-?ray|blu[-.]?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu[-.]?ray[ .](hevc|h[ .]?265)|blu\.ray[ .]hevc|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
 
 // encodedName is the sign of a re-compressed video (x264/x265, scene "H265-GROUP", AV1): such a release is not a disc copy
 // even when its name also says "UHD BluRay HEVC".
@@ -965,15 +965,19 @@ func IsDiscName(title string) bool {
 }
 
 // IsFullDisc: the name says that the whole disc is there ("COMPLETE BLURAY", BDMV, BD50).
-func IsFullDisc(title string) bool { return fullDisc.MatchString(strings.ReplaceAll(title, "_", ".")) }
+// "S01.COMPLETE.BLURAY.x264" is a whole season, encoded.
+func IsFullDisc(title string) bool {
+	t := strings.ReplaceAll(title, "_", ".")
+	return fullDisc.MatchString(t) && !encodedName.MatchString(t)
+}
 
-var fullDisc = regexp.MustCompile(`(?i)\bcomplete[ .](multi[ .])?(u?hd[ .])?blu-?ray\b|\bbdmv\b|\bbd(25|50|66|100)\b`)
+var fullDisc = regexp.MustCompile(`(?i)\bcomplete[ .](multi[ .])?(u?hd[ .])?blu-?ray\b|\bbdmv\b|\bbd[-.]?(25|50|66|100|iso)\b`)
 
 // IsUntouchedDisc is true for a video that is a Remux or a raw disc copy: by its name, or by a bit rate no encode reaches
 // (over 22 Mb/s in 1080p, over 45 Mb/s in 2160p, over 12 Mb/s in 720p).
 func IsUntouchedDisc(title string, v Vid) bool {
 	t := strings.ReplaceAll(title, "_", ".")
-	if remuxName.MatchString(t) || (discName.MatchString(t) && !encodedName.MatchString(t)) {
+	if remuxName.MatchString(t) || IsFullDisc(title) || (discName.MatchString(t) && !encodedName.MatchString(t)) {
 		return true
 	}
 	limit := map[string]int{"720p": 12000, "1080p": 22000, "2160p": 45000}[v.Res]
