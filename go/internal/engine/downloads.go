@@ -463,12 +463,18 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		if raw.FullSeason && c.packInUse(item.Key, title) {
 			return Handle{}, errPackInUse
 		}
+		if errors.Is(err, clients.ErrLater) {
+			return Handle{}, &FetchWait{DownloadError{err.Error()}}
+		}
 		return Handle{}, awayOr("qBittorrent", err)
 	}
-	hash, err := q.WaitHash(tag, 120*time.Second)
+	hash, err := q.WaitHash(tag, listedWait)
 	if err != nil {
 		if raw.FullSeason && c.packInUse(item.Key, title) {
 			return Handle{}, errPackInUse
+		}
+		if errors.Is(err, clients.ErrNotListed) && strings.HasPrefix(url, "http") { // its site, or Prowlarr, does not answer
+			return Handle{}, &FetchWait{DownloadError{err.Error()}}
 		}
 		return Handle{}, awayOr("qBittorrent", err)
 	}
@@ -495,6 +501,9 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 
 // magnetWait is how long the list of files is waited for before the torrent counts as started (shortened by tests).
 var magnetWait = 3 * time.Minute
+
+// listedWait is how long a torrent just added may take to show up (shortened by tests).
+var listedWait = 2 * time.Minute
 
 // errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
 // downloaded. The pack is good: this episode asks for it again later.

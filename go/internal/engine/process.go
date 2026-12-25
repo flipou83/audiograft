@@ -556,6 +556,13 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			if AsAway(e) || errors.Is(e, errPackInUse) {
 				return nil, e // not this release's fault: the file is tried again later
 			}
+			if AsFetchWait(e) { // a torrent the site does not give for now
+				if away := c.prowlarrAway(cd.Raw); away != nil {
+					return nil, away
+				}
+				c.CoolIndexer(cd.Raw.Indexer)
+				return nil, &Skip{Msg: e.Error(), Later: true}
+			}
 			return nil, skipf("could not start the download: %v", e)
 		}
 		c.holdDownload(key, h)

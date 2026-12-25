@@ -23,6 +23,16 @@ func qerr(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrQbit}, a...)...)
 }
 
+// ErrLater: the indexer asked to wait, or its site does not answer now. The torrent itself is not to blame.
+var ErrLater = errors.New("the torrent cannot be fetched for now")
+
+type laterError struct{ error }
+
+func (laterError) Is(target error) bool { return target == ErrLater }
+func (e laterError) Unwrap() error      { return e.error }
+
+const refusedLink = "the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s"
+
 // FetchTorrent returns ("file", bytes), ("magnet", link) or ("url", link). Redirects are followed by hand because
 // Prowlarr often answers with a magnet link. If the link cannot be reached from here, qBittorrent is asked to fetch
 // it itself.
@@ -53,8 +63,11 @@ func FetchTorrent(link string) (string, []byte, error) {
 				continue
 			}
 		}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			return "", nil, laterError{qerr(refusedLink, resp.StatusCode, strings.SplitN(cur, "?", 2)[0])}
+		}
 		if resp.StatusCode >= 400 {
-			return "", nil, qerr("the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s", resp.StatusCode, strings.SplitN(cur, "?", 2)[0])
+			return "", nil, qerr(refusedLink, resp.StatusCode, strings.SplitN(cur, "?", 2)[0])
 		}
 		head := body
 		if len(head) > 4000 {
@@ -385,6 +398,9 @@ func (q *QBit) Info(tag string) ([]Torrent, error) {
 	return q.torrentList(url.Values{"tag": {tag}})
 }
 
+// ErrNotListed: qBittorrent accepted the torrent and does not show it. It may have been given a link that nobody can reach.
+var ErrNotListed = qerr("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
+
 // WaitHash waits until the torrent just added shows up (by its tag) and returns its hash.
 func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
 	end := time.Now().Add(timeout)
@@ -398,7 +414,7 @@ func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
 		}
 		time.Sleep(q.Every)
 	}
-	return "", qerr("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
+	return "", ErrNotListed
 }
 
 // FindByName finds the torrent Prowlarr just sent: newest first, added after `since`, name matches.

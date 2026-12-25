@@ -209,6 +209,7 @@ type realQbit struct {
 	down  bool
 	files string // the answer about its files
 	free  string // bytes free
+	none  bool   // it lists nothing
 	added int    // the answer when a torrent is added (0: it is there already)
 	info  map[string]any
 	asked []string
@@ -232,7 +233,11 @@ func (q *realQbit) start(t *testing.T) *Ctx {
 		case "app/version":
 			_, _ = w.Write([]byte("v5.3.1"))
 		case "torrents/info":
-			_ = json.NewEncoder(w).Encode([]any{q.info})
+			l := []any{q.info}
+			if q.none {
+				l = l[:0]
+			}
+			_ = json.NewEncoder(w).Encode(l)
 		case "torrents/files":
 			_, _ = w.Write([]byte(q.files))
 		case "torrents/add": // it is there already
@@ -267,8 +272,13 @@ func TestATorrentUnderWayIsPickedUpBeforeQbitAnswers(t *testing.T) {
 			t.Errorf("down %v: the torrent is forgotten", down)
 			continue
 		}
-		time.AfterFunc(30*time.Millisecond, func() {
-			q.set(func() { q.down, q.files, q.info["state"] = false, oneFilm, "stalledUP" })
+		q.set(func() {
+			more := len(q.asked) + 10
+			q.seen = func(string) {
+				if len(q.asked) > more {
+					q.down, q.files, q.info["state"] = false, oneFilm, "stalledUP"
+				}
+			}
 		})
 		if p, err := c.WaitDone(*h, it, func(float64, string) {}, time.Minute, time.Hour); err != nil || p != filepath.Join(dir, "Film.mkv") {
 			t.Errorf("down %v: %q %v", down, p, err)
@@ -333,5 +343,32 @@ func TestATorrentStoppedOnAnErrorIsStartedAgain(t *testing.T) {
 		if (err == nil) != x.heals || AsNoSpace(err) != (x.name == "full") || (x.name == "it never works") != (started == 3) {
 			t.Errorf("%s: %v, started %d times", x.name, err, started)
 		}
+	}
+}
+
+// Prowlarr answers 429 while an indexer asks to wait or has reached its limit per day (NewznabController.GetDownload), and
+// 500 when the site behind it does not answer. The version is good: it is asked for again later.
+func TestATorrentLinkThatSaysWaitIsAskedAgainLater(t *testing.T) {
+	code := 429
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(code) }))
+	defer site.Close()
+	c := (&realQbit{}).start(t)
+	for code = range map[int]bool{429: true, 500: true, 503: true, 404: false, 410: false} {
+		_, err := c.StartDownload(Rel{Protocol: "torrent", DownloadURL: site.URL + "/1.torrent"}, Item{Key: "radarr-1"}, "Film", "t", "g")
+		if err == nil || AsFetchWait(err) != (code == 429 || code >= 500) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+}
+
+// Prowlarr is stopped: the link is handed to qBittorrent, which accepts it, cannot reach it either, and never lists it.
+func TestATorrentLinkNobodyReachesIsAskedAgainLater(t *testing.T) {
+	q := &realQbit{none: true, added: 200}
+	c := q.start(t)
+	listedWait = time.Millisecond
+	defer func() { listedWait = 2 * time.Minute }()
+	_, err := c.StartDownload(Rel{Protocol: "torrent", DownloadURL: "http://127.0.0.1:1/1.torrent"}, Item{Key: "radarr-1"}, "Film", "t", "g")
+	if !AsFetchWait(err) {
+		t.Fatal(err)
 	}
 }
