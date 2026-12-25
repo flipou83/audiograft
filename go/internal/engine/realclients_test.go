@@ -89,3 +89,24 @@ func TestAJobBehindASilentOneStillEnds(t *testing.T) {
 		t.Fatal("no end")
 	}
 }
+
+// A key that is no longer the right one: SABnzbd answers 403. No version is to blame, and the service is not back
+// because it gives its version (it gives it to anybody).
+func TestRefusedSabKeyIsAwayNotABadVersion(t *testing.T) {
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["mode"] == "version" {
+			return 200, map[string]any{"version": "5.2.0"}
+		}
+		return 403, "API Key Incorrect"
+	})
+	rel := Rel{Protocol: "usenet", DownloadURL: "http://indexer/1.nzb", GUID: "g"}
+	if _, err := c.StartDownload(rel, Item{Key: "radarr-1"}, "Film", "t", "g"); !AsAway(err) {
+		t.Fatalf("by its address: %v", err)
+	}
+	if _, err := c.sab().AddNZB([]byte("<nzb/>"), "audiograft", "Film"); !AsAway(awayOr("SABnzbd", err)) {
+		t.Fatalf("by its file: %v", err)
+	}
+	if c.ping("SABnzbd") {
+		t.Fatal("it is said to be back")
+	}
+}

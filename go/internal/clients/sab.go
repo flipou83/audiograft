@@ -50,11 +50,7 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		err := fmt.Errorf("%w: %d %s", ErrSab, resp.StatusCode, http.StatusText(resp.StatusCode))
-		if awayStatus(resp.StatusCode) {
-			err = away(err)
-		}
-		return nil, err
+		return nil, sabStatus(resp.StatusCode, b)
 	}
 	var j any
 	if err := json.Unmarshal(b, &j); err != nil {
@@ -72,6 +68,20 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// sabStatus is the error of an answer that is not 200. SABnzbd says 403 when it refuses the key or the name it is called
+// by: that says nothing about the release.
+func sabStatus(code int, body []byte) error {
+	why := http.StatusText(code)
+	if code == http.StatusForbidden && len(body) > 0 {
+		why += ": " + trunc(string(body), 120)
+	}
+	err := fmt.Errorf("%w: %d %s", ErrSab, code, why)
+	if awayStatus(code) || code == http.StatusForbidden {
+		err = away(err)
+	}
+	return err
 }
 
 func sub(m map[string]any, k string) map[string]any {
@@ -155,6 +165,9 @@ func (s *SAB) AddNZB(nzb []byte, category, name string) (string, error) {
 	txt, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", away(fmt.Errorf("%w: %v", ErrSab, Redact(err.Error())))
+	}
+	if err := sabStatus(resp.StatusCode, txt); errors.Is(err, ErrAway) {
+		return "", err
 	}
 	if json.Unmarshal(txt, &j) != nil || !j.Status || len(j.IDs) == 0 {
 		return "", fmt.Errorf("%w: %w the NZB", ErrSab, ErrRefused)
