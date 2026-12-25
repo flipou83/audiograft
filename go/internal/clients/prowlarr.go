@@ -74,6 +74,12 @@ func (p *Prowlarr) req(method, path string, q url.Values, body any, timeout time
 		if json.Unmarshal(b, &said) == nil && len(said) > 0 && said[0].Message != "" { // what is wrong with an indexer
 			err = fmt.Errorf("%w: %s", ErrProwlarr, said[0].Message)
 		}
+		var one struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(b, &one) == nil && one.Message != "" { // "Search failed due to all selected indexers being unavailable"
+			err = fmt.Errorf("%w: %d %s", ErrProwlarr, resp.StatusCode, one.Message)
+		}
 		if awayStatus(resp.StatusCode) {
 			err = away(err)
 		}
@@ -323,12 +329,18 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 	return out, nil
 }
 
+// ErrForgotten: Prowlarr keeps the releases of a search for half an hour only.
+var ErrForgotten = errors.New("Prowlarr no longer knows this release")
+
 // Grab asks Prowlarr to send this release to ITS download client.
 func (p *Prowlarr) Grab(rel Release) error {
 	if rel.GUID == "" || rel.IndexerID == nil {
 		return fmt.Errorf("%w: release has no guid/indexerId", ErrProwlarr)
 	}
 	_, err := p.req("POST", "search", nil, map[string]any{"guid": rel.GUID, "indexerId": *rel.IndexerID}, 120*time.Second)
+	if err != nil && strings.Contains(err.Error(), "404 ") {
+		return fmt.Errorf("%w: %w", ErrForgotten, err)
+	}
 	return err
 }
 

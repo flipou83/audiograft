@@ -247,7 +247,11 @@ func (l *shortlist) learn(i int, found releases.View, level int) {
 	if level == 2 {
 		if mm := releases.Mismatch(k.view, found); len(mm) > 0 {
 			found.Mismatch = mm
-			l.c.Warn(l.key, "  the name of '%s' does not match its content (%s): the real content is used", short(k.r.Title, 50), strings.Join(mm, "; "))
+			say := l.c.Warn
+			if len(mm) == 1 && strings.HasPrefix(mm[0], "audio in the file but not") { // a name only tells the main track
+				say = l.c.Logf
+			}
+			say(l.key, "  the name of '%s' does not match its content (%s): the real content is used", short(k.r.Title, 50), strings.Join(mm, "; "))
 		}
 	}
 	l.c.DB.SetReleaseInfo(l.key, k.r.GUID, found, level)
@@ -472,11 +476,16 @@ func (l *shortlist) sources() []*Cand {
 	stays := onePerMeasuredRelease(l.twins())
 	// "only add the sound and the languages": the picture is replaced only when it is damaged, or when you ask for it
 	ownPicture := config.Bool(l.cfg, "preferences.video.keep_mine") && !c.Damaged(l.item) && c.replaceAsked(l.item) == ""
+	known, cuts := l.cur != nil && !l.cur.Approx, 0
 	for n, k := range l.keep { // EVERY version found is judged: no cut-off (copies of a measured one count once)
 		if !stays[n] {
 			continue
 		}
 		r, view := k.r, k.view
+		if known && !r.FullSeason && wrongLength(l.cur.Duration, view.Length) {
+			cuts++
+			continue
+		}
 		v := vidOfGuess(view.Video)
 		score := float64(r.CFScore)
 		ps := penaltySettings(l.cfg)
@@ -512,6 +521,9 @@ func (l *shortlist) sources() []*Cand {
 			}
 		}
 		out = append(out, &Cand{S: src, Raw: r, Cache: cache, Cached: cache != nil})
+	}
+	if cuts > 0 {
+		c.Logf(key, "%d versions are another cut than your file (their length was read before): left out", cuts)
 	}
 	if len(refused) > 0 {
 		c.Logf(key, "%d versions refused as VIDEO (their sound can still be used): penalised by your profile or a fake 4K", len(refused))

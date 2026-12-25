@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -56,6 +57,10 @@ func (d *DB) Bilan(since float64) Bilan {
 		}
 		for _, a := range c.Added {
 			u := strings.ToUpper(a)
+			if slices.Contains(strings.Fields(u), "DD") { // how the names of the tracks say AC3
+				b.AudioKinds["AC3"]++
+				u = ""
+			}
 			for _, k := range audioKinds {
 				if strings.Contains(u, strings.ToUpper(k)) {
 					b.AudioKinds[k]++
@@ -74,8 +79,7 @@ func (d *DB) Bilan(since float64) Bilan {
 			}
 		}
 	}
-	counts := d.ChangeCounts()
-	b.Failed, b.Nothing = counts["failed"], counts["nothing"]
+	b.Failed, b.Nothing = d.CountSince("failed", since), d.CountSince("nothing", since)
 	return b
 }
 

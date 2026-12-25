@@ -77,3 +77,34 @@ func (c *Client) Meta(it Item) (*Meta, error) {
 	}
 	return m, nil
 }
+
+// Find gives the number, here, of the film TheMovieDB calls so (of the series TheTVDB calls so in Sonarr); 0 = not here.
+func (c *Client) Find(number int) (int, error) {
+	path, name := "movie", "tmdbId"
+	if c.Kind == "sonarr" {
+		path, name = "series", "tvdbId"
+	}
+	var l []struct {
+		ID int `json:"id"`
+	}
+	if err := c.Req("GET", path, url.Values{name: {strconv.Itoa(number)}}, nil, 60*time.Second, &l); err != nil || len(l) != 1 {
+		return 0, err
+	}
+	return l[0].ID, nil
+}
+
+// EpisodeFile is the number of the file that holds an episode (0 = none); two episodes can be in the same one.
+func (c *Client) EpisodeFile(series, season, episode int) (int, error) {
+	var l []struct {
+		Season  int `json:"seasonNumber"`
+		Episode int `json:"episodeNumber"`
+		File    int `json:"episodeFileId"`
+	}
+	err := c.Req("GET", "episode", url.Values{"seriesId": {strconv.Itoa(series)}}, nil, 60*time.Second, &l)
+	for _, e := range l {
+		if e.Season == season && e.Episode == episode {
+			return e.File, err
+		}
+	}
+	return 0, err
+}

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/tls"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -203,7 +206,32 @@ func fetchNZB(url string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New(clients.Redact(err.Error()))
 	}
-	return b, nil
+	return withPassword(b, resp.Header), nil
+}
+
+var (
+	reNamePW = regexp.MustCompile(`\{\{(.+?)\}\}`)
+	reNZBTag = regexp.MustCompile(`<nzb[^>]*>`)
+)
+
+// withPassword writes in the NZB the password that the site gives beside it (a header, or the name of the file).
+// SABnzbd reads it there; the headers do not reach it when the NZB is handed over.
+func withPassword(b []byte, h http.Header) []byte {
+	pw := h.Get("X-DNZB-Password")
+	if m := reNamePW.FindStringSubmatch(h.Get("Content-Disposition")); pw == "" && m != nil {
+		pw = m[1]
+	}
+	at := reNZBTag.FindIndex(b)
+	if pw == "" || at == nil {
+		return b
+	}
+	var x bytes.Buffer
+	x.Write(b[:at[1]])
+	x.WriteString(`<head><meta type="password">`)
+	_ = xml.EscapeText(&x, []byte(pw))
+	x.WriteString(`</meta></head>`)
+	x.Write(b[at[1]:])
+	return x.Bytes()
 }
 
 // uselessVersion: it cannot be used, no need to download it.
@@ -280,7 +308,7 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 			return none, &uselessVersion{fmt.Sprintf("about %.0f %% of it is no longer on the news server, more than it can repair", gone*100)}
 		}
 	}
-	in, head, err := usenet.Head(n, z, lookMB<<20, 12)
+	in, head, err := usenet.Head(n, z, lookMB<<20, usenet.MaxTry)
 	if err != nil {
 		if in.Encrypted && !z.Password() {
 			return none, &uselessVersion{"it is locked with a password nobody gives"}
@@ -310,7 +338,11 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 	if err != nil {
 		return none, err
 	}
-	return viewOfStart(row, mi)
+	view, err = viewOfStart(row, mi)
+	if !usenet.SaysLength(head) {
+		view.Length = 0
+	}
+	return view, err
 }
 
 // sabRefuses says whether SABnzbd is set to stop the downloads that hold this type of file (".avi").
@@ -445,6 +477,17 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		}
 		by := viewOf(row)
 		c.DB.SetReleaseInfo(key, g, v, 2)
+		why := c.refusedCut(key, v.Length)
+		if c.replaceAsked(item) != whyUnreadable && wrongLength(duration, v.Length) { // (an unreadable file has only a rough length)
+			why = fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", duration, v.Length)
+		}
+		if why != "" {
+			c.Logf(key, "Not downloaded: '%s': %s", short(row.Title, 70), why)
+			c.noteLook(func(s *LookStat) { s.OtherCut++; s.SavedGB += float64(row.Size) / GB })
+			failed[g] = true
+			again = true
+			continue
+		}
 		nv := vidOfGuess(v.Video)
 		if len(releases.Mismatch(by, v)) == 0 && tracksText(cd.S.Tracks) == tracksText(v.Audio) {
 			continue

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/flipou83/audiograft/internal/clients"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -413,10 +414,19 @@ func (d *DB) ResetStale() []Job {
 		if keys[it.Key] {
 			_ = d.x("UPDATE items SET status='queued' WHERE key=?", it.Key)
 		} else {
-			_ = d.x("UPDATE items SET status='wanted', step='', progress=0 WHERE key=?", it.Key)
+			_ = d.x("UPDATE items SET status='wanted', step='', progress=0, checked=? WHERE key=?", stillDue(it.Checked), it.Key)
 		}
 	}
 	return open
+}
+
+// stillDue is the date of the last look of a file whose work was interrupted. When it is recent, that work was a new try
+// after a failure: the date is forgotten, or the file would only be looked at again after months.
+func stillDue(checked float64) float64 {
+	if Now()-checked < givenUpDays*86400 {
+		return 0
+	}
+	return checked
 }
 
 // KVGet reads a stored JSON value into out; false when missing or unreadable.
@@ -593,6 +603,15 @@ func (d *DB) Logs(key string, after, limit int) []LogLine {
 		r := rows[i]
 		out = append(out, LogLine{int(r.Int(0)), r.Float(1), r.Str(2), r.Str(3), r.Str(4)})
 	}
+	return out
+}
+
+// Troubles are the warnings and errors written since a moment, the oldest first.
+func (d *DB) Troubles(since float64, most int) (out []LogLine) {
+	for _, r := range d.q("SELECT id,ts,item_key,level,msg FROM logs WHERE ts>=? AND level IN ('warning','warn','error') ORDER BY id DESC LIMIT ?", since, most) {
+		out = append(out, LogLine{int(r.Int(0)), r.Float(1), r.Str(2), r.Str(3), r.Str(4)})
+	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -896,6 +915,14 @@ func wholeLines(s string, max int) string {
 		return cut[:i]
 	}
 	return short(s, max)
+}
+
+// TreatedSince counts the files whose work ended since a moment, whatever became of them after ("analyse everything again").
+func (d *DB) TreatedSince(ts float64) int {
+	if r := d.q("SELECT COUNT(DISTINCT item_key) FROM changes WHERE ts>=?", ts); len(r) > 0 {
+		return int(r[0].Int(0))
+	}
+	return 0
 }
 
 // CheckedSince counts the files that were looked at since a moment.

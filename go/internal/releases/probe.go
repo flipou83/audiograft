@@ -58,7 +58,7 @@ func ApplyProbe(v View, mi *media.Info, full bool) View {
 	}
 	out.Probed = 1
 	if full {
-		out.Probed = 2
+		out.Probed, out.Length = 2, mi.Duration
 	}
 	return out
 }

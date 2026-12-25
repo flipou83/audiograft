@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte.js';
 import { translate } from './server.js';
 
 // the server speaks English: its sentences are translated here, in one place
@@ -22,7 +23,7 @@ export async function api(path, method = 'GET', body = undefined, ms = 20000) {
     }
     return localize(await res.json());
   } catch (e) {
-    if (e.name === 'AbortError') throw new Error('no answer from Audiograft');
+    if (e.name === 'AbortError') throw new Error(t('No answer from Audiograft'));
     throw e;
   } finally {
     clearTimeout(timer);

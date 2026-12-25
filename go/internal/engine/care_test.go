@@ -248,7 +248,7 @@ func TestDownloadsAreRemovedBeforeTheVideoCheck(t *testing.T) {
 	c.startParts("k", plan, nw, nil)
 	given := false
 	c.early = map[string]func(){"k": func() { given = c.checks.state().Busy == false }}
-	if pb := c.checkNew("k", plan, nw, p, nil); len(pb) > 0 || !given {
+	if pb := c.checkNew("k", plan, nw, p, nil, map[string]bool{}); len(pb) > 0 || !given {
 		t.Fatal(pb, given)
 	}
 }

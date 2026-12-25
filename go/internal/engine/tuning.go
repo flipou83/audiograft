@@ -16,6 +16,7 @@ type tuneState struct {
 	prep, ahead, down int // 0 = not decided yet (use the settings)
 	last              time.Time
 	calmSince         time.Time
+	judged            float64 // the download failures up to then have already taken a place away
 	why               string
 	log               []string
 }
@@ -165,9 +166,13 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	}
 	// downloads: slow down when the downloader keeps failing
 	_, fails := w.c.DB.Changes("failed", "", 15, 0)
+	since := Now() - 15*60 // or the last film that succeeded: the downloader works
+	if _, l := w.c.DB.Changes("applied", "", 1, 0); len(l) > 0 {
+		since = max(since, l[0].TS)
+	}
 	recent := 0
 	for _, f := range fails {
-		if Now()-f.TS < 15*60 && (f.Note != "" && (strings.Contains(f.Note, "download") && !strings.Contains(f.Note, "torrent"))) {
+		if f.TS > max(since, w.tune.judged) && (f.Note != "" && (strings.Contains(f.Note, "download") && !strings.Contains(f.Note, "torrent"))) {
 			recent++
 		}
 	}
@@ -175,7 +180,7 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	switch {
 	case recent >= 3 && down > 1:
 		down--
-		w.tune.calmSince = time.Now()
+		w.tune.calmSince, w.tune.judged = time.Now(), Now()
 		msg = fmt.Sprintf("%d download failures in 15 minutes: %d download(s) at a time", recent, down)
 	case recent == 0 && down < ceilDown && time.Since(w.tune.calmSince) > 10*time.Minute:
 		down++

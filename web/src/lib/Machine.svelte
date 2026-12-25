@@ -2,7 +2,7 @@
   // What this server can do, measured for real, and what Audiograft decides from it.
   import Comet from './Comet.svelte';
   import { api, every } from './api.js';
-  import { t, dec, unit } from './i18n.svelte.js';
+  import { t, colon, dec, unit } from './i18n.svelte.js';
   import { mbps } from './names.js';
   let { onmeasured = () => {} } = $props();
 
@@ -38,20 +38,20 @@
 </script>
 
 {#if running}
-  <div class="run"><span>{t('Measuring')} : {t(b.running)}</span><b>{b.pct} %</b><div class="cm"><Comet pct={b.pct} live color="var(--gold)" height={7} /></div></div>
+  <div class="run"><span>{t('Measuring')}{colon}{t(b.running)}</span><b>{b.pct} %</b><div class="cm"><Comet pct={b.pct} live color="var(--gold)" height={7} /></div></div>
 {/if}
 {#if b?.at}
   <div class="l">
-    <div><span>{t('Processor')}<small>{b.model ? b.model + ' · ' : ''}{b.threads > b.cores ? t('{a} cores of {b} given to Audiograft').replace('{a}', b.cores).replace('{b}', b.threads) : b.cores + ' ' + t('cores')}</small>
-      <small>{t('a 1080p film read by it alone')}{b.cpu_one ? ' · ' + t('one core') + ' : ' + dec(b.cpu_one, 1) + '×' : ''}</small>
-      {#if b.load >= 20}<small>{t('{a} % was taken by other programs during the measure: {b}× then, {c}× estimated at rest').replace('{a}', b.load).replace('{b}', dec(b.cpu_now, 1)).replace('{c}', dec(b.cpu, 1))}</small>{/if}</span><em>{b.cpu ? dec(b.cpu, 1) + '×' : '–'}</em></div>
+    <div><span>{t('Processor')}<small>{b.model ? b.model + ' · ' : ''}{b.threads > b.cores ? t('{a} cores of {b} given to Audiograft').replace('{a}', b.cores).replace('{b}', b.threads) : b.cores + ' ' + t('core|cores', b.cores)}</small>
+      <small>{t('a 1080p film read by it alone')}{b.cpu_one ? ' · ' + t('one core') + colon + dec(b.cpu_one, 1) + '×' : ''}</small>
+      {#if b.load >= 20}<small>{t('{a}% was taken by other programs during the measure: {b}× then, {c}× estimated at rest').replace('{a}', b.load).replace('{b}', dec(b.cpu_now, 1)).replace('{c}', dec(b.cpu, 1))}</small>{/if}</span><em>{b.cpu ? dec(b.cpu, 1) + '×' : '–'}</em></div>
     <div><span>{t('Memory')}{#if s.pace?.cost?.n > 20}<small>{t('one film being assembled takes about')} {dec(s.pace.cost.mem_gb, 1)} {unit('GB')}</small>{/if}</span><em>{dec(b.mem_gb, 0)} {unit('GB')}</em></div>
     <div><span>{t('Internet')}</span><em>{b.internet ? mbps(b.internet) : t('not reached')}</em></div>
     {#each b.drives ?? [] as d}
       <div><span>{t(PLACES[d.what] ?? d.what)}{d.network ? ' · ' + t('network share') : ''}<small>{d.path}</small>{#if d.error}<small class="bad">{d.error}</small>{:else}
-        <small>{t('One file')} : ↓ {speed(d.read)} · ↑ {speed(d.write)}</small>
-        <small>{t('Reading and writing together')} : {speed(d.both)}</small>
-        {#if d.alone}<small>{t('Slower with several files at once: Audiograft does one after the other.')}</small>{:else if Math.max(d.files, d.write_files) > 1}<small>{t('faster with {n} files at once').replace('{n}', Math.max(d.files, d.write_files))}</small>{/if}
+        <small>{t('One file')}{colon}↓ {speed(d.read)} · ↑ {speed(d.write)}</small>
+        <small>{t('Reading and writing together')}{colon}{speed(d.both)}</small>
+        {#if d.alone}<small>{t('Slower with several files at once: Audiograft does them one after the other.')}</small>{:else if Math.max(d.files, d.write_files) > 1}<small>{t('faster with {n} files at once').replace('{n}', Math.max(d.files, d.write_files))}</small>{/if}
         {#if d.long_gb}<small>{(d.cache_gb ? t('After {a} GB written, it falls to {b}') : t('Still {b} after {a} GB written')).replace('{a}', d.cache_gb || d.long_gb).replace('{b}', speed(d.steady))}</small>{/if}{/if}</span>
         {#if !d.error}<em>↓ {speed(d.read_all)}<br />↑ {speed(d.write_all)}</em>{/if}</div>
     {/each}
@@ -59,7 +59,7 @@
       <div><span>{c.model ? c.name + ' ' + c.model : t('Graphics chip') + ' ' + c.name}<small>{c.ok ? t('reads') + ' ' + (reads(c) || '–') : c.why}</small>{#if c.lacks?.length}<small class="warn">{t('This model should also read {x}, but the test failed: its driver is missing or too old.').replace('{x}', lacks(c))}</small>{/if}</span><em class={c.ok ? 'g' : 'r'}>{c.ok ? t('works') : t('does not work')}</em></div>
     {/each}
   </div>
-  {#if narrow}<div class="bot">{t('Slowest part of this server')} : <b>{t(narrow)}</b>. {#if s.pace?.auto}{t('Audiograft assembles {n} film(s) at once for now, and adapts by itself.').replace('{n}', s.pace.films)}{/if}</div>{/if}
+  {#if narrow}<div class="bot">{t('Slowest part of this server')}{colon}<b>{t(narrow)}</b>. {#if s.pace?.auto}{t('Audiograft assembles {n} film at a time for now, and adapts by itself.|Audiograft assembles {n} films at a time for now, and adapts by itself.', s.pace.films).replace('{n}', s.pace.films)}{/if}</div>{/if}
   {#if b.busy}<p class="hint">{t('Files were being worked on during the measure: the real figures are higher.')}</p>{/if}
 {/if}
 {#if s && !running}<button class="again" onclick={() => start()}>{b?.at ? t('Measure again') : t('Measure my server')}</button>

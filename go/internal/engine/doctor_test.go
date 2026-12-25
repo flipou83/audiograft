@@ -3,6 +3,7 @@ package engine
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/flipou83/audiograft/internal/config"
 )
@@ -91,5 +92,13 @@ func TestCountSinceCountsByOutcomeAndTime(t *testing.T) {
 	}
 	if n := c.DB.CountSince("nothing", 0); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+func TestTheCauseOfAFailureIsNeverCutInsideALetter(t *testing.T) {
+	for i := 0; i < 5; i++ {
+		if k := genericKey(strings.Repeat("a", 66+i) + " 'Some.Film' is refused"); !utf8.ValidString(k) {
+			t.Errorf("%q", k)
+		}
 	}
 }

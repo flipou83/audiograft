@@ -198,7 +198,7 @@ func (c *Ctx) offTopic(key string, all []clients.Indexer, tv bool) (out []client
 		return all, 0
 	}
 	if len(names) > 0 {
-		c.Logf(key, "  %d indexers are left out (nothing for films or series there): %s", len(names), short(joinSorted(names), 200))
+		c.logOnce(key, "aside", "  %d indexers are left out (nothing for films or series there): %s", len(names), short(joinSorted(names), 200))
 	}
 	return out, len(names)
 }
@@ -232,9 +232,24 @@ func (c *Ctx) oneProtocol(key string, all []clients.Indexer) (out []clients.Inde
 		return all, 0
 	}
 	if left > 0 {
-		c.Logf(key, "  %d indexers are left out: they only have what you do not download (torrent or Usenet)", left)
+		c.logOnce(key, "proto", "  %d indexers are left out: they only have what you do not download (torrent or Usenet)", left)
 	}
 	return out, left
+}
+
+// logOnce writes a line that would come back, word for word, at each of the twenty questions of one search.
+func (c *Ctx) logOnce(key, kind, format string, a ...any) {
+	text := fmt.Sprintf(format, a...)
+	if last, ok := c.told.Get(kind + key); ok && last.text == text && Now()-last.at < 600 {
+		return
+	}
+	c.told.Set(kind+key, toldLine{text, Now()})
+	c.Log(key, text)
+}
+
+type toldLine struct {
+	text string
+	at   float64
 }
 
 // yielded notes what the ordinary searches gave. Only when the search found something somewhere: a film nobody has
@@ -284,7 +299,7 @@ func (c *Ctx) usableIndexers(key, kind string, all []clients.Indexer) []clients.
 		return all
 	}
 	if len(left) > 0 {
-		c.Logf(key, "  %d indexers are not asked (they keep failing, or Prowlarr has switched them off for now): %s", len(left), short(joinSorted(left), 200))
+		c.logOnce(key, "off", "  %d indexers are not asked (they keep failing, or Prowlarr has switched them off for now): %s", len(left), short(joinSorted(left), 200))
 	}
 	return out
 }
@@ -296,7 +311,7 @@ func (c *Ctx) ping(service string) bool {
 	var err error
 	switch service {
 	case "SABnzbd":
-		_, err = c.sab().Version()
+		_, err = c.sab().Speed() // (it gives its version to anybody, even with a wrong key)
 	case "qBittorrent":
 		_, err = c.pickTorrentClient()
 		if err == nil {
@@ -445,11 +460,15 @@ func (c *Ctx) onAway(key string, e *Away) {
 		return
 	}
 	c.serviceAway(e)
-	status := "wanted"
-	if it := c.DB.GetItem(key); it != nil && (c.DB.DlHeld(key) > 0 || it.LastNames > 0 && Now()-it.LastNames < 48*3600) && len(c.DB.ListReleases(key)) > 0 {
-		status = "ready" // its search is done: only its download waits
+	f := F{"status": "wanted", "note": short(e.Error(), 200), "step": "", "progress": 0}
+	it := c.DB.GetItem(key)
+	if it != nil {
+		f["checked"] = stillDue(it.Checked)
 	}
-	c.DB.UpdateItem(key, F{"status": status, "note": short(e.Error(), 200), "step": "", "progress": 0})
+	if it != nil && (c.DB.DlHeld(key) > 0 || it.LastNames > 0 && Now()-it.LastNames < 48*3600) && len(c.DB.ListReleases(key)) > 0 {
+		f["status"] = "ready" // its search is done: only its download waits
+	}
+	c.DB.UpdateItem(key, f)
 	c.Logf(key, "%s: this file goes on as soon as it is back", short(e.Error(), 200))
 }
 

@@ -14,10 +14,10 @@
   <span class="p per" role="button" tabindex="0" aria-label={t('Change the period')} onclick={next}
     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); next(e); } }}>
     {#key per.idx + ':' + vals[per.idx]}<b class="flash">{vals[per.idx]}</b>{/key}
-    <em>{t(label)} / {t(L[PERIODS[per.idx]])}</em>
+    <em>{t(label, Number(vals[per.idx]))} / {t(L[PERIODS[per.idx]])}</em>
   </span>
 {:else}
-  <span class="p {tone}"><b>{#if typeof value === 'number'}<Count n={value} />{:else}{value}{/if}</b><em>{t(label)}</em></span>
+  <span class="p {tone}"><b>{#if typeof value === 'number'}<Count n={value} />{:else}{value}{/if}</b><em>{t(label, typeof value === 'number' ? value : null)}</em></span>
 {/if}
 
 <style>

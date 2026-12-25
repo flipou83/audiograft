@@ -347,14 +347,19 @@ func (w *Worker) tidyGone(t *Tidy) {
 				return
 			}
 			mf, _ := m["movieFile"].(map[string]any)
-			mine := c.Local(jstr(mf, "path"))
-			for _, f := range filmsIn(c.Local(jstr(m, "path"))) { // Radarr deletes the whole folder
-				if mine != "" && filepath.Base(f) != filepath.Base(mine) {
+			mine, folder := c.Local(jstr(mf, "path")), c.Local(jstr(m, "path"))
+			_, unseen := os.ReadDir(folder)
+			if unseen != nil && m["hasFile"] == true { // Radarr would delete a whole folder that nobody has looked at
+				c.Warn(key, "%s no longer exists on TheMovieDB, but its folder cannot be read from here: left alone (%v)", title, unseen)
+				return
+			}
+			for _, f := range filmsIn(folder) {
+				if filepath.Base(f) != filepath.Base(mine) {
 					c.Warn(key, "%s no longer exists on TheMovieDB, but its folder holds another film ('%s'): left alone", title, short(filepath.Base(f), 110))
 					return
 				}
 			}
-			if err := a.Req("DELETE", "movie/"+strconv.Itoa(jint(m, "id")), url.Values{"deleteFiles": {"true"}, "addImportExclusion": {"false"}}, nil, 0, nil); err != nil {
+			if err := a.Req("DELETE", "movie/"+strconv.Itoa(jint(m, "id")), url.Values{"deleteFiles": {strconv.FormatBool(unseen == nil)}, "addImportExclusion": {"false"}}, nil, 0, nil); err != nil {
 				c.Warn(key, "The film removed from TheMovieDB could not be deleted: %v", err)
 				return
 			}

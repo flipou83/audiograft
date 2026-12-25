@@ -260,8 +260,9 @@ func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 // pack, the episode asked for.
 func PickFile(files []clients.File, item Item) (clients.File, error) {
 	var vids []clients.File
+	titled := strings.Contains(strings.ToLower(item.Title), "sample") // "Free Samples" is a film: the biggest one is taken
 	for _, f := range files {
-		if isVideo(f.Name) && !strings.Contains(strings.ToLower(f.Name), "sample") {
+		if isVideo(f.Name) && (titled || !strings.Contains(strings.ToLower(f.Name), "sample")) {
 			vids = append(vids, f)
 		}
 	}
@@ -332,14 +333,21 @@ func episodeIn(name string, s, e int) bool {
 	return false
 }
 
-func (c *Ctx) qbitPath(q *clients.QBit, h, fname string) string {
+// qbitPath is where a file of a torrent is. unfinished: it is looked for where it is written now, too; a finished one is
+// about to be moved from there.
+func (c *Ctx) qbitPath(q *clients.QBit, h, fname string, unfinished bool) string {
 	t, _ := q.One(h)
-	save := ""
+	save, content := "", ""
 	if t != nil {
-		save = t.SavePath
+		save, content = t.SavePath, t.ContentPath
 	}
 	p := filepath.Join(c.DownloadLocal(save), fname)
-	for _, cand := range []string{p, p + ".!qB"} {
+	list := []string{p, p + ".!qB"}
+	if unfinished && content != "" { // qBittorrent may keep it in another folder until it is complete
+		now := filepath.Join(filepath.Dir(c.DownloadLocal(content)), fname)
+		list = append(list, now, now+".!qB")
+	}
+	for _, cand := range list {
 		if _, err := os.Stat(cand); err == nil {
 			return cand
 		}
@@ -396,15 +404,17 @@ func Blocked(cfg config.Map, protocol string) bool {
 func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle, error) {
 	cfg := c.Config()
 	if Blocked(cfg, raw.Protocol) {
-		return Handle{}, dlErr("this protocol is turned off in 'Download priority'")
+		return Handle{}, dlErr("this protocol is turned off in the setting 'Usenet or torrent'")
 	}
 	if raw.Prowlarr && c.grabViaProwlarr(cfg) {
 		h, err := c.startViaProwlarr(raw, item, title)
-		if err != nil {
+		if err == nil {
+			c.note(h, &item, title, raw, guid)
+			return h, nil
+		}
+		if !errors.Is(err, clients.ErrForgotten) { // (forgotten: the link of the release still works)
 			return Handle{}, err
 		}
-		c.note(h, &item, title, raw, guid)
-		return h, nil
 	}
 	url := raw.DownloadURL
 	if url == "" {
@@ -456,19 +466,28 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		if raw.FullSeason && c.packInUse(item.Key, title) {
 			return Handle{}, errPackInUse
 		}
+		if errors.Is(err, clients.ErrLater) {
+			return Handle{}, &FetchWait{DownloadError{err.Error()}}
+		}
 		return Handle{}, awayOr("qBittorrent", err)
 	}
-	hash, err := q.WaitHash(tag, 120*time.Second)
+	hash, err := q.WaitHash(tag, listedWait)
 	if err != nil {
 		if raw.FullSeason && c.packInUse(item.Key, title) {
 			return Handle{}, errPackInUse
+		}
+		if errors.Is(err, clients.ErrNotListed) && strings.HasPrefix(url, "http") { // its site, or Prowlarr, does not answer
+			return Handle{}, &FetchWait{DownloadError{err.Error()}}
 		}
 		return Handle{}, awayOr("qBittorrent", err)
 	}
 	c.wentWell(item.Key)
 	h := Handle{Client: client, ID: hash}
 	c.note(h, &item, title, raw, guid) // written down BEFORE the file list: a failure below cannot leave it unknown
-	files, err := q.WaitFiles(hash, 180*time.Second)
+	files, err := q.WaitFiles(hash, magnetWait)
+	if errors.Is(err, clients.ErrNoFiles) { // a magnet link looking for its first peer: waitTorrent says how long it may
+		return h, nil
+	}
 	if err != nil {
 		return h, err
 	}
@@ -482,6 +501,12 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	h.File = &DlFile{f.Index, f.Name, f.Size}
 	return h, nil
 }
+
+// magnetWait is how long the list of files is waited for before the torrent counts as started (shortened by tests).
+var magnetWait = 3 * time.Minute
+
+// listedWait is how long a torrent just added may take to show up (shortened by tests).
+var listedWait = 2 * time.Minute
 
 // errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
 // downloaded. The pack is good: this episode asks for it again later.
@@ -539,12 +564,18 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 		}
 		q := c.qbitFor(client)
 		t, err := q.One(row.ID)
+		if err != nil && AsAway(awayOr("qBittorrent", err)) && client == row.Client { // it starts, perhaps: the torrent is surely still there
+			return &Handle{Client: client, ID: row.ID}
+		}
 		if err != nil || t == nil {
 			continue
 		}
 		files, err := q.Files(row.ID)
 		if err != nil {
 			continue
+		}
+		if len(files) == 0 { // a magnet link that has not received its list of files yet
+			return &Handle{Client: client, ID: row.ID}
 		}
 		f, err := PickFile(files, item)
 		if err != nil || q.OnlyFile(row.ID, files, f.Index) != nil {
@@ -647,9 +678,12 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 		} else {
 			lost = 0
 		}
-		if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
+		if st.State == "queued" || st.Behind { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
 			start, lastMove = time.Now(), time.Now()
 			c.TouchStep(item.Key)
+		}
+		if st.Locked != "" {
+			return st, dlErr("SABnzbd paused this download by itself: %s", st.Locked)
 		}
 		if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
 			return st, e
@@ -688,6 +722,15 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 		lastPct, lastTxt = pct, txt
 		if st.State == "completed" {
 			return st, nil
+		}
+		if st.State == "failed" {
+			if free, full := s.Full(st.Msg); full {
+				need := 0.0
+				if row := c.DB.DlByID(h.Client, h.ID); row != nil {
+					need = row.SizeGB
+				}
+				return st, &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", free, need)}}
+			}
 		}
 		if st.State == "failed" || st.State == "gone" {
 			return st, dlErr("SABnzbd: %s", st.Msg)
@@ -730,6 +773,10 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 		// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
 	}
 	c.noteRoot(h, root)
+	if fi, err := os.Stat(root); err == nil && !fi.IsDir() { // one single file, and it is not a video
+		_, err := PickFile([]clients.File{{Name: root, Size: fi.Size()}}, item)
+		return "", err
+	}
 	type file struct {
 		name string
 		size int64
@@ -768,18 +815,27 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 	return filepath.Join(root, pf.Name), nil
 }
 
+// torrentRoom is the free space (GB) where a torrent is written, or nil when nobody can tell.
+func (c *Ctx) torrentRoom(q *clients.QBit, t *clients.Torrent) *float64 {
+	free := q.FreeGB() // (of its usual folder)
+	if here, _, ok := statDrive(c.DownloadLocal(t.SavePath)); ok && (free == nil || here < *free) {
+		free = &here
+	}
+	return free
+}
+
 // waitTorrent waits until the wanted file of a torrent is complete. Torrents are slow, often for days: torrentWatch says
 // when one is given up.
 func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
 	start := time.Now()
-	if h.File == nil {
-		return "", dlErr("torrent without a chosen file")
-	}
 	q := c.qbitFor(h.Client)
-	idx := h.File.Index
 	watch, speed := torrentWatch{}, torrentPace{}
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
+	var stopped struct {
+		at    float64
+		times int
+	}
 	for {
 		t, err := q.One(h.ID)
 		var files []clients.File
@@ -802,8 +858,20 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			return "", dlErr("torrent disappeared from qBittorrent")
 		}
 		var fi *clients.File
+		if h.File == nil && len(files) == 0 {
+			fi = &clients.File{}
+		} else if h.File == nil { // picked up before its list of files was known
+			f, err := PickFile(files, item)
+			if err != nil {
+				return "", err
+			}
+			if err := q.OnlyFile(h.ID, files, f.Index); err != nil {
+				return "", awayOr("qBittorrent", err)
+			}
+			h.File = &DlFile{f.Index, f.Name, f.Size}
+		}
 		for i := range files {
-			if files[i].Index == idx {
+			if files[i].Index == h.File.Index {
 				fi = &files[i]
 			}
 		}
@@ -815,8 +883,20 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		if fi.Progress >= 1 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
 			break
 		}
-		if t.State == "error" || t.State == "missingFiles" {
-			return "", dlErr("qBittorrent error (%s)", t.State)
+		if t.State == "error" || t.State == "missingFiles" { // its drive is full, or a disk or a network share was away
+			if free := c.torrentRoom(q, t); free != nil && *free < 2 {
+				return "", &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", *free, float64(fi.Size)*(1-fi.Progress)/GB)}}
+			}
+			if fi.Progress > stopped.at {
+				stopped.at, stopped.times = fi.Progress, 0
+			}
+			if stopped.times++; stopped.times > 3 {
+				return "", dlErr("qBittorrent error (%s)", t.State)
+			}
+			_ = q.Resume(h.ID)
+			c.TouchStep(item.Key)
+			c.sleep(time.Minute)
+			continue
 		}
 		added := start
 		if t.AddedOn > 0 {
@@ -851,7 +931,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {
 		c.noteRoot(h, c.DownloadLocal(t.ContentPath))
 	}
-	return c.qbitPath(q, h.ID, h.File.Name), nil
+	return c.qbitPath(q, h.ID, h.File.Name, false), nil
 }
 
 // ProbeTorrentHeader fetches just the first bytes of a torrent's video file so ffprobe can read its header. The caller
@@ -875,7 +955,7 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 		if err == nil {
 			for _, f := range files {
 				if f.Index == h.File.Index && int64(f.Progress*float64(f.Size)) >= needBytes {
-					return c.qbitPath(q, h.ID, h.File.Name), h, nil
+					return c.qbitPath(q, h.ID, h.File.Name, true), h, nil
 				}
 			}
 		}

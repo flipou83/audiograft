@@ -106,7 +106,7 @@ func TestSweepKeepsDownloadsOfReadyFiles(t *testing.T) {
 			deleted = append(deleted, q.Get("value"))
 			_, _ = w.Write([]byte(`{"status":true}`))
 		case q.Get("mode") == "history":
-			_, _ = w.Write([]byte(`{"history":{"slots":[{"nzo_id":"kept","category":"audiograft","name":"Kept.Film","completed":1}]}}`))
+			_, _ = w.Write([]byte(`{"history":{"slots":[{"nzo_id":"kept","category":"audiograft","name":"Kept.Film","status":"Completed","completed":1}]}}`))
 		default:
 			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
 		}
@@ -139,9 +139,9 @@ func TestSweepRemovesOldFinishedJobsOfAFileBeingWorkedOn(t *testing.T) {
 			_, _ = w.Write([]byte(`{"queue":{"slots":[{"nzo_id":"running","cat":"audiograft","filename":"Film"}]}}`))
 		default:
 			_, _ = w.Write([]byte(fmt.Sprintf(`{"history":{"slots":[`+
-				`{"nzo_id":"old1","category":"audiograft","name":"Film A","completed":%f},`+
-				`{"nzo_id":"kept","category":"audiograft","name":"Film B","completed":%f},`+
-				`{"nzo_id":"new","category":"audiograft","name":"Film C","completed":%f}]}}`, Now()-5*3600, Now()-8*3600, Now()-3600)))
+				`{"nzo_id":"old1","category":"audiograft","name":"Film A","status":"Completed","completed":%f},`+
+				`{"nzo_id":"kept","category":"audiograft","name":"Film B","status":"Completed","completed":%f},`+
+				`{"nzo_id":"new","category":"audiograft","name":"Film C","status":"Completed","completed":%f}]}}`, Now()-5*3600, Now()-8*3600, Now()-3600)))
 		}
 	}))
 	defer srv.Close()
@@ -176,8 +176,8 @@ func TestSweepKeepsWhatARunningJobHolds(t *testing.T) {
 			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
 		default:
 			_, _ = w.Write([]byte(fmt.Sprintf(`{"history":{"slots":[`+
-				`{"nzo_id":"held","category":"audiograft","name":"Dragon 1","completed":%f},`+
-				`{"nzo_id":"leftover","category":"audiograft","name":"Dragon 2","completed":%f}]}}`, Now()-9*3600, Now()-9*3600)))
+				`{"nzo_id":"held","category":"audiograft","name":"Dragon 1","status":"Completed","completed":%f},`+
+				`{"nzo_id":"leftover","category":"audiograft","name":"Dragon 2","status":"Completed","completed":%f}]}}`, Now()-9*3600, Now()-9*3600)))
 		}
 	}))
 	defer srv.Close()

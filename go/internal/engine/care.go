@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -205,7 +206,7 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		}
 		back("")
 	}
-	tmp := target + ".audiograft-tmp"
+	tmp := beside(target, ".audiograft-tmp")
 	defer removeQuiet(tmp)
 	defer func() {
 		if r := recover(); r != nil {
@@ -251,6 +252,11 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 	nw, e := c.verifyCleaned(key, plan, &expected, target, tmp)
 	if e != nil {
 		fail(e)
+		return nil
+	}
+	if e := c.waitWatched(item, target); e != nil {
+		c.Warn(key, "%v", e)
+		back("")
 		return nil
 	}
 	if now, e := os.Stat(target); e != nil || now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
@@ -328,7 +334,7 @@ func (c *Ctx) verifyCleaned(key string, plan StoredPlan, want *media.Info, path,
 
 // checkNew decodes the file just built, before it takes the film's place. Your own picture and tracks are left to the
 // check of the library. Returns the problems, worded so that the right version is set aside.
-func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, donorPos [][]int) []string {
+func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, donorPos [][]int, fault map[string]bool) []string {
 	if !config.Bool(c.Config(), "integrity.new") {
 		return nil
 	}
@@ -350,13 +356,14 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
-			if err == nil && r.State == "damaged" {
+			if err != nil { // not looked at: it does not take the place of a film that works
+				return append(problems, fmt.Sprintf("%s: the video check could not run (%v)", notRead, err))
+			}
+			if r.State == "damaged" {
 				return append(problems, "video data: damaged file, "+r.Detail)
 			}
-			if err == nil {
-				r.State = "light"
-				c.newState(key, r)
-			}
+			r.State = "light"
+			c.newState(key, r)
 			c.Log(key, "Integrity: start and end checked for now, the whole film is read later")
 			c.part(key, "Quick video check: start and end", partCheck, 100, "Checked")
 			return nil
@@ -393,7 +400,12 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("%s: the video check could not run (%v)", notRead, err))
 		case r.State == "damaged":
-			problems = append(problems, "video data: damaged file, "+r.Detail)
+			if reSoundError.MatchString(r.Detail) {
+				problems = c.damagedSound(plan, nw, tmp, donorPos, fault, r.Detail)
+			}
+			if len(problems) == 0 {
+				problems = append(problems, "video data: damaged file, "+r.Detail)
+			}
 		default:
 			c.newState(key, r)
 		}
@@ -417,9 +429,38 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
 	})
 	if err == nil && r.State == "damaged" {
-		problems = append(problems, "added audio is damaged: "+r.Detail)
+		if problems = c.damagedSound(plan, nw, tmp, donorPos, fault, r.Detail); len(problems) == 0 {
+			problems = append(problems, "added audio is damaged: "+r.Detail)
+		}
 	}
 	return problems
+}
+
+// reSoundError: the first complaint came from a program that reads sound.
+var reSoundError = regexp.MustCompile(`\[(?:dca|truehd|mlp|e?ac3|aac\w*|flac|opus|mp[123]\w*|vorbis|alac|pcm\w*) @|\[aist#`)
+
+// damagedSound listens to what each version lends, one after the other, to find the one whose sound is damaged: the version
+// that gives the picture, and the other lenders, are kept. (A track read alone goes so fast that several places look like
+// one: the complaints are counted, not the places.)
+func (c *Ctx) damagedSound(plan StoredPlan, nw *media.Info, tmp string, donorPos [][]int, fault map[string]bool, detail string) []string {
+	count, most := map[string]int{}, 0
+	for n, d := range plan.Donors {
+		if n < len(donorPos) && len(donorPos[n]) > 0 {
+			if r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Audio: donorPos[n]}, nil); err == nil {
+				count[d.ID] = r.Complaints
+				most = max(most, r.Complaints)
+			}
+		}
+	}
+	if most == 0 {
+		return nil
+	}
+	for id, n := range count {
+		if n*4 >= most {
+			fault[id] = true
+		}
+	}
+	return []string{"added audio is damaged: " + detail}
 }
 
 var newStates sync.Map // file key -> media.IntegrityResult of the file being put in place

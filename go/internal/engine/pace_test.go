@@ -131,6 +131,9 @@ func TestTheEndOfTheCacheIsFound(t *testing.T) {
 
 func TestTheLongTestLeavesNothingBehind(t *testing.T) {
 	c, dir := newTestCtx(t)
+	if freeBytes(dir) < 50e9 {
+		t.Skip("this machine has too little free space for the long test")
+	}
 	m, s := longMax, longStep
 	defer func() { longMax, longStep = m, s }()
 	longMax, longStep = 8, 8<<20

@@ -556,6 +556,13 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			if AsAway(e) || errors.Is(e, errPackInUse) {
 				return nil, e // not this release's fault: the file is tried again later
 			}
+			if AsFetchWait(e) { // a torrent the site does not give for now
+				if away := c.prowlarrAway(cd.Raw); away != nil {
+					return nil, away
+				}
+				c.CoolIndexer(cd.Raw.Indexer)
+				return nil, &Skip{Msg: e.Error(), Later: true}
+			}
 			return nil, skipf("could not start the download: %v", e)
 		}
 		c.holdDownload(key, h)
@@ -580,7 +587,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				release()
 				return c.downloadSource(key, item, &again, cur, onPct)
 			}
-			return nil, &Skip{Msg: e.Error(), Later: AsFetchWait(e)}
+			return nil, &Skip{Msg: e.Error(), Later: AsFetchWait(e), Space: AsNoSpace(e)}
 		}
 		p, handle = path, h
 	}
@@ -695,6 +702,9 @@ func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 		return
 	}
 	c.DB.AddAttempt(key, sid, nameOf(sid, cands), "failed", reason)
+	if !strings.Contains(reason, "cut short") && !strings.Contains(reason, "cannot be read") { // (this one download may be the damaged one)
+		c.failCopies(key, sid, reason)
+	}
 }
 
 // alignAndPlan checks that every donor's sound lines up with the base file (delay, speed) and turns the chosen combination
@@ -724,7 +734,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	for g, rl := range real {
 		if _, e := os.Stat(rl.Path); e != nil {
 			c.Log(key, fmt.Sprintf("'%s' is no longer on the disk: it is fetched again", nameOf(g, cands)))
-			c.Cleanup([]Handle{rl.Handle})
+			c.Cleanup([]Handle{rl.Handle}, wasStopped)
 			delete(real, g)
 			if cd := findCand(cands, g); cd != nil {
 				cd.Cache = nil
@@ -739,7 +749,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		c.Warn(key, "'%s' does not match: %s -> trying another version", nameOf(victim, cands), why)
 		c.failSrc(key, victim, cands, why)
 		if rl := real[victim]; rl != nil {
-			c.Cleanup([]Handle{rl.Handle})
+			c.Cleanup([]Handle{rl.Handle}, wasRefused)
 			delete(real, victim)
 		}
 	}
@@ -777,7 +787,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 			}
 			c.failSrc(key, victim, cands, res.Reason)
 			if rl := real[victim]; rl != nil {
-				c.Cleanup([]Handle{rl.Handle})
+				c.Cleanup([]Handle{rl.Handle}, wasRefused)
 				delete(real, victim)
 			}
 			return nil, true, nil
@@ -808,7 +818,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	st, err := os.Stat(curPath)
 	if err != nil {
-		return nil, false, err
+		return nil, false, c.vanished(item, err)
 	}
 	// the plan was made for the file read at the start, hours ago perhaps: Radarr or Tdarr may have replaced it since
 	if (cur.Size > 0 && st.Size() != cur.Size) || (cur.ModTime > 0 && absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
