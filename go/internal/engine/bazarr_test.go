@@ -182,3 +182,39 @@ func TestOneFileBazarrCannotReadDoesNotHoldTheOthers(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestTheLastSiteCanBeSwitchedOff(t *testing.T) {
+	c, _ := newTestCtx(t)
+	on := []string{"yifysubtitles"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if l, there := r.PostForm["settings-general-enabled_providers"]; there { // as Bazarr reads it: [""] = none, nothing sent = nothing changed
+			on = slices.DeleteFunc(l, func(x string) bool { return x == "" })
+		}
+		_, _ = fmt.Fprint(w, `{"data":[{"name":"yifysubtitles","status":"Throttled","retry":"-"}]}`)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "free_sites": false}})
+	s := c.SubsState()
+	s.Added["yifysubtitles"], s.Broken["yifysubtitles"] = Now()-9*86400, Now()-6*86400
+	if err := c.subSites(c.bazarr(), &s, on, []string{"fr"}); err != nil || len(on) != 0 {
+		t.Fatal(err, on)
+	}
+}
+
+func TestAProfileOfForcedSubtitlesIsNotAProfileOfThatLanguage(t *testing.T) {
+	c, _ := newTestCtx(t)
+	forced := `{"id":1,"language":"fr","forced":"True","hi":"False","audio_exclude":"False"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "profiles") {
+			_, _ = fmt.Fprintf(w, `[{"profileId":1,"name":"forced","cutoff":null,"items":[%s,{"id":2,"language":"en","forced":"False","hi":"False"}]},
+				{"profileId":2,"name":"both","cutoff":null,"items":[%s,{"id":2,"language":"en","forced":"False","hi":"False"},{"id":3,"language":"fr","forced":"False","hi":"False"}]}]`, forced, forced)
+		}
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	s := c.SubsState()
+	if id, err := c.subProfile(c.bazarr(), &s, []string{"fr", "en"}); err != nil || id != 2 {
+		t.Fatal(id, err)
+	}
+}

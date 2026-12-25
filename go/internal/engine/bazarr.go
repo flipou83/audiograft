@@ -108,6 +108,13 @@ func (s *Subs) say(c *Ctx, format string, a ...any) {
 	s.Lines = s.Lines[max(0, len(s.Lines)-60):]
 }
 
+func setSites(b *clients.Bazarr, l []string) error {
+	if len(l) == 0 {
+		l = []string{""} // (how Bazarr is told "none")
+	}
+	return b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": l}, 0, nil)
+}
+
 // subSites switches on the free sites, and takes out those of its own that do not work.
 func (c *Ctx) subSites(b *clients.Bazarr, s *Subs, on []string, want []string) error {
 	cfg := c.Config()
@@ -129,9 +136,7 @@ func (c *Ctx) subSites(b *clients.Bazarr, s *Subs, on []string, want []string) e
 			list = append(list, f.Name)
 		}
 	}
-	save := func() error {
-		return b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": list}, 0, nil)
-	}
+	save := func() error { return setSites(b, list) }
 	fresh := []string{}
 	if len(list) > len(on) {
 		if err := save(); err != nil {
@@ -209,8 +214,11 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	top := 0
 	for _, p := range l {
 		top = max(top, jint(p, "profileId"))
-		all, _ := json.Marshal(p["items"])
-		if !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(string(all), `"language":"`+w+`"`) }) {
+		all, _ := p["items"].([]any)
+		asks := func(w string) bool { // the forced ones only (the signs, a foreign sentence) are not the subtitles of a language
+			return slices.ContainsFunc(all, func(x any) bool { i, _ := x.(map[string]any); return i["language"] == w && i["forced"] != "True" })
+		}
+		if !slices.ContainsFunc(want, func(w string) bool { return !asks(w) }) {
 			return jint(p, "profileId"), nil
 		}
 	}
@@ -445,13 +453,9 @@ func (c *Ctx) noWhisper(b *clients.Bazarr, s *Subs, on []string) ([]string, erro
 	}
 	if slices.Contains(on, name) {
 		on = slices.DeleteFunc(slices.Clone(on), func(x string) bool { return x == name })
-		if len(on) == 0 {
-			on = []string{""} // (how Bazarr is told "none")
-		}
-		if err := b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": on}, 0, nil); err != nil {
+		if err := setSites(b, on); err != nil {
 			return nil, err
 		}
-		on = slices.DeleteFunc(on, func(x string) bool { return x == "" })
 	}
 	delete(s.Gone, name)
 	return on, nil
