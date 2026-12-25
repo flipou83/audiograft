@@ -39,8 +39,7 @@
     const a = every(() => { if (!open.act) loadAct(); }, 8000); // (open, the section asks by itself)
     const b = every(loadSum, 60000);
     const c = every(loadDoctor, 300000);
-    const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const d = calm ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
+    const d = !moves() ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
     return () => { a(); b(); c(); l(); if (d) clearInterval(d); };
   });
 
@@ -137,9 +136,9 @@
   <div class="col" bind:this={col}>
     <Node id="act" color="teal" icon="↯" title={t('Activity')} open={open.act} ontoggle={() => toggle('act')}>
       {#snippet preview()}
-        <Pill value={n(running)} label="now running" />
-        <Pill value={n(waiting)} label="in the queue" tone="y" />
-        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+        <Pill value={running} label="now running" />
+        <Pill value={waiting} label="in the queue" tone="y" />
+        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#snippet line()}
         {#if act?.worker?.paused}<span>⏸ {t('Paused')}</span>
@@ -153,9 +152,9 @@
 
     <Node id="med" color="purple" icon="▦" title={t('Media library')} sub={t('movies and series')} open={open.med} ontoggle={() => toggle('med')}>
       {#snippet preview()}
-        <Pill value={n(total)} label="titles" />
-        <Pill value={n(todo)} label="to treat" tone="y" />
-        <Pill value={n(nothing)} label="already at best" tone="g" />
+        <Pill value={total} label="titles" />
+        <Pill value={todo} label="to treat" tone="y" />
+        <Pill value={nothing} label="already at best" tone="g" />
       {/snippet}
       {#if open.med}<Library {snap} />{/if}
     </Node>
@@ -164,16 +163,16 @@
       {#snippet preview()}
         <Pill vals={perOf((b) => n(b.n))} label="changes made" />
         <Pill vals={perOf((b) => n(b.audio))} label="tracks added" />
-        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#if open.hist}<History />{/if}
     </Node>
 
     <Node id="res" color="green" icon="▥" title={t('Results')} open={open.res} ontoggle={() => toggle('res')}>
       {#snippet preview()}
-        <Pill value={n(sumDay?.changed)} label="files changed" tone="g" />
+        <Pill value={sumDay?.changed ?? 0} label="files changed" tone="g" />
         <Pill vals={perOf(netOf)} label="net space" />
-        <Pill value={n(sumDay?.nothing)} label="already at best" />
+        <Pill value={sumDay?.nothing ?? 0} label="already at best" />
       {/snippet}
       {#if open.res}<Bilan /><Atlas />{/if}
     </Node>
@@ -208,8 +207,8 @@
 
     <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={open.san} ontoggle={() => toggle('san')}>
       {#snippet preview()}
-        <Pill value={n(findings)} label="points to look at" tone={findings ? 'y' : 'g'} />
-        <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
+        <Pill value={findings} label="points to look at" tone={findings ? 'y' : 'g'} />
+        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#if open.san}{#await import('./Tools.svelte')}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>
@@ -221,24 +220,22 @@
   {#each NODES as [id, c, ic, name]}
     <button data-c={c} class:on={current === id} class:up={open[id]} aria-label={t(name)} aria-expanded={!!open[id]} onclick={() => tap(id)}>
       <span class="i">{ic}</span>
-      {#if (id === 'act' && running) || (id === 'san' && findings)}<b class="dot"></b>{/if}
       <small>{current === id ? t(SHORT[id]) : ''}</small>
     </button>
   {/each}
 </nav>
 
 <style>
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(8, 1fr); background: #000; border-top: 1px solid #1f1f1f; padding-bottom: env(safe-area-inset-bottom); }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: #000; border-top: 1px solid #1f1f1f; padding-bottom: env(safe-area-inset-bottom); }
   .bar button { all: unset; box-sizing: border-box; position: relative; cursor: pointer; height: 50px; text-align: center; color: var(--cf); opacity: .55; -webkit-tap-highlight-color: transparent; }
   .bar .up { opacity: .85; } .bar .on { opacity: 1; }
   .bar button:focus-visible { outline: 2px solid var(--cf); outline-offset: -3px; border-radius: 10px; }
   .bar .i { display: block; font-size: 19px; line-height: 22px; padding-top: 8px; }
-  .bar small { display: block; font-size: 11px; line-height: 14px; white-space: nowrap; }
-  .bar .dot { position: absolute; top: 8px; right: 22%; width: 6px; height: 6px; border-radius: 99px; background: var(--cf); }
-  .bar .line { position: absolute; top: -1px; left: 0; width: 12.5%; height: 2px; background: var(--cf); }
-  :global(html.mv) .bar .line { transition: transform .42s cubic-bezier(.3, 1.4, .5, 1), background .4s; }
+  .bar small { display: flex; justify-content: center; font-size: 11px; line-height: 14px; white-space: nowrap; } .bar button:first-of-type small { justify-content: safe center; }
+  .bar .line { position: absolute; top: -1px; left: 0; width: 12.5%; height: 3px; } /* as wide as a column: moved by its own width, it is always over the icon */
+  .bar .line::after { content: ''; position: absolute; inset: 0 22%; border-radius: 0 0 4px 4px; background: var(--cf); transition: background .4s; }
+  :global(html.mv) .bar .line { transition: transform .42s cubic-bezier(.3, 1.4, .5, 1); }
   :global(html.mv) .bar .i { transition: transform .3s cubic-bezier(.3, 1.8, .5, 1); } :global(html.mv) .bar .on .i { transform: scale(1.18); }
-  :global(html.mv) .bar .dot { animation: beat 1.4s infinite; } @keyframes beat { 50% { transform: scale(1.8); opacity: .35; } }
   .shell { padding-bottom: var(--pad); }
   @media (min-width: 900px) { .bar { display: none; } .shell { padding-bottom: 0; } }
   .shell { display: block; }

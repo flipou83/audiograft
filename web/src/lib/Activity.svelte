@@ -1,4 +1,5 @@
 <script>
+  import Count from './Count.svelte';
   import { still } from './still.js';
   import { moves } from './motion.js';
   import { api, every } from './api.js';
@@ -320,8 +321,8 @@
       <span class="chev" aria-hidden="true">▾</span>
     </button>
     <div class="big">
-      <div style="--c: var(--c-done)"><b>{f(okN)}</b><small>{t('succeeded')}</small></div>
-      <div style="--c: var(--c-err)"><b>{f(W?.failed)}</b><small>{t('failures')}</small></div>
+      <div style="--c: var(--c-done)"><b>{#if W}<Count n={okN} />{:else}–{/if}</b><small>{t('succeeded')}</small></div>
+      <div style="--c: var(--c-err)"><b>{#if W}<Count n={W.failed ?? 0} />{:else}–{/if}</b><small>{t('failures')}</small></div>
     </div>
     <div class="st">
       <span>{t('Rate')} <b>{rate} {t('per hour')}</b></span>

@@ -2,6 +2,7 @@
   // A small outlined bubble on a closed line: a figure and what it counts.
   // vals: three figures (hour, day, week): the bubble then turns between them by itself, and a tap moves it on.
   import { t } from './i18n.svelte.js';
+  import Count from './Count.svelte';
   import { per, PERIODS } from './live.svelte.js';
 
   let { value = '', label = '', tone = '', vals = null } = $props();
@@ -16,18 +17,17 @@
     <em>{t(label)} / {t(L[PERIODS[per.idx]])}</em>
   </span>
 {:else}
-  <span class="p {tone}"><b>{value}</b><em>{t(label)}</em></span>
+  <span class="p {tone}"><b>{#if typeof value === 'number'}<Count n={value} />{:else}{value}{/if}</b><em>{t(label)}</em></span>
 {/if}
 
 <style>
   .p { display: inline-flex; align-items: baseline; gap: .4em; border: 1px solid var(--c4, #333); border-radius: 10px; padding: .15em .6em; background: #000; white-space: nowrap; min-width: 0; }
-  b { font-weight: 600; color: var(--cf, var(--text)); font-size: 1.05em; }
+  b { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--cf, var(--text)); font-size: 1.05em; }
   em { font-style: normal; font-size: .78em; color: var(--dim); }
   .per { cursor: pointer; }
   .g { border-color: #3b6d11; } .g b { color: #97c459; }
   .y { border-color: #854f0b; } .y b { color: #ef9f27; }
   .r { border-color: #a32d2d; } .r b { color: #f09595; }
-  .flash { animation: fl .5s; }
+  :global(html.mv) .flash { animation: fl .5s; }
   @keyframes fl { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
 </style>

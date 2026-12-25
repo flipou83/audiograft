@@ -235,6 +235,6 @@
   .tr { display: grid; gap: .4em; margin-top: .8em; }
   .tr button { text-align: left; background: #000; min-height: 44px; }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .now { animation: none; } }
+  :global(html:not(.mv)) .now { animation: none; }
   @media (max-width: 700px) { .w { padding: .9em .8em 1em; } }
 </style>

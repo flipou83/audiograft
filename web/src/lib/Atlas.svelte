@@ -1,5 +1,6 @@
 <script>
   // The map of the library: what each file could still gain, worked out ahead with the indexers that run at home.
+  import Count from './Count.svelte';
   import { api, every } from './api.js';
   import { t } from './i18n.svelte.js';
   import { langName, codecName } from './names.js';
@@ -31,7 +32,7 @@
       <div class="bar"><i style="width:{pct}%"></i></div>
       <p class="hint">{s.mapped} / {s.files} {t('files')} · {s.home.join(', ')}</p>
       <div class="grid">
-        <div><b class="good">{s.better}</b><span>{t('can be improved')}</span></div>
+        <div><b class="good"><Count n={s.better} /></b><span>{t('can be improved')}</span></div>
         <div><b>{s.other}</b><span>{t('only with the other kind of download')}</span></div>
         <div><b>{s.none}</b><span>{t('nothing better at home')}</span></div>
         <div><b>{s.blank}</b><span>{t('not found at home')}</span></div>

@@ -1,5 +1,6 @@
 <script>
   // The toolbox: everything that helps to understand or repair, each in its own folded card that loads when opened.
+  import Count from './Count.svelte';
   import { api } from './api.js';
   import { t, dec } from './i18n.svelte.js';
 
@@ -233,10 +234,10 @@
       {#if res.care?.total != null}
         {@const c = res.care}
         <div class="cz">
-          <div><b class="g">{c.ok + c.slight}</b><small>{t('vérifiés')} / {c.total}</small></div>
-          <div><b class:r={c.damaged > 0}>{c.damaged}</b><small>{t('abîmés')}</small></div>
+          <div><b class="g"><Count n={c.ok + c.slight} /></b><small>{t('vérifiés')} / {c.total}</small></div>
+          <div><b class:r={c.damaged > 0}><Count n={c.damaged} /></b><small>{t('abîmés')}</small></div>
           <div><b>{c.cpu_waiting}</b><small>{t('attendent le processeur')}</small></div>
-          <div><b class="g">{c.cleaned}</b><small>{t('propres')} / {c.total}</small></div>
+          <div><b class="g"><Count n={c.cleaned} /></b><small>{t('propres')} / {c.total}</small></div>
         </div>
         {#if c.now}<p class="hint">{t(c.now.what === 'cleaning' ? 'Nettoyage en cours' : 'Vérification en cours')} : <b>{c.now.title}</b>{c.now.pct ? ' · ' + Math.round(c.now.pct) + ' %' : ''}{c.now.gpu ? ' · ' + t('puce graphique') : ''}</p>{/if}
         {#if c.improving && c.cpu_waiting}<p class="hint">{t("Films que la puce ne lit pas (AV1) : le début et la fin d'abord, le film complet quand il n'y aura plus rien à améliorer.")}{c.light ? ' ' + t('Début et fin déjà vérifiés') + ' : ' + c.light : ''}</p>{/if}

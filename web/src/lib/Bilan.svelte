@@ -1,5 +1,6 @@
 <script>
   // The totals of what Audiograft has done: files treated, space won or lost, what changed per codec, what was added.
+  import Count from './Count.svelte';
   import { api, every } from './api.js';
   import { t, locale } from './i18n.svelte.js';
   import { size, codecName, familyName, familyTone, videoTone } from './names.js';
@@ -38,10 +39,10 @@
   <div class="card bilan">
     <h2>{t('Results so far')}</h2>
     <div class="grid">
-      <div class="big"><b>{s.changed}</b><span>{t('files changed')}</span></div>
-      <div class="big"><b>{s.nothing}</b><span>{t('already the best')}</span></div>
-      <div class="big"><b class:bad={s.failed > 0}>{s.failed}</b><span>{t('failed attempts')}</span></div>
-      <div class="big"><b class:good={net <= 0} class:bad={net > 0}>{net <= 0 ? '−' : '+'}{go(net)}</b><span>{t('space, net')}</span></div>
+      <div class="big"><b><Count n={s.changed} /></b><span>{t('files changed')}</span></div>
+      <div class="big"><b><Count n={s.nothing} /></b><span>{t('already the best')}</span></div>
+      <div class="big"><b class:bad={s.failed > 0}><Count n={s.failed} /></b><span>{t('failed attempts')}</span></div>
+      <div class="big"><b class:good={net <= 0} class:bad={net > 0}>{net <= 0 ? '−' : '+'}<Count n={Math.abs(net)} show={go} /></b><span>{t('space, net')}</span></div>
     </div>
     <p class="hint">
       {t('Space freed')} : {go(s.gained)} · {t('Space added')} : {go(s.lost)}

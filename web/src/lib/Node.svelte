@@ -1,10 +1,14 @@
 <script>
   // One folding line of the unified page: a title, the figures that matter on the right (even when closed), and the
   // content underneath when opened. Lines can hold other lines.
+  import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { moves } from './motion.js';
 
   let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
+  let opened = $state(0); // the figures climb again each time the part is opened
+  let was = false;
+  $effect.pre(() => { if (open && !was) untrack(() => opened++); was = open; });
   function key(e) {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ontoggle(); }
@@ -15,7 +19,7 @@
   <div class="hd" role="button" tabindex="0" aria-expanded={open} onclick={ontoggle} onkeydown={key}>
     {#if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
     <span class="t">{title}{#if sub} <small>{sub}</small>{/if}</span>
-    {#if preview}<div class="pv">{@render preview()}</div>{/if}
+    {#if preview}<div class="pv">{#key opened}{@render preview()}{/key}</div>{/if}
     <span class="cv" aria-hidden="true">▾</span>
     {#if line}<div class="ln">{@render line()}</div>{/if}
   </div>

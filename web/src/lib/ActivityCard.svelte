@@ -170,6 +170,6 @@
   .more :global(.hint) { overflow-wrap: anywhere; min-width: 0; }
   .ba small { display: block; color: var(--dim); margin-bottom: .15em; }
   @keyframes pulse { 50% { opacity: .45; } }
-  @media (prefers-reduced-motion: reduce) { .seg i.live { animation: none; } }
+  :global(html:not(.mv)) .seg i.live { animation: none; }
   @media (max-width: 500px) { .ba { grid-template-columns: 1fr; } .tl div { font-size: .66em; } }
 </style>
