@@ -181,8 +181,11 @@ type Issue struct {
 	Season  int `json:"problemSeason"`
 	Episode int `json:"problemEpisode"`
 	Media   struct {
-		Kind string `json:"mediaType"` // movie | tv
-		ID   int    `json:"externalServiceId"`
+		Kind string `json:"mediaType"`         // movie | tv
+		ID   int    `json:"externalServiceId"` // its number in the Radarr/Sonarr that Seerr knows
+		ID4K int    `json:"externalServiceId4k"`
+		Tmdb int    `json:"tmdbId"`
+		Tvdb int    `json:"tvdbId"`
 	} `json:"media"`
 }
 

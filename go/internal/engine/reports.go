@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 )
@@ -47,20 +48,39 @@ func (c *Ctx) inTheirWords(en, fr string) string {
 	return en
 }
 
-// reported finds the file a problem is about.
-func (c *Ctx) reported(i clients.Issue) *Item {
-	if i.Media.ID == 0 {
-		return nil
+// reported finds the file a problem is about (nil = none here). The number of the film in Seerr is the one of the Radarr
+// that Seerr knows, which may be another one (4K): its number at TheMovieDB or TheTVDB tells for sure.
+func (c *Ctx) reported(i clients.Issue) (*Item, error) {
+	app, number := "radarr", i.Media.Tmdb
+	if i.Media.Kind == "tv" {
+		app, number = "sonarr", i.Media.Tvdb
+		if i.Episode == 0 {
+			return nil, nil
+		}
+	}
+	id := i.Media.ID
+	if number != 0 && config.Bool(c.Config(), app+".enabled") {
+		var err error
+		if id, err = c.Arr(app).Find(number); err != nil {
+			return nil, err
+		}
+		if app == "sonarr" && id != 0 {
+			file, err := c.Arr(app).EpisodeFile(id, i.Season, i.Episode)
+			return c.DB.GetItem(fmt.Sprintf("sonarr-%d", file)), err
+		}
+	}
+	if id == 0 {
+		return nil, nil
 	}
 	for _, it := range c.DB.ListItems() {
 		switch {
-		case i.Media.Kind == "movie" && it.App == "radarr" && it.ArrID == i.Media.ID:
-			return &it
-		case i.Media.Kind == "tv" && it.App == "sonarr" && it.SeriesID == i.Media.ID && i.Episode > 0 && it.Season != nil && *it.Season == i.Season && it.Episode != nil && *it.Episode == i.Episode:
-			return &it
+		case app == "radarr" && it.App == app && it.ArrID == id:
+			return &it, nil
+		case app == "sonarr" && it.App == app && it.SeriesID == id && it.Season != nil && *it.Season == i.Season && it.Episode != nil && *it.Episode == i.Episode:
+			return &it, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *Ctx) reportsRound() error {
@@ -81,7 +101,7 @@ func (c *Ctx) reportsRound() error {
 		r, known := book[id]
 		if !known {
 			r, err = c.takeReport(s, i)
-			if errors.Is(err, clients.ErrSeerr) || errors.Is(err, clients.ErrBazarr) || errors.Is(err, errBusyFile) {
+			if errors.Is(err, clients.ErrSeerr) || errors.Is(err, clients.ErrBazarr) || errors.Is(err, errBusyFile) || errors.As(err, new(*arr.Error)) {
 				continue // tried again at the next round
 			} else if err != nil {
 				c.Warn("", "Seerr, problem %d: %v", i.ID, err) // said once: a person has to look
@@ -90,7 +110,7 @@ func (c *Ctx) reportsRound() error {
 			c.DB.KVSet(reportsKey, book)
 			continue
 		}
-		c.followReport(s, i.ID, &r)
+		c.followReport(s, i, &r)
 		book[id] = r
 	}
 	for id := range book {
@@ -105,7 +125,10 @@ func (c *Ctx) reportsRound() error {
 // takeReport starts the repair.
 func (c *Ctx) takeReport(s *clients.Seerr, i clients.Issue) (Report, error) {
 	r := Report{Type: i.Type, At: Now()}
-	it := c.reported(i)
+	it, err := c.reported(i)
+	if err != nil {
+		return r, err
+	}
 	if it == nil || i.Type > 3 || i.Type < 1 { // not a file of here, a whole season, or words only a person understands
 		return r, nil
 	}
@@ -141,13 +164,16 @@ func (c *Ctx) tellSeerr(s *clients.Seerr, id int, text string) {
 }
 
 // followReport closes a problem once its file was replaced.
-func (c *Ctx) followReport(s *clients.Seerr, id int, r *Report) {
+func (c *Ctx) followReport(s *clients.Seerr, i clients.Issue, r *Report) {
 	if r.Key == "" {
 		return
 	}
-	it := c.DB.GetItem(r.Key)
-	if it == nil {
-		return
+	id, it := i.ID, c.DB.GetItem(r.Key)
+	if it == nil { // an episode has another number once its file was replaced
+		if it, _ = c.reported(i); it == nil {
+			return
+		}
+		r.Key = it.Key
 	}
 	switch {
 	case it.LastModified > r.At:
