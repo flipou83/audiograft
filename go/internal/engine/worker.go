@@ -51,7 +51,8 @@ type Worker struct {
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
-	care     *CareNow // what the quiet line is doing (see care.go)
+	lone     map[string]bool // files marked as busy that no job was working on at the last look (see strays)
+	care     *CareNow        // what the quiet line is doing (see care.go)
 	pinned   []string
 	paused   bool
 	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
@@ -703,6 +704,46 @@ func (w *Worker) resume() {
 	c.DB.AddHistory("", "resume", text)
 }
 
+// strays puts back in line the files marked as busy that no job works on: a note of the database that was lost (a full or
+// slow drive), or a job stopped at the wrong moment. They would stay like that until the next restart.
+func (w *Worker) strays() {
+	c := w.c
+	w.mu.Lock()
+	resumed, was := w.resumed, w.lone
+	w.mu.Unlock()
+	if !resumed {
+		return // their jobs are still to come
+	}
+	lone := map[string]bool{}
+	for _, it := range c.DB.ItemsWithStatus("queued", "running") {
+		if w.busy(it.Key) {
+			continue
+		}
+		if !was[it.Key] { // it may just be changing hands: judged at the next look
+			lone[it.Key] = true
+			continue
+		}
+		c.Warn(it.Key, "Nothing was working on this file any more: it goes back in line")
+		c.discardPlan(it.Key)
+		c.DB.UpdateItem(it.Key, F{"status": "wanted", "step": "", "progress": 0, "checked": stillDue(it.Checked)})
+	}
+	w.mu.Lock()
+	w.lone = lone
+	w.mu.Unlock()
+}
+
+// busy says whether a job of any kind works on the file, or waits to.
+func (w *Worker) busy(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, k := range []string{"prepare", "process", "finalize"} {
+		if t := (tag{k, key}); w.queued[t] || w.running[t] {
+			return true
+		}
+	}
+	return false
+}
+
 // givenUpDays: a file that failed every time is left alone for a month (the owner's choice).
 const givenUpDays = 30
 
@@ -1197,6 +1238,7 @@ func (w *Worker) schedule() {
 	}
 	if now.Sub(w.lastRetry) >= time.Minute { // retries are due after hours: once a minute is plenty
 		w.lastRetry = now
+		w.strays()
 		w.autoRetry(cfg)
 	}
 	w.tuneQueues(cfg)

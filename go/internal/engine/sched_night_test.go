@@ -4,6 +4,7 @@ package engine
 
 import (
 	"testing"
+	"time"
 )
 
 // dueNow says whether the preparation line would take this file by itself.
@@ -55,5 +56,39 @@ func TestOneFileIsResumedOnce(t *testing.T) {
 	defer w.mu.Unlock()
 	if w.queued[tag{"process", "radarr-1"}] || !w.queued[tag{"finalize", "radarr-1"}] {
 		t.Fatalf("resumed: %v", w.queued)
+	}
+}
+
+// An assembly whose plan is gone is not resumed: the file goes back in line instead of staying "queued" for ever.
+func TestAnAssemblyWithoutPlanGoesBackInLine(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running", "checked": Now()})
+	c.DB.JobAdd("finalize", "radarr-1")
+	c.DB.ResetStale()
+	w := NewWorker(c, Hooks{})
+	w.resume()
+	w.strays()
+	w.strays()
+	if it := c.DB.GetItem("radarr-1"); it.Status != "wanted" || !dueNow(c, "radarr-1") {
+		t.Fatalf("status %s: nobody works on it and nobody will", it.Status)
+	}
+}
+
+// The end of a job could not be written down (the database was held by something else for too long): the file comes back by
+// itself, and a file that is really being worked on is left alone.
+func TestAFileNobodyWorksOnComesBack(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "running", "checked": Now()})
+	c.DB.UpsertItem("radarr-2", F{"app": "radarr", "title": "Busy", "path": "/y.mkv", "status": "running"})
+	w := NewWorker(c, Hooks{})
+	w.running[tag{"process", "radarr-2"}] = true
+	w.lastScan, w.lastJanitor, w.lastHouse, w.lastDoctor, w.janitored = time.Now(), time.Now(), time.Now(), time.Now(), true
+	c.setPreflight(Preflight{State: "ok"})
+	for i := 0; i < 2; i++ {
+		w.lastRetry = time.Time{}
+		w.schedule()
+	}
+	if a, b := c.DB.GetItem("radarr-1"), c.DB.GetItem("radarr-2"); a.Status != "wanted" || !dueNow(c, "radarr-1") || b.Status != "running" {
+		t.Fatalf("%s, %s", a.Status, b.Status)
 	}
 }
