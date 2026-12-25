@@ -20,7 +20,8 @@
   const told = $derived(!!(f.on || f.what || f.hint || (f.label && f.n) || f.kind === 'order' || f.kind === 'sounds'));
 
   // ---- lists shown as pills, best first ----
-  const list = $derived(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+  const typed = $derived(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+  const list = $derived(typed.length || f.kind !== 'order' ? typed : f.all); // (nothing chosen yet: the usual order)
   const rest = $derived((f.all ?? []).filter((x) => !list.includes(x)));
   const save = (l) => put(f.k, l.join(', '));
   const sayPicture = (x) => (f.of === 'hdr' ? HDR[x] ?? x : f.of === 'codec' ? codecName(x) : x === '2160p' ? '4K' : x);

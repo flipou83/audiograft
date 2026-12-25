@@ -192,7 +192,7 @@
 <style>
   .g { font-size: .85em; font-weight: 500; color: var(--dim); margin: 1.2em .15em .1em; }
   .g:first-child { margin-top: .1em; }
-  .rows { margin: 0 -.8em; } .rows:last-child { margin-bottom: -.8em; } .after { margin-top: .9em; }
+  .rows { margin: 0 -.8em; } .rows:first-child { margin-top: -.7em; } .rows > :global(.o:first-child) { border-top: 0; } .rows:last-child { margin-bottom: -.8em; } .after { margin-top: .9em; }
   .deep, .sec, .tell { display: block; width: 100%; box-sizing: border-box; text-align: left; background: transparent; border: 0; border-top: 1px solid #1b1b1b; border-radius: 0; padding: .8em; color: #8fd3f5; min-height: 3em; }
   .sec { display: flex; align-items: center; gap: .6em; color: var(--text); font-weight: 600; background: #0b0b0b; }
   .sec small { font-weight: 400; color: var(--dim); } .sec .yes { color: #4ade80; }
