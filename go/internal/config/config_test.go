@@ -176,7 +176,7 @@ func TestAValueOfTheWrongKindChangesNothing(t *testing.T) {
 	send(`{"radarr":{"url":"http://a:1","api_key":"K","enabled":true},"auth":{"password":"P"},"path_maps":{"arr":[{"from":"/a","to":"/b"}]},"search":{"probe_mb":9}}`)
 	want, _ := json.Marshal(s.Get())
 	for _, js := range []string{`{"radarr":{"url":{},"api_key":null,"enabled":"yes"}}`, `{"auth":{"password":null}}`, `{"auth":{"password":12345678}}`, `{"path_maps":{"arr":"x"}}`,
-		`{"search":{"probe_mb":{"a":1}}}`, `{"search":{"probe_mb":"NaN"}}`, `{"search":{"probe_mb":true}}`, `{"after":{"points_aac":{"a":1}}}`, `{"concurrency":[2]}`, `{"mode":["auto"]}`} {
+		`{"search":{"probe_mb":{"a":1}}}`, `{"search":{"probe_mb":"NaN"}}`, `{"search":{"probe_mb":true}}`, `{"after":{"points_aac":{"a":1}}}`, `{"concurrency":[2]}`, `{"mode":["auto"]}`, `{"search":{"penalty_block_at":"x"},"preferences":{"arr_score_weight":"y"}}`} {
 		send(js)
 		if got, _ := json.Marshal(s.Get()); string(got) != string(want) {
 			t.Errorf("%s changed the settings", js)
