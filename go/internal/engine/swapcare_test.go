@@ -438,6 +438,7 @@ func TestTheWorkingCopyIsNotForgotten(t *testing.T) {
 	if _, err := c.replace("radarr-1", target, tmp, c.Config(), "", false); err == nil {
 		t.Fatal("this swap cannot work")
 	}
+	_ = os.Chmod(tmp, 0o755) // (it was given the rights of a file)
 	_ = os.Remove(tmp + "/x")
 	c.Housekeeping()
 	if exists(tmp) || read(t, target) != "OLD" || len(c.DB.KVPrefix(swapKey)) != 0 {
