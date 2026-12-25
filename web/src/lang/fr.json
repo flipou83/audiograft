@@ -2459,6 +2459,9 @@
   "used in the new file": "utilisé dans le nouveau fichier",
   "for nothing: the version does not match the film": "pour rien : la version ne va pas avec le film",
   "for nothing: the work on the file stopped": "pour rien : le travail sur ce fichier s'est arrêté",
-  "(an address)": "(une adresse)"
+  "(an address)": "(une adresse)",
+  "Prowlarr no longer knows this release": "Prowlarr ne connaît plus cette version",
+  "the torrent cannot be fetched for now": "le torrent ne peut pas être récupéré pour l'instant",
+  "Nothing was working on this file any more: it goes back in line": "Plus rien ne travaillait sur ce fichier : il retourne dans la file"
  }
 }
