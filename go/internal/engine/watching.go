@@ -101,6 +101,6 @@ func (c *Ctx) waitWatched(it Item, path string) error {
 		}
 		c.Step(it.Key, stepWatched, 97)
 		c.TouchStep(it.Key)
-		c.sleep(time.Minute)
+		c.aside(it.Key, func() { c.sleep(time.Minute) })
 	}
 }

@@ -460,11 +460,15 @@ func (c *Ctx) onAway(key string, e *Away) {
 		return
 	}
 	c.serviceAway(e)
-	status := "wanted"
-	if it := c.DB.GetItem(key); it != nil && (c.DB.DlHeld(key) > 0 || it.LastNames > 0 && Now()-it.LastNames < 48*3600) && len(c.DB.ListReleases(key)) > 0 {
-		status = "ready" // its search is done: only its download waits
+	f := F{"status": "wanted", "note": short(e.Error(), 200), "step": "", "progress": 0}
+	it := c.DB.GetItem(key)
+	if it != nil {
+		f["checked"] = stillDue(it.Checked)
 	}
-	c.DB.UpdateItem(key, F{"status": status, "note": short(e.Error(), 200), "step": "", "progress": 0})
+	if it != nil && (c.DB.DlHeld(key) > 0 || it.LastNames > 0 && Now()-it.LastNames < 48*3600) && len(c.DB.ListReleases(key)) > 0 {
+		f["status"] = "ready" // its search is done: only its download waits
+	}
+	c.DB.UpdateItem(key, f)
 	c.Logf(key, "%s: this file goes on as soon as it is back", short(e.Error(), 200))
 }
 

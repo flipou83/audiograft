@@ -137,7 +137,7 @@ func (l *workLine) enter(c *Ctx, key, title string, gpu bool, limit func() int, 
 		l.mu.Unlock()
 		tell(place+1, of)
 		c.touchAt(key, moved) // it lives as long as the front of the line lives
-		time.Sleep(checkTick)
+		c.aside(key, func() { time.Sleep(checkTick) })
 	}
 }
 

@@ -385,7 +385,7 @@ func (s *Server) postBulk(w http.ResponseWriter, r *http.Request) {
 		if !match || (str(b["app"]) != "" && it.App != str(b["app"])) {
 			continue
 		}
-		if sp.kind == "process" && (engine.LeftByOwner(it) || e.Worker.Assembling(it.Key)) {
+		if sp.kind == "process" && (engine.LeftByOwner(it) || e.Worker.Busy(it.Key)) {
 			continue
 		}
 		if sp.kind == "process" {

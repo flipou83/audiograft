@@ -43,6 +43,8 @@ type Worker struct {
 	qP       chan tag // preparation (search + plan) has its own line; the assembly has none (one thread per file)
 	queued   map[tag]bool
 	running  map[tag]bool
+	turns    map[tag]int // which run of a job holds the mark in running: SubmitAgain can start the next one before the last has ended
+	turn     int
 	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
 	heavy    sync.RWMutex
 	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
@@ -51,7 +53,8 @@ type Worker struct {
 	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
-	care     *CareNow // what the quiet line is doing (see care.go)
+	lone     map[string]bool // files marked as busy that no job was working on at the last look (see strays)
+	care     *CareNow        // what the quiet line is doing (see care.go)
 	pinned   []string
 	paused   bool
 	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
@@ -262,13 +265,6 @@ func (w *Worker) Submit(kind, key string) bool {
 	return true
 }
 
-// Assembling says whether the file is in the assembly line (waiting or being built).
-func (w *Worker) Assembling(key string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.queued[tag{"finalize", key}] || w.running[tag{"finalize", key}]
-}
-
 // SubmitAgain puts a file back in line from inside its own job, which is about to end: the job is counted as over now.
 func (w *Worker) SubmitAgain(kind, key string) bool {
 	w.mu.Lock()
@@ -468,17 +464,27 @@ func (w *Worker) loop(n int, q chan tag, limit func() int) {
 	}
 }
 
+// aside runs a long wait of an assembly (somebody watches the film, the drive is full) without holding the inventory back,
+// and with it every search and every download. Nothing of the library may be touched inside.
+func (c *Ctx) aside(key string, wait func()) {
+	if w := c.Worker; w != nil {
+		w.mu.Lock()
+		inJob := w.running[tag{"finalize", key}] // (the mark is only there while run holds the lock for it)
+		w.mu.Unlock()
+		if inJob {
+			w.heavy.RUnlock()
+			defer w.heavy.RLock()
+		}
+	}
+	wait()
+}
+
 func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
-	switch t.Kind {
-	case "process", "prepare", "house":
-	case "finalize": // several files may be assembled together, but never while the inventory runs
+	if t.Kind == "finalize" { // several files may be assembled together, but never while an inventory is written down (see scan)
 		w.heavy.RLock()
 		defer w.heavy.RUnlock()
-	default:
-		w.heavy.Lock()
-		defer w.heavy.Unlock()
 	}
 	lane := t.Kind == "process" || t.Kind == "prepare" || t.Kind == "finalize"
 	skey := t.Kind + "|" + t.Key
@@ -486,6 +492,12 @@ func (w *Worker) run(t tag) {
 	w.mu.Lock()
 	delete(w.queued, t)
 	w.running[t] = true
+	if w.turns == nil {
+		w.turns = map[tag]int{}
+	}
+	w.turn++
+	mine := w.turn
+	w.turns[t] = mine
 	if lane {
 		if w.slots == nil {
 			w.slots = map[string]int{}
@@ -519,10 +531,13 @@ func (w *Worker) run(t tag) {
 			c.Err(t.Key, "%s failed: %v", t.Kind, r)
 		}
 		w.mu.Lock()
-		again := w.queued[t] // SubmitAgain: the next job of this file is already written down as open
-		delete(w.running, t)
-		if lane {
-			delete(w.slots, skey)
+		again := w.queued[t] || w.turns[t] != mine // SubmitAgain: the next job of this file is already written down as open
+		if w.turns[t] == mine {
+			delete(w.turns, t)
+			delete(w.running, t)
+			if lane {
+				delete(w.slots, skey)
+			}
 		}
 		w.mu.Unlock()
 		if lane {
@@ -574,6 +589,8 @@ func (w *Worker) scan() error {
 		}
 	}
 	if w.Hooks.Entries != nil {
+		w.heavy.Lock() // (reading a whole library takes hours: the assemblies went on until here)
+		defer w.heavy.Unlock()
 		n := w.c.Mirror(w.Hooks.Entries(""))
 		w.c.Logf("", "Scan finished (%d files analysed)", n)
 	}
@@ -639,17 +656,25 @@ func (w *Worker) resume() {
 	}
 	var items []row
 	nP, nF := 0, 0
+	building := map[string]bool{} // stopped between "the assembly is in line" and "the download is over": both were written down
+	for _, j := range jobs {
+		building[j.Key] = building[j.Key] || j.Kind == "finalize"
+	}
 	for _, j := range jobs {
 		it := c.DB.GetItem(j.Key)
 		if it == nil || (j.Kind == "finalize" && it.Plan == "") {
 			c.DB.JobDone(j.Kind, j.Key) // the file left the library, or there is nothing to apply any more
 			continue
 		}
+		if j.Kind == "process" && building[j.Key] && it.Plan != "" {
+			c.DB.JobDone(j.Kind, j.Key) // a search would throw away the downloads that the assembly is using
+			continue
+		}
 		was, pct := it.Step, it.Progress
 		if j.Kind == "process" && j.State != "running" && nP >= 2*w.concurrency() {
 			// a file that was only waiting in line goes back to the pool: the feeder fills the line again, in the chosen order
 			c.DB.JobDone(j.Kind, j.Key)
-			c.DB.UpdateItem(j.Key, F{"status": "wanted", "step": "", "progress": 0})
+			c.DB.UpdateItem(j.Key, F{"status": "wanted", "step": "", "progress": 0, "checked": stillDue(it.Checked)})
 			continue
 		}
 		if w.Submit(j.Kind, j.Key) {
@@ -695,6 +720,46 @@ func (w *Worker) resume() {
 	c.DB.AddHistory("", "resume", text)
 }
 
+// strays puts back in line the files marked as busy that no job works on: a note of the database that was lost (a full or
+// slow drive), or a job stopped at the wrong moment. They would stay like that until the next restart.
+func (w *Worker) strays() {
+	c := w.c
+	w.mu.Lock()
+	resumed, was := w.resumed, w.lone
+	w.mu.Unlock()
+	if !resumed {
+		return // their jobs are still to come
+	}
+	lone := map[string]bool{}
+	for _, it := range c.DB.ItemsWithStatus("queued", "running") {
+		if w.Busy(it.Key) {
+			continue
+		}
+		if !was[it.Key] { // it may just be changing hands: judged at the next look
+			lone[it.Key] = true
+			continue
+		}
+		c.Warn(it.Key, "Nothing was working on this file any more: it goes back in line")
+		c.discardPlan(it.Key)
+		c.DB.UpdateItem(it.Key, F{"status": "wanted", "step": "", "progress": 0, "checked": stillDue(it.Checked)})
+	}
+	w.mu.Lock()
+	w.lone = lone
+	w.mu.Unlock()
+}
+
+// Busy says whether a job of any kind works on the file, or waits to.
+func (w *Worker) Busy(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, k := range []string{"prepare", "process", "finalize"} {
+		if t := (tag{k, key}); w.queued[t] || w.running[t] {
+			return true
+		}
+	}
+	return false
+}
+
 // givenUpDays: a file that failed every time is left alone for a month (the owner's choice).
 const givenUpDays = 30
 
@@ -714,7 +779,7 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	w.mu.Lock()
 	noScan := w.lastScan.IsZero()
 	w.mu.Unlock()
-	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() {
+	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() || w.c.WaitingFor() != "" { // (a try would only meet the same silence)
 		return
 	}
 	now, started := Now(), 0
@@ -1166,7 +1231,7 @@ func (w *Worker) schedule() {
 	w.mu.Lock()
 	lastScan := w.lastScan
 	w.mu.Unlock()
-	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
+	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && !lastScan.IsZero() && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
 		w.mu.Lock()
 		w.lastScan = now
 		w.mu.Unlock()
@@ -1180,7 +1245,7 @@ func (w *Worker) schedule() {
 			w.Submit("preflight", "")
 		}
 	case "failed":
-		if now.Sub(time.Unix(int64(pre.Finished), 0)) > time.Minute {
+		if d := Now() - pre.Finished; d > 60 || d < 0 { // (< 0: the clock was set back meanwhile)
 			w.Submit("preflight", "") // try again every minute until all is well
 		}
 	}
@@ -1189,6 +1254,7 @@ func (w *Worker) schedule() {
 	}
 	if now.Sub(w.lastRetry) >= time.Minute { // retries are due after hours: once a minute is plenty
 		w.lastRetry = now
+		w.strays()
 		w.autoRetry(cfg)
 	}
 	w.tuneQueues(cfg)
@@ -1337,6 +1403,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 	st, err := os.Stat(lp)
 	if err != nil && old != nil && busyStatus(old.Status) {
 		return 0 // work under way, or waiting for its turn: it finds out by itself, and its downloads stay protected
+	}
+	if err != nil && old != nil && old.Path != it.Path && exists(LocalPath(cfg, old.Path, "arr")) {
+		return 0 // it took its new name after Radarr/Sonarr had given the list: the next inventory knows it
 	}
 	if err != nil {
 		f["status"], f["note"] = "failed", "file not found - check path mapping"

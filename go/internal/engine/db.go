@@ -414,10 +414,19 @@ func (d *DB) ResetStale() []Job {
 		if keys[it.Key] {
 			_ = d.x("UPDATE items SET status='queued' WHERE key=?", it.Key)
 		} else {
-			_ = d.x("UPDATE items SET status='wanted', step='', progress=0 WHERE key=?", it.Key)
+			_ = d.x("UPDATE items SET status='wanted', step='', progress=0, checked=? WHERE key=?", stillDue(it.Checked), it.Key)
 		}
 	}
 	return open
+}
+
+// stillDue is the date of the last look of a file whose work was interrupted. When it is recent, that work was a new try
+// after a failure: the date is forgotten, or the file would only be looked at again after months.
+func stillDue(checked float64) float64 {
+	if Now()-checked < givenUpDays*86400 {
+		return 0
+	}
+	return checked
 }
 
 // KVGet reads a stored JSON value into out; false when missing or unreadable.

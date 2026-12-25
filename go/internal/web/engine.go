@@ -117,8 +117,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 func (s *Server) postItemsSearch(w http.ResponseWriter, r *http.Request) {
 	e := s.Engine
 	if it := s.item(w, r); it != nil {
-		// a second job on a file being assembled could remove the downloads the first one is using
-		ok := !e.Worker.Assembling(it.Key) && e.Worker.Submit("process", it.Key)
+		// a second job on a file at work could remove the downloads the first one is using
+		ok := !e.Worker.Busy(it.Key) && e.Worker.Submit("process", it.Key)
 		writeJSON(w, 200, map[string]any{"ok": true, "queued": ok})
 	}
 }
