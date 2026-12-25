@@ -151,7 +151,8 @@ func TestLanguageQuestionsAreAskedTogether(t *testing.T) {
 		}
 	}))
 	defer pr.Close()
-	_ = c.Cfg.Update(config.Map{"prowlarr": config.Map{"enabled": true, "url": pr.URL, "api_key": "k"}})
+	// (Radarr is this server too: looking for a machine called "radarr" can take seconds where the names are slow)
+	_ = c.Cfg.Update(config.Map{"prowlarr": config.Map{"enabled": true, "url": pr.URL, "api_key": "k"}, "radarr": config.Map{"url": pr.URL, "api_key": "k"}})
 	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film"})
 	t0 := time.Now()
 	c.tierSearch("radarr-1", *c.DB.GetItem("radarr-1"), tier{"words", []string{"q1", "q2", "q3"}}, nil)
