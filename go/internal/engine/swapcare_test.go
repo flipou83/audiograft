@@ -444,3 +444,23 @@ func TestTheWorkingCopyIsNotForgotten(t *testing.T) {
 		t.Fatal(names(filepath.Dir(target)))
 	}
 }
+
+// The quick look at the start and the end could not run: the film was replaced by one that nobody had looked at.
+func TestAFilmThatCouldNotBeLookedAtReplacesNothing(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "gpu_device": ""}})
+	NewWorker(c, Hooks{}).queued[tag{"process", "radarr-2"}] = true // another film waits: only a quick look
+	real, _ := exec.LookPath("ffmpeg")
+	tools := filepath.Join(dir, "tools")
+	write(t, filepath.Join(tools, "ffmpeg"), "#!/bin/sh\ncase \"$*\" in *' -t 20 '*) echo 'x: Input/output error' >&2; exit 1;; esac\nexec "+real+" \"$@\"\n")
+	_ = os.Chmod(filepath.Join(tools, "ffmpeg"), 0o755)
+	old := media.ToolDir
+	media.ToolDir = tools
+	defer func() { media.ToolDir = old }()
+	before, _ := fileCareID(target)
+	err := c.Finalize("radarr-1")
+	if after, _ := fileCareID(target); err == nil || after != before {
+		t.Fatal("replaced without a look", err)
+	}
+}
