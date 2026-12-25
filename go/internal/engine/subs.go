@@ -14,6 +14,7 @@ import (
 type PlanSubs struct {
 	IDs     []int   `json:"ids"`
 	Langs   string  `json:"langs"`
+	Styled  bool    `json:"styled,omitempty"` // they need the fonts of their file
 	DelayMS float64 `json:"delay_ms"`
 	Scale   *[2]int `json:"scale,omitempty"`
 }
@@ -34,7 +35,7 @@ func subtitleLanguages(cfg config.Map) map[string]bool {
 	return out
 }
 
-// missingSubs are the subtitles of the present file, in a language you read, that the other version does not have. The
+// missingSubs are the subtitles of the present file, in a language you read (or that do not say which), that the other version does not have. The
 // forced ones and the full ones are two different things.
 func missingSubs(have, other []mux.Sub, want map[string]bool) (out []mux.Sub) {
 	type kind struct {
@@ -46,7 +47,7 @@ func missingSubs(have, other []mux.Sub, want map[string]bool) (out []mux.Sub) {
 		there[kind{s.Lang, s.Forced}] = true
 	}
 	for _, s := range have {
-		if want[s.Lang] && !there[kind{s.Lang, s.Forced}] {
+		if (want[s.Lang] || s.Lang == "und") && !there[kind{s.Lang, s.Forced}] {
 			out = append(out, s)
 		}
 	}
@@ -74,6 +75,7 @@ func (c *Ctx) keepSubs(key, orig, curPath, basePath string, cur, base *media.Inf
 	var l []string
 	for _, s := range miss {
 		p.IDs = append(p.IDs, s.ID)
+		p.Styled = p.Styled || s.Styled
 		n := s.Lang
 		if s.Forced {
 			n += " (forced)"
@@ -88,10 +90,8 @@ func (c *Ctx) keepSubs(key, orig, curPath, basePath string, cur, base *media.Inf
 			return nil
 		}
 		c.Step(key, "Checking that the subtitles line up", 0)
-		r := c.syncer().Measure(basePath, a.Ordinal, curPath, b.Ordinal, base.Duration, cur.Duration, MeasureOpts{
-			MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
-			Every:    config.Float(cfg, "checks.sync_every_min") * 60,
-			Progress: func(p float64) { c.Step(key, "Checking that the subtitles line up", p) }})
+		r := c.sameSound(soundOf{basePath, a.Ordinal, base.Duration}, soundOf{curPath, b.Ordinal, cur.Duration},
+			func(p float64) { c.Step(key, "Checking that the subtitles line up", p) })
 		sync = &r
 	}
 	if !sync.OK {

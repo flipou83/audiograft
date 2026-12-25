@@ -493,8 +493,17 @@ func (s *Store) AddSeen(rs []Seen) {
 	})
 }
 
-// SampleReleases implements scoring.Sampler (a random sample of seen releases).
+// SampleReleases implements scoring.Sampler: a random sample of the versions the searches of the last days have found,
+// with the score Radarr/Sonarr gave to their name (older ones may have been rated with other profiles).
 func (s *Store) SampleReleases(app string, limit int) []scoring.Sample {
+	if rows, err := s.db.Query("SELECT r.title, r.cf_score, i.profile_id FROM releases r JOIN items i ON i.key=r.item_key WHERE i.app=? AND i.profile_id<>0 AND r.cf_score IS NOT NULL AND r.last_seen>? ORDER BY RANDOM() LIMIT ?",
+		app, float64(time.Now().Unix()-3*86400), limit); err == nil && len(rows) >= scoring.CheckMin {
+		out := make([]scoring.Sample, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, scoring.Sample{Title: r.Str(0), Score: int(r.Int(1)), ProfileID: int(r.Int(2))})
+		}
+		return out
+	}
 	rows, err := s.db.Query("SELECT data FROM seen WHERE app=? AND profile_id<>0 ORDER BY RANDOM() LIMIT ?", app, limit)
 	if err != nil {
 		return nil

@@ -38,6 +38,33 @@ func freeBytes(dir string) float64 {
 	return float64(s.Bavail) * float64(s.Bsize)
 }
 
+// roomWait is how long an assembly waits for room on the library's drive: giving up would throw its downloads away.
+var roomWait = 6 * time.Hour
+
+const stepRoom = "Waiting for room on the drive of the library"
+
+func (c *Ctx) waitRoom(key string, need float64, dirs ...string) (full string) {
+	for end := time.Now().Add(roomWait); ; {
+		others := c.building.start(key, need) // the assemblies already under way will fill their part of the same drive
+		full = ""
+		for _, d := range dirs {
+			if freeBytes(d) < need+others {
+				full = d
+			}
+		}
+		if full == "" {
+			return ""
+		}
+		c.building.end(key) // one that waits takes no room from the others
+		if time.Now().After(end) {
+			return full
+		}
+		c.Step(key, stepRoom, 0)
+		c.TouchStep(key)
+		c.sleep(30 * time.Second)
+	}
+}
+
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func removeQuiet(p string) {
@@ -230,13 +257,17 @@ func (c *Ctx) Finalize(key string) (err error) {
 				}
 			}
 		}
-		others := c.building.start(key, need) // the assemblies already under way will fill their part of the same disk
-		defer c.building.end(key)
-		if freeBytes(filepath.Dir(target)) < need+others {
-			return skipf("not enough free disk space next to the file")
+		dirs := []string{filepath.Dir(target)}
+		if work != "" {
+			dirs = append(dirs, work)
 		}
-		if work != "" && freeBytes(work) < need+others {
+		defer c.building.end(key)
+		switch full := c.waitRoom(key, need, dirs...); full {
+		case "":
+		case work:
 			return skipf("not enough free disk space in the work folder %s", work)
+		default:
+			return skipf("not enough free disk space next to the file")
 		}
 		donorCh := make([][]int, len(plan.Donors)) // channels of the lent tracks, read once per file
 		for k, d := range plan.Donors {
@@ -347,6 +378,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		if plan.Subs != nil && plan.Base.ID != "existing" {
 			spec.Subs = []mux.SubDonor{{Path: target, IDs: plan.Subs.IDs, DelayMs: plan.Subs.DelayMS, Scale: plan.Subs.Scale}}
+			if plan.Subs.Styled {
+				spec.Subs[0].Fonts = mux.Fonts(target)
+			}
 		}
 		cmd, e := mux.BuildCommand(spec)
 		if e != nil {
@@ -385,6 +419,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 		}
 		for _, d := range spec.Subs {
 			expected.NSub += len(d.IDs)
+			expected.NAttach += len(d.Fonts)
 		}
 		built, e = c.verify(key, plan, &expected, basePath, tmp, cfg)
 		if e != nil {
@@ -731,6 +766,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		c.part(key, as, 0, 100, "Verified")
 		for n, d := range plan.Donors {
 			mkvDonor := matroska(d.Path)
+			var cuts map[int]cutHash
+			if mkvDonor {
+				cuts = cutHashes(d.Path, d.Tracks, nw.Duration, c.partRead(key, as, 1+donorPos[n][0], 60, 75, d.Path))
+			}
 			for i, t := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, as, 1+j, 60, "Verifying")
@@ -739,7 +778,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				if e2 == nil {
 					b = made.Audio[j]
 				}
-				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor, nw.Duration, c.partRead(key, as, 1+j, 75, 90, d.Path))
+				same, cut, shift, e1 := addedAudioMatches(d.Path, t, b, mkvDonor, nw.Duration, cuts, c.partRead(key, as, 1+j, 75, 90, d.Path))
 				c.part(key, as, 1+j, 90, "Waiting for the alignment check")
 				if same && cut > 0 {
 					c.Logf(key, "Added audio '%s': the first %d packets were left out on purpose (the sound is moved %d ms earlier); the rest is identical", t.Name, cut, -shift)
@@ -861,7 +900,7 @@ func aboutThePicture(p string) bool {
 // moved earlier (a negative sync) mkvmerge leaves out the first packets, those that would start before zero: they are
 // left out of the donor's hash too, otherwise every such sound would look damaged. A packet more or less at the edge of
 // the cut is allowed for. cut is the number of packets left out, shift the sync in ms.
-func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool, dur float64, cb media.Progress) (same bool, cut, shift int, err error) {
+func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bool, dur float64, cuts map[int]cutHash, cb media.Progress) (same bool, cut, shift int, err error) {
 	shift = int(math.RoundToEven(t.DelayMS))
 	if shift >= 0 || !mkvDonor {
 		mi, e := media.Probe(donorPath, media.Options{})
@@ -874,20 +913,74 @@ func addedAudioMatches(donorPath string, t PlanTrack, newMD5 string, mkvDonor bo
 		}
 		return t.Ordinal < len(d.Audio) && d.Audio[t.Ordinal] == newMD5, 0, shift, nil
 	}
-	skips, e := media.CutCandidates(donorPath, t.Ordinal, shift, t.Scale)
-	if e != nil {
-		return false, 0, shift, e
+	known, ok := cuts[t.Ordinal]
+	if !ok {
+		skips, e := media.CutCandidates(donorPath, t.Ordinal, shift, t.Scale)
+		if e != nil {
+			return false, 0, shift, e
+		}
+		sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0, dur, cb)
+		if e != nil {
+			return false, 0, shift, e
+		}
+		known = cutHash{skips, sums}
 	}
-	sums, e := media.StreamMD5Skips(donorPath, t.Ordinal, skips, 0, dur, cb)
-	if e != nil {
-		return false, 0, shift, e
-	}
-	for i, s := range sums {
+	for i, s := range known.sums {
 		if s == newMD5 {
-			return true, skips[i], shift, nil
+			return true, known.skips[i], shift, nil
 		}
 	}
-	return false, skips[0], shift, nil
+	return false, known.skips[0], shift, nil
+}
+
+// cutHash holds the hashes of one track of a donor, without its first packets, for the likely numbers of packets.
+type cutHash struct {
+	skips []int
+	sums  []string
+}
+
+// cutHashes works them out for every track of a donor that is moved earlier, in one reading: the file weighs 30 to 60 GB.
+// nil = one track at most, or something went wrong (each track is then read on its own).
+func cutHashes(donor string, tracks []PlanTrack, dur float64, cb media.Progress) map[int]cutHash {
+	var asks []media.CutAsk
+	out := map[int]cutHash{}
+	for _, t := range tracks {
+		shift := int(math.RoundToEven(t.DelayMS))
+		if shift >= 0 {
+			continue
+		}
+		skips, err := media.CutCandidates(donor, t.Ordinal, shift, t.Scale)
+		if err != nil {
+			return nil
+		}
+		out[t.Ordinal] = cutHash{skips: skips}
+		for _, k := range skips {
+			asks = append(asks, media.CutAsk{Ordinal: t.Ordinal, Skip: k})
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	sums, err := media.StreamMD5Cuts(donor, asks, 0, dur, cb)
+	if err != nil {
+		return nil
+	}
+	for i, a := range asks {
+		h := out[a.Ordinal]
+		h.sums = append(h.sums, sums[i])
+		out[a.Ordinal] = h
+	}
+	return out
+}
+
+// onDisk waits until a file is really written on its drive, and no longer only in memory.
+func onDisk(p string) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }
 
 func sameDev(a, b string) bool {
@@ -909,7 +1002,8 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	if newTarget != "" {
 		final = newTarget
 	}
-	if fi, err := os.Stat(target); err == nil {
+	was, _ := os.Stat(target)
+	if fi := was; fi != nil {
 		_ = os.Chmod(tmp, fi.Mode())
 		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
 			_ = os.Chown(tmp, int(sys.Uid), int(sys.Gid))
@@ -925,6 +1019,13 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 		}
 		_ = os.Remove(tmp)
 		tmp = local
+		// that copy took minutes: Radarr/Sonarr may have put another file there meanwhile
+		if now, err := os.Stat(target); was != nil && (err != nil || now.Size() != was.Size() || !now.ModTime().Equal(was.ModTime())) {
+			return "", skipf("the file changed while the new one was being built - search again")
+		}
+	}
+	if err := onDisk(tmp); err != nil { // before the old one leaves: a power cut must not find half a film
+		return "", err
 	}
 	keepBackup := config.Bool(cfg, "after.keep_backup")
 	backup := ""

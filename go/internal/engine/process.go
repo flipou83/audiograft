@@ -491,6 +491,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				need = append(need, s)
 			}
 		}
+		if want := plan.EstSizeGB*1.05*GB + float64(1<<30); len(need) > 0 && plan.EstSizeGB > 0 && freeBytes(filepath.Dir(path)) < want {
+			return &Skip{Msg: "not enough free disk space next to the file", Space: true} // before downloading for nothing
+		}
 		if c.lookBefore(key, item, cands, need, looked, failed, cur.Duration) {
 			continue // a version is not what its name says: another plan, and nothing was downloaded for nothing
 		}
@@ -1112,6 +1115,24 @@ func pickRef(base, donor []media.AudioTrack, orig string) (*media.AudioTrack, *m
 	return nil, nil
 }
 
+// lateInItsFile: a dub may already be out of step inside the file that lends it. The delay of a file is measured on one
+// track only (the original language, most of the time); the others are compared with that one, by the music and the noises
+// they share. Only a gap found at five places at least, always the same, is believed: ms to add, or 0.
+func (c *Ctx) lateInItsFile(key, path string, ref, track int, dur float64) float64 {
+	if ref == track {
+		return 0
+	}
+	c.Step(key, "Checking that the dub is in step with the original", 0)
+	one := Ratio{1, 1}
+	r := c.syncer().Measure(path, ref, path, track, dur, dur, MeasureOpts{MaxShift: 5, TolMS: 40, Ratio: &one, Every: 600, Same: true,
+		Progress: func(p float64) { c.Step(key, "Checking that the dub is in step with the original", p) }})
+	if !r.OK || len(r.Points) < 5 || absf(r.DelayMS) < 80 {
+		return 0
+	}
+	c.Logf(key, "Track %d is out of step with the original inside its own file: corrected by %.0f ms", track+1, r.DelayMS)
+	return r.DelayMS
+}
+
 func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 	if sid == "existing" {
 		return
@@ -1123,7 +1144,6 @@ func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 // into the stored plan. retry = a version was refused: plan again.
 func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *media.Info, curSrc *planner.Source, cands []*Cand,
 	real map[string]*Real, orig, curPath string) (*StoredPlan, bool, error) {
-	cfg := c.Config()
 	plan = renumberForStash(plan, real)
 	for _, rl := range real { // from here the planner sees the small file and its own numbers
 		rl.OrdMap = nil
@@ -1142,7 +1162,6 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	baseID := plan.VideoSource
 	baseMI := srcMI(baseID)
-	syn := c.syncer()
 	// a file that vanished from the disk is not a version that does not match: it is only fetched again
 	gone := false
 	for g, rl := range real {
@@ -1179,14 +1198,16 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		dmi := srcMI(d.Source)
 		bt, dt := pickRef(baseMI.Audio, dmi.Audio, orig)
 		if bt == nil || dt == nil {
-			c.failSrc(key, d.Source, cands, "no audio track to compare with")
+			victim := d.Source
+			if victim == "existing" || bt == nil {
+				victim = baseID // the picture that was chosen has no sound at all
+			}
+			refuse(victim, "no audio track to compare with")
 			return nil, true, nil
 		}
 		c.Step(key, "Checking that the sound lines up", 0)
-		res := syn.Measure(srcPath(baseID), bt.Ordinal, srcPath(d.Source), dt.Ordinal, baseMI.Duration, dmi.Duration, MeasureOpts{
-			MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
-			Every:    config.Float(cfg, "checks.sync_every_min") * 60,
-			Progress: func(p float64) { c.Step(key, "Checking that the sound lines up", p) }})
+		res := c.sameSound(soundOf{srcPath(baseID), bt.Ordinal, baseMI.Duration}, soundOf{srcPath(d.Source), dt.Ordinal, dmi.Duration},
+			func(p float64) { c.Step(key, "Checking that the sound lines up", p) })
 		title := nameOf(d.Source, cands)
 		if sb, e := json.Marshal(res); e == nil {
 			c.DB.AddSync(key, title, res.OK, res.Reason, string(sb))
@@ -1208,7 +1229,8 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		var tracks []PlanTrack
 		marked := media.MarkFrench(donorTitle(d.Source, title, curPath), dmi.Audio) // the new file must go on saying "VFQ"
 		for _, o := range d.Tracks {
-			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: res.DelayMS, Scale: res.Scale, Lang: marked[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
+			delay := res.DelayMS + c.lateInItsFile(key, srcPath(d.Source), dt.Ordinal, o, dmi.Duration)
+			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: delay, Scale: res.Scale, Lang: marked[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
 		}
 		donorsOut = append(donorsOut, PlanDonor{ID: d.Source, Path: srcPath(d.Source), Tracks: tracks, Ref: [2]int{bt.Ordinal, dt.Ordinal}, Sync: res})
 	}
@@ -1302,6 +1324,48 @@ func (c *Ctx) syncer() *Syncer {
 		return c.Syncer
 	}
 	return NewSyncer()
+}
+
+// soundOf is one sound track of a file.
+type soundOf struct {
+	path string
+	ord  int
+	dur  float64
+}
+
+// sameSound measures how the sound of a file lines up with the one of another, all along the film. That is some fifty
+// readings: the answer is kept, because the same two files are often compared again (is it the same film? does its sound
+// line up? its subtitles?), sometimes the other way round.
+func (c *Ctx) sameSound(base, donor soundOf, progress func(float64)) SyncResult {
+	cfg := c.Config()
+	id := func(s soundOf) string {
+		fi, err := os.Stat(s.path)
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprintf("%s|%d|%d|%d", s.path, fi.Size(), fi.ModTime().UnixNano(), s.ord)
+	}
+	o := MeasureOpts{MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
+		Every: config.Float(cfg, "checks.sync_every_min") * 60, Progress: progress}
+	a, b := id(base), id(donor)
+	set := fmt.Sprintf("|%v|%v|%v", o.MaxShift, o.TolMS, o.Every)
+	if a != "" && b != "" {
+		if r, ok := c.syncMemo.Get(a + b + set); ok {
+			return r
+		}
+		if r, ok := c.syncMemo.Get(b + a + set); ok && r.OK && r.Scale == nil { // the other way round
+			r.DelayMS, r.Dur, r.Points = -r.DelayMS, base.dur, slices.Clone(r.Points)
+			for i := range r.Points {
+				r.Points[i].Offset = -r.Points[i].Offset
+			}
+			return r
+		}
+	}
+	r := c.syncer().Measure(base.path, base.ord, donor.path, donor.ord, base.dur, donor.dur, o)
+	if a != "" && b != "" {
+		c.syncMemo.Set(a+b+set, r)
+	}
+	return r
 }
 
 var (
@@ -1427,11 +1491,11 @@ func applyFull(v releases.View, mi *media.Info) releases.View {
 	return releases.ApplyProbe(v, mi, true)
 }
 
-// waitStable waits (at most 6 minutes) until the file exists and its size has not changed for 9 seconds.
+// waitStable waits (at most 6 minutes) until the file exists and its size has not changed for 4.5 seconds.
 func waitStable(p string, say func(string)) error {
 	var last int64 = -1
 	same := 0
-	for i := 0; i < 120; i++ {
+	for i := 0; i < 240; i++ {
 		fi, err := os.Stat(p)
 		switch {
 		case err != nil:
@@ -1444,10 +1508,10 @@ func waitStable(p string, say func(string)) error {
 		if same >= 3 {
 			return nil
 		}
-		if i == 2 {
+		if i == 4 {
 			say("Waiting for the finished file")
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(1500 * time.Millisecond)
 	}
 	return fmt.Errorf("no video file found in the finished folder (%s)", filepath.Base(p))
 }

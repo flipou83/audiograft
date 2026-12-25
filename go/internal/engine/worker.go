@@ -169,6 +169,7 @@ func (w *Worker) NothingRunning() bool {
 func (w *Worker) OnlyDownloading() bool {
 	w.mu.Lock()
 	var keys []string
+	rooms := map[string]bool{}
 	for t := range w.queued {
 		if t.Kind == "finalize" {
 			w.mu.Unlock()
@@ -176,15 +177,24 @@ func (w *Worker) OnlyDownloading() bool {
 		}
 	}
 	for t := range w.running {
-		if t.Kind != "process" {
+		if t.Kind != "process" && t.Kind != "finalize" {
 			w.mu.Unlock()
 			return false
 		}
 		keys = append(keys, t.Key)
+		if t.Kind == "finalize" {
+			rooms[t.Key] = true
+		}
 	}
 	w.mu.Unlock()
 	for _, k := range keys {
 		it := w.c.DB.GetItem(k)
+		if rooms[k] { // an assembly: only one that has not begun, for lack of room
+			if it == nil || !strings.HasPrefix(it.Step, stepRoom) {
+				return false
+			}
+			continue
+		}
 		if it == nil || !strings.HasPrefix(it.Step, "Downloading") && !strings.HasPrefix(it.Step, StepTorrentQueued) && !strings.HasPrefix(it.Step, StepQueued) {
 			return false
 		}
@@ -1154,7 +1164,7 @@ func (w *Worker) schedule() {
 	w.mu.Lock()
 	lastScan := w.lastScan
 	w.mu.Unlock()
-	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && now.Sub(lastScan) > time.Duration(iv)*time.Minute && !w.busyWithRound() {
+	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
 		w.mu.Lock()
 		w.lastScan = now
 		w.mu.Unlock()
@@ -1323,6 +1333,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 	old := c.DB.GetItem(it.Key)
 	lp := LocalPath(cfg, it.Path, "arr")
 	st, err := os.Stat(lp)
+	if err != nil && old != nil && busyStatus(old.Status) {
+		return 0 // work under way, or waiting for its turn: it finds out by itself, and its downloads stay protected
+	}
 	if err != nil {
 		f["status"], f["note"] = "failed", "file not found - check path mapping"
 		c.DB.UpsertItem(it.Key, f)

@@ -44,7 +44,7 @@ func TestAddedAudioMatchesWithAnEarlierMove(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	tr := PlanTrack{Ordinal: 0, DelayMS: -1000.4}
-	if same, n, shift, err := addedAudioMatches(donor, tr, md5Of(cut), true, 0, nil); err != nil || !same || n != k || shift != -1000 {
+	if same, n, shift, err := addedAudioMatches(donor, tr, md5Of(cut), true, 0, nil, nil); err != nil || !same || n != k || shift != -1000 {
 		t.Errorf("cut sound refused: same=%v cut=%d shift=%d err=%v", same, n, shift, err)
 	}
 	// one packet more or less at the edge of the cut is allowed for
@@ -52,18 +52,18 @@ func TestAddedAudioMatchesWithAnEarlierMove(t *testing.T) {
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-i", donor, "-map", "0:a:0", "-c", "copy", "-bsf:a", `noise=drop=lt(n\,`+strconv.Itoa(k+1)+`)`, "-y", cut1).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	if same, _, _, _ := addedAudioMatches(donor, tr, md5Of(cut1), true, 0, nil); !same {
+	if same, _, _, _ := addedAudioMatches(donor, tr, md5Of(cut1), true, 0, nil, nil); !same {
 		t.Error("a packet more at the edge should be allowed")
 	}
 	// a different sound, or the whole donor when a cut was expected far beyond one packet, is refused
-	if same, _, _, _ := addedAudioMatches(donor, tr, md5Of(other), true, 0, nil); same {
+	if same, _, _, _ := addedAudioMatches(donor, tr, md5Of(other), true, 0, nil, nil); same {
 		t.Error("a different sound was accepted")
 	}
 	// no move, or a move later: the whole sound must be identical
-	if same, n, _, _ := addedAudioMatches(donor, PlanTrack{Ordinal: 0, DelayMS: -0.4}, md5Of(donor), true, 0, nil); !same || n != 0 {
+	if same, n, _, _ := addedAudioMatches(donor, PlanTrack{Ordinal: 0, DelayMS: -0.4}, md5Of(donor), true, 0, nil, nil); !same || n != 0 {
 		t.Error("an unmoved sound must match as a whole")
 	}
-	if same, _, _, _ := addedAudioMatches(donor, PlanTrack{Ordinal: 0, DelayMS: 0}, md5Of(cut), true, 0, nil); same {
+	if same, _, _, _ := addedAudioMatches(donor, PlanTrack{Ordinal: 0, DelayMS: 0}, md5Of(cut), true, 0, nil, nil); same {
 		t.Error("a cut sound without a move must be refused")
 	}
 }

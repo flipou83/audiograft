@@ -385,7 +385,14 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		return false
 	}
 	rows := map[string]Release{}
-	again := false
+	type one struct {
+		g   string
+		cd  *Cand
+		row Release
+		v   releases.View
+		err error
+	}
+	var todo []*one
 	for _, g := range need {
 		cd := findCand(cands, g)
 		if cd == nil || looked[g] || cd.Cached || cd.Raw.Protocol != "usenet" {
@@ -401,8 +408,29 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		if !ok || measuredLevel(row.Probed, viewOf(row)) >= reallyRead || c.Reattach(item, g) != nil {
 			continue
 		}
-		c.Step(key, "Reading the start of the version before downloading it", 0)
-		v, err := c.LookUsenet(key, row)
+		todo = append(todo, &one{g: g, cd: cd, row: row})
+	}
+	if len(todo) == 0 {
+		return false
+	}
+	c.Step(key, "Reading the start of the version before downloading it", 0)
+	var wg sync.WaitGroup
+	for _, x := range todo { // two at a time (see lookGate)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					x.err = fmt.Errorf("%v", r) // unknown: downloaded as before
+				}
+			}()
+			x.v, x.err = c.LookUsenet(key, x.row)
+		}()
+	}
+	wg.Wait()
+	again := false
+	for _, x := range todo {
+		g, cd, row, v, err := x.g, x.cd, x.row, x.v, x.err
 		var u *uselessVersion
 		if errors.As(err, &u) {
 			c.Logf(key, "Not downloaded: '%s': %s", short(row.Title, 70), u.why)

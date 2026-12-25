@@ -425,14 +425,16 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		if t < 0 || t+o.Win > baseDur || t < o.after {
 			continue
 		}
-		ref := s.Decode(basePath, baseOrd, t, o.Win)
 		var expected, margin float64
 		if !havePrev {
 			expected, margin = t, o.MaxShift
 		} else {
 			expected, margin = prevD+(t-prevT)*(1+slope), 6.0
 		}
+		heard := make(chan []float32, 1) // the two files are often on two drives: read at the same time
+		go func() { heard <- s.Decode(basePath, baseOrd, t, o.Win) }()
 		s0, raw := window(t, expected, margin)
+		ref := <-heard
 		lag, conf := NccPeak(ref, raw)
 		if o.Progress != nil {
 			o.Progress(float64(i+1) / float64(len(times)) * 100)

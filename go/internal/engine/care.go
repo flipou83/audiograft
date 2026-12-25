@@ -210,7 +210,8 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		return nil
 	}
 	if freeBytes(filepath.Dir(target)) < float64(st.Size())*1.05+float64(1<<30) {
-		fail(errors.New("not enough free disk space next to the file"))
+		c.Warn(key, "Cleaning put off: not enough free disk space next to the file")
+		back("") // (it is not marked: it is cleaned once there is room)
 		return nil
 	}
 	c.DB.UpdateItem(key, F{"status": "running", "progress": 0})
@@ -519,6 +520,9 @@ func (w *Worker) careOnce() bool {
 	c.careBaseline()
 	if clean {
 		c.cleanWishes()
+	}
+	if c.checks.busy() {
+		check = false // a new film is being checked: looking for another one would only read the drives for nothing
 	}
 	known := c.DB.CareAll()
 	dev, improving := "", true

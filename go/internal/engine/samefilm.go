@@ -78,10 +78,7 @@ func (c *Ctx) sameFilm(cur *media.Info, curPath string, nw *media.Info, nwPath, 
 		}
 		return ""
 	}
-	cfg := c.Config()
-	res := c.syncer().Measure(curPath, a.Ordinal, nwPath, b.Ordinal, cur.Duration, nw.Duration, MeasureOpts{
-		MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
-		Every: config.Float(cfg, "checks.sync_every_min") * 60})
+	res := c.sameSound(soundOf{curPath, a.Ordinal, cur.Duration}, soundOf{nwPath, b.Ordinal, nw.Duration}, nil)
 	if !res.OK {
 		return "not the same film as your file (" + res.Reason + ")"
 	}

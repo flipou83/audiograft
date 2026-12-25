@@ -494,6 +494,18 @@ func CutCandidates(path string, ordinal, shiftMs int, scale *[2]int) ([]int, err
 // StreamMD5Skips is StreamMD5 of one audio stream for several numbers of packets left out at the start, all from one
 // reading of the file. skips[i] = 0 hashes the whole stream.
 func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration, dur float64, cb Progress) ([]string, error) {
+	asks := make([]CutAsk, len(skips))
+	for i, k := range skips {
+		asks[i] = CutAsk{ordinal, k}
+	}
+	return StreamMD5Cuts(path, asks, timeout, dur, cb)
+}
+
+// CutAsk is one audio stream without its first packets.
+type CutAsk struct{ Ordinal, Skip int }
+
+// StreamMD5Cuts hashes several audio streams, each without its first packets, in one reading of the file.
+func StreamMD5Cuts(path string, asks []CutAsk, timeout time.Duration, dur float64, cb Progress) ([]string, error) {
 	if timeout <= 0 {
 		timeout = time.Hour
 	}
@@ -503,17 +515,17 @@ func StreamMD5Skips(path string, ordinal int, skips []int, timeout time.Duration
 	}
 	defer os.RemoveAll(dir)
 	args := []string{"-v", "error", "-nostdin", "-i", path}
-	for i, k := range skips {
-		args = append(args, "-map", fmt.Sprintf("0:a:%d", ordinal), "-c", "copy")
-		if k > 0 {
-			args = append(args, "-bsf:a", fmt.Sprintf(`noise=drop=lt(n\,%d)`, k)) // drops the first k packets
+	for i, a := range asks {
+		args = append(args, "-map", fmt.Sprintf("0:a:%d", a.Ordinal), "-c", "copy")
+		if a.Skip > 0 {
+			args = append(args, "-bsf:a", fmt.Sprintf(`noise=drop=lt(n\,%d)`, a.Skip)) // drops the first packets
 		}
 		args = append(args, "-f", "md5", filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
 	}
 	_, stderr := runProgress(timeout, dur, cb, args...)
 	DropCache(path)
-	out := make([]string, len(skips))
-	for i := range skips {
+	out := make([]string, len(asks))
+	for i := range asks {
 		b, _ := os.ReadFile(filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
 		m := md5Rx.FindStringSubmatch(string(b))
 		if m == nil {

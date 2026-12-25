@@ -46,6 +46,13 @@ func (l *workLine) take(key, title string, gpu bool) {
 	l.holders = append(l.holders, &hold{key: key, title: title, since: l.moved, gpu: gpu})
 }
 
+// busy: somebody has the place, or waits for it.
+func (l *workLine) busy() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.holders) > 0 || len(l.waiting) > 0
+}
+
 // try takes the place only when nobody has it nor waits for it.
 func (l *workLine) try(key, title string, gpu bool) bool {
 	l.mu.Lock()
