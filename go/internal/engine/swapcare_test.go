@@ -425,3 +425,22 @@ func TestTheNameDoesNotChangeWhileItIsWatched(t *testing.T) {
 		t.Fatal(names(f.dir))
 	}
 }
+
+// The share can only be read for a moment: the working copy, as big as a film, stayed there until the next start.
+func TestTheWorkingCopyIsNotForgotten(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := filepath.Join(dir, "lib", "Film.mkv")
+	tmp := target + ".audiograft-tmp"
+	write(t, target, "OLD")
+	write(t, tmp+"/x", "")                   // cannot be deleted, like a file on such a share
+	write(t, target+".audiograft-old/x", "") // the swap is refused
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": target, "status": "wanted"})
+	if _, err := c.replace("radarr-1", target, tmp, c.Config(), "", false); err == nil {
+		t.Fatal("this swap cannot work")
+	}
+	_ = os.Remove(tmp + "/x")
+	c.Housekeeping()
+	if exists(tmp) || read(t, target) != "OLD" || len(c.DB.KVPrefix(swapKey)) != 0 {
+		t.Fatal(names(filepath.Dir(target)))
+	}
+}

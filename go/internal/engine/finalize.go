@@ -606,7 +606,10 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	note := func(b string) { c.DB.KVSet(swapKey+key, swapNote{Target: target, Final: final, Backup: b, Tmp: tmp}) }
 	rest := false  // something of the swap remains to be done
 	defer func() { // a roll-back that failed too: the note stays, it is what will repair the film
-		if !rest && (failed == nil || exists(target)) {
+		if failed != nil {
+			removeQuiet(tmp)
+		}
+		if !rest && (failed == nil || exists(target) && !exists(tmp)) {
 			c.DB.KVDel(swapKey + key)
 		}
 	}()
@@ -713,7 +716,9 @@ func (c *Ctx) finishSwaps() int {
 			if !exists(n.Target) {
 				continue // nothing can be seen (share not mounted?): look again later
 			}
-			removeQuiet(n.Tmp)
+			if removeQuiet(n.Tmp); exists(n.Tmp) {
+				continue // a share that can only be read, for now
+			}
 			if n.Backup != "" { // stopped while the original was copied to the backup folder of another disk
 				removeQuiet(beside(n.Backup, partName))
 				if exists(n.Backup) && !strings.HasSuffix(n.Backup, ".audiograft-old") {
