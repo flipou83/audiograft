@@ -190,10 +190,8 @@ func (l *shortlist) filter(rels []Rel, skip func(guid string) bool) error {
 			continue // no upscale at all, not even for its sound (switch off with search.exclude_upscale = false)
 		}
 		row := rows[g]
-		var view releases.View
-		if row.Info != "" {
-			view = viewOf(row)
-		} else {
+		view := viewOf(row)
+		if view.Probed == 0 { // nothing was read in the file: the name is read again, its reading gets better with time
 			view = releases.ParseTitle(r.Title, r.Languages, l.orig, r.CustomFormats)
 			c.DB.SetReleaseInfo(key, g, view, -1)
 		}

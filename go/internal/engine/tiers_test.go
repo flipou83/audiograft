@@ -32,7 +32,7 @@ func TestLanguageTiersOrder(t *testing.T) {
 	if len(ts) != 3 || ts[0].queries[0] != "{TmdbId:278}" || ts[0].queries[1] != "{ImdbId:tt0111161}" {
 		t.Fatalf("by id: %v", ts[0].queries)
 	}
-	if ts[1].queries[0] != "Les Évadés 1994" {
+	if ts[1].queries[0] != "Les Evades 1994" {
 		t.Fatalf("by title: %v", ts[1].queries)
 	}
 	if !strings.HasSuffix(ts[2].queries[0], "1994 MULTI") || len(ts[2].queries) != 6 {

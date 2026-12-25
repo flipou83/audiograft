@@ -15,7 +15,8 @@ var frenchVariant = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vff|vfi|vf2)($|[^a
 var (
 	frenchTitle = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vff|vfi|vf2|truefrench|french|fran[çc]ais)($|[^a-z0-9])`)
 	quebecTitle = regexp.MustCompile(`(?i)qu[ée]b[ée]c|canad`)
-	vfqName     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|qu[ée]b[ée]cois)($|[^a-z0-9])`)
+	vfqName     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq|vq|qu[ée]b[ée]cois)($|[^a-z0-9])`)
+	twoFrench   = regexp.MustCompile(`(?i)(^|[^a-z0-9])vf2($|[^a-z0-9])`)
 	otherFrench = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vff|vfi|vf2|truefrench)($|[^a-z0-9])`)
 )
 
@@ -37,6 +38,9 @@ func (t AudioTrack) FrenchVoice() string {
 func NameSaysVFQ(name string) bool {
 	return vfqName.MatchString(name) && !otherFrench.MatchString(name)
 }
+
+// NameHoldsVFQ: the Québec voices are there, alone or beside the ones of France ("VFF.VFQ", or "VF2" for the two).
+func NameHoldsVFQ(name string) bool { return vfqName.MatchString(name) || twoFrench.MatchString(name) }
 
 // MarkFrench gives the tracks with "VFQ" written in the title of those that are voiced in Québec but say it otherwise:
 // "Français (Canada)", or a release named VFQ with a single French track that says nothing. name is the release (or the

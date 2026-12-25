@@ -18,7 +18,7 @@ var (
 	reItemYear  = regexp.MustCompile(`^(.*?)\s*\((\d{4})\)$`)
 	reItemEp    = regexp.MustCompile(`^(.*?)\s+(S\d+E\d+)$`)
 	reNewsYear  = regexp.MustCompile(`(?:19|20)\d{2}`)
-	reNewsEp    = regexp.MustCompile(`(?i)^(.+?)[ ._\-\[(]+(S\d{1,3}E\d{1,4})(?:[^0-9]|$)`)
+	reNewsEp    = regexp.MustCompile(`(?i)^(.+?)[ ._\-\[(]+(S\d{1,4}E\d{1,5})(?:[^0-9]|$)`)
 	reTechWord  = regexp.MustCompile(`(?i)[ ._\-\[(](?:\d{3,4}p|4k|uhd|bluray|blu-ray|bdrip|brrip|web|web-?dl|webrip|dvdrip|hdtv|remux|multi|french|truefrench|vff|vfq|vostfr|english|x26[45]|h\.?26[45]|hevc|av1|proper|repack)(?:[ ._\-\])]|$)`)
 	reTrailYear = regexp.MustCompile(` (?:19|20)\d{2}$`)
 )

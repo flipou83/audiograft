@@ -144,7 +144,7 @@ var reNoAtmos = regexp.MustCompile(`(?i)\b(?:xvid|divx|dvd|dvd[ ._-]?rip|dvd[ ._
 
 // huntRank: 1 it may hide Atmos behind a plain DD+ / TrueHD, 2 its sound is unknown, -1 nothing to hope for.
 func huntRank(v huntVersion, want []string, known, named map[string]map[string]bool, orig string) int {
-	if v.r.Protocol != "usenet" || v.probed >= 2 || planner.IsDiscName(v.r.Title) || reNoAtmos.MatchString(v.r.Title) {
+	if v.r.Protocol != "usenet" || v.probed >= 2 || planner.IsDiscName(v.r.Title) || reNoAtmos.MatchString(releases.AfterTitle(v.r.Title)) {
 		return -1
 	}
 	best := -1
@@ -164,7 +164,7 @@ func huntRank(v huntVersion, want []string, known, named map[string]map[string]b
 		}
 		for _, t := range v.audio {
 			l := langs.Norm(t.Lang)
-			if l != lg && !(mine && (l == "und" || reMultiWord.MatchString(v.r.Title))) {
+			if l != lg && !(mine && (l == "und" || reMultiWord.MatchString(releases.AfterTitle(v.r.Title)))) {
 				continue
 			}
 			if h := hiddenIn(t.Cls); h != "" && missing(h) && (t.Channels == 0 || t.Channels >= 6) {

@@ -3,6 +3,7 @@ package planner
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -155,6 +156,7 @@ func newChooser(p Prefs, orig string, current *Source, candidates []*Source, o O
 	var pool map[string]bool
 	if len(all) > PoolAbove {
 		pool = DonorPool(all, current, order, orig)
+		addLossy(pool, all, order, orig)
 		if p.Audio.PreferVFQ {
 			addVFQ(pool, all)
 		}
@@ -703,16 +705,21 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 			best = f
 		}
 	}
-	best.ScoreCur = round2(curTotal)
 	// taking out the languages you did not ask for is worth doing on its own, with the same score
-	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, ch.orig, current.Tracks)) > 0
+	unwanted := len(UnwantedLanguages(p, ch.orig, current.Tracks)) > 0
+	cleanup := func(f *Combo) bool { return unwanted && f.isKeep && len(f.Donors) == 0 && len(f.Drop) > 0 }
 	// video first: a clearly better video is worth taking whatever happens to the score of the sound
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
 	// so are the Québec voices instead of other French ones
 	better = better || best.vfq && !ch.curVFQ
-	if best.ScoreNew < curTotal+MinGain && !cleanup && !better && !o.CurrentBad {
-		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
+	if best.ScoreNew < curTotal+MinGain && !cleanup(best) && !better && !o.CurrentBad {
+		i := slices.IndexFunc(all, cleanup)
+		if i < 0 {
+			return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
+		}
+		best = all[i] // what is online is not worth it, the cleaning is
 	}
+	best.ScoreCur = round2(curTotal)
 	nd := []Donor{}
 	for _, d := range best.Donors {
 		if len(d.Tracks) > 0 {
@@ -724,7 +731,7 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 }
 
 // beats compares two combinations. The same result with less to download wins; then the picture when it comes first in
-// the settings; then the Québec voices; then the score.
+// the settings; then the Québec voices; then the score; then the size of the download.
 func (ch *chooser) beats(f, best *Combo) bool {
 	if ch.o.Lightest && f.vfq == best.vfq && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
 		return f.toFetch < 0.95*best.toFetch
@@ -736,6 +743,9 @@ func (ch *chooser) beats(f, best *Combo) bool {
 	}
 	if f.vfq != best.vfq {
 		return f.vfq
+	}
+	if ch.o.Lightest && f.ScoreNew == best.ScoreNew && f.toFetch != best.toFetch && dvRank(f.v.Video) == dvRank(best.v.Video) {
+		return f.toFetch < best.toFetch // the order of the answers of the indexers decides nothing
 	}
 	if ch.p.Video.VideoFirst || f.ScoreNew != best.ScoreNew {
 		return f.ScoreNew > best.ScoreNew

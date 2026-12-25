@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/clients"
@@ -403,14 +404,31 @@ func FrankensteinScoring(cfg config.Map) bool {
 }
 
 var (
-	reParens = regexp.MustCompile(`[()]`)
-	reSpaces = regexp.MustCompile(`\s+`)
-	reEpTail = regexp.MustCompile(`\s+S\d+E\d+\s*$`)
+	reEpTail   = regexp.MustCompile(`\s+S\d+E\d+\s*$`)
+	reElision  = regexp.MustCompile(`(?i)(^|[\s-])([cdjlmnost])['’]`)
+	asciiWords = strings.NewReplacer("'", "", "’", "", "‘", "", "`", "", "&", " and ", "œ", "oe", "Œ", "Oe", "æ", "ae", "Æ", "Ae", "ß", "ss", "ø", "o", "Ø", "O", "ł", "l", "Ł", "L")
 )
 
-// SearchQuery is the text sent to the indexers: the title without parentheses.
+// SearchQuery is the text sent to the indexers, written like the names of the versions: no accent, no apostrophe, no sign
+// ("Fast & Furious (2009)" = "Fast and Furious 2009"). Radarr/Sonarr say afterwards whether a version is the right one.
 func SearchQuery(title string) string {
-	return strings.TrimSpace(reSpaces.ReplaceAllString(reParens.ReplaceAllString(title, " "), " "))
+	t := reElision.ReplaceAllString(title, "$1$2 ") // "L'Arnacœur" is posted as "L.Arnacoeur", "Holland's" as "Hollands"
+	var b strings.Builder
+	for _, r := range asciiWords.Replace(t) {
+		low := unicode.ToLower(r)
+		plain := plainLetter(low)
+		switch {
+		case !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r):
+			b.WriteByte(' ')
+		case plain != low && low != r:
+			b.WriteRune(unicode.ToUpper(plain))
+		case plain != low:
+			b.WriteRune(plain)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
 }
 
 // SeasonQuery is 'Show S02' for an episode 'Show S02E05': one search for the whole season.
@@ -656,7 +674,37 @@ func (c *Ctx) ProwlarrReleases(key string, item Item) []Rel {
 		c.Log(key, "Nothing for this episode in the season search: searching this episode alone")
 		out = c.matchResults(key, item, nil, false)
 	}
+	if item.App == "sonarr" && len(out) == 0 && !c.isStopped(key) {
+		if q := c.otherNumber(item); q != "" {
+			out = c.matchResults(key, item, c.searchFound(key, item, q, true), true)
+		}
+	}
 	return out
+}
+
+// otherNumber asks for an episode as it is posted when the seasons do not count: the anime by the number since the
+// beginning ("Show 27"), the daily shows by their date ("Show 2024 01 15"). "" for the other series.
+func (c *Ctx) otherNumber(item Item) string {
+	a := c.Arr("sonarr")
+	var series struct {
+		Type string `json:"seriesType"`
+	}
+	var ep struct {
+		Date     string `json:"airDate"`
+		Absolute int    `json:"absoluteEpisodeNumber"`
+	}
+	if a.Req("GET", fmt.Sprintf("series/%d", item.SeriesID), nil, nil, 0, &series) != nil || (series.Type != "anime" && series.Type != "daily") ||
+		a.Req("GET", fmt.Sprintf("episode/%d", item.SearchID), nil, nil, 0, &ep) != nil {
+		return ""
+	}
+	show := SearchQuery(reEpTail.ReplaceAllString(item.Title, ""))
+	switch {
+	case series.Type == "anime" && ep.Absolute > 0:
+		return fmt.Sprintf("%s %02d", show, ep.Absolute)
+	case series.Type == "daily" && ep.Date != "":
+		return show + " " + strings.ReplaceAll(ep.Date, "-", " ")
+	}
+	return ""
 }
 
 func (c *Ctx) matchResults(key string, item Item, found []Rel, have bool) []Rel {
@@ -730,7 +778,8 @@ wait:
 		r.CustomFormats = p.formats
 		r.Languages = p.languages
 		r.Rejections = nil
-		r.FullSeason = item.App == "sonarr" && len(p.raw.EpisodeIDs) > 1
+		// more than this episode; a file that holds the same two is no season
+		r.FullSeason = item.App == "sonarr" && len(p.raw.EpisodeIDs) > 1 && !keepsEpisode(item, r.Title, item.Path)
 		out = append(out, r)
 	}
 	what := "episode"
@@ -887,14 +936,14 @@ func relFromArr(m map[string]any) Rel {
 }
 
 // announcedVFQ marks the Québec track of a version, and adds the one its name announces beside another language
-// ("MULTi VFQ") when the file was not read yet: it is read before it is used, like any guess.
+// ("MULTi VFQ") or beside the French of France ("VF2") when the file was not read yet: it is read before it is used, like any guess.
 func announcedVFQ(name string, probed int, tracks []media.AudioTrack) []media.AudioTrack {
 	out := media.MarkFrench(name, tracks)
-	if probed > 0 || !media.NameSaysVFQ(name) {
+	if probed > 0 || !media.NameHoldsVFQ(name) {
 		return out
 	}
 	for _, t := range out {
-		if t.Lang == "fra" {
+		if t.IsVFQ() || t.Lang == "fra" && media.NameSaysVFQ(name) {
 			return out
 		}
 	}
@@ -918,7 +967,7 @@ func curiosityClass(r Rel, view releases.View, orig string, need []string) int {
 	case planner.IsDiscName(r.Title):
 		return -1 // the folders of a disc: refused by SABnzbd or impossible to read as one film
 	case HasNeededLanguage(r, orig, need):
-		if reMultiWord.MatchString(r.Title) {
+		if reMultiWord.MatchString(releases.AfterTitle(r.Title)) {
 			return 1
 		}
 		return 0

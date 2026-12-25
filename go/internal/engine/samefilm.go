@@ -157,27 +157,40 @@ func lengthGap(old, nw float64) (float64, Ratio) {
 }
 
 var (
-	reSeasonEp = regexp.MustCompile(`(?i)\bS(\d{1,4})[ ._-]?((?:[ ._-]?E\d{1,4})+)(?:-(\d{1,4})\b)?`)
-	reEpNum    = regexp.MustCompile(`(?i)E(\d{1,4})`)
+	reSeasonEp = regexp.MustCompile(`(?i)\bS(\d{1,4})[ ._-]?((?:[ ._-]?E\d{1,5})+(?:-\d{1,5}\b)*)`)
+	reEpNum    = regexp.MustCompile(`\d+`)
 )
 
-// episodesIn reads the episodes written in a name: "S02E05-E06" is "2:5,6"; "" when it says none.
+// episodesIn reads the episodes written in a name, as Sonarr does: "S02E05-E06" and "S02E05 - S02E06" are "2:5,6,",
+// "S02E05-E08" is "2:5,6,7,8,"; "" when it says none.
 func episodesIn(name string) string {
-	m := reSeasonEp.FindStringSubmatch(strings.ReplaceAll(name, "_", "."))
-	if m == nil {
-		return ""
+	name = strings.ReplaceAll(name, "_", ".")
+	season, last, out := -1, 0, ""
+	for from := 0; ; {
+		m := reSeasonEp.FindStringSubmatchIndex(name[from:])
+		if m == nil || season >= 0 && strings.Trim(name[from:from+m[0]], " .-") != "" { // the second one follows at once
+			return out
+		}
+		n, _ := strconv.Atoi(name[from+m[2] : from+m[3]])
+		if season >= 0 && n != season {
+			return out
+		}
+		if season < 0 {
+			season, out = n, fmt.Sprint(n, ":")
+		}
+		for _, e := range reEpNum.FindAllString(name[from+m[4]:from+m[5]], -1) {
+			x, _ := strconv.Atoi(e)
+			if last > 0 && (x <= last || x > last+30) { // "S12E13-3 Acts": not an episode
+				continue
+			}
+			for i := last + 1; last > 0 && i < x; i++ {
+				out += fmt.Sprint(i, ",")
+			}
+			out += fmt.Sprint(x, ",")
+			last = x
+		}
+		from += m[1]
 	}
-	n, _ := strconv.Atoi(m[1])
-	out := fmt.Sprint(n, ":")
-	for _, e := range reEpNum.FindAllStringSubmatch(m[2], -1) {
-		x, _ := strconv.Atoi(e[1])
-		out += fmt.Sprint(x, ",")
-	}
-	if m[3] != "" {
-		x, _ := strconv.Atoi(m[3])
-		out += fmt.Sprint(x, ",")
-	}
-	return out
 }
 
 // keepsEpisode says whether an episode's new name still says the same episodes as its present one. A season pack does

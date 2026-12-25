@@ -85,12 +85,12 @@ func TestSimulationResolveFolder(t *testing.T) {
 func TestSimulationSearchQuery(t *testing.T) {
 	cases := map[string]string{
 		"Frozen (2013)":           "Frozen 2013",
-		"WALL·E (2008)":           "WALL·E 2008",
-		"Your Name. (2016)":       "Your Name. 2016",
+		"WALL·E (2008)":           "WALL E 2008",
+		"Your Name. (2016)":       "Your Name 2016",
 		"Se7en (1995)":            "Se7en 1995",
-		"Tom & Jerry (2021)":      "Tom & Jerry 2021",
+		"Tom & Jerry (2021)":      "Tom and Jerry 2021",
 		"  Spaced   out  ":        "Spaced out",
-		"Amélie (2001)":           "Amélie 2001",
+		"Amélie (2001)":           "Amelie 2001",
 		"Band of Brothers S01E01": "Band of Brothers S01E01",
 		"":                        "",
 	}
