@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -197,5 +199,76 @@ func TestADownloadInTheArchiveOfSabIsFound(t *testing.T) {
 	}
 	if st, _ := c.sab().Status("unknown"); st.State != "gone" {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// realQbit is a qBittorrent with one torrent of ours; the test plays with it.
+type realQbit struct {
+	mu    sync.Mutex
+	down  bool
+	files string // the answer about its files
+	info  map[string]any
+	asked []string
+	seen  func(path string) // called at each question
+}
+
+func (q *realQbit) start(t *testing.T) *Ctx {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		p := strings.TrimPrefix(r.URL.Path, "/api/v2/")
+		q.asked = append(q.asked, p)
+		if q.seen != nil {
+			q.seen(p)
+		}
+		if q.down {
+			w.WriteHeader(502)
+			return
+		}
+		switch p {
+		case "app/version":
+			_, _ = w.Write([]byte("v5.3.1"))
+		case "torrents/info":
+			_ = json.NewEncoder(w).Encode([]any{q.info})
+		case "torrents/files":
+			_, _ = w.Write([]byte(q.files))
+		case "torrents/add": // it is there already
+			w.WriteHeader(409)
+		case "sync/maindata":
+			_, _ = w.Write([]byte(`{"server_state":{"free_space_on_disk":900000000000}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := newTestCtx(t)
+	c.Sleep = func(time.Duration) { time.Sleep(time.Millisecond) }
+	_ = c.Cfg.Update(config.Map{"qbittorrent": config.Map{"url": srv.URL, "category": "audiograft"}, "search": config.Map{"protocol_priority": "torrent_only"}})
+	return c
+}
+
+func (q *realQbit) set(f func()) { q.mu.Lock(); f(); q.mu.Unlock() }
+
+const oneFilm = `[{"index":0,"name":"Film.mkv","size":1000,"priority":1,"progress":1}]`
+
+// Audiograft and qBittorrent start together, Audiograft first; or the torrent is a magnet that has not received its list
+// of files yet. The torrent is waited for: asking for it again would be refused, and the version set aside for good.
+func TestATorrentUnderWayIsPickedUpBeforeQbitAnswers(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "Film.mkv"), []byte("x"), 0o644)
+	for _, down := range []bool{true, false} {
+		q := &realQbit{down: down, files: "[]", info: map[string]any{"hash": "aa", "name": "Film", "state": "metaDL", "save_path": dir, "progress": 0}}
+		c := q.start(t)
+		it := Item{Key: "radarr-1", App: "radarr"}
+		c.note(Handle{Client: torrentMain, ID: "aa"}, &it, "Film", Rel{}, "g")
+		h := c.Reattach(it, "g")
+		if h == nil {
+			t.Errorf("down %v: the torrent is forgotten", down)
+			continue
+		}
+		time.AfterFunc(30*time.Millisecond, func() {
+			q.set(func() { q.down, q.files, q.info["state"] = false, oneFilm, "stalledUP" })
+		})
+		if p, err := c.WaitDone(*h, it, func(float64, string) {}, time.Minute, time.Hour); err != nil || p != filepath.Join(dir, "Film.mkv") {
+			t.Errorf("down %v: %q %v", down, p, err)
+		}
 	}
 }

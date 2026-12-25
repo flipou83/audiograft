@@ -539,12 +539,18 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 		}
 		q := c.qbitFor(client)
 		t, err := q.One(row.ID)
+		if err != nil && AsAway(awayOr("qBittorrent", err)) && client == row.Client { // it starts, perhaps: the torrent is surely still there
+			return &Handle{Client: client, ID: row.ID}
+		}
 		if err != nil || t == nil {
 			continue
 		}
 		files, err := q.Files(row.ID)
 		if err != nil {
 			continue
+		}
+		if len(files) == 0 { // a magnet link that has not received its list of files yet
+			return &Handle{Client: client, ID: row.ID}
 		}
 		f, err := PickFile(files, item)
 		if err != nil || q.OnlyFile(row.ID, files, f.Index) != nil {
@@ -788,11 +794,7 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 // when one is given up.
 func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
 	start := time.Now()
-	if h.File == nil {
-		return "", dlErr("torrent without a chosen file")
-	}
 	q := c.qbitFor(h.Client)
-	idx := h.File.Index
 	watch, speed := torrentWatch{}, torrentPace{}
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
@@ -818,8 +820,20 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			return "", dlErr("torrent disappeared from qBittorrent")
 		}
 		var fi *clients.File
+		if h.File == nil && len(files) == 0 {
+			fi = &clients.File{}
+		} else if h.File == nil { // picked up before its list of files was known
+			f, err := PickFile(files, item)
+			if err != nil {
+				return "", err
+			}
+			if err := q.OnlyFile(h.ID, files, f.Index); err != nil {
+				return "", awayOr("qBittorrent", err)
+			}
+			h.File = &DlFile{f.Index, f.Name, f.Size}
+		}
 		for i := range files {
-			if files[i].Index == idx {
+			if files[i].Index == h.File.Index {
 				fi = &files[i]
 			}
 		}
