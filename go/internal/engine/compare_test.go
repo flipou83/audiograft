@@ -28,6 +28,8 @@ func bigFile(t *testing.T, p string, size int) string {
 	return p
 }
 
+func quality(id int) map[string]any { return map[string]any{"quality": map[string]any{"id": id}} }
+
 func TestTheDiskIsComparedWithRadarr(t *testing.T) {
 	c, _ := newTestCtx(t)
 	old := tidyMinBytes
@@ -89,11 +91,14 @@ func TestTheDiskIsComparedWithRadarr(t *testing.T) {
 				}
 			}
 			send(m)
+		case p == "manualimport" && r.Method == "GET": // as Radarr gives a file of the library it does not know: not read at all
+			send([]any{map[string]any{"path": unseen, "quality": quality(0), "languages": []any{map[string]any{"id": 0}}}})
 		case p == "manualimport":
-			send([]any{map[string]any{"path": unseen, "quality": map[string]any{}}})
+			send([]any{map[string]any{"path": unseen, "quality": quality(7), "languages": []any{map[string]any{"id": 1}}}})
 		case p == "command":
 			if l, ok := m["files"].([]any); ok {
-				log = append(log, fmt.Sprint("import ", filepath.Base(jstr(l[0].(map[string]any), "path")), " ", l[0].(map[string]any)["movieId"]))
+				x := l[0].(map[string]any)
+				log = append(log, fmt.Sprint("import ", filepath.Base(jstr(x, "path")), " ", x["movieId"], " ", x["quality"], x["languages"]))
 			} else {
 				log = append(log, fmt.Sprint("read ", m["movieId"]))
 			}
@@ -121,7 +126,7 @@ func TestTheDiskIsComparedWithRadarr(t *testing.T) {
 		s.Tried[k] -= 86400
 	}
 	c.DB.KVSet(compareKey, s)
-	if got := round(); got != "import Unseen.2004.1080p.mkv 4" {
+	if got := round(); got != "import Unseen.2004.1080p.mkv 4 map[quality:map[id:7]] [map[id:1]]" {
 		t.Fatal("the day after, by hand:", got)
 	}
 	// Radarr has read them again: nothing is left
@@ -176,6 +181,8 @@ func TestTheDiskIsComparedWithSonarr(t *testing.T) {
 			send([]any{map[string]any{"id": 1, "path": good, "size": 2000}, map[string]any{"id": 2, "path": d + "/Show/Season 1/gone.mkv", "size": 5}})
 		case p == "episode":
 			send([]any{map[string]any{"id": 11, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true}, map[string]any{"id": 12, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false}, map[string]any{"id": 13, "seasonNumber": 1, "episodeNumber": 3, "hasFile": true}})
+		case p == "manualimport" && r.Method == "POST":
+			send([]any{map[string]any{"quality": quality(3), "languages": []any{}}})
 		case p == "manualimport":
 			if !strings.HasSuffix(r.URL.Query().Get("folder"), "/Show/Season 1") {
 				t.Error(r.URL.RawQuery)
@@ -183,7 +190,7 @@ func TestTheDiskIsComparedWithSonarr(t *testing.T) {
 			send([]any{map[string]any{"path": d + "/Show/Season 1/Show.S01E02.mkv"}})
 		case p == "command":
 			if l, ok := m["files"].([]any); ok {
-				log = append(log, fmt.Sprint("import ", l[0].(map[string]any)["episodeIds"]))
+				log = append(log, fmt.Sprint("import ", l[0].(map[string]any)["episodeIds"], l[0].(map[string]any)["quality"]))
 			} else {
 				log = append(log, fmt.Sprint("read ", m["seriesId"]))
 			}
@@ -207,7 +214,7 @@ func TestTheDiskIsComparedWithSonarr(t *testing.T) {
 	c.DB.KVSet(compareKey, s)
 	log = nil
 	w.compareRound()
-	if !strings.Contains(strings.Join(log, "|"), "import [12]") {
+	if !strings.Contains(strings.Join(log, "|"), "import [12] map[quality:map[id:3]]") {
 		t.Fatal(log)
 	}
 }

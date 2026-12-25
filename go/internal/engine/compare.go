@@ -545,6 +545,10 @@ func (r *compareRun) byHand(arrDir, local string, owner, episode map[string]any)
 		} else {
 			one["seriesId"], one["episodeIds"], one["releaseType"] = jint(owner, "id"), []int{jint(episode, "id")}, f["releaseType"]
 		}
+		// the list says "Unknown" of a file of the library: imported so, it would be the worst of all, and soon replaced
+		if r.w.c.secondLook(r.app, one, f) == nil {
+			return
+		}
 		if a.Req("POST", "command", nil, map[string]any{"name": "ManualImport", "importMode": "auto", "files": []any{one}}, 0, nil) == nil {
 			r.say("%s did not see '%s' although it is in its folder: imported by hand", capital(r.app), short(filepath.Base(local), 110))
 		}
