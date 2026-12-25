@@ -71,13 +71,15 @@ func removeQuiet(p string) {
 	}
 }
 
+const partName = ".audiograft-part" // half a copy
+
 // moveFile renames, or, across two disks, copies then removes the source. The copy is made under a temporary name, so
 // that an interrupted move never leaves a half file under the real name.
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
-	part := dst + ".audiograft-part"
+	part := beside(dst, partName)
 	err := copyFile(src, part)
 	if err == nil {
 		err = os.Rename(part, dst)
@@ -600,7 +602,7 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	if keepBackup || forceBackup {
 		if bd := config.Str(cfg, "after.backup_dir"); keepBackup && bd != "" {
 			_ = os.MkdirAll(bd, 0o755)
-			backup = filepath.Join(bd, key+"-"+filepath.Base(target))
+			backup = beside(filepath.Join(bd, key+"-"+filepath.Base(target)), "")
 		} else {
 			backup = beside(target, ".audiograft-bak")
 		}
@@ -628,6 +630,11 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	}
 	if final != target {
 		c.moveCompanions(key, target, final)
+		// recorded before the note goes: if the program stops during what follows, the film must not be looked for under its
+		// old name, nor the old one put back beside the new one
+		if it := c.DB.GetItem(key); it != nil {
+			c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, final)})
+		}
 	}
 	if backup == "" {
 		_ = os.Remove(old)
@@ -686,6 +693,12 @@ func (c *Ctx) finishSwaps() int {
 				continue // nothing can be seen (share not mounted?): look again later
 			}
 			removeQuiet(n.Tmp)
+			if n.Backup != "" { // stopped while the original was copied to the backup folder of another disk
+				removeQuiet(beside(n.Backup, partName))
+				if exists(n.Backup) && !strings.HasSuffix(n.Backup, ".audiograft-old") {
+					c.DB.AddBackup(n.Backup) // whole: it goes with the old backups
+				}
+			}
 		}
 		c.DB.KVDel(k)
 	}
@@ -1102,7 +1115,7 @@ func (c *Ctx) RecoverInterruptedSwaps() int {
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
 		cands := []string{beside(target, ".audiograft-bak"), beside(target, ".audiograft-old")}
 		if bdir != "" {
-			cands = append(cands, filepath.Join(bdir, it.Key+"-"+base))
+			cands = append(cands, beside(filepath.Join(bdir, it.Key+"-"+base), ""))
 		}
 		size := int64(0) // of the original waiting to be put back
 		for _, cand := range cands {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,59 @@ func TestAFilmBeingWatchedIsNotCleaned(t *testing.T) {
 	}
 	if n := subsIn(t, target); waits != 3 || n != 1 {
 		t.Fatalf("%d waits, %d subtitles", waits, n)
+	}
+}
+
+// Killed right after the swap (kill -9 at each system call showed it): the film had its new name, the list the old one.
+func TestTheNewNameIsKnownBeforeTheSwapIsForgotten(t *testing.T) {
+	c, dir := newTestCtx(t)
+	lib := filepath.Join(dir, "lib")
+	target, final := filepath.Join(lib, "Film.mkv"), filepath.Join(lib, "New.mkv")
+	write(t, target, "OLD")
+	write(t, target+".audiograft-tmp", "NEW")
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": target, "status": "running"})
+	if _, err := c.replace("radarr-1", target, target+".audiograft-tmp", c.Config(), final, false); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.DB.GetItem("radarr-1").Path; len(c.DB.KVPrefix(swapKey)) == 0 && p != final {
+		t.Fatalf("the note is gone and the film is looked for at %s", p)
+	}
+}
+
+// Stopped while the original was copied to a backup folder on another disk.
+func TestHalfABackupIsNotLeftBehind(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		c, dir := newTestCtx(t)
+		target, backup := filepath.Join(dir, "lib", "Film.mkv"), filepath.Join(dir, "bak", "radarr-1-Film.mkv")
+		write(t, target, "OLD")
+		write(t, target+".audiograft-tmp", "NEW")
+		if whole {
+			write(t, backup, "OLD")
+		} else {
+			write(t, backup+partName, "OL")
+		}
+		c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": target, "status": "queued"})
+		c.DB.KVSet(swapKey+"radarr-1", swapNote{Target: target, Final: target, Backup: backup, Tmp: target + ".audiograft-tmp"})
+		c.RecoverInterruptedSwaps()
+		if names(filepath.Dir(target)) != "Film.mkv" || read(t, target) != "OLD" || exists(backup+partName) {
+			t.Error(whole, names(filepath.Dir(target)), names(filepath.Dir(backup)))
+		}
+		if l := c.DB.OldBackups(-1); whole != (len(l) == 1) {
+			t.Error("a whole copy goes away with the old backups", whole, l)
+		}
+	}
+}
+
+func TestALongNameCrossesTheDisks(t *testing.T) {
+	other, err := os.MkdirTemp("/dev/shm", "ag")
+	if err != nil || sameDev(other, t.TempDir()) {
+		t.Skip("one disk only")
+	}
+	defer os.RemoveAll(other)
+	name := strings.Repeat("a", 250) + ".mkv"
+	src, dst := filepath.Join(other, name), filepath.Join(t.TempDir(), name)
+	write(t, src, "FILM")
+	if err := moveFile(src, dst); err != nil || read(t, dst) != "FILM" || exists(src) {
+		t.Fatal(err)
 	}
 }

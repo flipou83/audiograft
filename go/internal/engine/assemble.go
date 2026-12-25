@@ -207,9 +207,6 @@ func (a *assembly) replaceFile() error {
 	}
 	if a.finalPath != a.target {
 		c.Logf(a.key, "New file name: %s", filepath.Base(a.finalPath))
-		// recorded at once: if the program stops during what follows, the start-up recovery must not think the film
-		// vanished and put the old one back beside the new one
-		c.DB.UpdateItem(a.key, F{"path": renamedPath(a.item.Path, a.finalPath)})
 	}
 	return nil
 }
