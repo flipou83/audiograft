@@ -272,3 +272,14 @@ func TestAFolderNobodyLookedAtIsNotDeleted(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAReleaseNameWithASlash(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "Fahrenheit 9/11: 2004 1080p BluRay x264-GRP")
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := names(filepath.Dir(target)); n != "Fahrenheit 9-11- 2004 1080p BluRay x264.AudioGraft-GRP.mkv" {
+		t.Fatal(n)
+	}
+}

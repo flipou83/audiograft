@@ -421,6 +421,9 @@ func (a *assembly) expected(spec mux.Spec) *media.Info {
 	return &expected
 }
 
+// noDiskName takes out of a name what a disk refuses, or a share made for Windows ("Fahrenheit 9/11").
+var noDiskName = strings.NewReplacer("/", "-", `\`, "-", ":", "-", "*", "", "?", "", `"`, "", "<", "", ">", "", "|", "-")
+
 // newName is the path the new file will have when its name changes ("" = it keeps the name of the old one).
 func (a *assembly) newName() string {
 	c := a.c
@@ -441,7 +444,7 @@ func (a *assembly) newName() string {
 		if !keepsEpisode(a.item, title, a.target) {
 			title = strings.TrimSuffix(filepath.Base(a.target), filepath.Ext(a.target))
 		}
-		cand := filepath.Join(filepath.Dir(a.target), title+".mkv")
+		cand := filepath.Join(filepath.Dir(a.target), noDiskName.Replace(title)+".mkv")
 		if filepath.Base(cand) != filepath.Base(a.target) && !exists(cand) && len(filepath.Base(cand)) <= 240 {
 			newTarget = cand
 		}
