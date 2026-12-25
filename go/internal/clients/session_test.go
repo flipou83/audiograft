@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -105,5 +106,21 @@ func TestANewQBittorrentRefusesThePassword(t *testing.T) {
 	badHost = true
 	if _, err := NewQBit(srv.URL, "me", "other").Version(); !errors.Is(err, ErrAway) || !strings.Contains(err.Error(), "Host header validation") {
 		t.Fatal(err)
+	}
+}
+
+// qBittorrent may be set not to start what it is given, or to stop once the list of files has come. Ours must start.
+func TestATorrentIsAddedStarted(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		got = r.PostForm
+	}))
+	defer srv.Close()
+	if err := NewQBit(srv.URL, "", "").Add("magnet:?xt=urn:btih:aa", "c", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("paused") != "false" || got.Get("stopped") != "false" || got.Get("stopCondition") != "None" {
+		t.Fatal(got)
 	}
 }

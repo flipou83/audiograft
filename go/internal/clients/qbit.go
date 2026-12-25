@@ -347,7 +347,8 @@ func (q *QBit) Version() (string, error) {
 // Add gives the torrent to qBittorrent: for a web link the .torrent is downloaded here first (Audiograft just reached
 // that link to search, while qBittorrent may not be able to), and the file or the magnet is handed over.
 func (q *QBit) Add(link, category, tag, savePath string) error {
-	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"}}
+	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"},
+		"paused": {"false"}, "stopped": {"false"}, "stopCondition": {"None"}} // its own habit may be to leave them stopped ("paused" until version 4)
 	if savePath != "" {
 		form.Set("savepath", savePath)
 		form.Set("autoTMM", "false")
