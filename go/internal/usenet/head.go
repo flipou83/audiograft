@@ -444,6 +444,11 @@ func filmStart(b []byte) bool {
 	return false
 }
 
+// SaysLength: the start of these files gives the length of the whole film; for the others, it could only be guessed.
+func SaysLength(b []byte) bool {
+	return bytes.HasPrefix(b, ebml) || (len(b) > 8 && string(b[4:8]) == "ftyp")
+}
+
 // NotUsable: the big file of the post is no film that can be opened (the image of a disc, a program...).
 type NotUsable struct{ Name string }
 
@@ -474,6 +479,9 @@ func likely(f File) int {
 	return 1
 }
 
+// MaxTry is how many files are opened to find the first volume: at most 70 MB, where the whole post weighs 5 to 80 GB.
+const MaxTry = 100
+
 // Head returns at least `want` bytes from the start of the video (or what the first volume holds), and what was found.
 // Obfuscated posts: subjects say nothing, so the first article of up to maxTry large files is read until one is the first volume.
 func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
@@ -481,6 +489,21 @@ func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
 	tried := 0
 	files := append([]File(nil), z.Files...)
 	sort.SliceStable(files, func(i, j int) bool { return likely(files[i]) < likely(files[j]) })
+	// the volumes all have the same number of articles; the repair files, when their names say nothing, do not
+	common, times := 0, map[int]int{}
+	for _, f := range files {
+		if k := len(f.Segments); k > 1 && !reRepair.MatchString(f.Subject) {
+			if times[k]++; times[k] > times[common] {
+				common = k
+			}
+		}
+	}
+	if times[common] > 2 {
+		sort.SliceStable(files, func(i, j int) bool {
+			a, b := likely(files[i]), likely(files[j])
+			return a < b || (a == b && len(files[i].Segments) == common && len(files[j].Segments) != common)
+		})
+	}
 	size := func(f File) (n int64) {
 		for _, s := range f.Segments {
 			n += s.Bytes
@@ -519,7 +542,8 @@ func Head(n *Conn, z *NZB, want int64, maxTry int) (Inner, []byte, error) {
 		if in.Kind == "raw" && size(f) < largest/4 { // a trailer or an extra
 			continue
 		}
-		if !in.First {
+		if !in.First && in.Stored && !in.Encrypted {
+			last = errors.New("the first volume was not found")
 			continue
 		}
 		if !in.Stored || in.Encrypted {

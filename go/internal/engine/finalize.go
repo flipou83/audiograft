@@ -432,6 +432,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		for g := range blame {
 			c.DB.MarkRelease(key, g, "failed")
 			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
+			if strings.Contains(problems[0], "out of sync") || strings.HasPrefix(problems[0], "could not align") || strings.HasPrefix(problems[0], "sound drifts") {
+				c.failCopies(key, g, short(problems[0], 120))
+			}
 		}
 		c.verifyForensics(key, plan, basePath, tmp, problems)
 		return nil, skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
@@ -1030,7 +1033,7 @@ func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newA
 		c.Warn(key, "Radarr could still replace this file by a release rated %d (the file is rated %d)", best, *after.Score)
 	}
 	if after.CutoffNotMet != nil && *after.CutoffNotMet {
-		c.Warn(key, "The quality cutoff of the profile is not reached: Radarr may still replace this file by a release of a better quality, whatever the points")
+		c.Logf(key, "The quality cutoff of the profile is not reached: Radarr may still replace this file by a release of a better quality, whatever the points")
 	}
 }
 
@@ -1557,18 +1560,30 @@ func or2(s string) string {
 	return "\n" + s
 }
 
+const tdarrOff = "tdarr_off" // until when Tdarr is not asked anything
+
 // tdarrRequeue makes Tdarr treat a modified file as a NEW file: its old records (under the old and the new name) are
 // removed from Tdarr's database, then the file is scanned again, so it goes through the whole queue once more.
 func (c *Ctx) tdarrRequeue(key string, cfg config.Map, lib, oldPath, newPath string) {
 	base := strings.TrimRight(config.Str(cfg, "tdarr.url"), "/")
+	var off struct {
+		URL   string  `json:"url"`
+		Until float64 `json:"until"`
+	}
+	if c.DB.KVGet(tdarrOff, &off) && off.URL == base && Now() < off.Until {
+		return // switched off: it finds the new files itself when it scans its libraries again
+	}
 	cl := &http.Client{Timeout: 30 * time.Second}
+	silent := false // nothing answers, or only the proxy in front of it
 	post := func(path string, v any) error {
 		b, _ := json.Marshal(v)
 		resp, err := cl.Post(base+path, "application/json", bytes.NewReader(b))
 		if err != nil {
+			silent = true
 			return err
 		}
 		defer resp.Body.Close()
+		silent = resp.StatusCode >= 502 && resp.StatusCode <= 504
 		if resp.StatusCode >= 300 {
 			return fmt.Errorf("Tdarr answered HTTP %d", resp.StatusCode)
 		}
@@ -1580,6 +1595,12 @@ func (c *Ctx) tdarrRequeue(key string, cfg config.Map, lib, oldPath, newPath str
 	}
 	for _, p := range paths {
 		if err := post("/api/v2/cruddb", map[string]any{"data": map[string]any{"collection": "FileJSONDB", "mode": "removeOne", "docID": p}}); err != nil {
+			if silent {
+				c.Warn(key, "Tdarr is not there (%v): it is asked again in a day. If you no longer use it, switch it off in the settings", err)
+				off.URL, off.Until = base, Now()+86400
+				c.DB.KVSet(tdarrOff, off)
+				return
+			}
 			c.Warn(key, "Could not clear Tdarr's record of %s: %v", filepath.Base(p), err)
 		}
 	}

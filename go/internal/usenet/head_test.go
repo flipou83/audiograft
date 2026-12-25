@@ -300,3 +300,32 @@ func TestNamesInsideTheArchive(t *testing.T) {
 		t.Errorf("rar5, second volume: %+v %v", in, err)
 	}
 }
+
+// The posts of 24 December 2026 that could not be read (49 of 180): names without a meaning, in any order, and the first
+// volume beyond the first twelve. "rar4: no video in the bytes read" was the answer of a volume of the middle whose film has no real name inside either.
+func TestTheFirstVolumeIsFoundAmongMany(t *testing.T) {
+	data := cat(ebml, bytes.Repeat([]byte("picture "), 5<<20)) // 40 MB
+	for kind, vols := range map[string][][]byte{"rar4": rar4Set("a8f3c2.mkv", data, 1<<20), "rar5": rar5Set("a8f3c2.mkv", data, 1<<20)} {
+		f, z := &fake{map[string][]byte{}}, &NZB{}
+		for i := 0; i < 10; i++ { // the repair files are named like the rest, and of another size
+			f.post(z, fmt.Sprintf("x%02d", i), bytes.Repeat([]byte("PAR2\x00PKT"), art/8*(i+3)))
+		}
+		for i := range vols {
+			f.post(z, fmt.Sprintf("y%02d", i), vols[(i+10)%len(vols)]) // the first volume is the 31st
+		}
+		a, b := net.Pipe()
+		go f.serve(b)
+		n, err := Dial(a, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, head, err := Head(n, z, 8<<20, MaxTry)
+		if err != nil || !bytes.HasPrefix(head, ebml) {
+			t.Errorf("%s: %v", kind, err)
+		}
+		if n.Bodies > 34 {
+			t.Errorf("%s: %d articles read", kind, n.Bodies)
+		}
+		a.Close()
+	}
+}

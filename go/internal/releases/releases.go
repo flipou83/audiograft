@@ -72,7 +72,9 @@ type View struct {
 	Audio []media.AudioTrack `json:"audio"`
 	Multi bool               `json:"multi"`
 	// Probed is how deeply the version was looked at: 0 name only, 1 header, 2 fully downloaded and measured.
-	Probed   int      `json:"probed,omitempty"`
+	Probed int `json:"probed,omitempty"`
+	// Length is how long the film lasts in the real file, in seconds (0 = not known).
+	Length   float64  `json:"length,omitempty"`
 	Cache    *Cache   `json:"cache,omitempty"`
 	Mismatch []string `json:"mismatch,omitempty"`
 }

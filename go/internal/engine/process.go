@@ -695,6 +695,9 @@ func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 		return
 	}
 	c.DB.AddAttempt(key, sid, nameOf(sid, cands), "failed", reason)
+	if !strings.Contains(reason, "cut short") && !strings.Contains(reason, "cannot be read") { // (this one download may be the damaged one)
+		c.failCopies(key, sid, reason)
+	}
 }
 
 // alignAndPlan checks that every donor's sound lines up with the base file (delay, speed) and turns the chosen combination
