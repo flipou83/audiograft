@@ -95,6 +95,27 @@ func or(a, b string) string {
 	return b
 }
 
+type plexItem struct {
+	RatingKey, Title, GrandparentTitle string
+	Year, ParentIndex, Index           int
+	Media                              []struct{ Part []struct{ File string } }
+}
+
+type plexList struct {
+	MediaContainer *struct{ Metadata []plexItem }
+}
+
+func (m plexItem) files() (out []string) {
+	for _, y := range m.Media {
+		for _, z := range y.Part {
+			if z.File != "" {
+				out = append(out, base(z.File))
+			}
+		}
+	}
+	return out
+}
+
 // Playing are the names of the files being watched, and the titles when the player does not say the file.
 func (p *Player) Playing() (files, titles []string, err error) {
 	var l []struct {
@@ -107,24 +128,30 @@ func (p *Player) Playing() (files, titles []string, err error) {
 		}
 	}
 	if err = p.get("/Sessions", &l); err != nil {
-		var x struct {
-			MediaContainer *struct {
-				Metadata []struct {
-					Media []struct{ Part []struct{ File string } }
-				}
-			}
-		}
+		var x plexList
 		if e := p.get("/status/sessions", &x); e != nil || x.MediaContainer == nil {
 			return nil, nil, err
 		}
 		for _, m := range x.MediaContainer.Metadata {
-			for _, y := range m.Media {
-				for _, z := range y.Part {
-					files = append(files, base(z.File))
+			found := m.files()
+			if len(found) == 0 { // converted on the way (a phone away from home): the session does not say the file, the library does
+				var y plexList
+				if p.get("/library/metadata/"+url.PathEscape(m.RatingKey), &y) == nil && y.MediaContainer != nil {
+					for _, z := range y.MediaContainer.Metadata {
+						found = append(found, z.files()...)
+					}
 				}
 			}
+			files = append(files, found...)
+			switch {
+			case len(found) > 0:
+			case m.GrandparentTitle != "":
+				titles = append(titles, fmt.Sprintf("%s S%02dE%02d", m.GrandparentTitle, m.ParentIndex, m.Index))
+			case m.Title != "":
+				titles = append(titles, fmt.Sprintf("%s (%d)", m.Title, m.Year))
+			}
 		}
-		return files, nil, nil
+		return files, titles, nil
 	}
 	for _, s := range l {
 		i := s.NowPlayingItem
