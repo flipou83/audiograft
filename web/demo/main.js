@@ -7,7 +7,7 @@ if (!q.has('shot')) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:99;display:flex;gap:4px;background:#000;border:1px solid #555;border-radius:99px;padding:4px;font:13px system-ui';
   if (innerWidth < 900) box.style.display = 'none';
-  for (const [k, name] of [['', "Aujourd'hui"], ['a', 'A · Poste de pilotage'], ['b', 'B · Mur de tuiles'], ['c', 'C · Volets debout']]) {
+  for (const [k, name] of [['', 'Page actuelle, retouchée'], ['a', 'A · Poste de pilotage'], ['b', 'B · Mur de tuiles'], ['c', 'C · Volets debout']]) {
     const a = document.createElement('a');
     a.href = k ? '?wide=' + k : location.pathname;
     a.textContent = name;
