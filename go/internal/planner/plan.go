@@ -61,9 +61,9 @@ func roundHalf1(x float64) float64 {
 	return f
 }
 
-// Dedupe keeps one entry per release.
+// Dedupe keeps one entry per release: the one of the protocol that comes first.
 func Dedupe(cands []*Source) []*Source {
-	seen := map[string]bool{}
+	seen := map[string]int{} // its place in the list
 	var out []*Source
 	for _, c := range cands {
 		var sb strings.Builder
@@ -73,10 +73,13 @@ func Dedupe(cands []*Source) []*Source {
 			fmt.Fprintf(&sb, "%s,%d,%s;", t.Cls, t.Channels, t.Lang)
 		}
 		k := sb.String()
-		if name != "" && seen[k] {
+		if i, twin := seen[k]; name != "" && twin {
+			if c.Penalty < out[i].Penalty {
+				out[i] = c
+			}
 			continue
 		}
-		seen[k] = true
+		seen[k] = len(out)
 		out = append(out, c)
 	}
 	return out

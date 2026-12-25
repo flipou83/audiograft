@@ -105,3 +105,17 @@ func TestAtTheSameScoreTheLighterOneWins(t *testing.T) {
 		}
 	}
 }
+
+// The same release in Usenet and in torrent: the copy of the protocol that comes first, whichever was answered first.
+func TestTheCopyOfThePreferredProtocolIsKept(t *testing.T) {
+	copyOf := func(id string, penalty float64) *Source {
+		s := version(id, "Film.2020.FRENCH.1080p.x264-A", Vid{Codec: "h264", Res: "1080p"}, snd("fra", "ddp", 6))
+		s.Penalty = penalty
+		return s
+	}
+	for _, l := range [][]*Source{{copyOf("torrent", 0.3), copyOf("usenet", 0)}, {copyOf("usenet", 0), copyOf("torrent", 0.3)}} {
+		if got := Dedupe(l); len(got) != 1 || got[0].ID != "usenet" {
+			t.Errorf("%s kept", got[0].ID)
+		}
+	}
+}
