@@ -218,3 +218,33 @@ func TestAnInventoryDoesNotWaitForTheEndOfAFilm(t *testing.T) {
 		t.Fatal("the assembly never went on")
 	}
 }
+
+// Ten films in line for the video check are hours of waiting: an inventory passes while they wait, not after the last one.
+func TestAnInventoryDoesNotWaitForTheWholeLine(t *testing.T) {
+	c, _ := newTestCtx(t)
+	defer func(d time.Duration) { checkTick = d }(checkTick)
+	checkTick = 20 * time.Millisecond
+	w := NewWorker(c, Hooks{})
+	c.checks.try("another film", "", true) // at the front
+	entered := make(chan bool)
+	go func() { // an assembly that waits for its turn
+		tg := tag{"finalize", "radarr-1"}
+		w.heavy.RLock()
+		defer w.heavy.RUnlock()
+		w.mu.Lock()
+		w.running[tg] = true
+		w.mu.Unlock()
+		c.checks.enter(c, "radarr-1", "", true, one, func(int, int) {})
+		close(entered)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	passed := make(chan bool)
+	go func() { w.heavy.Lock(); defer w.heavy.Unlock(); close(passed) }() // an inventory
+	select {
+	case <-passed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the inventory waits for the whole line")
+	}
+	c.checks.free("another film")
+	<-entered
+}
