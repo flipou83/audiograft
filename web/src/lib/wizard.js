@@ -18,7 +18,7 @@ const LANGS = ['original', 'eng', 'fra', 'spa', 'deu', 'ita', 'por', 'nld', 'pol
 export const STEPS = [
   { id: 'hello', title: 'Welcome', c: '#a5b4fc', qs: [
     { id: 'lang', title: 'Language', ask: 'Hello! Which language shall we use?', part: 'lang' },
-    { id: 'color', title: 'Color', ask: 'Which color do you like?', opts: [['teal', 'Turquoise'], ['violet', 'Mauve'], ['blue', 'Blue'], ['coral', 'Coral']], now: true },
+    { id: 'color', title: 'Colour', ask: 'Which colour do you like?', opts: [['teal', 'Turquoise'], ['violet', 'Mauve'], ['blue', 'Blue'], ['coral', 'Coral']], now: true },
   ] },
   { id: 'goal', title: 'What do you want to do?', c: '#5eead4', qs: [
     { id: 'goal', title: 'Goal', ask: 'What do you want to use Audiograft for?', tip: 'Each goal fills in the next steps. You can change everything.', opts: [
@@ -36,7 +36,7 @@ export const STEPS = [
     { id: 'codecs', title: 'Codecs accepted, best first', ask: 'Which video codecs do you accept?', kind: 'many', tip: 'AV1 makes the smallest files, but many televisions made before 2021 cannot play it.', opts: [['av1', 'AV1', 'smallest'], ['hevc', 'HEVC', 'small, widely played'], ['h264', 'H.264', 'bigger, plays everywhere']] },
     { id: 'res', title: 'Resolution', ask: 'Which resolution do you want?', opts: [['4k', '4K first', 'then 1080p'], ['1080', '1080p at most', 'lighter'], ['any', 'As in Radarr and Sonarr', '']] },
     { id: 'hdr', title: 'HDR', ask: 'Does HDR matter to you?', opts: [['best', 'Dolby Vision and HDR10+ first', ''], ['any', 'No preference', ''], ['sdr', 'My screens have no HDR', '']] },
-    { id: 'size', title: 'File size', ask: 'How big may the picture be?', tip: 'The limit is a share of the bit rate of the Remux, the untouched copy of the disc.', opts: [['light', 'Small files', '25 % of the Remux'], ['mid', 'Balanced', '50 % of the Remux'], ['big', 'Finest picture', '80 % of the Remux'], ['remux', 'Remux accepted', 'no limit']] },
+    { id: 'size', title: 'File size', ask: 'How big may the picture be?', tip: 'The limit is a share of the bit rate of the Remux, the untouched copy of the disc.', opts: [['light', 'Small files', '25% of the Remux'], ['mid', 'Balanced', '50% of the Remux'], ['big', 'Finest picture', '80% of the Remux'], ['remux', 'Remux accepted', 'no limit']] },
   ] },
   { id: 'sound', title: 'Sound and languages', c: '#f9a8d4', when: change, qs: [
     { id: 'langs', title: 'Languages wanted, in order', ask: 'Which languages do you want in each film?', kind: 'list', tip: 'Tap them in the order you prefer.', opts: LANGS.map((l) => [l, l === 'original' ? 'Original language' : l]) },

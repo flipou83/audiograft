@@ -32,7 +32,7 @@
       <span class="m" style="--c:var(--c-asm)"><small>{t('Graphics chip')}</small><b>{s.gpu_on ? pct(s.gpu) : t('not used')}</b><i><u style="width:{s.gpu ?? 0}%"></u></i></span>
     </button>
     <button class="why" onclick={() => (open = !open)}>
-      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{open ? '' : blocks[0].text}{!open && blocks.length > 1 ? ' · ' + t(blocks.length > 2 ? 'and {n} other causes' : 'and {n} other cause').replace('{n}', blocks.length - 1) : ''}</span>
+      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{open ? '' : blocks[0].text}{!open && blocks.length > 1 ? ' · ' + t('and {n} other cause|and {n} other causes', blocks.length - 1).replace('{n}', blocks.length - 1) : ''}</span>
       {:else}<span class="tag ok">{t('Nothing is blocking')}</span>{/if}
       <span class="ch" class:up={open}>▾</span>
     </button>
@@ -44,7 +44,7 @@
           <div class="st">{#each steps as x}<span class:w={x.wait}><b>{x.n}</b> {t(x.name)}</span>{/each}</div>
         {/if}
         <div class="lab">{t('Details')}</div>
-        <div class="kv"><span>{t('Processor')}</span><b>{pct(s.cpu)} · {s.cores} {t('cores')}</b></div>
+        <div class="kv"><span>{t('Processor')}</span><b>{pct(s.cpu)} · {s.cores} {t('core|cores', s.cores)}</b></div>
         <div class="kv"><span>{t('Time lost waiting for the disks')}</span><b>{pct(s.iowait)}</b></div>
         <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {unit('GB')}</b></div>
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>

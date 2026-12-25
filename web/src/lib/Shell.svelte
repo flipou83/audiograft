@@ -138,7 +138,7 @@
       {#snippet preview()}
         <Pill value={running} label="now running" />
         <Pill value={waiting} label="in the queue" tone="y" />
-        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
+        <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#snippet line()}
         {#if act?.worker?.paused}<span>⏸ {t('Paused')}</span>
@@ -152,7 +152,7 @@
 
     <Node id="med" color="purple" icon="▦" title={t('Media library')} sub={t('movies and series')} open={open.med} ontoggle={() => toggle('med')}>
       {#snippet preview()}
-        <Pill value={total} label="titles" />
+        <Pill value={total} label="title|titles" />
         <Pill value={todo} label="to treat" tone="y" />
         <Pill value={nothing} label="already at best" tone="g" />
       {/snippet}
@@ -161,16 +161,16 @@
 
     <Node id="hist" color="coral" icon="↺" title={t('History')} open={open.hist} ontoggle={() => toggle('hist')}>
       {#snippet preview()}
-        <Pill vals={perOf((b) => n(b.n))} label="changes made" />
-        <Pill vals={perOf((b) => n(b.audio))} label="tracks added" />
-        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
+        <Pill vals={perOf((b) => n(b.n))} label="change made|changes made" />
+        <Pill vals={perOf((b) => n(b.audio))} label="track added|tracks added" />
+        <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#if open.hist}<History />{/if}
     </Node>
 
     <Node id="res" color="green" icon="▥" title={t('Results')} open={open.res} ontoggle={() => toggle('res')}>
       {#snippet preview()}
-        <Pill value={sumDay?.changed ?? 0} label="files changed" tone="g" />
+        <Pill value={sumDay?.changed ?? 0} label="file changed|files changed" tone="g" />
         <Pill vals={perOf(netOf)} label="net space" />
         <Pill value={sumDay?.nothing ?? 0} label="already at best" />
       {/snippet}
@@ -207,8 +207,8 @@
 
     <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={open.san} ontoggle={() => toggle('san')}>
       {#snippet preview()}
-        <Pill value={findings} label="points to look at" tone={findings ? 'y' : 'g'} />
-        <Pill value={failed} label="failures" tone={failed ? 'r' : ''} />
+        <Pill value={findings} label="point to look at|points to look at" tone={findings ? 'y' : 'g'} />
+        <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
       {/snippet}
       {#if open.san}{#await import('./Tools.svelte')}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>

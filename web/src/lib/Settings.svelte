@@ -10,7 +10,7 @@
   // Two columns: the sections on the left, the settings of the chosen section on the right
   const SECTIONS = [
     ['conn', 'Connections'], ['engine', 'Engine'], ['search', 'Search and wishes'], ['after', 'After the download'],
-    ['score', 'Scoring'], ['colors', 'Colors'], ['other', 'Folders and access'],
+    ['score', 'Scoring'], ['colors', 'Colours'], ['other', 'Folders and access'],
   ];
   // acc: the sections fold one under the other (the unified page) instead of a list on the left
   let { acc = false } = $props();
@@ -122,7 +122,7 @@
             <div class="card">
               <h3>{svc === 'radarr' ? 'Radarr' : 'Sonarr'} — {t('Connection')}</h3>
               <label class="check"><input type="checkbox" bind:checked={form[svc].enabled} /> {t('Enabled')}</label>
-              <label class="field"><span>{t('Address')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
+              <label class="field"><span>{t('Address (with the port)')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
               <label class="field"><span>{t('API key')}</span><input type="password" bind:value={form[svc].api_key} /></label>
               <div class="row">
                 <button onclick={() => test(svc)} disabled={busy[svc]}>{t('Test')}</button>
@@ -159,7 +159,7 @@
           <h3>{t('Audiograft tag')}</h3>
           <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
           <label class="field"><span>{t('Tag in the file name (off = none)')}</span><input bind:value={form.after.name_tag} placeholder="AudioGraft" /></label>
-          <label class="field"><span>{t('Points given to the tag (a real, better release can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
+          <label class="field"><span>{t('Points given to the tag (a release that is really better can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
           <label class="check"><input type="checkbox" checked={form.after.tag_manage !== false} onchange={(e) => (form.after.tag_manage = e.currentTarget.checked)} /> {t('Let Audiograft create and maintain the custom format in Radarr/Sonarr')}</label>
         </div>
       </div>

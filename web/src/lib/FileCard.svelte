@@ -1,6 +1,6 @@
 <script>
   import { api, every } from './api.js';
-  import { t, locale } from './i18n.svelte.js';
+  import { t, code, colon, locale } from './i18n.svelte.js';
 
   let { fkey, onclose, onchange = () => {} } = $props();
   let info = $state(null);
@@ -56,8 +56,8 @@
 <div class="card dlg" role="dialog" aria-modal="true" aria-label={info?.item?.title ?? fkey}>
   <div class="head"><h2>{info?.item?.title ?? fkey}</h2><button class="small" aria-label={t('Close')} onclick={onclose}>✕</button></div>
   {#if info}
-    <p class="hint">{t('Status')}: <b>{t(info.item.status)}</b>{#if info.item.step} · {t(info.item.step.replace(/\s*\(.*$/, ''))}{/if}
-      {#if info.tries > 0} · {t('tries')}: {info.tries}{/if}</p>
+    <p class="hint">{t('Status')}{colon}<b>{code(info.item.status)}</b>{#if info.item.step} · {t(info.item.step.replace(/\s*\(.*$/, ''))}{/if}
+      {#if info.tries > 0} · {t('tries')}{colon}{info.tries}{/if}</p>
 
     {#if info.failure}
       <div class="fail">

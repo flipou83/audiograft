@@ -1,7 +1,7 @@
 <script>
   // Every other setting, drawn from one list: a title per card, then one line per setting.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
   import { unsaved } from './live.svelte.js';
 
   // only: show just these cards (by title); flat: cards are always open, without the folding header; the section's own button calls save()
@@ -19,7 +19,7 @@
   };
   // kind: bool | int | num | text | pass | list (comma separated) | json | sel
   const CARDS = [
-    { title: 'Engine', sum: (v) => (v['mode'] === 'auto' ? t('automatique') : t('avec ton approbation')) + ' · ' + v['concurrency'] + t(' worker(s) · ') + (v['auto_search'] ? t('recherche auto') : t('recherche manuelle')), hint: 'How Audiograft works through your library.', fields: [
+    { title: 'Engine', hint: 'How Audiograft works through your library.', fields: [
       { k: 'mode', kind: 'sel', label: 'After the download', opts: ['semi', 'auto'], hint: 'With my approval: you accept each change. Automatic: Audiograft applies it by itself.' },
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
       { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
@@ -35,72 +35,72 @@
       { k: 'scan_interval_minutes', adv: true, kind: 'int', label: 'Scan the libraries every N minutes (0 = never by itself)' },
       { k: 'recheck_days', adv: true, kind: 'int', label: 'Look again at a finished file after N days' },
     ] },
-    { title: 'Prowlarr', sum: (v) => onoff(v['prowlarr.enabled'], v['prowlarr.url']), test: 'prowlarr', fields: [
+    { title: 'Prowlarr', test: 'prowlarr', fields: [
       { k: 'prowlarr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'prowlarr.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'prowlarr.api_key', kind: 'pass', label: 'API key' },
     ] },
-    { title: 'SABnzbd', sum: (v) => onoff(v['sabnzbd.enabled'], v['sabnzbd.url']), test: 'sabnzbd', fields: [
+    { title: 'SABnzbd', test: 'sabnzbd', fields: [
       { k: 'sabnzbd.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'sabnzbd.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'sabnzbd.api_key', kind: 'pass', label: 'API key' },
       { k: 'sabnzbd.category', adv: true, kind: 'text', label: 'Category' },
     ] },
-    { title: 'qBittorrent', sum: (v) => v['qbittorrent.url'] || t('non configuré'), test: 'qbittorrent', fields: [
+    { title: 'qBittorrent', test: 'qbittorrent', fields: [
       { k: 'qbittorrent.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'qbittorrent.username', kind: 'text', label: 'User name' },
       { k: 'qbittorrent.password', kind: 'pass', label: 'Password' },
       { k: 'qbittorrent.category', adv: true, kind: 'text', label: 'Category' },
       { k: 'qbittorrent.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
     ] },
-    { title: 'Usenet account', sum: (v) => (v['usenet.enabled'] ? t('activé') : t('désactivée')), test: 'usenet', hint: 'With the account SABnzbd uses, Audiograft reads the first 10 MB of a version to know its real picture, languages and Atmos, instead of downloading 5 to 80 GB to find out. It also sees when too many pieces are gone. At the slightest doubt it downloads as before. Uses one or two connections.', fields: [
+    { title: 'Usenet account', test: 'usenet', hint: 'With the account SABnzbd uses, Audiograft reads the first 10 MB of a version to know its real picture, languages and Atmos, instead of downloading 5 to 80 GB to find out. It also sees when too many pieces are gone. At the slightest doubt it downloads as before. Uses one or two connections.', fields: [
       { k: 'usenet.enabled', kind: 'bool', label: 'Read the start of the versions before downloading them' },
       { k: 'usenet.password', kind: 'pass', label: 'Password of your Usenet account' },
       { k: 'usenet.username', adv: true, kind: 'text', label: 'User name (empty = the one SABnzbd uses)' },
       { k: 'usenet.url', adv: true, kind: 'text', label: 'News server (empty = the one SABnzbd uses)' },
     ] },
     // the backup: used only when the main qBittorrent does not answer
-    { title: 'qBittorrent (backup)', sum: (v) => v['qbittorrent2.url'] || t('non configuré'), test: 'qbittorrent2', fields: [
+    { title: 'qBittorrent (backup)', test: 'qbittorrent2', fields: [
       { k: 'qbittorrent2.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'qbittorrent2.username', kind: 'text', label: 'User name' },
       { k: 'qbittorrent2.password', kind: 'pass', label: 'Password' },
       { k: 'qbittorrent2.category', adv: true, kind: 'text', label: 'Category' },
       { k: 'qbittorrent2.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
     ] },
-    { title: 'Bazarr', sum: (v) => onoff(v['bazarr.enabled'], v['bazarr.url']), test: 'bazarr', hint: 'Audiograft drives Bazarr so that everything has its subtitles in the languages you keep. Your accounts in Bazarr are never read out nor changed.', fields: [
+    { title: 'Bazarr', test: 'bazarr', hint: 'Audiograft drives Bazarr so that everything has its subtitles in the languages you keep. Your accounts in Bazarr are never read out nor changed.', fields: [
       { k: 'bazarr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'bazarr.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'bazarr.api_key', kind: 'pass', label: 'API key' },
-      { k: 'bazarr.free_sites', kind: 'bool', def: true, label: 'Switch on the free sites of subtitles that need no account' },
-      { k: 'bazarr.sync', kind: 'bool', def: true, label: 'Set the subtitles in time with the sound' },
+      { k: 'bazarr.free_sites', kind: 'bool', def: true, label: 'Switch on the free subtitle sites that need no account' },
+      { k: 'bazarr.sync', kind: 'bool', def: true, label: 'Keep the subtitles in sync with the sound' },
     ] },
-    { title: 'Jellyfin', sum: (v) => onoff(v['jellyfin.enabled'], v['jellyfin.url']), test: 'jellyfin', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
+    { title: 'Jellyfin', test: 'jellyfin', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
       { k: 'jellyfin.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'jellyfin.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'jellyfin.api_key', kind: 'pass', label: 'API key', hint: 'In Jellyfin: Dashboard > API Keys, then +.' },
     ] },
-    { title: 'Emby', sum: (v) => onoff(v['emby.enabled'], v['emby.url']), test: 'emby', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
+    { title: 'Emby', test: 'emby', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
       { k: 'emby.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'emby.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'emby.api_key', kind: 'pass', label: 'API key', hint: 'In Emby: Settings > Advanced > API Keys, then New API Key.' },
     ] },
-    { title: 'Plex', sum: (v) => onoff(v['plex.enabled'], v['plex.url']), test: 'plex', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
+    { title: 'Plex', test: 'plex', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
       { k: 'plex.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'plex.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'plex.api_key', kind: 'pass', label: 'Token', hint: 'In Plex on a computer: a film > ⋯ > Get Info > View XML. The token is at the end of the address of the page that opens, after X-Plex-Token=.' },
     ] },
-    { title: 'Seerr', sum: (v) => onoff(v['seerr.enabled'], v['seerr.url']), test: 'seerr', hint: 'Seerr, Jellyseerr or Overseerr. When somebody reports a problem with a picture or a sound, Audiograft looks for another version, answers under the problem, and closes it once the file is replaced. For subtitles, Bazarr looks again.', fields: [
+    { title: 'Seerr', test: 'seerr', hint: 'Seerr, Jellyseerr or Overseerr. When somebody reports a problem with a picture or a sound, Audiograft looks for another version, answers under the problem, and closes it once the file is replaced. For subtitles, Bazarr looks again.', fields: [
       { k: 'seerr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'seerr.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'seerr.api_key', kind: 'pass', label: 'API key' },
     ] },
-    { title: 'Tdarr', sum: (v) => onoff(v['tdarr.enabled'], v['tdarr.url']), test: 'tdarr', fields: [
+    { title: 'Tdarr', test: 'tdarr', fields: [
       { k: 'tdarr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'tdarr.url', kind: 'text', label: 'Address (with the port)' },
       { k: 'tdarr.library_movies', adv: true, kind: 'text', label: 'Movies library (identifier)' },
       { k: 'tdarr.library_tv', adv: true, kind: 'text', label: 'TV library (identifier)' },
     ] },
-    { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'], fields: [
+    { title: 'Search', fields: [
       { k: 'search.source', kind: 'sel', label: 'Where to search', opts: ['auto', 'prowlarr', 'arr'] },
       { k: 'search.grab_via', adv: true, kind: 'sel', label: 'How to download', opts: ['direct', 'auto', 'prowlarr'] },
       { k: 'search.protocol_priority', kind: 'sel', label: 'Usenet or torrent', hint: 'With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.', opts: ['arr', 'usenet', 'torrent', 'usenet_only', 'torrent_only'] },
@@ -119,21 +119,21 @@
       { k: 'search.precheck_names', adv: true, kind: 'bool', label: 'Check the names of the versions first' },
       { k: 'search.respect_profile_min_score', adv: true, kind: 'bool', label: 'Respect the minimum score of the Radarr/Sonarr profile' },
     ] },
-    { title: 'Download', sum: (v) => t('abandon après ') + v['download.max_hours'] + t(' h · ') + (v['download.keep_versions'] ? t('versions gardées') : t('versions effacées')), fields: [
+    { title: 'Download', fields: [
       { k: 'download.keep_versions', kind: 'bool', label: 'Keep the downloaded versions while a file is being worked on' },
       { k: 'download.cache_max_gb', adv: true, kind: 'num', label: 'Most space for kept versions, in GB (0 = no limit)' },
-      { k: 'download.keep_free_gb', kind: 'num', label: 'Free space to keep on the download drive, in GB (0 = off)', hint: 'Below it nothing new is downloaded: what is being assembled finishes and gives its room back, and the cleanup becomes stricter. On a small drive, 15 % at most.' },
+      { k: 'download.keep_free_gb', kind: 'num', label: 'Free space to keep on the download drive, in GB (0 = off)', hint: 'Below it nothing new is downloaded: what is being assembled finishes and gives its room back, and the cleanup becomes stricter. On a small drive, 15% at most.' },
       { k: 'download.max_hours', kind: 'num', label: 'Give up a download after N hours' },
       { k: 'download.stall_minutes', adv: true, kind: 'int', label: 'A stuck download is abandoned after N minutes' },
     ] },
-    { title: 'Torrent line', sum: (v) => (v['download.torrent_slots'] ? v['download.torrent_slots'] + t(' à la fois') : t('sans limite')) + t(' · durée max (jours) : ') + v['download.torrent_max_days'], hint: 'Torrents are slow, so they wait in their own line: the other films and series go on in the meantime. The time while SABnzbd downloads is not counted as silence.', fields: [
+    { title: 'Torrent line', hint: 'Torrents are slow, so they wait in their own line: the other films and series go on in the meantime. The time while SABnzbd downloads is not counted as silence.', fields: [
       { k: 'download.torrent_slots', kind: 'int', label: 'Torrents at the same time (0 = no limit)' },
       { k: 'download.torrent_start_minutes', kind: 'int', label: 'Give up a torrent that received nothing at all after (minutes)' },
       { k: 'download.torrent_stall_hours', kind: 'int', label: 'Give up a started torrent that receives nothing for (hours)' },
       { k: 'download.torrent_max_days', kind: 'int', label: 'Give up a torrent not finished after (days, 0 = no limit)' },
       { k: 'download.torrent_keep_free_gb', kind: 'int', label: 'Free space that torrents must leave on the drive (GB)' },
     ] },
-    { title: 'After the merge', sum: (v) => (v['after.keep_backup'] ? t('copie gardée') : t('sans copie')) + ' · ' + (v['after.rename_to_match'] ? t('renommage pour le score') : t('nom inchangé')), fields: [
+    { title: 'After the merge', fields: [
       { k: 'after.zero_formats', adv: true, kind: 'list', label: 'Custom formats to put at 0 in Radarr/Sonarr', hint: 'For a format that punishes a name and not a file, like "No Audio". It is done once per profile, and Audiograft ignores these formats.' },
       { k: 'after.protect', kind: 'sel', label: 'Stop Sonarr from replacing the improved file', opts: ['auto', 'never', 'always'], hint: 'When the improved episode would be rated lower than another version, Audiograft stops watching it in Sonarr so that it is not replaced. This does not keep a copy of your original: that is the next box.' },
       { k: 'after.keep_backup', kind: 'bool', label: 'Keep a copy of the original file' },
@@ -145,23 +145,23 @@
       { k: 'after.keep_unused_versions', adv: true, kind: 'bool', label: 'Keep versions that were not used' },
       { k: 'after.backup_days', adv: true, kind: 'int', label: 'Keep copies for N days' },
     ] },
-    { title: 'Updates', sum: (v) => (v['update.auto'] === false ? t('manuelles') : t('automatiques')), hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
+    { title: 'Updates', hint: 'When a new version is published on GitHub, nothing new is started, the running files finish, then the update installs by itself and the work resumes. The page is not needed.', fields: [
       { k: 'update.auto', kind: 'bool', def: true, label: 'Update by itself when a new version is published' },
       { k: 'update.check_minutes', def: 30, adv: true, kind: 'int', label: 'Look for a new version every N minutes (at least 10)' },
     ] },
-    { title: 'Checks', sum: (v) => (v['checks.verify_video_hash'] ? t('vidéo vérifiée') : t('vidéo non vérifiée')) + t(' · synchro ±') + v['checks.sync_tolerance_ms'] + ' ms', fields: [
+    { title: 'Checks', fields: [
       { k: 'checks.verify_video_hash', kind: 'bool', label: 'Check that the video was not altered' },
       { k: 'checks.duration_tolerance_s', adv: true, kind: 'num', label: 'Duration difference allowed (seconds)' },
       { k: 'checks.max_shift_s', adv: true, kind: 'num', label: 'Largest audio shift corrected (seconds)' },
       { k: 'checks.sync_tolerance_ms', kind: 'num', label: 'Sync difference allowed (milliseconds)' },
       { k: 'checks.sync_every_min', adv: true, kind: 'int', label: 'Sync check every N minutes of film' },
     ] },
-    { title: 'File integrity', sum: (v) => (v['integrity.library'] ? t('bibliothèque vérifiée') : t('désactivée')), hint: 'Each film is read to the end to find damaged ones. The graphics chip does the work; what it cannot read (AV1) waits until no film is left to improve. A damaged film is never deleted: another version is looked for, and takes its place only once it is ready.', fields: [
+    { title: 'File integrity', hint: 'Each film is read to the end to find damaged ones. The graphics chip does the work; what it cannot read (AV1) waits until no film is left to improve. A damaged film is never deleted: another version is looked for, and takes its place only once it is ready.', fields: [
       { k: 'integrity.new', kind: 'bool', label: 'Check each new file before it replaces yours' },
       { k: 'integrity.library', kind: 'bool', label: 'Check the whole library, little by little' },
       { k: 'integrity.gpu_device', adv: true, kind: 'text', label: 'Graphics chip (empty = processor only)' },
     ] },
-    { title: 'Cleaning of the files', sum: (v) => (v['clean.library'] ? t('toute la bibliothèque') : t('fichiers améliorés')), hint: 'A file is cleaned when it is improved, or once it has nothing more to gain. The picture and the sound that stay are compared bit for bit before anything is replaced. Subtitles without a language are kept.', fields: [
+    { title: 'Cleaning of the files', hint: 'A file is cleaned when it is improved, or once it has nothing more to gain. The picture and the sound that stay are compared bit for bit before anything is replaced. Subtitles without a language are kept.', fields: [
       { k: 'clean.subtitles', kind: 'bool', label: 'Remove the subtitles in other languages' },
       { k: 'clean.subtitle_languages', kind: 'list', label: 'Subtitles to keep' },
       { k: 'clean.posters', kind: 'bool', label: 'Remove the posters stuck to the file' },
@@ -170,7 +170,7 @@
       { k: 'clean.doubles', kind: 'bool', label: 'Keep one file only per film and per episode', hint: 'When a folder holds the same film twice, the one with the best score stays, once its picture has been read. The other is deleted for good.' },
       { k: 'clean.gone', kind: 'bool', label: 'Delete the films removed from TheMovieDB', hint: 'They are looked for under another number first, which keeps the file. The film and its file are only deleted when it is nowhere, after two looks a day apart.' },
     ] },
-    { title: 'Waiting line of Radarr and Sonarr', sum: (v) => (v['queue.on'] === false ? t('désactivée') : t('activé')), hint: 'Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.', fields: [
+    { title: 'Waiting line of Radarr and Sonarr', hint: 'Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.', fields: [
       { k: 'queue.on', kind: 'bool', def: true, label: 'Keep the waiting line moving by itself' },
       { k: 'queue.adapt', kind: 'bool', def: true, label: 'Learn the limits from my own torrents', hint: 'How long a torrent may be silent or slow, and how often it is started again, follow what really happened to yours. Without this box, the two numbers below are used.' },
       { k: 'queue.stalled_hours', kind: 'num', adv: true, def: 2, label: 'Fixed limit: block a torrent that has received nothing for N hours' },
@@ -180,16 +180,16 @@
       { k: 'orphans.on', kind: 'bool', label: 'Put aside what no download claims any more', hint: 'In the download folders of Radarr/Sonarr only, after three days without a change. Without this box they are only counted.' },
       { k: 'orphans.delete_days', kind: 'int', def: 0, label: 'Delete what was put aside after N days (0 = never)' },
     ] },
-    { title: 'Comparison and map', sum: (v) => (v['compare.on'] === false ? t('désactivée') : t('activé')), fields: [
+    { title: 'Comparison and map', fields: [
       { k: 'compare.on', kind: 'bool', def: true, label: 'Compare the disk with Radarr and Sonarr every day', hint: 'What differs is read again by them; a folder they do not know is recognised and added where it is. Nothing is deleted nor moved.' },
       { k: 'atlas.on', kind: 'bool', def: true, label: 'Work out ahead what each file could gain', hint: 'Only the indexers that run at home are asked (Spottarr, bitmagnet...): the others could close your account. When its turn comes, each file is searched again everywhere.' },
     ] },
-    { title: 'Care of the indexers', sum: (v) => (v['indexers.care'] === false ? t('désactivée') : t('activé')), hint: 'Once a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses.', fields: [
+    { title: 'Care of the indexers', hint: 'Once a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses.', fields: [
       { k: 'indexers.care', kind: 'bool', def: true, label: 'Test and repair the indexers of Prowlarr' },
       { k: 'indexers.delete_dead', kind: 'bool', def: true, label: 'Delete a public indexer that has not worked for two weeks', hint: 'One with an account is never deleted.' },
       { k: 'indexers.offers', kind: 'bool', def: true, label: 'Look for public indexers that answer, and propose them' },
     ] },
-    { title: 'Points of the sound tracks', sum: (v) => (v['after.track_points'] === false ? t('désactivée') : t('activé')), hint: 'Radarr and Sonarr only see one sound track per file. Audiograft counts each format once per language you want, and writes the points they miss in the file name.', fields: [
+    { title: 'Points of the sound tracks', hint: 'Radarr and Sonarr only see one sound track per file. Audiograft counts each format once per language you want, and writes the points they miss in the file name.', fields: [
       { k: 'after.track_points', kind: 'bool', def: true, label: 'Count every sound track' },
       { k: 'after.points_truehd_atmos', kind: 'int', def: 5000, label: 'TrueHD Atmos' },
       { k: 'after.points_dts_x', kind: 'int', def: 4500, label: 'DTS:X' },
@@ -207,7 +207,7 @@
       { k: 'after.points_opus', kind: 'int', def: 250, adv: true, label: 'Opus' },
       { k: 'after.points_other_languages', kind: 'int', def: 0, label: 'Languages you did not ask for (% of these points)' },
     ] },
-    { title: 'Video wishes', sum: (v) => (v['preferences.video.codec_order'] || t('ordre du profil')) + t(' · Remux max ') + (v['preferences.video.remux_cap.enabled'] ? v['preferences.video.remux_cap.percent'] + ' %' : t('sans limite')), hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
+    { title: 'Video wishes', hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },
       { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
       { k: 'preferences.video.never_downgrade', kind: 'bool', label: 'Never take a worse video than the current one' },
@@ -225,18 +225,18 @@
       { k: 'preferences.video.edition_level', adv: true, kind: 'sel', label: 'Importance of the edition', opts: LEVELS },
       { k: 'preferences.video.kbps_pick', def: 'highest', kind: 'sel', label: 'Preferred video bit rate', opts: ['highest', 'lowest', 'middle'], hint: 'Which bit rate earns the bonus. The middle means the middle of your bit rate window.' },
       { k: 'preferences.video.bitrate_level', adv: true, kind: 'sel', label: 'Importance of the bit rate wish (empty = small bonus of 2 points)', opts: ['', ...LEVELS] },
-      { k: 'preferences.level_points.nice', def: 0, adv: true, kind: 'num', label: 'Points of "nice" (0 = default 5)' },
-      { k: 'preferences.level_points.important', def: 0, adv: true, kind: 'num', label: 'Points of "important" (0 = default 20)' },
-      { k: 'preferences.level_points.required', def: 0, adv: true, kind: 'num', label: 'Points of "required" (0 = default 30)' },
-      { k: 'preferences.level_points.critical', def: 0, adv: true, kind: 'num', label: 'Points of "critical" (0 = default 50)' },
+      { k: 'preferences.level_points.nice', def: 0, adv: true, kind: 'num', label: 'Points of “Nice to have” (0 = the usual 5)' },
+      { k: 'preferences.level_points.important', def: 0, adv: true, kind: 'num', label: 'Points of “Important” (0 = the usual 20)' },
+      { k: 'preferences.level_points.required', def: 0, adv: true, kind: 'num', label: 'Points of “Required” (0 = the usual 30)' },
+      { k: 'preferences.level_points.critical', def: 0, adv: true, kind: 'num', label: 'Points of “Critical” (0 = the usual 50)' },
       { k: 'preferences.video.hdr_level', adv: true, kind: 'sel', label: 'Importance of HDR', opts: LEVELS },
-      { k: 'preferences.video.max_gb', adv: true, kind: 'num', label: 'Largest file in GB (0 = no limit)' },
-      { k: 'preferences.video.min_mbps', adv: true, kind: 'num', label: 'Lowest video bit rate in Mbps (0 = none)' },
-      { k: 'preferences.video.max_mbps', adv: true, kind: 'num', label: 'Highest video bit rate in Mbps (0 = none)' },
+      { k: 'preferences.video.max_gb', adv: true, kind: 'num', label: 'Largest file, in GB (0 = no limit)' },
+      { k: 'preferences.video.min_mbps', adv: true, kind: 'num', label: 'Lowest video bit rate, in Mbps (0 = none)' },
+      { k: 'preferences.video.max_mbps', adv: true, kind: 'num', label: 'Highest video bit rate, in Mbps (0 = none)' },
       { k: 'preferences.video.remux_cap.enabled', kind: 'bool', label: 'Never exceed a share of the Remux video bit rate', hint: 'Only the video bit rate counts, compared with the video of the Remux. Sound tracks never count, and your own video is never refused.' },
       { k: 'preferences.video.remux_cap.percent', kind: 'num', label: 'Share of the Remux video bit rate, in %' },
     ] },
-    { title: 'Audio wishes', sum: (v) => (v['preferences.audio.languages'] || t('langues du profil')) + (v['preferences.audio.keep_original_language'] ? t(' + langue d\'origine') : ''), hint: 'Lists are typed with commas (for example: fr, en).', fields: [
+    { title: 'Audio wishes', hint: 'Lists are typed with commas (for example: fr, en).', fields: [
       { k: 'preferences.audio.keep_original_language', kind: 'bool', label: 'Always keep the original language' },
       { k: 'preferences.audio.languages', kind: 'list', label: 'Languages wanted' },
       { k: 'preferences.audio.prefer_vfq', kind: 'bool', def: true, label: 'French: only the voices of Québec (VFQ) when a version has them' },
@@ -244,17 +244,17 @@
       { k: 'preferences.audio.remove_languages', adv: true, kind: 'list', label: 'Languages to remove' },
       { k: 'preferences.audio.remove_codecs', adv: true, kind: 'list', label: 'Audio codecs to remove' },
     ] },
-    { title: 'Folders seen differently', sum: (v) => v['path_maps.arr'] === '[]' && v['path_maps.download'] === '[]' ? t('aucune équivalence') : t('équivalences définies'), hint: 'Only if Audiograft and Radarr/Sonarr/your downloader do not see the same folder names. A JSON list, for example [{"from":"/data/movies","to":"/movies"}].', fields: [
+    { title: 'Folders seen differently', hint: 'Only if Audiograft and Radarr/Sonarr/your downloader do not see the same folder names. A JSON list, for example [{"from":"/data/movies","to":"/movies"}].', fields: [
       { k: 'path_maps.arr', kind: 'json', label: 'Radarr/Sonarr folders' },
       { k: 'path_maps.download', kind: 'json', label: 'Download folders' },
     ] },
-    { title: 'Watch by Claude', sum: (v) => (v['surveillance.enabled'] ? t('activée') : t('désactivée')), test: 'surveillance', testLabel: 'Send now', hint: 'Audiograft writes its journal (failures, warnings, queue) in a PRIVATE GitHub repository of yours, so that Claude can read it while you are away. Passwords and keys are blanked. Nothing is sent to a public repository, and nothing in the repository can change your settings. To switch it off: untick the box, or put a file named STOP in the repository.', fields: [
+    { title: 'Watch by Claude', test: 'surveillance', testLabel: 'Send now', hint: 'Audiograft writes its journal (failures, warnings, queue) in a PRIVATE GitHub repository of yours, so that Claude can read it while you are away. Passwords and keys are blanked. Nothing is sent to a public repository, and nothing in the repository can change your settings. To switch it off: untick the box, or put a file named STOP in the repository.', fields: [
       { k: 'surveillance.enabled', kind: 'bool', label: 'Send the journal by itself' },
       { k: 'surveillance.repo', kind: 'text', label: 'Private repository (owner/name)' },
       { k: 'surveillance.token', kind: 'pass', label: 'GitHub key (only for that repository)' },
       { k: 'surveillance.every_hours', kind: 'int', label: 'Send every N hours' },
     ] },
-    { title: 'Access', sum: (v) => v['auth.password'] ? t('protégé par mot de passe') : t('ouvert, sans mot de passe'), hint: 'A password of 8 characters at least closes the page: a login form then asks for it, and your password manager can fill it. The user name is optional. Empty both to open the page to the whole home network.', logout: true, fields: [
+    { title: 'Access', hint: 'A password of 8 characters at least closes the page: a login form then asks for it, and your password manager can fill it. The user name is optional. Empty both to open the page to the whole home network.', logout: true, fields: [
       { k: 'auth.username', kind: 'text', label: 'User name' },
       { k: 'auth.password', kind: 'pass', label: 'Password' },
     ] },
@@ -264,7 +264,7 @@
   let msg = $state('');
   let tests = $state({});
 
-  const onoff = (on, url) => (on ? t('activé') : t('désactivé')) + (url ? ' · ' + url : '');
+  const onoff = (on, url) => (on ? t('on') : t('off')) + (url ? ' · ' + url : '');
   let open = $state({});
   let more = $state({});
   const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -331,7 +331,7 @@
       dispatchEvent(new Event('ag-settings'));
       return '';
     } catch (e) {
-      return e instanceof SyntaxError ? t('A list of folders is not valid JSON') + ': ' + e.message : String(e.message ?? e);
+      return e instanceof SyntaxError ? t('A list of folders is not valid JSON') + colon + e.message : String(e.message ?? e);
     }
   }
 

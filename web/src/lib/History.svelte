@@ -2,7 +2,7 @@
   // History: a summary over a chosen period on top, then three columns: results and causes, the list, and the
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
   import { api, every } from './api.js';
-  import { t, dec, locale, unit } from './i18n.svelte.js';
+  import { t, colon, dec, locale, unit } from './i18n.svelte.js';
   import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone } from './names.js';
 
   const PAGE = 200;
@@ -121,11 +121,11 @@
   const dpct = (r) => (r.size_before > 0 && r.size_after != null ? ' · ' + pct(r.size_before, r.size_after) : '');
   // the comparison with the biggest Remux, which is the limit; older lines only have it as a sentence in their note
   function remuxOf(r) {
-    const m = /Vid[eé]o :? ?[\d.,]+ M\S+ = (\d+) ?%/.exec(r.note ?? '');
+    const m = /Vid[eé]o\s:?\s?[\d.,]+\sM\S+ = (\d+)\s?%/.exec(r.note ?? '');
     const x = r.remux ?? (m ? {} : null);
     return x && { ...x, share: x.share || (m ? +m[1] : 0), res: x.res ?? /\d+p/.exec(r.video_after ?? '')?.[0] ?? '' };
   }
-  const isRemuxLine = (l) => /^Vid[eé]o :? ?[\d.,]+ M/.test(l);
+  const isRemuxLine = (l) => /^Vid[eé]o\s:?\s?[\d.,]+\sM/.test(l);
   const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : dec((s / 3600), 1) + ' h'; };
   // the table above already gives the picture before and after: only where it comes from is worth a line, once
   function whyOf(note) {
@@ -133,7 +133,7 @@
     const out = [];
     for (const l of note.split('\n')) {
       if (!l.trim() || isRemuxLine(l)) continue;
-      if (/^Vid[eé]o ?: /.test(l)) {
+      if (/^Vid[eé]o\s?: /.test(l)) {
         if (video) continue;
         video = true;
         const m = / -> .*, (?:taken from|prise de) ([\s\S]+)$/.exec(l);
@@ -145,7 +145,7 @@
   function plain(line) {
     line = line.replace(/ -> /g, ' → ').replace(/ \((?:delay|décalage) 0 ms\)/, '');
     const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
-    return m ? `${t('Best combination found')} : ${m[1]} · ${t('your file today')} : ${m[2]}. ${t('Gain needed to change anything')} : +1.` : line;
+    return m ? `${t('Best combination found')}${colon}${m[1]} · ${t('your file today')}${colon}${m[2]}. ${t('Gain needed to change anything')}${colon}+1.` : line;
   }
   let vmax = $derived(bilan ? Math.max(1, ...Object.values(bilan.video_from ?? {}), ...Object.values(bilan.video_to ?? {})) : 1);
   const VK = (k) => ({ AV1: 'av1', HEVC: 'hevc', H265: 'hevc', H264: 'h264', AVC: 'h264' }[k] ?? 'other');
@@ -171,13 +171,13 @@
 {#if bilan}
   <div class="top">
     <div class="box" style="--c:var(--c-done)">
-      <h3><span>{t('Space')}</span><span class="hint">{bilan.files} {t('files')}</span></h3>
+      <h3><span>{t('Space')}</span><span class="hint">{bilan.files} {t('file|files', bilan.files)}</span></h3>
       <div class="cmp">
         <div><div class="lab">{t('Before')}</div><div class="num old">{big(bilan.size_before)}</div></div>
         <div class="arrow">→</div>
         <div><div class="lab">{t('After')}</div><div class="num">{big(bilan.size_after)}</div></div>
       </div>
-      <div class="hint"><span class="sm-g">−{big(bilan.gained)}</span> {t('gained')}{#if bilan.bigger}{' · '}{bilan.bigger} {t('bigger files')} (+{big(bilan.lost)}){/if}</div>
+      <div class="hint"><span class="sm-g">−{big(bilan.gained)}</span> {t('freed')}{#if bilan.bigger}{' · '}{bilan.bigger} {t('bigger file|bigger files', bilan.bigger)} (+{big(bilan.lost)}){/if}</div>
     </div>
     <div class="box" style="--c:var(--c-dl)">
       <h3><span>{t('Video')}</span></h3>
@@ -200,7 +200,7 @@
 
 <div class="page">
   <div class="side">
-    {#each [['applied', 'Changed', 'var(--c-done)', counts.applied], ['repair', 'Repairing by itself', 'var(--c-ready)', nRepair], ['failed', 'Failed', 'var(--c-err)', counts.failed], ['nothing', 'Nothing to change', 'var(--s-big)', counts.nothing]] as [k, label, c, n]}
+    {#each [['applied', 'Changed', 'var(--c-done)', counts.applied], ['repair', 'Repairing by itself', 'var(--c-ready)', nRepair], ['failed', 'Failures', 'var(--c-err)', counts.failed], ['nothing', 'Nothing to change', 'var(--s-big)', counts.nothing]] as [k, label, c, n]}
       <button class:on={view === k} style="--c:{c}" onclick={() => { view = k; cause = ''; }}><span><i class="dot"></i>{t(label)}</span><b>{n ?? 0}</b></button>
     {/each}
     {#if Object.keys(causes).length}
@@ -227,7 +227,7 @@
         {@const gs = g.rows.length > 1 || g.group ? sumSize(g.rows) : sizeOf(g.rows[0])}
         <button class="r" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
           style="--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
-          <span class="t">{g.title}{#if g.group} <span class="hint">({g.rows.length} {g.rows.length > 1 ? t('episodes') : t('episode')})</span>{/if}</span>
+          <span class="t">{g.title}{#if g.group} <span class="hint">({g.rows.length} {t('episode|episodes', g.rows.length)})</span>{/if}</span>
           <span class="sz">
             {#if gs}{gb(gs)}{#if g.group && g.rows.length > 1} <span class="hint">({gb(gs / g.rows.length)} {t('per episode')})</span>{/if}{:else}<span class="hint">{when(g.rows[0].ts)}</span>{/if}
             {#if g.rows.length === 1 && delta(g.rows[0]) != null}<span class="chip" style="--cc:{delta(g.rows[0]) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(delta(g.rows[0]))}</span>{/if}
@@ -257,7 +257,7 @@
     {:else if curG && sel && curG.rows.includes(sel) && !showEp}
       {@const rs = curG.rows}
       <div class="box" style="--c:{view === 'failed' ? 'var(--c-err)' : 'var(--c-done)'}">
-        <h3><span>{curG.title}</span><span class="hint">{rs.length} {t('episodes')}</span></h3>
+        <h3><span>{curG.title}</span><span class="hint">{rs.length} {t('episode|episodes', rs.length)}</span></h3>
         <table>
           <thead><tr><th></th><th>{t('Before')}</th><th>{t('After')}</th></tr></thead>
           <tbody>
@@ -307,7 +307,7 @@
               <tr><td>Remux {x.res}</td>
                 <td>{#if x.size}{gb(x.size)}{/if}{#if x.kbps}<div class="hint">{mbps(x.kbps / 1000)}</div>{/if}{#if !x.size && !x.kbps}<span class="hint">—</span>{/if}</td>
                 <td>{#if x.size && selRow.size_after}{dec(selRow.size_after / x.size * 100, 0)} % {t('of its size')}{/if}
-                  {#if x.share}<div class="hint">{t('Video')} : {x.share} % {t('of its bit rate')}{x.limit ? ` (${t('limit')} ${x.limit} %)` : ''}</div>{/if}</td></tr>
+                  {#if x.share}<div class="hint">{t('Video')}{colon}{x.share} % {t('of its bit rate')}{x.limit ? ` (${t('limit')} ${x.limit} %)` : ''}</div>{/if}</td></tr>
             {/if}
             {#if selRow.score_before != null}
               <tr><td>{t('Score')}</td><td>{selRow.score_before}</td><td style="color:{selRow.score_after >= selRow.score_before ? 'var(--c-done)' : 'var(--c-err)'}">{selRow.score_after} · {selRow.score_after > selRow.score_before ? '+' : ''}{selRow.score_after - selRow.score_before}</td></tr>

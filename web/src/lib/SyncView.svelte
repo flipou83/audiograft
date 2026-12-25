@@ -1,5 +1,5 @@
 <script>
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
   import { api } from './api.js';
 
   let { item } = $props();
@@ -93,9 +93,9 @@
       <div class="bar">
         <span class="verdict" class:ok={cur.ok}>
           {#if cur.ok}
-            {t('Accepted')}: {t('the delay varies by')} {spread} ms {t('over the whole film')} · {d.delay_ms} ms
+            {t('Accepted')}{colon}{t('the delay varies by')} {spread} ms {t('over the whole film')} · {d.delay_ms} ms
           {:else}
-            {t('Refused')}: {cur.reason}
+            {t('Refused')}{colon}{cur.reason}
           {/if}
         </span>
         <span class="seg">
@@ -158,7 +158,7 @@
               <b>{Math.round(p.conf * 100)} %</b>
             </button>
           {/each}
-          <p class="hint">{marks.length - nBad} / {marks.length} {t('marks match')}</p>
+          <p class="hint">{marks.length - nBad} / {marks.length} {t('mark matches|marks match', marks.length - nBad)}</p>
         </div>
       </div>
     {/if}

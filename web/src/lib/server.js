@@ -1,5 +1,5 @@
 // Turns the server's English messages into the language of the page (see ../lang). In English nothing is changed.
-import { dec, i18n, serverWords, unit } from './i18n.svelte.js';
+import { colon, dec, form, i18n, serverWords, unit } from './i18n.svelte.js';
 import { langName, tidy } from './names.js';
 
 const exact = new Map();
@@ -32,7 +32,6 @@ const units = (s) => s.replace(/(\d)\.(\d+)(?= ?(GB|MB|TB|Go|Mo|To|ГБ|МБ|Т�
 const LANGS = { English: 'eng', French: 'fra', Spanish: 'spa', German: 'deu', Italian: 'ita', Portuguese: 'por', Japanese: 'jpn', Korean: 'kor', Chinese: 'zho', Russian: 'rus', Dutch: 'nld', Swedish: 'swe', Danish: 'dan', Norwegian: 'nor', Finnish: 'fin', Polish: 'pol', Arabic: 'ara', Turkish: 'tur' };
 const NAMES = new RegExp('\\b(' + Object.keys(LANGS).join('|') + ')\\b(?= )', 'g');
 const languages = (s) => s.replace(NAMES, (m) => langName(LANGS[m]));
-const COLON = { fr: ' : ', ja: '：', zh: '：' }[i18n.lang] ?? ': ';
 
 function one(s, depth) {
   const hit = exact.get(s);
@@ -40,7 +39,7 @@ function one(s, depth) {
   for (const p of patterns) {
     const m = p.re.exec(s);
     if (m) {
-      const out = p.said.replace(/\{(\d+)\}/g, (_, i) => sentence(m[+i] ?? '', depth + 1));
+      const out = p.said.replace(/\{(\d+)(?:\|([^}]*))?\}/g, (_, i, forms) => (forms ? form(forms, Number(m[+i])) : sentence(m[+i] ?? '', depth + 1)));
       return p.sound ? languages(out) : out;
     }
   }
@@ -65,7 +64,7 @@ function sentence(s, depth, complete = false) {
   if (prefix) {
     const a = one(prefix[1], depth);
     const b = one(prefix[2], depth);
-    if (a !== null || b !== null) return lead + (a ?? prefix[1]) + COLON + (b ?? prefix[2]);
+    if (a !== null || b !== null) return lead + (a ?? prefix[1]) + colon + (b ?? prefix[2]);
   }
   return s;
 }

@@ -104,7 +104,7 @@
       {#each r.kind === 'check' && !open ? [] : shown as p}
         <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
       {/each}
-      <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
+      <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
       <span class="seg" aria-hidden="true">
         {#each STEPS as _, i}{#if i === step && r.live}<span class="on"><Comet live height={5} /></span>{:else}<i class:done={i < step} class:cur={i === step}></i>{/if}{/each}
