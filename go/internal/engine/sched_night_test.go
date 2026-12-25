@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/store"
 )
 
 // dueNow says whether the preparation line would take this file by itself.
@@ -293,5 +295,39 @@ func TestABadMomentTakesOneDownloadAway(t *testing.T) {
 	}
 	if n := w.effDownloads(); n != 5 {
 		t.Fatalf("%d downloads at a time", n)
+	}
+}
+
+// Reading the whole library again takes hours: the films whose versions are all here are assembled meanwhile.
+func TestTheAssembliesGoOnDuringAnInventory(t *testing.T) {
+	c, dir := newTestCtx(t)
+	reading, end := make(chan bool), make(chan bool)
+	var list []store.Entry
+	w := NewWorker(c, Hooks{Scan: func() error { close(reading); <-end; return nil }, Entries: func(string) []store.Entry { return list }})
+	c.setPreflight(Preflight{State: "ok"})
+	old, now := filepath.Join(dir, "lib", "Film", "Film.mkv"), filepath.Join(dir, "lib", "Film", "Film AudioGraft.mkv")
+	write(t, old, "x")
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": old, "status": "queued", "size": 1, "mtime": 5})
+	e := store.Entry{Status: "analysed"}
+	e.Key, e.App, e.Title, e.Path, e.Size = "radarr-1", "radarr", "Film", old, 1
+	list = append(list, e) // read before the film changed its name
+	over := make(chan bool)
+	go func() { w.run(tag{"scan", ""}); close(over) }()
+	<-reading
+	built := make(chan bool)
+	go func() { w.run(tag{"finalize", "radarr-1"}); close(built) }() // (without a plan it ends at once)
+	select {
+	case <-built:
+	case <-time.After(3 * time.Second):
+		t.Error("the assembly waits for the end of the inventory")
+	}
+	if err := os.Rename(old, now); err != nil { // what an assembly does
+		t.Fatal(err)
+	}
+	c.DB.UpdateItem("radarr-1", F{"status": "done", "path": now})
+	close(end)
+	<-over
+	if it := c.DB.GetItem("radarr-1"); it.Status != "done" || it.Path != now {
+		t.Errorf("the inventory brought the old name back: %s %s %s", it.Status, it.Note, it.Path)
 	}
 }

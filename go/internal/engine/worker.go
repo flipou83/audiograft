@@ -482,14 +482,9 @@ func (c *Ctx) aside(key string, wait func()) {
 func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
-	switch t.Kind {
-	case "process", "prepare", "house", "preflight":
-	case "finalize": // several files may be assembled together, but never while the inventory runs
+	if t.Kind == "finalize" { // several files may be assembled together, but never while an inventory is written down (see scan)
 		w.heavy.RLock()
 		defer w.heavy.RUnlock()
-	default:
-		w.heavy.Lock()
-		defer w.heavy.Unlock()
 	}
 	lane := t.Kind == "process" || t.Kind == "prepare" || t.Kind == "finalize"
 	skey := t.Kind + "|" + t.Key
@@ -594,6 +589,8 @@ func (w *Worker) scan() error {
 		}
 	}
 	if w.Hooks.Entries != nil {
+		w.heavy.Lock() // (reading a whole library takes hours: the assemblies went on until here)
+		defer w.heavy.Unlock()
 		n := w.c.Mirror(w.Hooks.Entries(""))
 		w.c.Logf("", "Scan finished (%d files analysed)", n)
 	}
@@ -1406,6 +1403,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 	st, err := os.Stat(lp)
 	if err != nil && old != nil && busyStatus(old.Status) {
 		return 0 // work under way, or waiting for its turn: it finds out by itself, and its downloads stay protected
+	}
+	if err != nil && old != nil && old.Path != it.Path && exists(LocalPath(cfg, old.Path, "arr")) {
+		return 0 // it took its new name after Radarr/Sonarr had given the list: the next inventory knows it
 	}
 	if err != nil {
 		f["status"], f["note"] = "failed", "file not found - check path mapping"
