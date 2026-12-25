@@ -298,7 +298,7 @@ func TestPageSentences(t *testing.T) {
 					t.Errorf("%s: %q is written in the page without t()", w.where, x)
 				}
 			}
-		case !w.text && looksSaid(w.s) && !strings.HasPrefix(w.where, "i18n."): // (the names of the languages; see TestCodes)
+		case !w.text && looksSaid(w.s) && !strings.HasPrefix(w.where, "i18n.") && !strings.HasPrefix(w.s, "<svg "): // (the names of the languages; see TestCodes)
 			t.Errorf("%s: %q is not in the language files (or, if nobody reads it, add it to `plain`)", w.where, w.s)
 		}
 	}

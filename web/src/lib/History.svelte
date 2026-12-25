@@ -165,8 +165,8 @@
   }
 </script>
 
-{#snippet picture(s, share)}{@const v = readVideo(s)}{#if v}<Pills video={v} {share} />{:else if s}<span class="chip" style="--cc:var(--v-other)">{tidy(s)}</span>{/if}{/snippet}
-{#snippet track(s)}{@const a = readTrack(s)}{#if a}<Pills audio={[a]} />{:else}<span class="chip" style="--cc:{pill(s)};color:{inkOn(pill(s))}">{tidy(s)}</span>{/if}{/snippet}
+{#snippet picture(s, share)}{@const v = readVideo(s)}{#if v}<span class="ps"><Pills video={v} {share} /></span>{:else if s}<span class="chip" style="--cc:var(--v-other)">{tidy(s)}</span>{/if}{/snippet}
+{#snippet track(s)}{@const a = readTrack(s)}{#if a}<span class="ps"><Pills audio={[a]} /></span>{:else}<span class="chip" style="--cc:{pill(s)};color:{inkOn(pill(s))}">{tidy(s)}</span>{/if}{/snippet}
 
 <div class="bar">
   <span class="hint">{t('Summary over')}</span>
@@ -345,6 +345,7 @@
   .sm-g { color: var(--s-small); }
   .vb { display: grid; grid-template-columns: 3.5em 1fr auto; gap: .6em; align-items: center; padding: .15em 0; }
   .bars i { display: block; height: 5px; border-radius: 9px; margin: 2px 0; }
+  .ps { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; vertical-align: middle; } td .ps :global(.pl) { white-space: normal; padding-block: .3em; line-height: 1.15; }
   .fl { display: inline-flex; align-items: center; gap: .4em; font-weight: 600; font-size: .85em; margin-right: .5em; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: .4em; }
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
