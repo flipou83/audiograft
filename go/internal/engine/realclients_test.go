@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -207,6 +208,7 @@ type realQbit struct {
 	mu    sync.Mutex
 	down  bool
 	files string // the answer about its files
+	added int    // the answer when a torrent is added (0: it is there already)
 	info  map[string]any
 	asked []string
 	seen  func(path string) // called at each question
@@ -233,7 +235,7 @@ func (q *realQbit) start(t *testing.T) *Ctx {
 		case "torrents/files":
 			_, _ = w.Write([]byte(q.files))
 		case "torrents/add": // it is there already
-			w.WriteHeader(409)
+			w.WriteHeader(cmp.Or(q.added, 409))
 		case "sync/maindata":
 			_, _ = w.Write([]byte(`{"server_state":{"free_space_on_disk":900000000000}}`))
 		}
@@ -270,5 +272,18 @@ func TestATorrentUnderWayIsPickedUpBeforeQbitAnswers(t *testing.T) {
 		if p, err := c.WaitDone(*h, it, func(float64, string) {}, time.Minute, time.Hour); err != nil || p != filepath.Join(dir, "Film.mkv") {
 			t.Errorf("down %v: %q %v", down, p, err)
 		}
+	}
+}
+
+// A magnet link without peers yet is given the time written in the settings (15 minutes), not three minutes.
+func TestAMagnetWithoutItsListIsWaitedFor(t *testing.T) {
+	q := &realQbit{files: "[]", info: map[string]any{"hash": "aa", "name": "Film", "state": "metaDL", "save_path": "/", "progress": 0}}
+	c := q.start(t)
+	magnetWait = 5 * time.Millisecond
+	defer func() { magnetWait = 3 * time.Minute }()
+	q.set(func() { q.added = 202 })
+	h, err := c.StartDownload(Rel{Protocol: "torrent", MagnetURL: "magnet:?xt=urn:btih:aa"}, Item{Key: "radarr-1"}, "Film", "t", "g")
+	if err != nil || h.ID != "aa" || h.File != nil {
+		t.Fatalf("%+v %v", h, err)
 	}
 }

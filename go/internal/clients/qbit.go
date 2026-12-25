@@ -367,10 +367,10 @@ func (q *QBit) Add(link, category, tag, savePath string) error {
 		form.Set("urls", link)
 	}
 	b, err := q.call("POST", "torrents/add", nil, form, file, true)
-	if err != nil {
+	if err != nil && !strings.HasSuffix(err.Error(), "HTTP 409") { // (409: its "Fails." since 5.2)
 		return err
 	}
-	if strings.Contains(string(b), "Fails") {
+	if err != nil || strings.Contains(string(b), "Fails") {
 		return qerr("qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)")
 	}
 	return nil
@@ -440,6 +440,9 @@ func (q *QBit) Files(h string) ([]File, error) {
 	return l, nil
 }
 
+// ErrNoFiles: the torrent is there, its list of files is not.
+var ErrNoFiles = qerr("could not get the file list (no peers / metadata?)")
+
 // WaitFiles waits until qBittorrent knows the file list (a magnet link needs time to fetch its metadata).
 func (q *QBit) WaitFiles(h string, timeout time.Duration) ([]File, error) {
 	end := time.Now().Add(timeout)
@@ -453,7 +456,7 @@ func (q *QBit) WaitFiles(h string, timeout time.Duration) ([]File, error) {
 		}
 		time.Sleep(q.Every)
 	}
-	return nil, qerr("could not get the file list (no peers / metadata?)")
+	return nil, ErrNoFiles
 }
 
 // OnlyFile sets every file of the torrent to "do not download" except the one needed.

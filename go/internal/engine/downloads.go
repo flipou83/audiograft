@@ -468,7 +468,10 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	c.wentWell(item.Key)
 	h := Handle{Client: client, ID: hash}
 	c.note(h, &item, title, raw, guid) // written down BEFORE the file list: a failure below cannot leave it unknown
-	files, err := q.WaitFiles(hash, 180*time.Second)
+	files, err := q.WaitFiles(hash, magnetWait)
+	if errors.Is(err, clients.ErrNoFiles) { // a magnet link looking for its first peer: waitTorrent says how long it may
+		return h, nil
+	}
 	if err != nil {
 		return h, err
 	}
@@ -482,6 +485,9 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	h.File = &DlFile{f.Index, f.Name, f.Size}
 	return h, nil
 }
+
+// magnetWait is how long the list of files is waited for before the torrent counts as started (shortened by tests).
+var magnetWait = 3 * time.Minute
 
 // errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
 // downloaded. The pack is good: this episode asks for it again later.
