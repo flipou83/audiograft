@@ -789,7 +789,7 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	w.mu.Lock()
 	noScan := w.lastScan.IsZero()
 	w.mu.Unlock()
-	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() {
+	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() || w.c.WaitingFor() != "" { // (a try would only meet the same silence)
 		return
 	}
 	now, started := Now(), 0
@@ -1241,7 +1241,7 @@ func (w *Worker) schedule() {
 	w.mu.Lock()
 	lastScan := w.lastScan
 	w.mu.Unlock()
-	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
+	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && !lastScan.IsZero() && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
 		w.mu.Lock()
 		w.lastScan = now
 		w.mu.Unlock()

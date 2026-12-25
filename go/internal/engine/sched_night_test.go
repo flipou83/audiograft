@@ -248,3 +248,50 @@ func TestAnInventoryDoesNotWaitForTheWholeLine(t *testing.T) {
 	c.checks.free("another film")
 	<-entered
 }
+
+// While a service is away, the files that failed keep their tries: each one would only meet the same silence.
+func TestAnOutageDoesNotUseUpTheTries(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "failed", "note": "connection refused", "checked": Now()})
+	_ = c.DB.x("UPDATE items SET updated=?", Now()-86400)
+	_ = c.Cfg.Update(config.Map{"auto_search": true, "search_confirmed": true})
+	w := NewWorker(c, Hooks{})
+	w.lastScan = time.Now()
+	c.setPreflight(Preflight{State: "ok"})
+	c.serviceAway(&Away{"Radarr", "restarting"})
+	w.autoRetry(c.Config())
+	if it := c.DB.GetItem("radarr-1"); it.FailCount != 0 || it.Status != "failed" {
+		t.Fatalf("%s, %d tries used", it.Status, it.FailCount)
+	}
+}
+
+// With an inventory every N minutes, a start reads the libraries once, after the checks.
+func TestAStartReadsTheLibrariesOnce(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"scan_interval_minutes": float64(60)})
+	w := NewWorker(c, Hooks{})
+	w.lastJanitor, w.lastHouse, w.lastDoctor, w.janitored = time.Now(), time.Now(), time.Now(), true
+	w.schedule()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.queued[tag{"scan", ""}] || !w.queued[tag{"preflight", ""}] {
+		t.Fatalf("in line: %v", w.queued)
+	}
+}
+
+// Three bad downloads in a quarter of an hour are one bad moment: one download less, not one less every twenty seconds.
+func TestABadMomentTakesOneDownloadAway(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"concurrency": float64(6)})
+	w := NewWorker(c, Hooks{})
+	for i := 0; i < 3; i++ {
+		c.DB.AddChange("radarr-1", "failed", Change{Note: "download failed: Aborted, cannot be completed"})
+	}
+	for i := 0; i < 5; i++ {
+		w.tune.last = time.Time{}
+		w.tuneQueues(c.Config())
+	}
+	if n := w.effDownloads(); n != 5 {
+		t.Fatalf("%d downloads at a time", n)
+	}
+}
