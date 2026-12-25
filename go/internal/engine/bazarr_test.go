@@ -121,3 +121,39 @@ func TestBazarrIsDriven(t *testing.T) {
 		t.Fatal("a profile of the new kind is never sent back simplified")
 	}
 }
+
+// Bazarr forgets a film whose file is away for a moment (it is being replaced), and takes it back as a new one, without its profile.
+func TestAFilmBazarrTookBackHasItsProfileAgain(t *testing.T) {
+	c, _ := newTestCtx(t)
+	born, profile := map[string]string{"1": "10:00", "2": "10:00"}, map[string]any{"1": nil, "2": nil}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Method == "POST" {
+			for i, id := range r.Form["radarrid"] {
+				profile[id] = r.Form["profileid"][i]
+			}
+			return
+		}
+		l := []any{}
+		if strings.HasSuffix(r.URL.Path, "movies") {
+			for _, id := range []string{"1", "2"} {
+				l = append(l, map[string]any{"radarrId": json.Number(id), "profileId": profile[id], "created_at_timestamp": born[id]})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": l})
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	s := c.SubsState()
+	round := func() {
+		if err := c.subAssign(c.bazarr(), &s, 4); err != nil {
+			t.Fatal(err)
+		}
+	}
+	round()
+	profile["1"], profile["2"], born["2"] = nil, nil, "12:00" // you took it away from the first; the second was replaced
+	round()
+	if profile["1"] != nil || profile["2"] != "4" {
+		t.Fatal(profile)
+	}
+}

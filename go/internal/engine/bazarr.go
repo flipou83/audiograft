@@ -257,15 +257,19 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 		if err := b.Do("GET", kind[0], nil, nil, 300*time.Second, &l); err != nil {
 			return err
 		}
-		var ids, prof []string
+		var ids, prof, keys []string
 		for _, x := range l.Data {
 			id := kind[0] + strconv.Itoa(jint(x, kind[1]))
+			if at := jstr(x, "created_at_timestamp"); at != "" { // Bazarr forgets a film while its file is replaced, and takes it back without its profile
+				delete(s.Given, id)
+				id += "@" + at
+			}
 			if x["profileId"] != nil || s.Given[id] { // given once: one taken away since then was taken away on purpose
 				s.Given[id] = true
 				continue
 			}
 			if jint(x, kind[1]) != 0 {
-				ids, prof = append(ids, strconv.Itoa(jint(x, kind[1]))), append(prof, strconv.Itoa(profile))
+				ids, prof, keys = append(ids, strconv.Itoa(jint(x, kind[1]))), append(prof, strconv.Itoa(profile)), append(keys, id)
 			}
 		}
 		for i := 0; i < len(ids); i += 50 {
@@ -273,8 +277,8 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 			if err := b.Do("POST", kind[0], nil, url.Values{kind[2]: ids[i:j], "profileid": prof[i:j]}, 300*time.Second, nil); err != nil {
 				return err
 			}
-			for _, id := range ids[i:j] {
-				s.Given[kind[0]+id] = true
+			for _, id := range keys[i:j] {
+				s.Given[id] = true
 			}
 		}
 		if len(ids) > 0 {
