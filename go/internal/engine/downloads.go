@@ -260,8 +260,9 @@ func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 // pack, the episode asked for.
 func PickFile(files []clients.File, item Item) (clients.File, error) {
 	var vids []clients.File
+	titled := strings.Contains(strings.ToLower(item.Title), "sample") // "Free Samples" is a film: the biggest one is taken
 	for _, f := range files {
-		if isVideo(f.Name) && !strings.Contains(strings.ToLower(f.Name), "sample") {
+		if isVideo(f.Name) && (titled || !strings.Contains(strings.ToLower(f.Name), "sample")) {
 			vids = append(vids, f)
 		}
 	}

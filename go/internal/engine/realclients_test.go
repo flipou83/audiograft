@@ -426,3 +426,14 @@ func TestAFullDriveBlocksNothingInTheWaitingLine(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// "Free Samples" (2012) is a film.
+func TestAFilmCalledSampleIsNotASample(t *testing.T) {
+	files := []clients.File{{Name: "Free.Samples.2012.1080p/Free.Samples.2012.1080p.mkv", Size: 9e9}, {Name: "Free.Samples.2012.1080p/Sample/s.mkv", Size: 5e7}}
+	if f, err := PickFile(files, Item{App: "radarr", Title: "Free Samples"}); err != nil || f.Size != 9e9 {
+		t.Fatal(f, err)
+	}
+	if _, err := PickFile(files[1:], Item{App: "radarr", Title: "Heat"}); err == nil {
+		t.Fatal("a sample was taken for the film")
+	}
+}
