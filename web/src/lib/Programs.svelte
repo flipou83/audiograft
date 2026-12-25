@@ -233,6 +233,7 @@
 <style>
   .tabs { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .8em; }
   .tabs button { border-radius: 99px; background: #000; color: var(--dim); min-height: 38px; }
+  @media (pointer: coarse) { .tabs button { min-height: 44px; } }
   .tabs .on { background: var(--c); border-color: var(--c); color: #000; }
   .m { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6em; margin: .8em 0 1em; }
   .m div { border: 1px solid #2b3338; border-radius: 10px; padding: .55em .8em; font-size: .85em; color: var(--dim); }

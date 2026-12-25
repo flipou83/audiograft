@@ -113,7 +113,8 @@ file named `STOP` in the repository.
 * A different cut (theatrical vs extended, different length) or a track that cannot be lined up is rejected and the
   next version is tried automatically; this is shown in the log and on the item.
 * Sync: Audiograft listens to both tracks at several points of the film (cross-correlation), computes the delay, and
-  also handles 24 / 23.976 / 25 fps speed differences by rescaling timestamps (no re-encode).
+  also handles 24 / 23.976 fps speed differences by rescaling timestamps (no re-encode). A sound made for 25 fps is refused:
+  it would have to be encoded again.
 
 ## Install
 

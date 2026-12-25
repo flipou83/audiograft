@@ -602,165 +602,181 @@ const clientPatience = 24
 
 // WaitDone blocks until the file is fully on disk and returns its local path. progress(pct, text) is called while waiting.
 func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (string, error) {
-	start := time.Now()
-	lastMove := start
-	best := -1.0
-	cfg := c.Config()
-	if h.Client == "sab" {
-		s := c.sab()
-		var st clients.JobStatus
-		// a job SABnzbd cannot get the NZB of (the site says "wait", e.g. a grab limit) must not hold a download slot for hours
-		fetchMax := time.Duration(config.Float(cfg, "download.fetch_wait_minutes") * float64(time.Minute))
-		if fetchMax <= 0 {
-			fetchMax = 6 * time.Minute
+	if h.Client != "sab" {
+		return c.waitTorrent(h, item, progress)
+	}
+	st, err := c.waitSab(h, item, progress, stall, maxWait)
+	if err != nil {
+		return "", err
+	}
+	return c.sabFile(h, item, st, progress)
+}
+
+// waitSab waits until SABnzbd has downloaded and unpacked a job.
+func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (clients.JobStatus, error) {
+	s, start := c.sab(), time.Now()
+	lastMove, best := start, -1.0
+	var st clients.JobStatus
+	// a job SABnzbd cannot get the NZB of (the site says "wait", e.g. a grab limit) must not hold a download slot for hours
+	fetchMax := time.Duration(config.Float(c.Config(), "download.fetch_wait_minutes") * float64(time.Minute))
+	if fetchMax <= 0 {
+		fetchMax = 6 * time.Minute
+	}
+	var fetchSince time.Time
+	misses, lastPct, lastTxt, lost := 0, 0.0, StepQueued, 0
+	var left heldJob
+	for {
+		var err error
+		st, err = s.Status(h.ID)
+		if err != nil {
+			// SABnzbd restarting or a network hiccup is not a bad download: ask again for a while
+			if misses++; misses > clientPatience {
+				return st, awayOr("SABnzbd", err)
+			}
+			progress(lastPct, lastTxt)
+			lastMove = time.Now()
+			c.sleep(5 * time.Second)
+			continue
 		}
-		var fetchSince time.Time
-		misses, lastPct, lastTxt, lost := 0, 0.0, StepQueued, 0
-		var left heldJob
-		for {
-			var err error
-			st, err = s.Status(h.ID)
-			if err != nil {
-				// SABnzbd restarting or a network hiccup is not a bad download: ask again for a while
-				if misses++; misses > clientPatience {
-					return "", awayOr("SABnzbd", err)
-				}
-				progress(lastPct, lastTxt)
-				lastMove = time.Now()
+		misses = 0
+		if st.State == "gone" { // between the queue and the history a job can be missing from one answer: look again
+			if lost++; lost < 3 {
 				c.sleep(5 * time.Second)
 				continue
 			}
-			misses = 0
-			if st.State == "gone" { // between the queue and the history a job can be missing from one answer: look again
-				if lost++; lost < 3 {
-					c.sleep(5 * time.Second)
-					continue
+		} else {
+			lost = 0
+		}
+		if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
+			start, lastMove = time.Now(), time.Now()
+			c.TouchStep(item.Key)
+		}
+		if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
+			return st, e
+		}
+		txt := st.State
+		if st.State == "fetching" {
+			if fetchSince.IsZero() {
+				fetchSince = time.Now()
+			}
+			if time.Since(fetchSince) > fetchMax {
+				why := s.FetchProblem(st.Name)
+				if why == "" {
+					why = "the site asked SABnzbd to wait (grab or API limit?)"
 				}
-			} else {
-				lost = 0
+				return st, &FetchWait{DownloadError{fmt.Sprintf("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)}}
 			}
-			if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
-				start, lastMove = time.Now(), time.Now()
-				c.TouchStep(item.Key)
+			lastMove = time.Now() // not a stalled download: the NZB has not even arrived
+		} else {
+			fetchSince = time.Time{}
+		}
+		pct := st.Progress * 100
+		switch st.State {
+		case "fetching":
+			txt = StepQueued
+		case "queued":
+			txt = StepQueued
+		case "downloading":
+			txt = StepUsenet
+		case "post":
+			txt = StepPost + "|" + PostSub(st.Msg+" "+st.Action)
+			if pc, ok := PostPct(st.Action); ok {
+				pct = pc
 			}
-			if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
-				return "", e
+		}
+		progress(pct, txt)
+		lastPct, lastTxt = pct, txt
+		if st.State == "completed" {
+			return st, nil
+		}
+		if st.State == "failed" || st.State == "gone" {
+			return st, dlErr("SABnzbd: %s", st.Msg)
+		}
+		if st.Progress > best+0.001 || st.State == "post" {
+			best, lastMove = st.Progress, time.Now()
+		}
+		if time.Since(lastMove) > stall {
+			if !s.Downloading() && !c.wentWellSince(stall) { // nothing at all comes in, for anybody: the news server or the Internet
+				return st, &Away{"the news server", "no download receives anything"}
 			}
-			txt := st.State
-			if st.State == "fetching" {
-				if fetchSince.IsZero() {
-					fetchSince = time.Now()
-				}
-				if time.Since(fetchSince) > fetchMax {
-					why := s.FetchProblem(st.Name)
-					if why == "" {
-						why = "the site asked SABnzbd to wait (grab or API limit?)"
-					}
-					return "", &FetchWait{DownloadError{fmt.Sprintf("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)}}
-				}
-				lastMove = time.Now() // not a stalled download: the NZB has not even arrived
-			} else {
-				fetchSince = time.Time{}
-			}
-			pct := st.Progress * 100
-			switch st.State {
-			case "fetching":
-				txt = StepQueued
-			case "queued":
-				txt = StepQueued
-			case "downloading":
-				txt = StepUsenet
-			case "post":
-				txt = StepPost + "|" + PostSub(st.Msg+" "+st.Action)
-				if pc, ok := PostPct(st.Action); ok {
-					pct = pc
-				}
-			}
-			progress(pct, txt)
-			lastPct, lastTxt = pct, txt
-			if st.State == "completed" {
-				break
-			}
-			if st.State == "failed" || st.State == "gone" {
-				return "", dlErr("SABnzbd: %s", st.Msg)
-			}
-			if st.Progress > best+0.001 || st.State == "post" {
-				best, lastMove = st.Progress, time.Now()
-			}
-			if time.Since(lastMove) > stall {
-				if !s.Downloading() && !c.wentWellSince(stall) { // nothing at all comes in, for anybody: the news server or the Internet
-					return "", &Away{"the news server", "no download receives anything"}
-				}
-				return "", dlErr("Usenet download stalled")
-			}
-			if time.Since(start) > maxWait {
-				return "", dlErr("download took too long")
-			}
+			return st, dlErr("Usenet download stalled")
+		}
+		if time.Since(start) > maxWait {
+			return st, dlErr("download took too long")
+		}
+		c.sleep(5 * time.Second)
+	}
+}
+
+// sabFile finds the film in what SABnzbd has just finished.
+func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(pct float64, text string)) (string, error) {
+	sp := ""
+	if st.Path != nil {
+		sp = *st.Path
+	}
+	root := resolveFolder(c.DownloadLocal(sp))
+	// For a single-file job SABnzbd can give the path of the FILE itself, not of a folder: that file is the answer.
+	if isVideo(root) {
+		if f, ok := waitStorageFile(root, 12, func() {
+			progress(100, "Waiting for the finished file")
 			c.sleep(5 * time.Second)
-		}
-		sp := ""
-		if st.Path != nil {
-			sp = *st.Path
-		}
-		root := resolveFolder(c.DownloadLocal(sp))
-		// For a single-file job SABnzbd can give the path of the FILE itself, not of a folder: that file is the answer.
-		if isVideo(root) {
-			if f, ok := waitStorageFile(root, 12, func() {
-				progress(100, "Waiting for the finished file")
-				c.sleep(5 * time.Second)
-			}); ok {
-				c.noteRoot(h, f)
-				return f, nil
-			}
-			if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-				return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
-			}
-			// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
-		}
-		c.noteRoot(h, root)
-		type file struct {
-			name string
-			size int64
-		}
-		var files []file
-		for try := 0; try < 12; try++ { // SABnzbd may still be moving the folder when it says "completed"
-			files = nil
-			_ = filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
-				if err == nil && !fi.IsDir() {
-					rel, _ := filepath.Rel(root, p)
-					files = append(files, file{rel, fi.Size()})
-				}
-				return nil
-			})
-			ok := false
-			for _, f := range files {
-				ok = ok || isVideo(f.name)
-			}
-			if ok {
-				break
-			}
-			progress(100, "Waiting for the finished folder")
-			c.sleep(5 * time.Second)
+		}); ok {
+			c.noteRoot(h, f)
+			return f, nil
 		}
 		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			return "", dlErr("Audiograft cannot see the finished folder '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+			return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
 		}
-		var cf []clients.File
-		for _, f := range files {
-			cf = append(cf, clients.File{Name: f.name, Size: f.size})
-		}
-		pf, err := PickFile(cf, item)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(root, pf.Name), nil
+		// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
 	}
+	c.noteRoot(h, root)
+	type file struct {
+		name string
+		size int64
+	}
+	var files []file
+	for try := 0; try < 12; try++ { // SABnzbd may still be moving the folder when it says "completed"
+		files = nil
+		_ = filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
+			if err == nil && !fi.IsDir() {
+				rel, _ := filepath.Rel(root, p)
+				files = append(files, file{rel, fi.Size()})
+			}
+			return nil
+		})
+		ok := false
+		for _, f := range files {
+			ok = ok || isVideo(f.name)
+		}
+		if ok {
+			break
+		}
+		progress(100, "Waiting for the finished folder")
+		c.sleep(5 * time.Second)
+	}
+	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+		return "", dlErr("Audiograft cannot see the finished folder '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+	}
+	var cf []clients.File
+	for _, f := range files {
+		cf = append(cf, clients.File{Name: f.name, Size: f.size})
+	}
+	pf, err := PickFile(cf, item)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, pf.Name), nil
+}
+
+// waitTorrent waits until the wanted file of a torrent is complete. Torrents are slow, often for days: torrentWatch says
+// when one is given up.
+func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
+	start := time.Now()
 	if h.File == nil {
 		return "", dlErr("torrent without a chosen file")
 	}
 	q := c.qbitFor(h.Client)
 	idx := h.File.Index
-	// torrents are slow, often for days: see torrentWatch for when one is given up
 	watch, speed := torrentWatch{}, torrentPace{}
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
@@ -812,7 +828,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			ruled = time.Now()
 			rules, slow = c.torrentRules(fi.Progress)
 		}
-		if h := watch.idle.Hours(); rescues(cfg) && h >= minSilence && t.Downloaded > watch.bytes { // it had stopped, and starts again
+		if h := watch.idle.Hours(); rescues(c.Config()) && h >= minSilence && t.Downloaded > watch.bytes { // it had stopped, and starts again
 			stage := map[bool]string{true: "end", false: "start"}[fi.Progress >= 0.9]
 			c.teach(func(l *Learned) { l.silence(stage, h, true) })
 		}
@@ -820,7 +836,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			return "", &TooSlow{DownloadError{fmt.Sprintf("torrent too slow: about %.0f h left, more than %.0f h is not worth it", left, slow)}, false}
 		}
 		if why := watch.see(rules, time.Now(), added, fi.Progress, t.Downloaded, waiting); why != "" {
-			if h := watch.idle.Hours(); rescues(cfg) && watch.bytes > 0 {
+			if h := watch.idle.Hours(); rescues(c.Config()) && watch.bytes > 0 {
 				stage := map[bool]string{true: "end", false: "start"}[watch.progress >= 0.9]
 				c.teach(func(l *Learned) { l.silence(stage, h, false) })
 			}
@@ -829,7 +845,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		c.TouchStep(item.Key) // a slow torrent is not a stuck file
 		c.sleep(10 * time.Second)
 	}
-	if took := time.Since(began); rescues(cfg) && took > time.Minute {
+	if took := time.Since(began); rescues(c.Config()) && took > time.Minute {
 		c.teach(func(l *Learned) { l.Took = keepLast(append(l.Took, took.Hours())) })
 	}
 	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {

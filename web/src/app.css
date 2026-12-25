@@ -1,6 +1,6 @@
 :root {
   --bg: #000; --panel: #000; --panel2: #0b0b0b; --line: #1f1f1f;
-  --text: #d6dbd9; --dim: #7d8582; --gold: #2dd4bf; --gold2: #7ee8d8;
+  --text: #d6dbd9; --dim: #8a928f; --gold: #2dd4bf; --gold2: #7ee8d8;
   --ok: #86efac; --bad: #fca5a5; --warn: #fcd34d;
   /* legend of colours: one colour per step, codec, language and size change (editable in Settings > Colors) */
   --c-prep: #a5b4fc; --c-ready: #fcd34d; --c-dl: #5eead4; --c-asm: #f9a8d4; --c-check: #fdba74; --c-done: #86efac; --c-err: #fca5a5;
@@ -47,6 +47,8 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 /* fingers: nothing smaller than a fingertip, and no zoom of the iPhone when a box is touched (it zooms below 16 px) */
 @media (pointer: coarse) {
   button, select, summary, label.check { min-height: 44px; }
+  button { align-items: center; align-content: center; } /* (a taller button keeps its text in the middle) */
+  summary { padding-block: .7em; }
   input, select, textarea { font-size: 16px; min-height: 44px; }
   input[type=checkbox], input[type=radio] { min-height: 0; width: 22px; height: 22px; flex: none; }
 }

@@ -453,6 +453,7 @@
   .st { display: grid; grid-template-columns: 1fr 1fr; gap: .3em 1.2em; margin-top: .8em; color: var(--dim); font-size: .88em; }
   .st b { color: var(--text); font-weight: 600; }
   .per { display: flex; gap: .4em; margin-top: .8em; justify-content: center; }
+  @media (pointer: coarse) { button.pb { min-height: 44px; } }
   .pb { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 2em; padding: 0 .95em; border: 1px solid #2a2a2a; border-radius: 99px; font-size: .85em; color: var(--dim); text-transform: capitalize; }
   .pb.on { border-color: var(--c-done); color: var(--c-done); }
   .list { display: flex; flex-direction: column; }

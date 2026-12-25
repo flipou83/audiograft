@@ -125,6 +125,7 @@ func (a *assembly) letGoEarly() func() {
 			c.Cleanup(hs)
 		}
 	}
+	c.mu.Unlock()
 	return func() { c.mu.Lock(); delete(c.early, a.key); c.mu.Unlock() }
 }
 
