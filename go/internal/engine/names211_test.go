@@ -3,7 +3,11 @@
 package engine
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -127,5 +131,59 @@ func TestARangeOfEpisodesHoldsThemAll(t *testing.T) {
 		if got := episodesIn(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The map promises only what the search would take: not the picture of a refused version, nor another cut of the film.
+func TestTheMapPromisesWhatWouldBeTaken(t *testing.T) {
+	c, _, _ := setup(t, nil)
+	now := `{"duration":5400,"video":{"codec":"h264","res":"1080p","hdr":"sdr","kbps":3000},"audio":[{"cls":"ddp","lang":"eng","channels":6,"bitrate":640000}]}`
+	better := func(path string, r Rel) string {
+		r.Protocol, r.Size, r.DownloadURL, r.Languages = "usenet", 9e9, "http://x", []string{"English"}
+		c.DB.UpdateItem("radarr:1", F{"current": now, "path": path})
+		return c.mapOne(*c.DB.GetItem("radarr:1"), []Rel{r}).Text
+	}
+	if better("/x/Film.2000.1080p.mkv", Rel{GUID: "a", Title: "Film.2000.1080p.BluRay.DDP5.1.x265-NEW"}) == "" {
+		t.Fatal("an ordinary better version is promised")
+	}
+	if s := better("/x/Film.2000.1080p.mkv", Rel{GUID: "b", Title: "Film.2000.2160p.AI.Upscaled.HDR.DDP5.1.x265-NEW"}); s != "" {
+		t.Error("an upscale is promised:", s)
+	}
+	if s := better("/x/Film.2000.1080p.mkv", Rel{GUID: "c", Title: "Film.2000.1080p.BluRay.DDP5.1.x265-BAD", CFScore: -10000}); s != "" {
+		t.Error("a version the profile refuses is promised:", s)
+	}
+	if s := better("/x/Film.2000.Extended.1080p.mkv", Rel{GUID: "d", Title: "Film.2000.1080p.BluRay.DDP5.1.x265-NEW"}); s != "" {
+		t.Error("another cut is promised:", s)
+	}
+	if better("/x/Film.2000.Extended.1080p.mkv", Rel{GUID: "e", Title: "Film.2000.Extended.1080p.BluRay.DDP5.1.x265-NEW"}) == "" {
+		t.Error("the same cut is promised")
+	}
+}
+
+// What the first questions brought from the indexers at home is kept when a later one finds the language.
+func TestTheFirstAnswersFromHomeAreKept(t *testing.T) {
+	c, _ := newTestCtx(t)
+	pr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch q := r.URL.Query().Get("query"); {
+		case strings.HasSuffix(r.URL.Path, "/indexer"):
+			fmt.Fprint(w, `[{"id":1,"name":"Spottarr","enable":true,"protocol":"usenet","fields":[{"name":"baseUrl","value":"http://192.168.1.19:8383"}]}]`)
+		case strings.HasSuffix(r.URL.Path, "/search") && q == "q1":
+			fmt.Fprint(w, `[{"guid":"a","title":"Film.2000.2160p.WEB-GRP","size":9,"protocol":"usenet","indexerId":1}]`)
+		case strings.HasSuffix(r.URL.Path, "/search") && q == "q2":
+			fmt.Fprint(w, `[{"guid":"b","title":"Film.2000.FRENCH.1080p.WEB-GRP","size":9,"protocol":"usenet","indexerId":1}]`)
+		case strings.HasSuffix(r.URL.Path, "/parse"):
+			fmt.Fprint(w, `{"movie":{"id":7}}`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer pr.Close()
+	_ = c.Cfg.Update(config.Map{"prowlarr": config.Map{"enabled": true, "url": pr.URL, "api_key": "k"}, "radarr": config.Map{"url": pr.URL, "api_key": "k"}})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "arr_id": 7})
+	got := c.tierSearch("radarr-1", *c.DB.GetItem("radarr-1"), tier{"words", []string{"q1", "q2"}}, func(l []Rel) bool {
+		return slices.ContainsFunc(l, func(r Rel) bool { return HasNeededLanguage(r, "eng", []string{"fra"}) })
+	})
+	if len(got) != 2 {
+		t.Errorf("%+v", got)
 	}
 }

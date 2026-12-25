@@ -249,6 +249,9 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 		if len(home) > 0 && enough != nil {
 			if good := c.matchResults(key, item, home, true); enough(good) {
 				c.Logf(key, "Found at home (local indexers) for: %s", q)
+				for _, a := range asks {
+					found = append(found, a.home...)
+				}
 				found, asks = append(found, home...), nil
 				break
 			}
