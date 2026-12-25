@@ -3,7 +3,7 @@
   import { still } from './still.js';
   import { moves } from './motion.js';
   import { api, every } from './api.js';
-  import { t, dec, locale, unit } from './i18n.svelte.js';
+  import { t, code, colon, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
   import Chips from './Chips.svelte';
   import { soundName, videoName, fromMBs } from './names.js';
@@ -16,11 +16,11 @@
 
   const ORDERS = ['worth', 'worst_video', 'lowest_score', 'oldest', 'lossy_only', 'one_language', 'biggest', 'smallest', 'bitrate_high', 'bitrate_low', 'alphabetical'];
   const ORDER_NAMES = {
-    worth: 'Best gain first', worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio only first',
+    worth: 'Best gain first', worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio first',
     one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first',
     bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
   };
-  const PRIORITIES = { any: 'Movies and series mixed', movies: 'Movies first', series: 'TV shows first' };
+  const PRIORITIES = { any: 'Movies and series together', movies: 'Movies first', series: 'Series first' };
   // part: all (the old page), live (the list of files), engine, journal: the same page cut in pieces for the unified page
   let { part = 'all' } = $props();
   let act = $derived(live.act);
@@ -115,7 +115,7 @@
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
   async function retryLang() {
-    try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('files will be searched again for the missing language'); } catch (e) { msg = String(e.message ?? e); }
+    try { const r = await api('/api/retry-language', 'POST', {}); msg = r.queued + ' ' + t('file will be searched again for the missing language|files will be searched again for the missing language', r.queued); } catch (e) { msg = String(e.message ?? e); }
     load(true);
   }
 
@@ -213,7 +213,7 @@
     const x = Math.abs(v) / 1e9;
     return (v < 0 ? '−' : '+') + dec(x, x >= 100 ? 0 : 1) + ' ' + unit('GB');
   };
-  const tracks = (r) => { const k = r.chips?.added?.length ?? 0; return k ? '+' + k + ' ' + t(k > 1 ? 'tracks' : 'track') : ''; };
+  const tracks = (r) => { const k = r.chips?.added?.length ?? 0; return k ? '+' + k + ' ' + t('track|tracks', k) : ''; };
   const outcome = (r) => {
     if (r.status === 'failed') { const x = r.chips?.note ?? ''; return x.length > 48 ? x.slice(0, 48) + '…' : x || t('Failed'); }
     const d = dsize(r);
@@ -242,9 +242,9 @@
   <div class="list">
     {#each nowRows as r (r.id)}
       {#if r.kind === 'more'}
-        <p class="hint rest">+ {r.n} {t('others')}</p>
+        <p class="hint rest">+ {r.n} {t('other|others', r.n)}</p>
       {:else if r.kind === 'free'}
-        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>{t('Worker')} {r.n}</b><span class="sub">{t('free')}</span></span></div>
+        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>{t('Worker')} {r.n}</b><span class="sub">{t('free', 1)}</span></span></div>
       {:else}
         {@const open = isOpen(r)}
         <ActivityCard {r} {open} ontoggle={() => (openJob[r.id] = !open)}>
@@ -276,7 +276,7 @@
         {#each readyList as r (r.key)}
           <button class="li" onclick={() => (card = r.key)}><span class="lt">{r.title}</span><span class="lr">{gb(r.size)}</span></button>
         {/each}
-        {#if readyN > readyList.length}<p class="hint rest">+ {n(readyN - readyList.length)} {t('others')}</p>{/if}
+        {#if readyN > readyList.length}<p class="hint rest">+ {n(readyN - readyList.length)} {t('other|others', readyN - readyList.length)}</p>{/if}
         {#if readyN === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
       </div>
     {/if}
@@ -309,7 +309,7 @@
         {#each nextList as r (r.key)}
           <button class="li" onclick={() => (card = r.key)}><span class="lt">{r.title}</span><span class="lr">{gb(r.size)}</span></button>
         {/each}
-        {#if nextN > nextList.length}<p class="hint rest">+ {n(nextN - nextList.length)} {t('others')}</p>{/if}
+        {#if nextN > nextList.length}<p class="hint rest">+ {n(nextN - nextList.length)} {t('other|others', nextN - nextList.length)}</p>{/if}
         {#if nextN === 0}<p class="hint">{t('Nothing here yet.')}</p>{/if}
       </div>
     {/if}
@@ -321,14 +321,14 @@
       <span class="chev" aria-hidden="true">▾</span>
     </button>
     <div class="big">
-      <div style="--c: var(--c-done)"><b>{#if W}<Count n={okN} />{:else}–{/if}</b><small>{t('succeeded')}</small></div>
-      <div style="--c: var(--c-err)"><b>{#if W}<Count n={W.failed ?? 0} />{:else}–{/if}</b><small>{t('failures')}</small></div>
+      <div style="--c: var(--c-done)"><b>{#if W}<Count n={okN} />{:else}–{/if}</b><small>{t('succeeded', okN)}</small></div>
+      <div style="--c: var(--c-err)"><b>{#if W}<Count n={W.failed ?? 0} />{:else}–{/if}</b><small>{t('failure|failures', W?.failed)}</small></div>
     </div>
     <div class="st">
       <span>{t('Rate')} <b>{rate} {t('per hour')}</b></span>
       <span>{t('Changed')} <b>{f(W?.changed)}</b></span>
       <span>{t('already at best')} <b>{f(W?.nothing)}</b></span>
-      <span>{t('tracks added')} <b>{f(W?.audio)}</b></span>
+      <span>{t('track added|tracks added')} <b>{f(W?.audio)}</b></span>
       <span>{t('net space')} <b>{W ? signed(W.net) : '–'}</b></span>
     </div>
     <div class="per" role="group" aria-label={t('Change the period')}>
@@ -355,7 +355,7 @@
   {#if act && (part === 'all' || part === 'engine')}
   <div class="card">
     <h2>{t('Engine')}</h2>
-    <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>{#if feeder?.due}<span class="hint"> · {feeder.due} {t('files waiting')}</span>{/if}</p>
+    <p class="status"><b>{feeder?.text ? t(feeder.text) : t('Idle')}</b>{#if feeder?.due}<span class="hint"> · {feeder.due} {t('file waiting|files waiting', feeder.due)}</span>{/if}</p>
     <div class="row">
       {#if !act.confirmed || !act.auto_search}
         <button class="primary" onclick={() => post('/api/start-search', { order: act.order || order })}>{t('Start searching')}</button>
@@ -368,7 +368,7 @@
         <input type="checkbox" checked={act.worker.queues?.auto} onchange={(e) => post('/api/queue/settings', { queues_auto: e.currentTarget.checked })} /> {t('Dynamic queues (the server adjusts)')}</label>
     </div>
     {#if act.worker.queues?.auto}
-      <p class="hint">{t('Now')}: {act.worker.workers.prepare} {t('searches')} · {t('buffer')} ≤ {act.worker.ready_ahead} · {act.worker.queues.downloads || act.worker.concurrency} {t('downloads')}
+      <p class="hint">{t('Now')}{colon}{act.worker.workers.prepare} {t('search|searches', act.worker.workers.prepare)} · {t('buffer')} ≤ {act.worker.ready_ahead} · {act.worker.queues.downloads || act.worker.concurrency} {t('download|downloads', act.worker.queues.downloads || act.worker.concurrency)}
         {#if act.worker.queues.why} — {act.worker.queues.why}{/if}</p>
       {#if act.worker.queues.log?.length}
         <details><summary class="hint">{t('What the server changed')}</summary>
@@ -389,10 +389,10 @@
     </div>
     <div class="row"><button onclick={retryLang}>{t('Search again for missing languages')}</button></div>
     {#if msg}<p class="hint">{msg}</p>{/if}
-    <p class="hint">{t('After the download')}: <b>{act.mode === 'auto' ? t('applied automatically') : t('you approve each change')}</b></p>
+    <p class="hint">{t('After the download')}{colon}<b>{act.mode === 'auto' ? t('applied automatically') : t('you approve each change')}</b></p>
     {#if act.worker.preflight}
       <details>
-        <summary>{t('Start-up checks')}: <b class:ok={act.worker.preflight.state === 'ok'} class:bad={act.worker.preflight.state === 'failed'}>{act.worker.preflight.state}</b></summary>
+        <summary>{t('Start-up checks')}{colon}<b class:ok={act.worker.preflight.state === 'ok'} class:bad={act.worker.preflight.state === 'failed'}>{code(act.worker.preflight.state)}</b></summary>
         {#each act.worker.preflight.checks ?? [] as c}<div class:ok={c.ok} class:bad={!c.ok}>{c.ok ? '✓' : '✗'} {c.name} → <span class="hint">{c.detail}</span></div>{/each}
         <button onclick={() => post('/api/preflight')}>{t('Run the checks again')}</button>
       </details>
@@ -419,11 +419,11 @@
 {#snippet more(j)}
   {#if j.plan}
     <div class="lab">{t('Why this choice')}</div>
-    {#if j.plan.arr_score != null && j.plan.arr_score_cur != null}<div class="hint">{t('Radarr/Sonarr score')}: {j.plan.arr_score_cur} → {j.plan.arr_score}</div>{/if}
+    {#if j.plan.arr_score != null && j.plan.arr_score_cur != null}<div class="hint">{t('Radarr/Sonarr score')}{colon}{j.plan.arr_score_cur} → {j.plan.arr_score}</div>{/if}
     {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
   {/if}
   {#each j.job?.stages ?? [] as st}
-    <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? ': ' + st.detail : ''}</div>
+    <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? colon + st.detail : ''}</div>
   {/each}
   {#if j.note}<div class="hint">{j.note}</div>{/if}
 {/snippet}

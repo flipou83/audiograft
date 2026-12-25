@@ -1,7 +1,8 @@
 <script>
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
 
+  const NAMES = { radarr: 'Radarr', sonarr: 'Sonarr' };
   let status = $state(null);
 
   async function load() {
@@ -50,25 +51,25 @@
 
 {#each status?.apps ?? [] as a (a.app)}
   <div class="hint">
-    <b>{a.app}</b> — {a.formats} {t('custom formats')}, {a.all_profiles} {t('profiles')}, {t('read')} : {ago(a.fetched)}<br />
+    <b>{NAMES[a.app] ?? a.app}</b> — {a.formats} {t('custom format|custom formats', a.formats)}, {a.all_profiles} {t('profile|profiles', a.all_profiles)}, {t('last read')}{colon}{ago(a.fetched)}<br />
     {#if a.checked}
       <span class={a.trusted ? 'ok' : 'bad'}>{a.trusted ? '✓' : '✗'}</span>
-      {t('Local scores match Radarr/Sonarr on')} {a.agree}/{a.checked} {t('releases')} —
+      {t('Local scores match Radarr/Sonarr on')} {a.agree}/{a.checked} {t('release|releases', a.checked)} —
       {a.trusted ? t('used') : t('not used (Radarr/Sonarr are asked instead)')}
     {:else}
       {t('Not checked yet: needs releases already seen by a search')}
     {/if}
   </div>
   {#each a.profiles ?? [] as p (p.name)}
-    <div class="hint"><b>{p.name}</b> ({p.media} {t('files')}, min {p.min}, cutoff {p.cutoff})</div>
+    <div class="hint"><b>{p.name}</b> ({p.media} {t('file|files', p.media)}, {t('minimum')} {p.min}, {t('stops at')} {p.cutoff})</div>
     {#each p.penalties ?? [] as f (f.name)}
-      <div class:bad={f.blocked}>{f.blocked ? '✗ ' : ''}{f.name}: <b>{f.score}</b></div>
+      <div class:bad={f.blocked}>{f.blocked ? '✗ ' : ''}{f.name}{colon}<b>{f.score}</b></div>
     {/each}
   {/each}
   {#if a.examples?.length}
-    <div class="hint">{t('Differences seen')}:</div>
+    <div class="hint">{t('Differences seen')}{colon}</div>
     {#each a.examples ?? [] as x}
-      <div class="hint">{x.title} — local {x.local}, Radarr/Sonarr {x.arr}</div>
+      <div class="hint">{x.title} — {t('here')} {x.local}, Radarr/Sonarr {x.arr}</div>
     {/each}
   {/if}
 {/each}

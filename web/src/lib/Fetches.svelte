@@ -1,6 +1,6 @@
 <script>
   import Comet from './Comet.svelte';
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
   import { soundName, videoName, fromMBs } from './names.js';
 
   // What the downloads of one file are for: one line per wanted item (a video, a sound), each with its own bar.
@@ -30,19 +30,19 @@
     if (it.phase === 'post') return it.sub === 'repair' || it.sub === 'verify' ? 2 : 3;
     return 1;
   }
-  // "Download of TrueHD Atmos · 7.1 · English": what is happening, and to what
+  // "Download: TrueHD Atmos 7.1 · 45 %": what is happening, and to what
   function status(it, label) {
     if (it.state === 'done') return t('Received') + ' — ' + label;
-    if (it.state === 'fail') return t('Failed') + ' — ' + label + (it.err ? ' : ' + it.err : '');
+    if (it.state === 'fail') return t('Failed') + ' — ' + label + (it.err ? colon + it.err : '');
     if (it.state === 'wait') return t('Waiting its turn') + ' — ' + label;
     if (it.phase === 'queued') return t("Waiting in the downloader's queue") + ' — ' + label;
     if (it.phase === 'post') {
-      const verb = { verify: 'Verification of', repair: 'Repair of', unpack: 'Unpacking of', move: 'Moving of', script: 'Script on' }[it.sub] ?? 'Unpacking of';
-      return t(verb) + ' ' + label + (it.pct > 0 && it.pct < 100 ? ' · ' + Math.round(it.pct) + ' %' : '');
+      const verb = { verify: 'Verification', repair: 'Repair', unpack: 'Unpacking', move: 'Moving', script: 'Script' }[it.sub] ?? 'Unpacking';
+      return t(verb) + colon + label + (it.pct > 0 && it.pct < 100 ? ' · ' + Math.round(it.pct) + ' %' : '');
     }
-    const bits = [t('Download of') + ' ' + label + ' · ' + Math.round(it.pct ?? 0) + ' %'];
+    const bits = [t('Download') + colon + label + ' · ' + Math.round(it.pct ?? 0) + ' %'];
     if (it.speed) bits.push(fromMBs(it.speed));
-    if (it.eta != null) bits.push(t('about') + ' ' + mins(it.eta) + ' ' + t('left'));
+    if (it.eta != null) bits.push(t('about {n} left').replace('{n}', mins(it.eta)));
     return bits.join(' · ');
   }
 </script>

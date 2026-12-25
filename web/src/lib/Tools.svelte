@@ -1,16 +1,19 @@
 <script>
   // The toolbox: everything that helps to understand or repair, each in its own folded card that loads when opened.
   import Count from './Count.svelte';
-  import { api } from './api.js';
-  import { t, dec } from './i18n.svelte.js';
+  import { api, localize } from './api.js';
+  import { t, colon, dec, locale } from './i18n.svelte.js';
 
   import Machine from './Machine.svelte';
   let open = $state({});
   let res = $state({});
   let busy = $state({});
   let appSel = $state('');
-  const PHASES = { 'job:prepare': 'Preparation', 'job:process': 'Download job', 'job:finalize': 'Assembly', 'dl:queued': 'Waiting in the downloader queue', 'dl:download': 'Downloading', 'dl:post': 'Unpacking by the downloader', 'dl:analyse': 'Analysing the download' };
-  const fmt = (s) => (s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
+  const NAMES = { radarr: 'Radarr', sonarr: 'Sonarr' };
+  const handled = $derived((res.unreadable_done?.items ?? []).filter((x) => ['asked', 'forgotten', 'rescan'].includes(x.done)).length);
+  const PHASES = { 'job:prepare': 'Preparation', 'job:process': 'Download job', 'job:finalize': 'Assembly', 'dl:queued': 'Waiting in the downloader queue', 'dl:download': 'Downloading', 'dl:post': 'Unpacking by the downloader', 'dl:analyse': 'Analysing the download',
+    'dl:look': 'Reading the start of a version', 'dl:measure': 'Measuring a version', 'job:scan': 'Reading of the library', 'job:house': 'Upkeep', 'job:preflight': 'Start-up checks' };
+  const fmt = (s) => (s >= 3600 ? dec(s / 3600) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
 
   const KINDS = {
     path: 'A file cannot be found', space: 'Not enough disk space', changed: 'The file changed during the work', score: 'The Radarr/Sonarr score would drop',
@@ -70,20 +73,20 @@
     if (action === 'logs') return;
     if (action === 'remove' && !confirm(t('Forget all these files? They come back at the next scan if they still exist.'))) return;
     const g = (res.tofix ?? []).find?.((x) => x.kind === kind);
-    if (['ignore', 'fresh'].includes(action) && !confirm(t(ACTIONS[action]) + ' : ' + (g?.count ?? '') + ' ' + t('files') + ' ?')) return;
+    if (['ignore', 'fresh'].includes(action) && !confirm(t(ACTIONS[action]) + colon + (g?.count ?? '') + ' ' + t('file|files', g?.count))) return;
     await run('fixed', '/api/fix', 'POST', { action, kind });
     LOADERS.tofix();
   }
-  const UNREAD = { both: 'ni Audiograft ni Radarr/Sonarr ne le lisent', missing: 'Audiograft ne le voit pas : Radarr/Sonarr vont vérifier, rien ne sera effacé', arr_reads: 'Radarr/Sonarr le lisent : gardé', arr_unknown: 'Radarr/Sonarr ne répondent pas', gone_everywhere: 'oublié par Radarr/Sonarr aussi' }; // shown through t()
+  const UNREAD = { both: 'neither Audiograft nor Radarr/Sonarr can read it', missing: 'Audiograft cannot see it: Radarr/Sonarr will check, nothing will be deleted', arr_reads: 'Radarr/Sonarr can read it: kept', arr_unknown: 'Radarr/Sonarr do not answer', gone_everywhere: 'forgotten by Radarr/Sonarr too' }; // shown through t()
   async function deleteUnreadable() {
     const keys = (res.unreadable?.items ?? []).filter((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere').map((x) => x.key);
-    if (!keys.length || !confirm(t('Chercher un remplaçant pour {n} fichier(s) que personne ne lit ? Chaque ancien fichier reste jusqu\'à ce que le nouveau soit prêt et vérifié.').replace('{n}', keys.length))) return;
+    if (!keys.length || !confirm(t('Look for a replacement for {n} file nobody can read? The old file stays until the new one is ready and checked.|Look for a replacement for {n} files nobody can read? Each old file stays until the new one is ready and checked.', keys.length).replace('{n}', keys.length))) return;
     await run('unreadable_done', '/api/unreadable/delete', 'POST', { keys });
     LOADERS.unreadable();
   }
   async function fixUpscaled() {
     const keys = (res.upscaled?.rows ?? []).map((x) => x.key);
-    if (!keys.length || !confirm(t('Chercher une vraie version pour {n} fichier(s) construits à partir d\'un « upscale » ? Chaque fichier actuel reste jusqu\'à ce que le nouveau soit prêt et vérifié.').replace('{n}', keys.length))) return;
+    if (!keys.length || !confirm(t('Look for a real version of {n} file built from an “upscale”? The present file stays until the new one is ready and checked.|Look for a real version of {n} files built from an “upscale”? Each present file stays until the new one is ready and checked.', keys.length).replace('{n}', keys.length))) return;
     await run('upscaled_done', '/api/upscaled/fix', 'POST', { keys });
     LOADERS.upscaled();
   }
@@ -114,9 +117,9 @@
     await run('architect_done', '/api/architect/apply', 'POST', { id });
     LOADERS.architect();
   }
-  const CAT = { config: 'Configuration', radarr: 'Radarr / Sonarr', intent: 'Demandé contre fait', risk: 'Risques à venir', speed: 'Vitesse' };
+  const CAT = { config: 'Configuration', radarr: 'Radarr / Sonarr', intent: 'Asked versus done', risk: 'Upcoming risks', speed: 'Speed' };
   const SEV = { high: 'var(--c-err)', medium: 'var(--c-prep)', low: 'var(--dim)' };
-  const say = (r) => (r == null ? '' : r.message ?? r.error ?? (typeof r.done === 'number' ? `${r.done} ${t('files')} ✓` : r.lines?.length ? r.lines.join(' · ') : r.notes?.length ? r.notes.join(' · ') : r.ok === false ? '✗' : '✓'));
+  const say = (r) => (r == null ? '' : r.message ?? r.error ?? (typeof r.done === 'number' ? `${r.done} ${t('file|files', r.done)} ✓` : r.lines?.length ? r.lines.join(' · ') : r.notes?.length ? r.notes.join(' · ') : r.ok === false ? '✗' : '✓'));
   const sign = (n) => (n > 0 ? '+' + n : String(n));
 </script>
 
@@ -127,13 +130,13 @@
 {/snippet}
 
 <div class="card sc" style="margin-bottom:1em">
-  {@render head('architect', 'L\'architecte : vérifier tout le logiciel', 'Réglages entre eux, import Radarr/Sonarr, ce que tu demandes contre ce qui est fait, risques à venir')}
+  {@render head('architect', 'The architect: check the whole software', 'Settings against each other, Radarr/Sonarr import, what you ask versus what is done, upcoming risks')}
   {#if open.architect}
-    <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>{t('Relancer la vérification')}</button>
+    <button class="small" onclick={LOADERS.architect} disabled={busy.architect}>{t('Run the check again')}</button>
     {#if res.architect?.error}<p class="hint bad">{res.architect.error}</p>{/if}
     {#if res.architect?.report}
-      <p class="hint">{res.architect.report.checked} {t('checks done')} · {(res.architect.report.findings ?? []).length} {t('point(s)')}</p>
-      {#if (res.architect.report.findings ?? []).length === 0}<p class="hint ok">{t('Rien à signaler.')}</p>{/if}
+      <p class="hint">{res.architect.report.checked} {t('check done|checks done', res.architect.report.checked)} · {(res.architect.report.findings ?? []).length} {t('point|points', (res.architect.report.findings ?? []).length)}</p>
+      {#if (res.architect.report.findings ?? []).length === 0}<p class="hint ok">{t('Nothing to report.')}</p>{/if}
       {#each res.architect.report.findings ?? [] as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{t(CAT[f.category] ?? f.category)}</span>
@@ -148,25 +151,25 @@
 </div>
 
 <div class="card sc" style="margin-bottom:1em">
-  {@render head('doctor', 'Le médecin : pourquoi ça échoue', 'Les causes d\'échec regroupées, avec des pistes, et un rapport à copier pour Claude')}
+  {@render head('doctor', 'The doctor: why it fails', 'Failure causes grouped, with leads, and a report to copy for Claude')}
   {#if open.doctor}
-    <button class="primary" onclick={copyDoctor}>{doctorCopied ? t('Copié !') : t('Copier le rapport pour Claude')}</button>
-    <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>{t('Actualiser')}</button>
+    <button class="primary" onclick={copyDoctor}>{doctorCopied ? t('Copied!') : t('Copy the report for Claude')}</button>
+    <button class="small" onclick={LOADERS.doctor} disabled={busy.doctor}>{t('Refresh')}</button>
     {#if res.doctor?.error}<p class="hint bad">{res.doctor.error}</p>{/if}
     {#if res.doctor?.report}
-      <p class="hint">{t('Files that failed over the last 7 days')} : {Math.round(res.doctor.report.fail_rate * 100)} % · 24 h : {res.doctor.report.failed_24h ?? 0} {t('failed')}, {res.doctor.report.applied_24h ?? 0} {t('succeeded')}</p>
+      <p class="hint">{t('Files that failed over the last 7 days')}{colon}{Math.round(res.doctor.report.fail_rate * 100)} % · {t('24 h')}{colon}{res.doctor.report.failed_24h ?? 0} {t('failure|failures', res.doctor.report.failed_24h ?? 0)}, {res.doctor.report.applied_24h ?? 0} {t('succeeded', res.doctor.report.applied_24h ?? 0)}</p>
       {#each res.doctor.report.findings ?? [] as f}
         <div class="grp">
           <b style="color:{SEV[f.severity]}">{f.title}</b> <span class="pill">{f.count}</span>
-          <span class="hint">{t('24 h')} : {f.recent} · {t('dernière heure')} : {f.last_hour}</span>
-          {#if f.files}<div class="hint" class:ok={f.healed === f.files}>{f.healed} / {f.files} {t('films fixed since')}{f.wave ? ' · ⚠ ' + t('many films at once right now') : ''}</div>{/if}
-          {#if f.tried}<div class="hint">{t('What Audiograft tried by itself')} : {f.tried.replace('the same again', t('the same again')).replace('another version', t('another version')).replace('a new search', t('a new search'))}</div>{/if}
-          {#each f.hypotheses ?? [] as h}<div class="hint">• {t('probable cause')} : {h}</div>{/each}
-          {#each f.try_first ?? [] as h}<div class="hint">→ {t('à essayer')} : {h}</div>{/each}
+          <span class="hint">{t('24 h')}{colon}{f.recent} · {t('last hour')}{colon}{f.last_hour}</span>
+          {#if f.files}<div class="hint" class:ok={f.healed === f.files}>{f.healed} / {f.files} {t('film fixed since|films fixed since', f.healed)}{f.wave ? ' · ⚠ ' + t('many films at once right now') : ''}</div>{/if}
+          {#if f.tried}<div class="hint">{t('What Audiograft tried by itself (successes / tries)')}{colon}{f.tried.replace('the same again', t('the same again')).replace('another version', t('another version')).replace('a new search', t('a new search'))}</div>{/if}
+          {#each f.hypotheses ?? [] as h}<div class="hint">• {t('probable cause')}{colon}{h}</div>{/each}
+          {#each f.try_first ?? [] as h}<div class="hint">→ {t('to try')}{colon}{h}</div>{/each}
         </div>
       {/each}
       {#if res.doctor.journal?.length}
-        <details><summary class="hint">{t('Journal du médecin')}</summary>
+        <details><summary class="hint">{t("Doctor's journal")}</summary>
           {#each res.doctor.journal.slice(-15) as l}<div class="hint">{l}</div>{/each}
         </details>
       {/if}
@@ -181,7 +184,7 @@
 </div>
 <div class="zones">
   <div class="zone" style="--z:var(--c-err)">
-    <h2>{t('À corriger')}</h2>
+    <h2>{t('Needs fixing')}</h2>
   <div class="card sc">
     {@render head('tofix', 'Files to fix', t('Files that need a hand, with the right button'))}
     {#if open.tofix}
@@ -207,18 +210,18 @@
   </div>
 
   <div class="card sc">
-    {@render head('upscaled', 'Fichiers construits à partir d\'un « upscale »', 'Les versions « AI Upscale » : à remplacer par une vraie version')}
+    {@render head('upscaled', 'Files built from an “upscale”', '“AI Upscale” versions: to replace with a real one')}
     {#if open.upscaled}
       {#if busy.upscaled && !res.upscaled}<p class="hint">…</p>{/if}
-      {#if res.upscaled?.rows?.length === 0}<p class="hint ok">{t('Aucun fichier issu d\'un upscale.')}</p>{/if}
+      {#if res.upscaled?.rows?.length === 0}<p class="hint ok">{t('No file made from an upscale.')}</p>{/if}
       {#each res.upscaled?.rows ?? [] as x}
         <div class="hint">• <b>{x.title}</b> — {x.release}</div>
       {/each}
       {#if res.upscaled?.rows?.length}
-        <button class="small" onclick={fixUpscaled}>{t('Chercher une vraie version (l\'actuel reste jusque-là)')}</button>
-        <p class="hint">{t('Rien n\'est supprimé : l\'ancien fichier part seulement quand le nouveau est prêt et vérifié. Son audio peut resservir. Les versions « upscale » ne sont jamais reprises.')}</p>
+        <button class="small" onclick={fixUpscaled}>{t('Look for a real version (the present one stays until then)')}</button>
+        <p class="hint">{t('Nothing is deleted: the old file only leaves once the new one is ready and checked. Its sound may be used again. “Upscale” versions are never taken again.')}</p>
       {/if}
-      {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title} : {x.done === 'asked' ? t('une autre version est cherchée') : say(x.done)}</div>{/each}{/if}
+      {#if res.upscaled_done}{#each res.upscaled_done.rows ?? [] as x}<div class="hint">{x.title}{colon}{x.done === 'asked' ? t('another version is looked for') : say(x.done)}</div>{/each}{/if}
     {/if}
   </div>
 
@@ -227,38 +230,38 @@
     {#if open.machine}<Machine />{/if}
   </div>
   <div class="card sc">
-    {@render head('care', 'Intégrité et nettoyage', 'Films vérifiés, films abîmés, fichiers nettoyés')}
+    {@render head('care', 'Integrity and cleaning', 'Films checked, damaged films, cleaned files')}
     {#if open.care}
       {#if busy.care && !res.care}<p class="hint">…</p>{/if}
       {#if res.care?.error}<p class="hint bad">{res.care.error}</p>{/if}
       {#if res.care?.total != null}
         {@const c = res.care}
         <div class="cz">
-          <div><b class="g"><Count n={c.ok + c.slight} /></b><small>{t('vérifiés')} / {c.total}</small></div>
-          <div><b class:r={c.damaged > 0}><Count n={c.damaged} /></b><small>{t('abîmés')}</small></div>
-          <div><b>{c.cpu_waiting}</b><small>{t('attendent le processeur')}</small></div>
-          <div><b class="g"><Count n={c.cleaned} /></b><small>{t('propres')} / {c.total}</small></div>
+          <div><b class="g"><Count n={c.ok + c.slight} /></b><small>{t('checked', c.ok + c.slight)} / {c.total}</small></div>
+          <div><b class:r={c.damaged > 0}><Count n={c.damaged} /></b><small>{t('damaged', c.damaged)}</small></div>
+          <div><b>{c.cpu_waiting}</b><small>{t('waits for the processor|wait for the processor', c.cpu_waiting)}</small></div>
+          <div><b class="g"><Count n={c.cleaned} /></b><small>{t('clean', c.cleaned)} / {c.total}</small></div>
         </div>
-        {#if c.now}<p class="hint">{t(c.now.what === 'cleaning' ? 'Nettoyage en cours' : 'Vérification en cours')} : <b>{c.now.title}</b>{c.now.pct ? ' · ' + Math.round(c.now.pct) + ' %' : ''}{c.now.gpu ? ' · ' + t('puce graphique') : ''}</p>{/if}
-        {#if c.improving && c.cpu_waiting}<p class="hint">{t("Films que la puce ne lit pas (AV1) : le début et la fin d'abord, le film complet quand il n'y aura plus rien à améliorer.")}{c.light ? ' ' + t('Début et fin déjà vérifiés') + ' : ' + c.light : ''}</p>{/if}
-        {#if c.gpu_problem}<p class="hint bad">{t('Puce graphique')} : {t(c.gpu_problem)}</p>{/if}
+        {#if c.now}<p class="hint">{t(c.now.what === 'cleaning' ? 'Cleaning' : 'Checking')}{colon}<b>{c.now.title}</b>{c.now.pct ? ' · ' + Math.round(c.now.pct) + ' %' : ''}{c.now.gpu ? ' · ' + t('graphics chip') : ''}</p>{/if}
+        {#if c.improving && c.cpu_waiting}<p class="hint">{t('Films the chip cannot read (AV1): the start and the end first, the whole film once nothing is left to improve.')}{c.light ? ' ' + t('Start and end already checked') + colon + c.light : ''}</p>{/if}
+        {#if c.gpu_problem}<p class="hint bad">{t('Graphics chip')}{colon}{t(c.gpu_problem)}</p>{/if}
         {#each c.bad ?? [] as x}<div class="hint">• <b>{x.title}</b> — {x.detail}</div>{/each}
-        {#if (c.glitchy ?? []).length}<details><summary class="hint">{c.slight} {t('avec un petit défaut sans conséquence')}</summary>{#each c.glitchy as x}<div class="hint">• {x.title} — {x.detail}</div>{/each}</details>{/if}
-        <button class="small" onclick={LOADERS.care} disabled={busy.care}>{t('Actualiser')}</button>
+        {#if (c.glitchy ?? []).length}<details><summary class="hint">{c.slight} {t('with a small harmless glitch')}</summary>{#each c.glitchy as x}<div class="hint">• {x.title} — {x.detail}</div>{/each}</details>{/if}
+        <button class="small" onclick={LOADERS.care} disabled={busy.care}>{t('Refresh')}</button>
       {/if}
     {/if}
-    {@render head('unreadable', 'Fichiers illisibles', 'Ceux qu\'Audiograft ne peut pas lire : Radarr/Sonarr les lisent-ils ?')}
+    {@render head('unreadable', 'Unreadable files', 'The ones Audiograft cannot read: can Radarr/Sonarr read them?')}
     {#if open.unreadable}
       {#if busy.unreadable && !res.unreadable}<p class="hint">…</p>{/if}
       {#if res.unreadable?.error}<p class="hint bad">{res.unreadable.error}</p>{/if}
-      {#if res.unreadable?.items?.length === 0}<p class="hint ok">{t('Aucun fichier illisible.')}</p>{/if}
+      {#if res.unreadable?.items?.length === 0}<p class="hint ok">{t('No unreadable file.')}</p>{/if}
       {#each res.unreadable?.items ?? [] as x}
         <div class="hint">• {x.title} — {t(UNREAD[x.status] ?? x.status)}{x.error ? ' (' + x.error + ')' : ''}</div>
       {/each}
       {#if (res.unreadable?.items ?? []).some((x) => x.status === 'both' || x.status === 'missing' || x.status === 'gone_everywhere')}
-        <button class="small" onclick={deleteUnreadable}>{t('Chercher un remplaçant pour ceux que personne ne lit')}</button>
+        <button class="small" onclick={deleteUnreadable}>{t('Look for a replacement for those nobody can read')}</button>
       {/if}
-      {#if res.unreadable_done}<p class="hint">{(res.unreadable_done.items ?? []).filter((x) => x.done === 'asked' || x.done === 'forgotten' || x.done === 'rescan').length} {t('handled')}</p>{/if}
+      {#if res.unreadable_done}<p class="hint">{handled} {t('handled', handled)}</p>{/if}
     {/if}
   </div>
 
@@ -296,7 +299,7 @@
 
   </div>
   <div class="zone" style="--z:var(--c-ready)">
-    <h2>{t('Entretien')}</h2>
+    <h2>{t('Upkeep')}</h2>
   <div class="card sc">
     {@render head('cleanup', 'Download cleanup', t('Leftovers of Audiograft in SABnzbd and in its download folder'))}
     {#if open.cleanup}
@@ -307,7 +310,7 @@
           {#each res.cleanup.items ?? [] as x}<div class="ln hint">{x}</div>{/each}
           {#if !(res.cleanup.items ?? []).length}<p class="hint ok">{t('Nothing to clean: all is tidy.')}</p>{/if}
         {:else}
-          <p class="hint ok">{(res.cleanup.items ?? []).length} {t('leftovers removed')}</p>
+          <p class="hint ok">{(res.cleanup.items ?? []).length} {t('leftover removed|leftovers removed', (res.cleanup.items ?? []).length)}</p>
           {#each res.cleanup.items ?? [] as x}<div class="ln hint">{x}</div>{/each}
         {/if}
       {/if}
@@ -322,14 +325,14 @@
     {@render head('bulk', 'Group actions', t('Act on many files at once'))}
     {#if open.bulk}
       <label class="field"><span>{t('For')}</span>
-        <select bind:value={appSel}><option value="">{t('Movies and TV shows')}</option><option value="radarr">{t('Movies')}</option><option value="sonarr">{t('TV shows')}</option></select></label>
+        <select bind:value={appSel}><option value="">{t('Movies and series')}</option><option value="radarr">{t('Movies')}</option><option value="sonarr">{t('Series')}</option></select></label>
       <div class="row">
         <button class="small" onclick={() => bulk('search')}>{t('Search every waiting file')}</button>
         <button class="small" onclick={() => bulk('approve')}>{t('Approve every file waiting for approval')}</button>
         <button class="small" onclick={() => bulk('retry')}>{t('Try again the files without a source or in error')}</button>
         <button class="small" onclick={() => bulk('recheck')}>{t('Look again at the finished files')}</button>
       </div>
-      {#if res.bulk}<p class="hint">{res.bulk.queued ?? 0} {t('files put in line')}{res.bulk.error ? ' — ' + res.bulk.error : ''}</p>{/if}
+      {#if res.bulk}<p class="hint">{res.bulk.queued ?? 0} {t('file put in line|files put in line', res.bulk.queued ?? 0)}{res.bulk.error ? ' — ' + res.bulk.error : ''}</p>{/if}
     {/if}
   </div>
 
@@ -338,8 +341,8 @@
     {#if open.import}
       <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Radarr, Sonarr and Prowlarr.')}</p>
       <div class="row">
-        <button class="small" onclick={() => confirm(t('Your video and audio wishes are replaced by those of the profile. Go on?')) && run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
-        <button class="small" onclick={() => confirm(t('Your video and audio wishes are replaced by those of the profile. Go on?')) && run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
+        <button class="small" onclick={() => confirm(t('Your video and audio wishes will be replaced by those of the profile. Go on?')) && run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
+        <button class="small" onclick={() => confirm(t('Your video and audio wishes will be replaced by those of the profile. Go on?')) && run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
         <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Import the downloaders')}</button>
       </div>
       {#if res.imp}<p class="hint">{say(res.imp)}</p>{/if}
@@ -349,8 +352,8 @@
   <div class="card sc">
     {@render head('tools', 'Software tools', t('ffmpeg, mkvmerge and the others: versions and update'))}
     {#if open.tools}
-      {#each Object.entries(res.tools?.versions ?? {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{v}</span></div>{/each}
-      {#if res.tools?.check}<p class="hint">{t('Checked once a day, and updated by themselves')} · {res.tools.check.running ? t('Under way') : res.tools.check.at ? t('last check') + ' ' + new Date(res.tools.check.at * 1000).toLocaleString() : t('not checked yet')}{#each res.tools.check.messages ?? [] as m}<br />{m}{/each}</p>{/if}
+      {#each Object.entries(res.tools?.versions ?? {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{localize({ message: v }).message}</span></div>{/each}
+      {#if res.tools?.check}<p class="hint">{t('Checked once a day, and updated by themselves')} · {res.tools.check.running ? t('Under way') : res.tools.check.at ? t('last check') + ' ' + new Date(res.tools.check.at * 1000).toLocaleString(locale()) : t('not checked yet')}{#each res.tools.check.messages ?? [] as m}<br />{m}{/each}</p>{/if}
       <button class="small" onclick={async () => { await run('toolsUp', '/api/tools/update', 'POST'); setTimeout(() => run('tools', '/api/tools'), 1500); }}>{t('Update the tools now')}</button>
       {#if res.toolsUp}<p class="hint">{say(res.toolsUp)}</p>{/if}
     {/if}
@@ -359,13 +362,13 @@
     {@render head('indexers', 'Indexers', t('Which ones are really useful, and how fast they answer'))}
     {#if open.indexers && res.indexers}
       {#if res.indexers.used}
-        <p class="hint">{res.indexers.used} {t('versions really used were compared with what each indexer had.')} {t('The smallest useful group')} : <b>{(res.indexers.best ?? []).join(' + ')}</b> ({res.indexers.best_pct} %)</p>
+        <p class="hint">{res.indexers.used} {t('versions really used were compared with what each indexer had.')} {t('The smallest useful group')}{colon}<b>{(res.indexers.best ?? []).join(' + ')}</b> ({res.indexers.best_pct} %)</p>
       {:else}<p class="hint">{t('Nothing here yet.')}</p>{/if}
       {#each (res.indexers.rows ?? []).filter((x) => x.had || x.asked) as x}
-        <div class="ln ix"><span><b>{x.name}</b> <span class="hint">{x.asked ? `${dec(x.secs, 1)} s · ${Math.round(x.results)} ${t('results')}${x.fails ? ` · ${x.fails} ${t('failures')}` : ''}` : ''}</span></span><b>{x.pct} %{x.only ? ` · ${x.only} ${t('only there')}` : ''}</b></div>
+        <div class="ln ix"><span><b>{x.name}</b> <span class="hint">{x.asked ? `${dec(x.secs, 1)} s · ${Math.round(x.results)} ${t('result|results', Math.round(x.results))}${x.fails ? ` · ${x.fails} ${t('failure|failures', x.fails)}` : ''}` : ''}</span></span><b>{x.pct} %{x.only ? ` · ${x.only} ${t('only there')}` : ''}</b></div>
       {/each}
       {#if res.indexers.looks && res.indexers.looks.ok + res.indexers.looks.failed + res.indexers.looks.useless}
-        <p class="hint">{t('Start of the Usenet versions')} : {res.indexers.looks.ok} {t('read')} · {res.indexers.looks.useless} {t('unusable, avoided')} · {res.indexers.looks.failed} {t('not readable, downloaded as before')} · {Math.round(res.indexers.looks.saved_gb)} {t('GB not downloaded')}</p>
+        <p class="hint">{t('Start of the Usenet versions')}{colon}{res.indexers.looks.ok} {t('read', res.indexers.looks.ok)} · {res.indexers.looks.useless} {t('unusable, avoided', res.indexers.looks.useless)} · {res.indexers.looks.failed} {t('not readable, downloaded as before', res.indexers.looks.failed)} · {Math.round(res.indexers.looks.saved_gb)} {t('GB not downloaded', res.indexers.looks.saved_gb)}</p>
       {/if}
     {/if}
   </div>
@@ -375,7 +378,7 @@
       <p class="hint">{t('A version carrying one of these custom formats is never used as the video of a file; its sound can still be used.')}</p>
       {#each res.penalties?.profiles ?? [] as p}
         <div class="grp">
-          <b>{p.app} · {p.name}</b> <span class="hint">min {p.min} · cutoff {p.cutoff}</span>
+          <b>{NAMES[p.app] ?? p.app} · {p.name}</b> <span class="hint">{t('minimum')} {p.min} · {t('stops at')} {p.cutoff}</span>
           {#each p.formats as f}<div class="ln"><span>{f[0]}</span><b class:bad={f[1] < 0} class:ok={f[1] > 0}>{sign(f[1])}</b></div>{/each}
         </div>
       {/each}
@@ -384,7 +387,7 @@
 
   </div>
   <div class="zone" style="--z:var(--c-prep)">
-    <h2>{t('Comprendre')}</h2>
+    <h2>{t('Understanding')}</h2>
   <div class="card sc">
     {@render head('advice', 'Advice', t('What to change in your Radarr/Sonarr profile to get better results'))}
     {#if open.advice}
@@ -393,11 +396,11 @@
       {#if res.advice?.error}<p class="hint bad">{res.advice.error}</p>{/if}
       {#each res.advice?.profiles ?? [] as p}
         <div class="grp">
-          <b>{p.app} · {p.profile}</b> <span class="hint">{p.items ?? ''} {t('files')}</span>
+          <b>{NAMES[p.app] ?? p.app} · {p.profile}</b> {#if p.items != null}<span class="hint">{p.items} {t('file|files', p.items)}</span>{/if}
           {#if p.error}<div class="hint bad">{p.error}</div>{/if}
           {#each p.advice ?? [] as a}<div class="adv {a.level}">• {a.text}</div>{/each}
-          {#if p.best_menu}<div class="hint">{t('Best score with what indexers offer')}: <b>{p.best_menu.score}</b></div>{/if}
-          {#if p.best_any}<div class="hint">{t('Best score that could exist')}: <b>{p.best_any.score}</b></div>{/if}
+          {#if p.best_menu}<div class="hint">{t('Best score with what indexers offer')}{colon}<b>{p.best_menu.score}</b></div>{/if}
+          {#if p.best_any}<div class="hint">{t('Best score that could exist')}{colon}<b>{p.best_any.score}</b></div>{/if}
         </div>
       {/each}
     {/if}

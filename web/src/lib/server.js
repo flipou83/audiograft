@@ -1,8 +1,8 @@
 // Turns the server's English messages into the language of the page (see ../lang). In English nothing is changed.
-import { dec, i18n, serverWords, unit } from './i18n.svelte.js';
+import { colon, dec, form, i18n, serverWords, unit } from './i18n.svelte.js';
 import { langName, tidy } from './names.js';
 
-const exact = new Map();
+const exact = new Map([['radarr', 'Radarr'], ['sonarr', 'Sonarr']]); // (the server names them by their code)
 const patterns = [];
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const VAR = /%%|%\+?\.?\d*[dfsvqwx]/g;
@@ -14,11 +14,11 @@ for (const [en, said] of Object.entries(serverWords())) {
   let fixed = parts[0].length;
   marks.forEach((m, i) => {
     if (m === '%%') re += '%';
-    else re += /d$/.test(m) ? '([+-]?\\d+)' : /f$/.test(m) ? '([+-]?\\d+(?:\\.\\d+)?)' : '([\\s\\S]*?)';
+    else re += /d$/.test(m) ? '([+-]?\\d+|N)' : /f$/.test(m) ? '([+-]?\\d+(?:\\.\\d+)?|N)' : '([\\s\\S]*?)'; // (N: the doctor hides the numbers)
     re += esc(parts[i + 1]);
     fixed += parts[i + 1].length;
   });
-  if (fixed >= 3) patterns.push({ re: new RegExp('^' + re + '$'), said, fixed, sound: en.startsWith('Audio') });
+  if (fixed >= 3) patterns.push({ re: new RegExp('^' + re + '$'), said, fixed, marks: marks.filter((m) => m !== '%%'), sound: en.startsWith('Audio') });
 }
 // the most precise sentences first
 patterns.sort((a, b) => b.fixed - a.fixed);
@@ -32,7 +32,6 @@ const units = (s) => s.replace(/(\d)\.(\d+)(?= ?(GB|MB|TB|Go|Mo|To|ГБ|МБ|Т�
 const LANGS = { English: 'eng', French: 'fra', Spanish: 'spa', German: 'deu', Italian: 'ita', Portuguese: 'por', Japanese: 'jpn', Korean: 'kor', Chinese: 'zho', Russian: 'rus', Dutch: 'nld', Swedish: 'swe', Danish: 'dan', Norwegian: 'nor', Finnish: 'fin', Polish: 'pol', Arabic: 'ara', Turkish: 'tur' };
 const NAMES = new RegExp('\\b(' + Object.keys(LANGS).join('|') + ')\\b(?= )', 'g');
 const languages = (s) => s.replace(NAMES, (m) => langName(LANGS[m]));
-const COLON = { fr: ' : ', ja: '：', zh: '：' }[i18n.lang] ?? ': ';
 
 function one(s, depth) {
   const hit = exact.get(s);
@@ -40,7 +39,11 @@ function one(s, depth) {
   for (const p of patterns) {
     const m = p.re.exec(s);
     if (m) {
-      const out = p.said.replace(/\{(\d+)\}/g, (_, i) => sentence(m[+i] ?? '', depth + 1));
+      const out = p.said.replace(/\{(\d+)(?:\|([^}]*))?\}/g, (_, i, forms) => {
+        const v = m[+i] ?? '';
+        if (forms) return form(forms, Number(v));
+        return /[fv]$/.test(p.marks[i - 1]) && /^[+-]?\d+\.\d+$/.test(v) ? v.replace('.', POINT) : sentence(v, depth + 1);
+      });
       return p.sound ? languages(out) : out;
     }
   }
@@ -64,8 +67,8 @@ function sentence(s, depth, complete = false) {
   const prefix = /^([^:]{2,60}): ([\s\S]+)$/.exec(body);
   if (prefix) {
     const a = one(prefix[1], depth);
-    const b = one(prefix[2], depth);
-    if (a !== null || b !== null) return lead + (a ?? prefix[1]) + COLON + (b ?? prefix[2]);
+    const b = sentence(prefix[2], depth + 1);
+    if (a !== null || b !== prefix[2]) return lead + (a ?? prefix[1]) + colon + b;
   }
   return s;
 }
@@ -84,7 +87,7 @@ function said(s) {
 
 function translated(s) {
   // a journal line starts with its date: the sentence comes after
-  const dated = /^(\d{4}-\d\d-\d\d \d\d:\d\d )([\s\S]*)$/.exec(s);
+  const dated = /^((?:\d{4}-\d\d-\d\d )?\d\d:\d\d(?::\d\d)? )([\s\S]*)$/.exec(s);
   if (dated) return dated[1] + said(dated[2]);
   // a note may hold several lines: each one is a sentence of its own
   return units(s.split('\n').map((l) => sentence(l, 0) === l && l.endsWith('.') ? sentence(l.slice(0, -1), 0) + '.' : sentence(l, 0)).join('\n'));

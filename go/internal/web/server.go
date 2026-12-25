@@ -382,8 +382,8 @@ func friendly(err error, url string) string {
 		return "The address " + url + " cannot be found (check the name or IP address)."
 	case strings.Contains(m, "deadline exceeded") || strings.Contains(m, "timeout"):
 		return "No answer from " + url + " in time."
-	case strings.Contains(m, "404"):
-		return "The address answers but this is not Radarr/Sonarr (wrong port or URL base?)."
+	case strings.Contains(m, "404") || strings.Contains(m, "answer unreadable") || strings.Contains(m, "is not JSON"):
+		return "The address answers, but it is not this program (wrong port or URL base?)."
 	}
 	return m
 }

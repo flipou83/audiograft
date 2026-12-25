@@ -113,7 +113,7 @@
   <aside class="rail">
     <input placeholder={t('Search')} bind:value={query} />
     <div class="grp">
-      {#each [['all', 'All', '--text'], ['radarr', 'Movies', '--c-dl'], ['sonarr', 'TV shows', '--c-prep']] as [k, label, c]}
+      {#each [['all', 'All', '--text'], ['radarr', 'Movies', '--c-dl'], ['sonarr', 'Series', '--c-prep']] as [k, label, c]}
         <button class="f" class:on={app === k} style="--c:{c === '--text' ? 'var(--text)' : 'var(' + c + ')'}" onclick={() => (app = k)}><span>{t(label)}</span></button>
       {/each}
     </div>

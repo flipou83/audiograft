@@ -2,7 +2,7 @@
   // The commands that act on the whole library. Each one says what it does, how many files it concerns, and then what
   // happened: under way, done (with the number and the time) or refused (with the reason).
   import { api } from './api.js';
-  import { t, locale } from './i18n.svelte.js';
+  import { t, colon, locale } from './i18n.svelte.js';
   import { loadAct } from './live.svelte.js';
   let { snap = null } = $props();
   const files = $derived(snap?.files ?? {});
@@ -12,7 +12,7 @@
       url: '/api/retry-failed', count: () => files.failed, ask: 'Try again every file that failed or has no source?' },
     { k: 'langs', icon: '✂', c: 'var(--c-prep)', name: 'Remove the unwanted languages', what: 'Finds the files that still hold a language you did not choose, and builds them again without it.',
       url: '/api/retry-unwanted-languages', ask: 'Search again every file that holds a language you did not ask for?' },
-    { k: 'scan', icon: '⟳', c: 'var(--c-dl)', name: 'Read the library again', what: 'Asks Radarr and Sonarr for their list and notes the new, changed and removed files. Changes nothing to your files.', url: '/api/scan' },
+    { k: 'scan', icon: '⟳', c: 'var(--c-dl)', name: 'Read the library again', what: 'Asks Radarr and Sonarr for their list and notes the new, changed and removed files. Your files are not changed.', url: '/api/scan' },
     { k: 'all', icon: '⚠', c: 'var(--c-ready)', name: 'Start everything again', what: 'Puts ALL the files back in line, even the finished ones. Only useful after a big change of your wishes: it takes weeks.',
       url: '/api/reanalyse-all', count: () => snap?.items, ask: 'Start ALL the analyses again, finished files included? Files being worked on right now are left alone.' },
   ];
@@ -25,9 +25,9 @@
       const r = await api(a.url, 'POST', {}, 120000);
       if (a.k === 'scan') st[a.k] = { state: 'ok', text: t('The reading has started: its progress is at the top of the page'), at: hour() };
       else if (!r?.queued) st[a.k] = { state: 'none', text: t('Command received: no file is concerned'), at: hour() };
-      else st[a.k] = { state: 'ok', text: `${r.queued} ${t('files put back in line: follow them in Activity')}`, at: hour() };
+      else st[a.k] = { state: 'ok', text: `${r.queued} ${t('file put back in line: follow it in Activity|files put back in line: follow them in Activity', r.queued)}`, at: hour() };
       loadAct(true);
-    } catch (e) { st[a.k] = { state: 'bad', text: t('Not done') + ': ' + (e?.message ?? e), at: hour() }; }
+    } catch (e) { st[a.k] = { state: 'bad', text: t('Not done') + colon + (e?.message ?? e), at: hour() }; }
   }
 </script>
 
@@ -36,7 +36,7 @@
     {@const s = st[a.k]}
     <div class="a" style="--c:{a.c}">
       <span class="ic" aria-hidden="true">{a.icon}</span>
-      <div class="tx"><b>{t(a.name)}</b>{#if a.count?.()}<span class="n">{a.count().toLocaleString(locale())} {t('files')}</span>{/if}<p>{t(a.what)}</p></div>
+      <div class="tx"><b>{t(a.name)}</b>{#if a.count?.()}<span class="n">{a.count().toLocaleString(locale())} {t('file|files', a.count())}</span>{/if}<p>{t(a.what)}</p></div>
       <button onclick={() => go(a)} disabled={s?.state === 'run'} aria-busy={s?.state === 'run'}>{#if s?.state === 'run'}<i class="spin"></i>{t('Under way')}{:else}{t('Start')}{/if}</button>
       {#if s}<div class="res {s.state}" role="status">{s.state === 'ok' ? '✓' : s.state === 'bad' ? '✗' : s.state === 'none' ? '–' : '…'} {s.text}{s.at ? ` · ${s.at}` : ''}</div>{/if}
     </div>

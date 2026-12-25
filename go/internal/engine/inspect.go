@@ -205,7 +205,7 @@ func (c *Ctx) Act(key, action string) (string, error) {
 		}
 		c.DB.KVSet("flagged", out)
 		if action == "flag" {
-			return "Added to the report (Tools > Doctor: Copy the report).", nil
+			return "Added to the report (Health and tools > The doctor: Copy the report).", nil
 		}
 		return "Removed from the report.", nil
 	case "ignore":
