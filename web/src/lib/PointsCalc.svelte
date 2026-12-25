@@ -1,7 +1,7 @@
 <script>
   // How the points are calculated, written out, plus a calculator that uses the wishes currently SAVED.
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, colon, locale } from './i18n.svelte.js';
   import { tidy } from './names.js';
 
   let info = $state(null);
@@ -36,54 +36,54 @@
     return () => clearTimeout(timer);
   });
 
-  const fmt = (x) => (Math.round(x * 100) / 100).toString();
-  const winner = $derived(res && res.versions.length === 2 ? (res.versions[0].total === res.versions[1].total ? t('égalité') : res.versions[0].total > res.versions[1].total ? res.versions[0].name : res.versions[1].name) : '');
+  const fmt = (x) => x.toLocaleString(locale(), { maximumFractionDigits: 2 });
+  const winner = $derived(res && res.versions.length === 2 ? (res.versions[0].total === res.versions[1].total ? t('tie') : res.versions[0].total > res.versions[1].total ? res.versions[0].name : res.versions[1].name) : '');
 </script>
 
 <div class="card">
-  <h3>{t('Comment les points sont calculés')}</h3>
-  <p class="hint">{t('Chaque critère (codec, résolution, HDR, édition, format) a une importance, qui vaut un nombre de points. Une version reçoit ces points multipliés par sa place dans ta liste : 1re place = 100 %, 2e place sur 3 = 67 %, 3e sur 3 = 33 %, absente de la liste = 0. La version qui a le plus de points au total gagne.')}</p>
+  <h3>{t('How the points are calculated')}</h3>
+  <p class="hint">{t('Each criterion (codec, resolution, HDR, edition, format) has an importance, worth a number of points. A version gets these points multiplied by its place in your list: first = 100%, second of three = 67%, third of three = 33%, not in the list = 0. The version with the most points in total wins.')}</p>
   {#if info}
     <table class="pts">
-      <thead><tr><th>{t('Importance')}</th><th>{t('Points')}</th><th>{t('Utilité')}</th></tr></thead>
+      <thead><tr><th>{t('Importance')}</th><th>{t('Points')}</th><th>{t('Meaning')}</th></tr></thead>
       <tbody>
-        <tr><td>nice</td><td>{info.points.nice}</td><td>{t('un petit plus')}</td></tr>
-        <tr><td>important</td><td>{info.points.important}</td><td>{t('valeur par défaut de tous les critères')}</td></tr>
-        <tr><td>required</td><td>{info.points.required}</td><td>{t('comme important, mais une version hors de ta liste est refusée')}</td></tr>
-        <tr><td>critical</td><td>{info.points.critical}</td><td>{t('domine tout le reste sans interdire les autres')}</td></tr>
+        <tr><td>{t('Nice to have')}</td><td>{info.points.nice}</td><td>{t('a small plus')}</td></tr>
+        <tr><td>{t('Important')}</td><td>{info.points.important}</td><td>{t('default value of every criterion')}</td></tr>
+        <tr><td>{t('Required')}</td><td>{info.points.required}</td><td>{t('like important, but a version outside your list is refused')}</td></tr>
+        <tr><td>{t('Critical')}</td><td>{info.points.critical}</td><td>{t('outweighs everything else without forbidding the others')}</td></tr>
       </tbody>
     </table>
-    <p class="hint">{t('Débit vidéo : bonus de {n} points au plus (ou les points de l\'importance choisie), selon « Débit préféré » (le plus haut, le plus bas ou le milieu de ta fenêtre de débit). Audio : chaque souhait vaut 20 points par défaut + jusqu\'à 3 points selon le débit de la piste.').replace('{n}', info.bitrate_max)}</p>
-    <p class="hint">{t('Pour que le codec l\'emporte sur l\'édition : mets l\'importance du codec à critical (50) et celle de l\'édition à nice (5). Un écart de place dans la liste de codecs vaut alors plus que n\'importe quelle édition.')}</p>
+    <p class="hint">{t("Video bit rate: a bonus of at most {n} points (or the points of the chosen importance), depending on “Preferred video bit rate” (the highest, the lowest or the middle of your bit rate window). Audio: each wish is worth 20 points by default, plus up to 3 points depending on the bit rate of the track.").replace('{n}', info.bitrate_max)}</p>
+    <p class="hint">{t("For the codec to beat the edition: set the importance of the codec to “Critical” and that of the edition to “Nice to have”. A difference of place in the codec list is then worth more than any edition.")}</p>
   {/if}
 
-  <h3>{t('Calculateur')}</h3>
-  <p class="hint">{t('Utilise tes réglages enregistrés : enregistre d\'abord, puis essaie des versions. Valeurs possibles : codec (av1, hevc, h264), résolution (2160p, 1080p), HDR (sdr, hdr10, hdr10plus, dv, dv_hdr10plus), édition (theatrical, special...).')}</p>
+  <h3>{t('Calculator')}</h3>
+  <p class="hint">{t('Uses your saved settings: save first, then try versions. Possible values: codec (av1, hevc, h264), resolution (2160p, 1080p), HDR (sdr, hdr10, hdr10plus, dv, dv_hdr10plus), edition (theatrical, special...).')}</p>
   <div class="cols">
     {#each Vs as V, i}
       <div class="col">
         <b>{t(V.name)}</b>
         <label>{t('Codec')} <input bind:value={Vs[i].codec} /></label>
-        <label>{t('Résolution')} <input bind:value={Vs[i].res} /></label>
+        <label>{t('Resolution')} <input bind:value={Vs[i].res} /></label>
         <label>HDR <input bind:value={Vs[i].hdr} /></label>
-        <label>{t('Édition')} <input bind:value={Vs[i].edition} /></label>
-        <label>{t('Débit (Mbps)')} <input type="number" step="0.1" bind:value={Vs[i].mbps} /></label>
+        <label>{t('Edition')} <input bind:value={Vs[i].edition} /></label>
+        <label>{t('Bit rate (Mbps)')} <input type="number" step="0.1" bind:value={Vs[i].mbps} /></label>
         {#if res?.versions?.[i]}
           <table class="pts">
             <tbody>
               {#each res.versions[i].rows as r}
-                <tr><td>{r.label}</td><td>{tidy(String(r.value))}</td><td class="n">{fmt(r.pts)} / {fmt(r.max)}</td></tr>
+                <tr><td>{r.label}</td><td>{t(tidy(String(r.value)))}</td><td class="n">{fmt(r.pts)} / {fmt(r.max)}</td></tr>
                 {#if r.note}<tr class="note"><td colspan="3">{r.note}</td></tr>{/if}
               {/each}
               <tr class="tot"><td colspan="2">{t('Total')}</td><td class="n">{fmt(res.versions[i].total)}</td></tr>
             </tbody>
           </table>
-          {#if !res.versions[i].ok}<p class="hint bad">{t('Refusée')} : {res.versions[i].why.join(' ; ')}</p>{/if}
+          {#if !res.versions[i].ok}<p class="hint bad">{t('Refused')}{colon}{res.versions[i].why.join(' ; ')}</p>{/if}
         {/if}
       </div>
     {/each}
   </div>
-  {#if winner}<p><b>{t('Gagnante')} : {t(winner)}</b></p>{/if}
+  {#if winner}<p><b>{t('Winner')}{colon}{t(winner)}</b></p>{/if}
   {#if err}<p class="hint bad">{err}</p>{/if}
 </div>
 

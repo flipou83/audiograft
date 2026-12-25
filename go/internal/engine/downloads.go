@@ -396,7 +396,7 @@ func Blocked(cfg config.Map, protocol string) bool {
 func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle, error) {
 	cfg := c.Config()
 	if Blocked(cfg, raw.Protocol) {
-		return Handle{}, dlErr("this protocol is turned off in 'Download priority'")
+		return Handle{}, dlErr("this protocol is turned off in the setting 'Usenet or torrent'")
 	}
 	if raw.Prowlarr && c.grabViaProwlarr(cfg) {
 		h, err := c.startViaProwlarr(raw, item, title)

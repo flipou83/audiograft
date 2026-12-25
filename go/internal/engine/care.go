@@ -206,7 +206,7 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		}
 		back("")
 	}
-	tmp := target + ".audiograft-tmp"
+	tmp := beside(target, ".audiograft-tmp")
 	defer removeQuiet(tmp)
 	defer func() {
 		if r := recover(); r != nil {
@@ -252,6 +252,11 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 	nw, e := c.verifyCleaned(key, plan, &expected, target, tmp)
 	if e != nil {
 		fail(e)
+		return nil
+	}
+	if e := c.waitWatched(item, target); e != nil {
+		c.Warn(key, "%v", e)
+		back("")
 		return nil
 	}
 	if now, e := os.Stat(target); e != nil || now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
@@ -351,13 +356,14 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
-			if err == nil && r.State == "damaged" {
+			if err != nil { // not looked at: it does not take the place of a film that works
+				return append(problems, fmt.Sprintf("%s: the video check could not run (%v)", notRead, err))
+			}
+			if r.State == "damaged" {
 				return append(problems, "video data: damaged file, "+r.Detail)
 			}
-			if err == nil {
-				r.State = "light"
-				c.newState(key, r)
-			}
+			r.State = "light"
+			c.newState(key, r)
 			c.Log(key, "Integrity: start and end checked for now, the whole film is read later")
 			c.part(key, "Quick video check: start and end", partCheck, 100, "Checked")
 			return nil

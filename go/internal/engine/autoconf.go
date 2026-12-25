@@ -141,7 +141,7 @@ func Suggest(sum *arr.ProfileSummary, formats map[string]int, current config.Map
 	} else {
 		notes = append(notes, "No audio custom formats with a positive score were found: audio wishes left as they were")
 	}
-	notes = append(notes, "These are suggestions read from Radarr/Sonarr. Review and edit them in Preferences.")
+	notes = append(notes, "These are suggestions read from Radarr/Sonarr. Look at them in Settings > Search and wishes.")
 	return patch, notes
 }
 

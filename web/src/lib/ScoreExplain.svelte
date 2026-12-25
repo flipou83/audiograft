@@ -1,6 +1,6 @@
 <script>
-  import { api } from './api.js';
-  import { t, locale, dec, unit } from './i18n.svelte.js';
+  import { api, localize } from './api.js';
+  import { t, colon, locale, dec, unit } from './i18n.svelte.js';
   import { tidy } from './names.js';
 
   let { item } = $props();
@@ -19,7 +19,7 @@
   {:else if !data}<p class="hint">…</p>
   {:else}
     <div class="lab">{t('What makes the score')} {data.score ?? '?'}</div>
-    {#if data.profile}<div class="hint">{t('Quality profile')}: {data.profile.name} · min {data.profile.min} · cutoff {data.profile.cutoff}</div>{/if}
+    {#if data.profile}<div class="hint">{t('Quality profile')}{colon}{data.profile.name} · {t('minimum')} {data.profile.min} · {t('stops at')} {data.profile.cutoff}</div>{/if}
     {#each data.formats ?? [] as f}
       <div class="row"><span>{f.name}</span><b class:pos={f.points > 0} class:neg={f.points < 0}>{sign(f.points)}</b></div>
     {:else}
@@ -30,7 +30,7 @@
 
     {#if data.plan?.length}
       <div class="lab">{t('What is planned')}</div>
-      {#each data.plan as l}<div class="hint">{l}</div>{/each}
+      {#each localize({ lines: data.plan }).lines as l}<div class="hint">{l}</div>{/each}
     {/if}
 
     {#if data.changes?.length}
@@ -43,7 +43,7 @@
               {#if c.score_before != null && c.score_after != null}({sign(c.score_after - c.score_before)}){/if}</span>
           </div>
           <div class="hint">{tidy(c.video_before ?? '')} → {tidy(c.video_after ?? '')} · {gb(c.size_before)} → {gb(c.size_after)}</div>
-          <div class="hint">{t('Audio')}: {(c.audio_before ?? []).join(', ')} → {(c.audio_after ?? []).join(', ')}</div>
+          <div class="hint">{t('Audio')}{colon}{(c.audio_before ?? []).map(tidy).join(', ')} → {(c.audio_after ?? []).map(tidy).join(', ')}</div>
           {#if c.note}<pre>{c.note}</pre>{/if}
         </div>
       {/each}
