@@ -116,6 +116,7 @@ type ffStream struct {
 	ColorPrimary  string            `json:"color_primaries"`
 	ColorSpace    string            `json:"color_space"`
 	AvgFrameRate  string            `json:"avg_frame_rate"`
+	Duration      string            `json:"duration"`
 	Tags          map[string]string `json:"tags"`
 	Disposition   map[string]int    `json:"disposition"`
 	SideData      []map[string]any  `json:"side_data_list"`
@@ -126,6 +127,7 @@ type ffProbe struct {
 	Chapters []any      `json:"chapters"`
 	Format   struct {
 		Duration   string `json:"duration"`
+		Start      string `json:"start_time"`
 		Size       string `json:"size"`
 		FormatName string `json:"format_name"`
 	} `json:"format"`
@@ -161,7 +163,7 @@ func Probe(path string, o Options) (*Info, error) {
 		mi = mediainfoAudio(path)
 	}
 	info := &Info{Path: path, ModTime: mtime, NChapters: len(j.Chapters), Container: j.Format.FormatName, Audio: []AudioTrack{}}
-	info.Duration, _ = strconv.ParseFloat(j.Format.Duration, 64)
+	info.Duration = j.filmLength(path)
 	info.Size, _ = strconv.ParseInt(j.Format.Size, 10, 64)
 	ordinal := 0
 	for _, s := range j.Streams {
@@ -239,6 +241,61 @@ func Probe(path string, o Options) (*Info, error) {
 	}
 	DropCache(path)
 	return info, nil
+}
+
+// filmLength is how long the picture and the sound last. The container announces the end of its longest track: a subtitle
+// that comes or stays long after the film made it look cut short.
+func (j *ffProbe) filmLength(path string) float64 {
+	all, _ := strconv.ParseFloat(j.Format.Duration, 64)
+	start, _ := strconv.ParseFloat(j.Format.Start, 64)
+	// is there a picture or a sound after that time?
+	after := func(from float64) bool {
+		out, _, err := run(10*time.Minute, "ffprobe", "-v", "error", "-show_entries", "packet=codec_type,pts_time", "-read_intervals",
+			strconv.FormatFloat(from, 'f', 3, 64)+"%", "-of", "csv=p=0", path)
+		for _, l := range strings.Split(out, "\n") {
+			kind, ts, _ := strings.Cut(strings.TrimSpace(l), ",")
+			if t, e := strconv.ParseFloat(strings.Trim(ts, ","), 64); (kind == "video" || kind == "audio") && e == nil && t > from {
+				return true
+			}
+		}
+		return err != nil
+	}
+	early := 0.0
+	if start > 1 && strings.Contains(j.Format.FormatName, "matroska") && all > start && !after(all+2) {
+		early = start // ffmpeg writes the time of the end there, mkvmerge the length
+	}
+	film := 0.0
+	for _, s := range j.Streams {
+		if (s.CodecType != "video" && s.CodecType != "audio") || s.Disposition["attached_pic"] != 0 {
+			continue
+		}
+		d, _ := strconv.ParseFloat(s.Duration, 64)
+		for k, v := range s.Tags {
+			var h, m int
+			var sec float64
+			if n, _ := fmt.Sscanf(v, "%d:%d:%f", &h, &m, &sec); d == 0 && n == 3 && strings.HasPrefix(strings.ToUpper(k), "DURATION") {
+				d = float64(h*3600+m*60) + sec
+			}
+		}
+		if d <= 0 {
+			return all - early // one that does not say it: the container is believed
+		}
+		film = max(film, d)
+	}
+	if film == 0 || all-film < 5 {
+		return all - early
+	}
+	if after(film - early + start + 2) { // (these lengths can be left from another file)
+		return all - early
+	}
+	return film - early
+}
+
+// startOf is the time of the first thing in the file: a recording rarely begins at zero.
+func startOf(path string) float64 {
+	out, _, _ := run(180*time.Second, "ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", path)
+	v, _ := strconv.ParseFloat(strings.Trim(out, ", \r\n"), 64)
+	return max(0, v)
 }
 
 func str(v any) string {
@@ -363,8 +420,10 @@ func ExactSizes(path string) map[int]int64 {
 }
 
 // VideoEnd is the time (seconds) of the last picture really present in the file. The announced length proves nothing: a
-// file cut short still announces the whole film. dur is that announced length; only the end of the file is read.
+// file cut short still announces the whole film. dur is that announced length; only the end of the file is read. Counted
+// from the beginning of the film, whatever time the file gives it.
 func VideoEnd(path string, dur float64) (float64, error) {
+	start := startOf(path)
 	last := func(interval string) (float64, bool) {
 		args := []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0"}
 		if interval != "" {
@@ -382,12 +441,12 @@ func VideoEnd(path string, dur float64) (float64, error) {
 		return end, ok
 	}
 	if dur > 90 {
-		if end, ok := last(strconv.FormatFloat(dur-60, 'f', 3, 64) + "%"); ok {
-			return end, nil
+		if end, ok := last(strconv.FormatFloat(start+dur-60, 'f', 3, 64) + "%"); ok {
+			return end - start, nil
 		}
 	}
 	if end, ok := last(""); ok { // nothing near the announced end: read it all to know where it stops
-		return end, nil
+		return end - start, nil
 	}
 	return 0, fmt.Errorf("%w: no picture found in the file", ErrMedia)
 }
@@ -524,6 +583,9 @@ func StreamMD5Cuts(path string, asks []CutAsk, timeout time.Duration, dur float6
 	}
 	_, stderr := runProgress(timeout, dur, cb, args...)
 	DropCache(path)
+	if readTrouble(stderr) {
+		return nil, fmt.Errorf("%w: the file could not be read to the end (disk or network error)", ErrMedia)
+	}
 	out := make([]string, len(asks))
 	for i := range asks {
 		b, _ := os.ReadFile(filepath.Join(dir, fmt.Sprintf("%d.md5", i)))
