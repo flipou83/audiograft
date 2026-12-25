@@ -35,7 +35,7 @@ function jobs() {
     { key: 'radarr-11', title: TITLES[10], stage: 'process', slot: 3, status: 'running', progress: 100, since: 940, idle: 1, size: 22 * GB, times: { prepare: 52, ready: 4 }, current: FILES[1], plan: { target_size: 19.4 * GB, explain: [] },
       job: { status: 'running', stages: [], downloads: dl({ state: 'run', phase: 'post', sub: 'unpack', pct: 0, gives: [{ video: V('hevc', '2160p', 'hdr10') }] }) } },
     { key: 'radarr-7', title: TITLES[6], stage: 'finalize', status: 'running', progress: 64, since: 71, idle: 0, size: 11 * GB, current: FILES[2], plan: { target_size: 17.8 * GB, explain: [] },
-      job: { status: 'running', stages: [], reading: { mbs: 612, eta: 34 }, parts: [{ kind: 'video', pct: 100, note: 'Verified' }, { kind: 'audio', ...A('truehd', 'eng', 6), pct: 100, note: 'Synced' }, { kind: 'audio', ...A('ddp', 'fra', 6), pct: climb(20, 100, 60), note: 'Extracting' }, { kind: 'final', pct: 0, note: 'Waiting' }] } },
+      job: { status: 'running', stages: [], reading: { mbs: 612, eta: 34 }, parts: [{ kind: 'video', pct: 100, note: 'Verified' }, { kind: 'audio', ...A('truehd', 'eng', 6), pct: 100, note: 'Synced' }, { kind: 'audio', ...A('ddp', 'fra', 6), pct: climb(20, 100, 60), note: 'Verifying' }, { kind: 'final', pct: 0, note: 'Waiting' }] } },
     { key: 'sonarr-21', title: TITLES[20], stage: 'finalize', status: 'running', progress: 40, since: 210, idle: 0, size: 3.2 * GB, line: { line: 'check', place: 0, of: 3, fps: 412, eta: 310 }, current: FILES[4], plan: { target_size: 4.6 * GB, explain: [] },
       job: { status: 'running', stages: [], parts: [{ kind: 'final', pct: 100, note: 'Done' }, { kind: 'check', pct: climb(8, 99, 200), note: 'Verifying' }] } },
     ...[13, 14].map((i, k) => ({ key: FILES[i].key, title: FILES[i].title, stage: 'prepare', slot: k + 1, status: 'running', progress: 30 + 30 * k, since: 14 + 9 * k, step: 'Searching', job: { status: 'running', stages: [] } })),
@@ -54,13 +54,13 @@ const summary = () => ({ ...real['/api/summary?period=day&tz=300'], windows, cha
 const server = () => ({ ...real['/api/server'], cpu: wave(62, 14, 9), iowait: 6, cores: 4, mem_used: 21.4, mem_total: 64, down: wave(1980, 320, 7), down_max: 3000, lib_read: wave(1400, 500, 6), lib_write: wave(900, 300, 11), lib_max: 10000, gpu: wave(71, 18, 5), gpu_on: true,
   disk: { free_gb: 812, total_gb: 1863, keep_gb: 200, low: false }, steps: [{ n: 1, name: 'Assembly' }, { n: 1, name: 'Video check' }], check: { busy: true, title: TITLES[20], pct: 41, fps: 412, speed: 17.2, gpu: true, waiting: 2 }, blocks: [] });
 const finding = (id, severity, title, count) => ({ id, severity, title, count, recent: 2, last_hour: 0, hypotheses: [], try_first: [], examples: [], files: count, healed: count - 2 });
-const doctor = { ...real['/api/doctor'], report: { ...real['/api/doctor'].report, fail_rate: 0.04, failed_24h: 3, applied_24h: 63, findings: [finding('a', 'high', 'No usable source this time', 12), finding('b', 'medium', 'Not enough disk space', 5)] } };
+const doctor = { ...real['/api/doctor'], report: { ...real['/api/doctor'].report, fail_rate: 0.04, failed_24h: 3, applied_24h: 63, findings: [finding('a', 'high', 'Files that failed 5 times or more', 12), finding('b', 'medium', 'The disk cleanup removed a download the file still needed', 2)] } };
 const CHANGES = FILES.filter((f) => f.status !== 'error').map((f, i) => ({ id: 1000 - i, item_key: f.key, title: f.title, app: f.app, ts: past(1500 * (i + 1)), outcome: 'applied', size_before: f.size, size_after: f.size + (i % 3 ? 1 : -1) * (1 + i % 6) * GB, score_before: 1100 + i, score_after: 3900 + i,
   video_before: 'H264 1080p', video_after: i % 2 ? 'HEVC 2160p Dolby Vision HDR10+' : 'AV1 2160p HDR10', audio_before: ['English DTS 5.1'], audio_after: ['English TrueHD Atmos 7.1', 'French DD+ 5.1', 'English DTS 5.1'], added: ['English TrueHD Atmos 7.1', 'French DD+ 5.1'], removed: [], sources: null, note: '' }));
 const bilan = { bilan: { files: 63, size_before: 640 * GB, size_after: 752 * GB, gained: 41 * GB, lost: 153 * GB, bigger: 44, video_from: { H264: 41, HEVC: 22 }, video_to: { HEVC: 38, AV1: 25 }, audio_added: { TrueHD: 21, 'DTS-HD': 12, 'DD+': 55 }, languages_added: { fra: 47, eng: 9 }, failed: 3, nothing: 41 }, causes: { sync: 2, video: 1 }, period: 'day',
   repair: [{ key: 'radarr-8', title: TITLES[7], cause: 'sync', tries: 1, max: 3, next: past(-2400), note: '' }] };
 const PREVIEW = { points: { nice: 8, important: 20, required: 20, critical: 100 }, bitrate_max: 12, versions: [{ name: 'Version A', total: 212, ok: true, why: [], rows: [] }, { name: 'Version B', total: 248, ok: true, why: [], rows: [] }] };
-const LOG = ['Picture and sound are in step: 0 ms', 'Download finished: 21.6 GB in 3 min', 'The new file passed every check', 'Radarr reads its folder again', 'A better version was found', 'The queue is balanced: 4 downloads', 'Waiting its turn', 'Library read: 5800 files'];
+const LOG = ['Start-up checks: all good', 'Working out the best combination', 'Searching through Prowlarr', 'Checking that the sound lines up', 'SABnzbd downloads resumed', 'Checking the integrity of the new file', 'Sonarr: reading the series', 'Checking that it is the same film'];
 const logs = (n) => Array.from({ length: n }, (_, i) => ({ id: 900 - i, ts: past(38 * i), item_key: '', level: i % 11 === 6 ? 'warning' : 'info', msg: LOG[i % 8] }));
 
 function answer(url, method) {
@@ -95,6 +95,8 @@ function answer(url, method) {
     if (p.endsWith('radarr') || p.endsWith('sonarr')) Object.assign(r, { ...(p.endsWith('sonarr') ? real['/api/programs/radarr'] : {}), files: p.endsWith('radarr') ? 2310 : 3490, best: 1180, formats: 64, profiles: [{ id: 1, name: 'Films 2160p', files: 1900, min: 0, formats: [] }, { id: 2, name: 'Films 1080p', files: 410, min: 0, formats: [] }] });
     return r;
   }
+  if (p === '/api/atlas') return { files: 5800, mapped: 4210, better: 1158, other: 212, none: 2417, blank: 423, home: ['Spottarr', 'bitmagnet'], kinds: {}, best: FILES.slice(8, 28).map((f, i) => ({ title: f.title, better: ['codec: h264 -> av1', '+ en TrueHD Atmos (lossless)', 'resolution: 1080p -> 2160p'][i % 3], from: 'Spottarr', gain: 60 - i, other: false })) };
+  if (p === '/api/setup') { const r = structuredClone(real[p]); for (const k in r.programs) r.programs[k].on = k !== 'tdarr'; return r; }
   const same = Object.keys(real).find((k) => k.split('?')[0] === p);
   if (same) return real[same];
   if (/\/detail$/.test(p)) return real['/api/items/radarr-1/detail'];

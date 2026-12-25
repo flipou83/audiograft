@@ -1183,7 +1183,21 @@
   "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "「No Audio」のように、ファイルではなく名前を減点するフォーマット用です。プロファイルごとに一度だけ行われ、Audiograft はこれらのフォーマットを無視します。",
   "Verification": "検証",
   "Moving": "移動中",
-  "Script": "スクリプト"
+  "Script": "スクリプト",
+  "Size of the text": "文字の大きさ",
+  "Small": "小",
+  "Normal": "標準",
+  "Large": "大",
+  "Very large": "特大",
+  "Like my device": "この端末と同じ",
+  "Spacing": "間隔",
+  "Comfortable": "ゆったり",
+  "Tight": "詰める",
+  "This screen": "この画面",
+  "television": "テレビ",
+  "finger": "指",
+  "mouse": "マウス",
+  "At a glance": "ひと目で"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

@@ -3,7 +3,7 @@
    the name of the device; below 600 px the phone page is untouched. The attributes data-... are set by lib/screen.svelte.js. */
 
 /* ---- the text grows with the screen, slowly, and with the choice of the reader (--ts) ---- */
-:root { --ts: 1; --base: clamp(14px, 5.6px + 2.13vw, 15px); font-size: calc(var(--base) * var(--ts)); }
+:root { --ts: 1; --base: clamp(14px, 9px + 1.25vw, 14.5px); font-size: calc(var(--base) * var(--ts)); }
 @media (min-width: 701px) { :root { --base: clamp(15px, 10.6px + .37vmin, 19px); } }
 :root[data-tv] { --base: clamp(14px, 1.2vw, 46px); }
 /* "like my device": the size chosen in the settings of the iPhone or iPad (its usual size, 17, gives the usual text here) */
@@ -80,24 +80,26 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
   .shell #mot > .bd { display: block; }
   .shell #res .bd > .card { margin-bottom: 0; }
 }
+@media (min-width: 600px) { .shell #med .det .det { background: #0b0b0b; } } /* (it was brown) */
 /* an explanation is never wider than what the eye follows (about 85 characters) */
 .shell :is(p.hint, .tx p, .sum) { max-width: 44em; }
 
 /* the library: one column, then list and file, then choices, list and file */
 @media (min-width: 901px) {
   @container part (max-width: 1099.9px) {
-    .shell #med .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+    .shell #med .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); grid-template-rows: auto auto 1fr; }
     .shell #med .rail { grid-column: 1 / -1; position: static; max-height: none; display: flex; flex-wrap: wrap; gap: .3em; align-items: center; }
     .shell #med .rail input { margin: 0; flex: 1 1 12em; }
     .shell #med .rail .grp { display: contents; }
     .shell #med .rail .lab2, .shell #med .rail > .grid { display: none; }
     .shell #med .rail .f { width: auto; gap: .5em; margin: 0; border-color: #222; }
     .shell #med .rail .f.on { border-color: var(--c); }
-    .shell #med .mid { display: none; }
+    .shell #med .cards { grid-row: 2 / 4; } .shell #med .mid { display: block; position: static; max-height: none; grid-column: 2; } .shell #med .det { grid-column: 2; grid-row: 3; }
   }
   @container part (max-width: 659.9px) {
-    .shell #med .layout { grid-template-columns: minmax(0, 1fr); }
-    .shell #med .det { display: none; }
+    .shell #med .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .shell #med .cards { grid-row: auto; }
+    .shell #med .mid, .shell #med .det { display: none; }
     .shell #med .det.raised { display: block; position: sticky; bottom: 0; top: auto; max-height: 60vh; background: #000; border-top: 1px solid #333; box-shadow: 0 -20px 40px #000; z-index: 3; }
     .shell #med .det.raised .shut { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: #000; z-index: 1; }
   }
@@ -122,10 +124,10 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
     .shell #hist .page { grid-template-columns: minmax(0, 1fr); }
     .shell #hist .list .r { flex-wrap: wrap; }
   }
+  .shell #res .bd .grid { grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); }
   /* the tools: three zones when they fit, else one under the other */
   @container part (max-width: 899.9px) { .shell #san .zones { grid-template-columns: minmax(0, 1fr); } .shell #san .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); } }
   @container part (max-width: 520px) {
-    .shell :is(#res) .bd .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .shell #set .bd .grid { grid-template-columns: minmax(0, 1fr); }
     .shell .ba { grid-template-columns: minmax(0, 1fr); }
     .shell .hd > .pv { flex-wrap: wrap; }
@@ -149,6 +151,23 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 :root[data-wide] .shell :is(.rail, .det, .mid) { top: 0; max-height: none; overflow: visible; }
 :root[data-wide] .shell #med .det:not(.raised) { position: static; }
 
+/* the figures of a closed part go under its title when they do not fit beside it */
+:root[data-wide] .shell .n > .hd > .pv { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
+/* the four big commands of the library become one line each; with a mouse, their explanation comes when they are pointed at */
+:root[data-wide] .shell .acts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5em; }
+@container part (min-width: 1100px) { :root[data-wide] .shell .acts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container part (max-width: 459.9px) { :root[data-wide] .shell .acts { grid-template-columns: minmax(0, 1fr); } }
+:root[data-wide] .shell .acts .a { position: relative; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; align-content: center; padding: .4em .5em; gap: .3em .6em; }
+:root[data-wide] .shell .acts .ic { width: 1.8em; height: 1.8em; }
+:root[data-wide] .shell .acts .tx b { font-size: .92em; } :root[data-wide] .shell .acts .n { display: block; margin: 0; }
+:root[data-wide] .shell .acts .a button { grid-column: 3; padding: .2em .9em; font-size: .92em; }
+@media (pointer: coarse) { :root[data-wide] .shell .acts .tx p { grid-column: 1 / -1; font-size: .8em; } }
+@media (hover: hover) {
+  :root[data-wide] .shell .acts .a button { min-height: 2.2em; }
+  :root[data-wide] .shell .acts .tx p { display: none; position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; right: 0; background: #101213; border: 1px solid var(--c); border-radius: 10px; padding: .6em .8em; }
+  :root[data-wide] .shell .acts .a:is(:hover, :focus-within) .tx p { display: block; }
+}
+
 /* a: the list of the parts, the part being read, the activity; and what else happens when there is room for a fourth column */
 :root[data-wide=a] .shell { display: grid; grid-template-columns: 12.6em minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 :root[data-wide=a] .shell > .side { display: grid; position: static; align-content: start; overflow: auto; }
@@ -159,21 +178,21 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 :root[data-wide=a] .shell[data-read=act] #act { grid-column: 1 / 3; }
 :root[data-wide=a] .col:has(> .more) { grid-template-columns: minmax(0, 1.5fr) minmax(24em, 1fr) minmax(20em, .72fr); }
 :root[data-wide=a] .more { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; gap: .8em; min-height: 0; }
-:root[data-wide=a] .more .n { flex: 1 1 0; } :root[data-wide=a] .more .n > .bd { overflow: hidden !important; }
+:root[data-wide=a] .more .n { flex: 1 1 0; } :root[data-wide=a] .more .n[data-c=green] { flex: 0 0 18em; } :root[data-wide=a] .more .n[data-c=pink] { flex-grow: .6; } :root[data-wide=a] .more .n > .bd { overflow: hidden !important; }
 :root[data-wide=a] .col > .n > .hd > .cv { display: none; } :root[data-wide=a] .col > .n > .hd { padding-right: .8em; cursor: default; }
 
 /* b: a wall. Every part is a tile that says what matters; the one that is touched opens in full above the others */
 :root[data-wide=b] .shell { display: block; overflow: auto; scrollbar-width: thin; scrollbar-color: #2b3338 transparent; }
 :root[data-wide=b] .shell > .side { display: none; }
-:root[data-wide=b] .col { min-height: 100%; display: grid; gap: .8em; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(15em, auto); }
+:root[data-wide=b] .col { min-height: 100%; display: grid; gap: .8em; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 17.5em; }
 :root[data-wide=b] .n.tile { border-color: color-mix(in srgb, var(--c4) 55%, #000); }
 :root[data-wide=b] .n.tile:hover { border-color: var(--c4); }
 :root[data-wide=b] .n.tile > .bd { overflow: hidden !important; border-top: 0; padding-top: .1em; }
 :root[data-wide=b] .n.tile .hd > .pv { flex: 1 1 100%; order: 3; flex-wrap: wrap; height: 1.75em; overflow: hidden; } :root[data-wide=b] .n.tile .hd > .ln { display: none; }
 :root[data-wide=b] #act { grid-row: span 2; }
-:root[data-wide=b][data-cols="3"] .col { grid-template: 'act act med' minmax(17em, 1.15fr) 'act act res' minmax(17em, 1.15fr) 'hist mot san' minmax(12em, .9fr) 'prog prog set' minmax(12em, auto) / repeat(3, minmax(0, 1fr)); }
-:root[data-wide=b][data-cols="4"] .col { grid-template: 'act act med hist' minmax(16em, 1fr) 'act act res hist' minmax(16em, 1fr) 'mot san prog set' minmax(12em, .8fr) / repeat(4, minmax(0, 1fr)); }
-:root[data-wide=b][data-cols="5"] .col { grid-template: 'act act med hist mot' minmax(16em, 1fr) 'act act res hist mot' minmax(16em, 1fr) 'act act prog san set' minmax(12em, .8fr) / 1fr 1fr 1.1fr 1.1fr 1.1fr; }
+:root[data-wide=b][data-cols="3"] .col { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(17em, 1.15fr) minmax(17em, 1.15fr) minmax(13em, .9fr) minmax(12em, auto); grid-template-areas: 'act act med' 'act act res' 'hist mot san' 'prog prog set'; }
+:root[data-wide=b][data-cols="4"] .col { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(16em, 1fr) minmax(16em, 1fr) minmax(13em, .8fr); grid-template-areas: 'act act med hist' 'act act res hist' 'mot san prog set'; }
+:root[data-wide=b][data-cols="5"] .col { grid-template-columns: 1fr 1fr 1.1fr 1.1fr 1.1fr; grid-template-rows: minmax(16em, 1fr) minmax(16em, 1fr) minmax(13em, .7fr); grid-template-areas: 'act act med hist mot' 'act act res hist mot' 'act act prog san set'; }
 :root[data-wide=b]:is([data-cols="3"], [data-cols="4"], [data-cols="5"]) .col:not(:has(> .n.open)) > .n { grid-row: auto; }
 :root[data-wide=b]:is([data-cols="3"], [data-cols="4"], [data-cols="5"]) .col:not(:has(> .n.open)) { & > #act { grid-area: act; } & > #med { grid-area: med; } & > #hist { grid-area: hist; } & > #res { grid-area: res; } & > #prog { grid-area: prog; } & > #mot { grid-area: mot; } & > #set { grid-area: set; } & > #san { grid-area: san; } }
 /* one is open: it takes the left, the others line up on the right */
@@ -192,7 +211,7 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 :root[data-wide=c] .col > :is(#med, #hist).open { flex-grow: 1.35; }
 :root[data-wide=c] .col > .n:not(.open) { flex: 0 0 3.2em; border-color: color-mix(in srgb, var(--c4) 45%, #000); }
 :root[data-wide=c] .col > .n:not(.open):hover { border-color: var(--c4); }
-:root[data-wide=c] .n.open > .hd > .pv { flex: 1 1 100%; order: 3; flex-wrap: wrap; } :root[data-wide=c] .n.open > .hd > .ln { display: none; }
+:root[data-wide=c] .n.open > .hd > .ln { display: none; }
 :root[data-wide=c] .col > .n:not(.open) > .hd { flex: 1; flex-direction: column; flex-wrap: nowrap; padding: 2.9em 0 1em; gap: .8em; align-items: center; }
 :root[data-wide=c] .n:not(.open) > .hd > .ic { width: auto; }
 :root[data-wide=c] .col > .n:not(.open) > .hd > .t { writing-mode: vertical-rl; padding: 0; } :root[data-wide=c] .n:not(.open) > .hd > .t small { display: none; }

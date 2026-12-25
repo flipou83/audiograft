@@ -15,7 +15,13 @@ const one = {
     for (const k of Object.keys(b)) if (k !== 'index.html') delete b[k];
   },
 };
+// in one file every module runs at once: the language must already be there when the sentences of the server are prepared
+const words = {
+  name: 'words-first', enforce: 'pre',
+  transform: (code, id) => (id.endsWith('i18n.svelte.js') ? code.replace("const files = import.meta.glob('../lang/*.json');", `const all = import.meta.glob('../lang/*.json', { eager: true });
+const files = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, async () => v]));`).replace('let words = { ui: {}, server: {} };', 'let words = all[`../lang/${lang}.json`]?.default ?? { ui: {}, server: {} };') : undefined),
+};
 export default defineConfig({
-  root: import.meta.dirname, publicDir: '../public', plugins: [svelte({ configFile: false }), one],
+  root: import.meta.dirname, publicDir: '../public', plugins: [words, svelte({ configFile: false }), one],
   build: { outDir: process.env.OUT ?? 'dist', emptyOutDir: true, cssCodeSplit: false, assetsInlineLimit: 1e8, rollupOptions: { output: { inlineDynamicImports: true } } },
 });

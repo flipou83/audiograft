@@ -38,8 +38,9 @@ function look() {
   s.font = parseFloat(getComputedStyle(document.body).fontSize) || 15;
   s.room = Math.round((s.w * (s.tv ? 0.9 : 1) * 15) / s.font);
   s.wide = wanted && s.room >= WIDE && (s.h * 15) / s.font >= 480 ? wanted : '';
-  // a wall of tiles: one more column each time 480 more fit; upright shutters: closed ones take 48 each, open ones 400 at least
-  s.cols = s.wide === 'c' ? Math.max(1, Math.min(5, Math.floor((s.room - 8 * 48 - 24) / 400))) : Math.max(1, Math.min(5, Math.floor(s.room / 520)));
+  // a wall of tiles: one more column each time 480 more fit; upright shutters: closed ones take 48 each, open ones 430 (390 when that makes two)
+  const doors = (each) => Math.floor((s.room - 8 * 48 - 24) / each);
+  s.cols = s.wide === 'c' ? Math.max(Math.min(2, doors(390)), Math.min(5, doors(430)), 1) : Math.max(1, Math.min(5, Math.floor(s.room / 520)));
   if (s.wide) root.dataset.wide = s.wide; else delete root.dataset.wide;
   root.dataset.cols = s.cols;
 }

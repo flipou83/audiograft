@@ -20,6 +20,8 @@
     med: ['/api/stats?app=', 60000], hist: ['/api/changes?outcome=applied&q=&limit=40&offset=0', 20000], res: ['/api/summary?period=day&tz=' + new Date().getTimezoneOffset(), 60000],
     prog: ['/api/setup', 120000], mot: ['/api/engine/logs?limit=40', 6000],
   };
+  let gains = $state(null); // the library also says which files have the most to gain
+  $effect(() => { if (id === 'med') api('/api/atlas').then((x) => (gains = x)).catch(() => {}); });
   $effect(() => {
     const [url, ms] = ASK[id] ?? [];
     if (!url) return;
@@ -41,6 +43,9 @@
       stage: check ? t('Video check') : j.stage === 'prepare' ? t('Preparation') : j.stage === 'process' ? t(post ? 'Unpacking' : 'Download') : t('Assembly') };
   }));
 
+  // what comes next fills the room that is left
+  const soon = $derived([...(live.act?.ready ?? []).map((x) => ({ ...x, c: 'var(--c-ready)', s: 'Ready' })), ...(live.act?.next ?? []).map((x) => ({ ...x, c: 'var(--c-prep)', s: 'Queue' }))].slice(0, Math.max(0, Math.floor((h - work.length * 58 - 30) / 34))));
+
   const files = $derived(live.snap?.files ?? {});
   const all = $derived(live.snap?.items ?? 0);
   const share = $derived([['already at best', files.best, 'var(--c-done)'], ['improved', files.improved, 'var(--c-dl)'], ['to treat', files.todo, 'var(--c-ready)'], ['failure|failures', files.failed, 'var(--c-err)']].filter((x) => x[1]));
@@ -60,10 +65,12 @@
     {#each work as w (w.key)}
       <div class="job" style="--c:{w.color}"><b>{w.title}</b><em>{w.stage}</em><span class="cm"><Comet pct={w.pct} live color={w.color} height={7} /></span><span class="nb">{w.pct == null ? '' : w.pct + ' %'}</span></div>
     {:else}<p class="hint">{t('Nothing is being downloaded or assembled right now.')}</p>{/each}
+    {#each soon as x (x.s + x.key)}<div class="nx"><i style="background:{x.c}"></i><span>{x.title}</span><small>{t(x.s)}</small></div>{/each}
   {:else if id === 'med'}
     <div class="stack" role="img" aria-label={share.map(([l, v]) => n(v) + ' ' + t(l, v)).join(', ')}>{#each share as [l, v, c]}<i style="flex:{v};background:{c}" title="{n(v)} {t(l, v)}"></i>{/each}</div>
     <div class="leg">{#each share as [l, v, c]}<span><i style="background:{c}"></i><b>{n(v)}</b> {t(l, v)}</span>{/each}</div>
     {#each codecs as [k, v]}<div class="cod"><span>{codecName(k)}</span><span class="tr"><i style="width:{(100 * v) / (codecs[0][1] || 1)}%;background:{videoTone(k)}"></i></span><span class="nb">{n(v)}</span></div>{/each}
+    <div class="gain">{#each (gains?.best ?? []).slice(0, Math.max(0, Math.floor((h - 170) / 34))) as x (x.title)}<div class="nx"><i style="background:var(--c-ready)"></i><span>{x.title}</span><small>{t('can be improved')}</small></div>{/each}</div>
   {:else if id === 'hist'}
     {#each (d?.rows ?? []).slice(0, fit) as r (r.id)}
       {@const s = r.size_before != null && r.size_after != null ? r.size_after - r.size_before : null}
@@ -95,6 +102,8 @@
   .job b, .ln b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .job em { font-style: normal; font-size: .78em; font-weight: 600; color: #000; background: var(--c); border-radius: 99px; padding: .05em .75em; white-space: nowrap; }
   .job .nb { min-width: 3.2em; font-weight: 600; }
+  .nx { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: .7em; align-items: center; border-top: 1px solid #161616; padding: .42em 0; font-size: .95em; } .nx i { width: 8px; height: 8px; border-radius: 99px; } .nx span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gain { margin-top: .6em; }
   .stack { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; margin: .2em 0 .7em; } .stack i { min-width: 3px; }
   .leg { display: flex; flex-wrap: wrap; gap: .2em 1.1em; color: var(--dim); font-size: .88em; margin-bottom: .8em; } .leg b { color: var(--text); }
   .leg i, .pr i { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: .45em; }
