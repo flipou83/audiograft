@@ -11,6 +11,7 @@
   import Library from './Library.svelte';
   import History from './History.svelte';
   import Bilan from './Bilan.svelte';
+  import Atlas from './Atlas.svelte';
   import Settings from './Settings.svelte';
   import Tools from './Tools.svelte';
   import Programs from './Programs.svelte';
@@ -133,7 +134,7 @@
         <Pill vals={perOf(netOf)} label="net space" />
         <Pill value={n(sumDay?.nothing)} label="already at best" />
       {/snippet}
-      {#if open.res}<Bilan />{/if}
+      {#if open.res}<Bilan /><Atlas />{/if}
     </Node>
 
     <Node id="prog" color="coral" icon="⧉" title={t('Programs')} sub="Radarr, Sonarr, Prowlarr…" open={open.prog} ontoggle={() => toggle('prog')}>

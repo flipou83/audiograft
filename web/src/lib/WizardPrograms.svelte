@@ -9,9 +9,9 @@
     ['radarr', 'Radarr', 'Your films', ''], ['sonarr', 'Sonarr', 'Your series', ''],
     ['prowlarr', 'Prowlarr', 'Asks all your indexers', 'Without it, Radarr and Sonarr do the searches: slower, one after the other.'],
     ['sabnzbd', 'SABnzbd', 'Downloads from Usenet', ''], ['qbittorrent', 'qBittorrent', 'Downloads torrents', ''],
-    ['tdarr', 'Tdarr', 'Converts files (optional)', ''],
+    ['tdarr', 'Tdarr', 'Converts files (optional)', ''], ['bazarr', 'Bazarr', 'Finds subtitles (optional)', ''],
   ];
-  const KEYS = { radarr: 'Settings > General', sonarr: 'Settings > General', prowlarr: 'Settings > General', sabnzbd: 'Config > General' };
+  const KEYS = { radarr: 'Settings > General', sonarr: 'Settings > General', prowlarr: 'Settings > General', sabnzbd: 'Config > General', bazarr: 'Settings > General' };
   let found = $state([]);
   let looking = $state(false);
   let looked = $state(false);

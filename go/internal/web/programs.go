@@ -44,6 +44,11 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 				err = s.sabPage(cfg, out)
 			case "qbittorrent":
 				err = s.qbitPage(cfg, out)
+			case "bazarr":
+				sb := s.Engine.SubsState()
+				slices.Reverse(sb.Lines)
+				out["subs"] = map[string]any{"last": sb.Last, "version": sb.Version, "sites": sb.Sites, "offers": sb.Offers, "movies": sb.Movies, "shows": sb.Shows, "problem": sb.Problem, "lines": sb.Lines[:min(12, len(sb.Lines))]}
+				fallthrough
 			case "tdarr":
 				sec, _ := cfg[svc].(config.Map)
 				t := s.testOther(svc, sec)
@@ -57,6 +62,11 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 			out["error"] = friendly(err, config.Str(cfg, svc+".url"))
 		}
 		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("GET /api/atlas", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.AtlasState()) })
+	mux.HandleFunc("POST /api/compare", func(w http.ResponseWriter, r *http.Request) {
+		s.Engine.Worker.CompareNow()
+		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/programs/indexer/add", func(w http.ResponseWriter, r *http.Request) { // one of those proposed
 		if err := s.Engine.AddIndexer(str(body(r)["key"])); err != nil {
@@ -143,6 +153,9 @@ func (s *Server) arrPage(app string, out map[string]any) {
 	qs := s.Engine.QueueState()
 	slices.Reverse(qs.Lines)
 	out["queue"] = map[string]any{"last": qs.Last, "waiting": qs.Waiting, "imported": qs.Imported, "refused": qs.Refused, "stalled": qs.Stalled, "left": s.Engine.QueueLeft(), "limits": s.Engine.QueueLimits(), "lines": qs.Lines[:min(12, len(qs.Lines))]}
+	cm := s.Engine.CompareState()
+	slices.Reverse(cm.Lines)
+	out["compare"] = map[string]any{"last": cm.Last, "fixed": cm.Fixed, "added": cm.Added, "d": cm.Apps[app], "lines": cm.Lines[:min(8, len(cm.Lines))]}
 	sk := s.Engine.SeekState()
 	slices.Reverse(sk.Lines)
 	out["seek"] = map[string]any{"last": sk.Last, "missing": sk.Missing[app], "resting": sk.Resting[app], "asked": sk.Asked, "found": sk.Found}

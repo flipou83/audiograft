@@ -2,9 +2,9 @@
   // One page for each program Audiograft works with: what was read from it, and the choices that are Audiograft's own.
   import { api } from './api.js';
   import { t, dec, unit, locale } from './i18n.svelte.js';
-  import { fromMBs } from './names.js';
+  import { fromMBs, langName } from './names.js';
 
-  const P = [['radarr', 'Radarr', '#fcd34d'], ['sonarr', 'Sonarr', '#7dd3fc'], ['prowlarr', 'Prowlarr', '#f0997b'], ['sabnzbd', 'SABnzbd', '#86efac'], ['qbittorrent', 'qBittorrent', '#a5b4fc'], ['tdarr', 'Tdarr', '#f9a8d4']];
+  const P = [['radarr', 'Radarr', '#fcd34d'], ['sonarr', 'Sonarr', '#7dd3fc'], ['prowlarr', 'Prowlarr', '#f0997b'], ['sabnzbd', 'SABnzbd', '#86efac'], ['qbittorrent', 'qBittorrent', '#a5b4fc'], ['bazarr', 'Bazarr', '#5eead4'], ['tdarr', 'Tdarr', '#f9a8d4']];
   let svc = $state((() => { try { return localStorage.getItem('ag-program') ?? 'radarr'; } catch { return 'radarr'; } })());
   let d = $state(null);
   let err = $state('');
@@ -47,6 +47,10 @@
     msg = '';
     try { await api('/api/programs/indexer', 'POST', { key: x.key, on: x.on }); } catch (e) { x.on = !x.on; msg = '✗ ' + e.message; }
   }
+  const WHAT = ['in its list, no longer on the disk', 'on the disk, but it does not see them', 'of another size than it believes', 'folders not recognised', 'folders of a film that has a file elsewhere'];
+  async function compare() {
+    try { await api('/api/compare', 'POST', {}); msg = '✓ ' + t('The comparison has started: it takes a few minutes.'); } catch (e) { msg = '✗ ' + e.message; }
+  }
   let adding = $state('');
   async function add(o) {
     adding = o.name; msg = '';
@@ -68,7 +72,7 @@
       <p class="hint">{t('not connected')}</p>
       <button onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button>
     {:else}
-      {#if d.url && d.on}<p class="hint"><a href={d.url} target="_blank" rel="noreferrer">{d.url}</a>{d.version ? ' · ' + d.version : ''}</p>{/if}
+      {#if d.url && d.on}<p class="hint"><a href={d.url} target="_blank" rel="noreferrer">{d.url}</a>{d.version && !d.error ? ' · ' + d.version : ''}</p>{/if}
       {#if msg}<p class:ok={msg.startsWith('✓')} class:bad={msg.startsWith('✗')} aria-live="polite">{msg}</p>{/if}
 
       {#if d.profiles}
@@ -78,6 +82,29 @@
           <div><b>{n(d.profiles.length)}</b>{t('quality profiles')}</div>
           <div><b>{n(d.formats)}</b>{t('custom formats')}</div>
         </div>
+        {#if d.compare}
+          <h3>{t('The disk compared with')} {tab[1]}</h3>
+          {#if d.compare.d}
+            {#each d.compare.d.away ?? [] as x}<p class="bad">{t('This folder cannot be read:')} {x}</p>{/each}
+            <div class="m">
+              <div><b>{n(d.compare.d.files)}</b>{t('files compared')}</div>
+              <div><b>{n(d.compare.d.n[0])}</b>{t('in its list, no longer on the disk')}</div>
+              <div><b>{n(d.compare.d.n[1])}</b>{t('on the disk, but it does not see them')}</div>
+              <div><b>{n(d.compare.d.n[2])}</b>{t('of another size than it believes')}</div>
+              <div><b>{n(d.compare.d.n[3])}</b>{t('folders not recognised')}</div>
+              <div><b>{n(d.compare.d.n[4])}</b>{t('folders of a film that has a file elsewhere')}</div>
+              <div><b>{n(d.compare.fixed)}</b>{t('differences put right')}</div>
+              <div><b>{n(d.compare.added)}</b>{t('folders added')}</div>
+            </div>
+            {#each ['lost', 'unseen', 'changed', 'unknown', 'double'] as k, i}
+              {#if d.compare.d[k]?.length}
+                <details><summary>{t(WHAT[i])} ({n(d.compare.d.n[i])})</summary>{#each d.compare.d[k] as x}<div class="r"><span class="path">{x}</span></div>{/each}</details>
+              {/if}
+            {/each}
+            {#each d.compare.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+          {:else}<p class="hint">{t('Not compared yet.')}</p>{/if}
+          <button onclick={compare}>{t('Compare now')}</button>
+        {/if}
         {#if d.queue?.last}
           <h3>{t('Waiting line')}</h3>
           <div class="m">
@@ -142,6 +169,20 @@
             {#each items as it (it.key)}<div class="r"><span>{it.title}</span><span>{it.arr_score ?? '–'}</span></div>{/each}
           </div>
         </div>
+      {:else if d.subs}
+        {#if d.subs.problem}<p class="bad">{d.subs.problem}</p>{/if}
+        {#if !d.subs.last}<p class="hint">{t('The first look comes within half an hour.')}</p>{:else}
+          <div class="m">
+            {#each Object.keys({ ...d.subs.movies, ...d.subs.shows }).sort() as k}
+              <div><b>{n(d.subs.movies?.[k])}</b>{t('movies without subtitles')} · {langName(k)}</div>
+              <div><b>{n(d.subs.shows?.[k])}</b>{t('episodes without subtitles')} · {langName(k)}</div>
+            {:else}<div><b>0</b>{t('without subtitles')}</div>{/each}
+          </div>
+          <h3>{t('Sites of subtitles')}</h3>
+          {#each d.subs.sites ?? [] as x (x.key)}<div class="r"><span>{x.key}{#if x.mine}<small>{t('added by Audiograft, free')}</small>{/if}</span><span class:ok={x.status === 'Good'} class:bad={x.status !== 'Good'}>{x.status === 'Good' ? '✓' : x.status}</span></div>{/each}
+          {#if d.subs.offers?.length}<p class="hint">{t('These sites need a free account, to be typed in Bazarr:')} {d.subs.offers.join(', ')}</p>{/if}
+          {#each d.subs.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+        {/if}
       {:else if d.indexers}
         <div class="m">
           <div><b>{n(d.indexers.filter((i) => i.on).length)}</b>{t('indexers asked')}</div>
@@ -210,5 +251,6 @@
   small { display: block; color: var(--dim); font-size: .8em; text-decoration: none; }
   i { font-style: normal; }
   .path { overflow-wrap: anywhere; }
+  details { border-top: 1px solid #1b2023; padding: .5em .1em; } summary { cursor: pointer; min-height: 28px; }
   .nb { white-space: nowrap; flex: none; }
 </style>

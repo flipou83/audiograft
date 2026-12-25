@@ -47,6 +47,12 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 			return no(friendly(err, u))
 		}
 		return ok(m)
+	case "bazarr":
+		v, err := clients.NewBazarr(u, str(sec["api_key"])).Version()
+		if err != nil {
+			return no(friendly(err, u))
+		}
+		return ok("Bazarr " + v)
 	case "sabnzbd":
 		sab := clients.NewSAB(u, str(sec["api_key"]))
 		v, err := sab.Version()

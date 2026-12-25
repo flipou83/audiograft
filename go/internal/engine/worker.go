@@ -73,6 +73,7 @@ type Worker struct {
 	janitored                                                              bool
 	janitorBusy                                                            bool
 	stop                                                                   chan struct{}
+	compareNow                                                             chan struct{} // a comparison is asked at once
 	tick                                                                   time.Duration
 }
 
@@ -89,7 +90,7 @@ type Feeder struct {
 // NewWorker builds the worker and starts its threads.
 func NewWorker(c *Ctx, h Hooks) *Worker {
 	w := &Worker{c: c, Hooks: h, q: make(chan tag, 100000), q2: make(chan tag, 100000), qP: make(chan tag, 100000), queued: map[tag]bool{}, running: map[tag]bool{},
-		startupSwept: make(chan struct{}), stop: make(chan struct{}), tick: 4 * time.Second}
+		startupSwept: make(chan struct{}), stop: make(chan struct{}), compareNow: make(chan struct{}, 1), tick: 4 * time.Second}
 	w.resumeJobs = c.DB.JobsOpen()
 	w.resumed = len(w.resumeJobs) == 0
 	_ = c.DB.KVGet("pinned", &w.pinned)
@@ -118,6 +119,9 @@ func (w *Worker) Start() {
 	go w.seekLoop()
 	go w.orphanLoop()
 	go w.indexerLoop()
+	go w.compareLoop()
+	go w.atlasLoop()
+	go w.subsLoop()
 }
 
 // BackupDone tells when the last copy of the database was made (before Start).
@@ -867,6 +871,10 @@ func (w *Worker) order(todo []Item, cluster bool) []Item {
 		title string
 		it    Item
 	}
+	var atlas map[string]string // what the map of the library says can be gained
+	if mode == "worth" && len(todo) > 1 {
+		atlas = w.c.DB.KVPrefix(atlasPrefix)
+	}
 	list := make([]ranked, len(todo))
 	for i, it := range todo {
 		list[i].it = it
@@ -875,7 +883,7 @@ func (w *Worker) order(todo []Item, cluster bool) []Item {
 		} else {
 			list[i].key = orderKey(mode, it)
 			if mode == "worth" {
-				list[i].key[0] *= 1 + interest[it.Key]
+				list[i].key[0] = (list[i].key[0] - atlasBonus(atlas[atlasPrefix+it.Key])) * (1 + interest[it.Key])
 			}
 		}
 	}

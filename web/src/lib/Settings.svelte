@@ -131,7 +131,7 @@
             </div>
           {/each}
         </div>
-        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'Care of the indexers', 'SABnzbd', 'Usenet account', 'qBittorrent', 'qBittorrent (backup)', 'Tdarr']} />
+        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'Care of the indexers', 'SABnzbd', 'Usenet account', 'qBittorrent', 'qBittorrent (backup)', 'Bazarr', 'Tdarr']} />
       </div>
 
       {@render hd('engine')}
@@ -154,7 +154,7 @@
 
       {@render hd('after')}
       <div class="sec" class:hide={hide('after')}>
-        <SettingsMore flat bind:this={more.after} only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files', 'Waiting line of Radarr and Sonarr', 'Points of the sound tracks']} />
+        <SettingsMore flat bind:this={more.after} only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files', 'Comparison and map', 'Waiting line of Radarr and Sonarr', 'Points of the sound tracks']} />
         <div class="card">
           <h3>{t('Audiograft tag')}</h3>
           <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>

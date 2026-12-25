@@ -275,7 +275,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 		st := s.sendWatch(str(sec["repo"]), str(sec["token"]))
 		writeJSON(w, 200, map[string]any{"ok": st.OK, "message": st.Message})
-	case "prowlarr", "qbittorrent", "qbittorrent2", "sabnzbd", "tdarr", "usenet":
+	case "prowlarr", "qbittorrent", "qbittorrent2", "sabnzbd", "tdarr", "usenet", "bazarr":
 		writeJSON(w, 200, s.testOther(svc, sec))
 	default:
 		writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})

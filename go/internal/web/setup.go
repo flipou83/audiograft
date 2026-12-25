@@ -168,10 +168,10 @@ func (s *Server) addDisk(out map[string]any, cfg config.Map, dir string) {
 
 // ---- finding the programs
 
-var programs = []string{"radarr", "sonarr", "prowlarr", "sabnzbd", "qbittorrent", "tdarr"}
+var programs = []string{"radarr", "sonarr", "prowlarr", "sabnzbd", "qbittorrent", "tdarr", "bazarr"}
 
 // ports: the usual one of each program, then the one the TrueNAS catalogue gives it. Whatever answers says who it is.
-var ports = []int{7878, 8989, 9696, 8080, 8265, 8081, 8085, 8090, 30025, 30027, 30050, 30055, 30024, 30028, 10095}
+var ports = []int{7878, 8989, 9696, 8080, 6767, 30046, 8265, 8081, 8085, 8090, 30025, 30027, 30050, 30055, 30024, 30028, 10095}
 
 type foundProgram struct {
 	Svc     string `json:"svc"`
@@ -272,7 +272,7 @@ func whoIs(ctx context.Context, base string) (svc, version string) {
 	if m := reTitle.FindStringSubmatch(page); m != nil {
 		title = strings.ToLower(m[1])
 	}
-	for _, x := range []string{"radarr", "sonarr", "prowlarr", "qbittorrent", "sabnzbd", "tdarr"} {
+	for _, x := range []string{"radarr", "sonarr", "prowlarr", "qbittorrent", "sabnzbd", "tdarr", "bazarr"} {
 		if strings.Contains(title, x) {
 			svc = x
 			break

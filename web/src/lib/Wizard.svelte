@@ -44,7 +44,7 @@
     if (here?.id === 'server') { machine = null; api('/api/setup/machine', 'GET', undefined, 60000).then((m) => (machine = m)).catch((e) => (err = e.message)); }
   });
 
-  const NAMES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', tdarr: 'Tdarr' };
+  const NAMES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', tdarr: 'Tdarr', bazarr: 'Bazarr' };
   const three = { en: 'eng', fr: 'fra', es: 'spa', de: 'deu', it: 'ita', pt: 'por', nl: 'nld', pl: 'pol', sv: 'swe', ru: 'rus', ja: 'jpn', zh: 'zho' };
   function answer(x, v) {
     a[x.id] = v;

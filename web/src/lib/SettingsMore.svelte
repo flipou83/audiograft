@@ -67,6 +67,13 @@
       { k: 'qbittorrent2.category', adv: true, kind: 'text', label: 'Category' },
       { k: 'qbittorrent2.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
     ] },
+    { title: 'Bazarr', sum: (v) => onoff(v['bazarr.enabled'], v['bazarr.url']), test: 'bazarr', hint: 'Audiograft drives Bazarr so that everything has its subtitles in the languages you keep. Your accounts in Bazarr are never read out nor changed.', fields: [
+      { k: 'bazarr.enabled', kind: 'bool', label: 'Enabled' },
+      { k: 'bazarr.url', kind: 'text', label: 'Address (with the port)' },
+      { k: 'bazarr.api_key', kind: 'pass', label: 'API key' },
+      { k: 'bazarr.free_sites', kind: 'bool', def: true, label: 'Switch on the free sites of subtitles that need no account' },
+      { k: 'bazarr.sync', kind: 'bool', def: true, label: 'Set the subtitles in time with the sound' },
+    ] },
     { title: 'Tdarr', sum: (v) => onoff(v['tdarr.enabled'], v['tdarr.url']), test: 'tdarr', fields: [
       { k: 'tdarr.enabled', kind: 'bool', label: 'Enabled' },
       { k: 'tdarr.url', kind: 'text', label: 'Address (with the port)' },
@@ -152,6 +159,10 @@
       { k: 'seek.on', kind: 'bool', def: true, label: 'Search what is missing, one film and one episode every 15 minutes', hint: 'Only what Radarr/Sonarr watches and that is out already. What is not found rests for 3 days, then 7, 14 and 30.' },
       { k: 'orphans.on', kind: 'bool', label: 'Put aside what no download claims any more', hint: 'In the download folders of Radarr/Sonarr only, after three days without a change. Without this box they are only counted.' },
       { k: 'orphans.delete_days', kind: 'int', def: 0, label: 'Delete what was put aside after N days (0 = never)' },
+    ] },
+    { title: 'Comparison and map', sum: (v) => (v['compare.on'] === false ? t('désactivée') : t('activé')), fields: [
+      { k: 'compare.on', kind: 'bool', def: true, label: 'Compare the disk with Radarr and Sonarr every day', hint: 'What differs is read again by them; a folder they do not know is recognised and added where it is. Nothing is deleted nor moved.' },
+      { k: 'atlas.on', kind: 'bool', def: true, label: 'Work out ahead what each file could gain', hint: 'Only the indexers that run at home are asked (Spottarr, bitmagnet...): the others could close your account. When its turn comes, each file is searched again everywhere.' },
     ] },
     { title: 'Care of the indexers', sum: (v) => (v['indexers.care'] === false ? t('désactivée') : t('activé')), hint: 'Once a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses.', fields: [
       { k: 'indexers.care', kind: 'bool', def: true, label: 'Test and repair the indexers of Prowlarr' },
