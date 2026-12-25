@@ -311,7 +311,7 @@ func (c *Ctx) ping(service string) bool {
 	var err error
 	switch service {
 	case "SABnzbd":
-		_, err = c.sab().Version()
+		_, err = c.sab().Speed() // (it gives its version to anybody, even with a wrong key)
 	case "qBittorrent":
 		_, err = c.pickTorrentClient()
 		if err == nil {

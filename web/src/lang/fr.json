@@ -1248,6 +1248,7 @@
   "durations too different (about %s min announced, %s min): another cut?": "durées trop différentes (environ {1} min annoncées, {2} min) : un autre montage ?",
   "This download was left paused in SABnzbd for an hour: started again (%d of %d)": "Ce téléchargement était en pause dans SABnzbd depuis une heure : relancé ({1} sur {2})",
   "The paused download could not be started again in SABnzbd: %s": "Le téléchargement en pause n'a pas pu être relancé dans SABnzbd : {1}",
+  "SABnzbd paused this download by itself: %s": "SABnzbd a mis lui-même ce téléchargement en pause : {1}",
   "SABnzbd keeps pausing this download": "SABnzbd remet toujours ce téléchargement en pause",
   "the program stopped during the video check, when the downloads were already removed: this file is built again": "Audiograft s'est arrêté pendant la vérification vidéo, une fois les téléchargements supprimés : ce fichier est refait",
   "NOT protected from automatic replacement (%s): %s": "PAS protégé du remplacement automatique ({1}) : {2}",

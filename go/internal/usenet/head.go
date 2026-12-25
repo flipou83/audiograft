@@ -162,7 +162,7 @@ func (n *Conn) Exists(id string) (bool, error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.As(err, &r) && strings.HasPrefix(r.Line, "430"):
+	case errors.As(err, &r) && (strings.HasPrefix(r.Line, "430") || strings.HasPrefix(r.Line, "423") || strings.HasPrefix(r.Line, "451")): // 451: removed on request
 		return false, nil
 	}
 	return false, err

@@ -1208,6 +1208,7 @@
   "this file is being worked on": "над этим файлом сейчас идёт работа",
   "no version can be compared: %s does not know the length of this film": "сравнить нельзя ни одну версию: {1} не знает длительность этого фильма",
   "durations too different (about %s min announced, %s min): another cut?": "слишком разная длительность (заявлено около {1} мин, {2} мин): другой монтаж?",
+  "SABnzbd paused this download by itself: %s": "SABnzbd сам поставил эту загрузку на паузу: {1}",
   "SABnzbd keeps pausing this download": "SABnzbd постоянно ставит эту загрузку на паузу",
   "too low a resolution to replace the damaged file": "слишком низкое разрешение для замены повреждённого файла",
   "would lose a language of the damaged file": "потерялся бы язык повреждённого файла",

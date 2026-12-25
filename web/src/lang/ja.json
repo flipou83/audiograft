@@ -1208,6 +1208,7 @@
   "this file is being worked on": "このファイルは処理中です",
   "no version can be compared: %s does not know the length of this film": "比較できるバージョンがありません：{1} はこの映画の長さを知りません",
   "durations too different (about %s min announced, %s min): another cut?": "長さが違いすぎます（表記は約 {1} 分、実際は {2} 分）：別の編集版？",
+  "SABnzbd paused this download by itself: %s": "SABnzbd がこのダウンロードを自動的に一時停止しました: {1}",
   "SABnzbd keeps pausing this download": "SABnzbd がこのダウンロードを何度も一時停止します",
   "too low a resolution to replace the damaged file": "破損したファイルの代わりには解像度が低すぎます",
   "would lose a language of the damaged file": "破損したファイルの言語が 1 つ失われます",

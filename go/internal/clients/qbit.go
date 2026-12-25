@@ -23,6 +23,16 @@ func qerr(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrQbit}, a...)...)
 }
 
+// ErrLater: the indexer asked to wait, or its site does not answer now. The torrent itself is not to blame.
+var ErrLater = errors.New("the torrent cannot be fetched for now")
+
+type laterError struct{ error }
+
+func (laterError) Is(target error) bool { return target == ErrLater }
+func (e laterError) Unwrap() error      { return e.error }
+
+const refusedLink = "the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s"
+
 // FetchTorrent returns ("file", bytes), ("magnet", link) or ("url", link). Redirects are followed by hand because
 // Prowlarr often answers with a magnet link. If the link cannot be reached from here, qBittorrent is asked to fetch
 // it itself.
@@ -53,8 +63,11 @@ func FetchTorrent(link string) (string, []byte, error) {
 				continue
 			}
 		}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			return "", nil, laterError{qerr(refusedLink, resp.StatusCode, strings.SplitN(cur, "?", 2)[0])}
+		}
 		if resp.StatusCode >= 400 {
-			return "", nil, qerr("the torrent link gave HTTP %d (the indexer or Prowlarr refused it): %s", resp.StatusCode, strings.SplitN(cur, "?", 2)[0])
+			return "", nil, qerr(refusedLink, resp.StatusCode, strings.SplitN(cur, "?", 2)[0])
 		}
 		head := body
 		if len(head) > 4000 {
@@ -199,13 +212,16 @@ func (q *QBit) login() error {
 			return nil
 		}
 		last, lastBody = resp, body
-		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		if resp.StatusCode < 400 || resp.StatusCode == 401 {
 			if v, err := q.s.c.Get(q.Base + "/api/v2/app/version"); err == nil {
 				vb, _ := io.ReadAll(v.Body)
 				v.Body.Close()
 				if v.StatusCode == 200 && strings.TrimSpace(string(vb)) != "" {
 					q.s.logged.Store(true)
 					return nil
+				}
+				if resp.StatusCode == 401 && v.StatusCode == 403 { // since 5.2: it lets us in up to here, so the password is wrong
+					body, lastBody = "Fails.", "Fails."
 				}
 			}
 		}
@@ -220,14 +236,14 @@ func (q *QBit) login() error {
 	case body == "Fails.":
 		return refusedError{away(qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW))))}
 	case last.StatusCode == 401 || last.StatusCode == 403:
-		return qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base)
+		return away(qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base))
 	case last.StatusCode == 404:
-		return qerr("qBittorrent answered HTTP 404 at %s: check the address (http://IP:port) and that the Web UI is on", q.Base)
+		return away(qerr("qBittorrent answered HTTP 404 at %s: check the address (http://IP:port) and that the Web UI is on", q.Base))
 	}
 	if body == "" {
 		body = "empty answer"
 	}
-	return qerr("qBittorrent login refused (HTTP %d: %s) at %s", last.StatusCode, trunc(body, 80), q.Base)
+	return away(qerr("qBittorrent login refused (HTTP %d: %s) at %s", last.StatusCode, trunc(body, 80), q.Base))
 }
 
 type fileUpload struct {
@@ -344,7 +360,8 @@ func (q *QBit) Version() (string, error) {
 // Add gives the torrent to qBittorrent: for a web link the .torrent is downloaded here first (Audiograft just reached
 // that link to search, while qBittorrent may not be able to), and the file or the magnet is handed over.
 func (q *QBit) Add(link, category, tag, savePath string) error {
-	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"}}
+	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"},
+		"paused": {"false"}, "stopped": {"false"}, "stopCondition": {"None"}} // its own habit may be to leave them stopped ("paused" until version 4)
 	if savePath != "" {
 		form.Set("savepath", savePath)
 		form.Set("autoTMM", "false")
@@ -364,10 +381,10 @@ func (q *QBit) Add(link, category, tag, savePath string) error {
 		form.Set("urls", link)
 	}
 	b, err := q.call("POST", "torrents/add", nil, form, file, true)
-	if err != nil {
+	if err != nil && !strings.HasSuffix(err.Error(), "HTTP 409") { // (409: its "Fails." since 5.2)
 		return err
 	}
-	if strings.Contains(string(b), "Fails") {
+	if err != nil || strings.Contains(string(b), "Fails") {
 		return qerr("qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)")
 	}
 	return nil
@@ -380,6 +397,9 @@ func (q *QBit) Info(tag string) ([]Torrent, error) {
 	}
 	return q.torrentList(url.Values{"tag": {tag}})
 }
+
+// ErrNotListed: qBittorrent accepted the torrent and does not show it. It may have been given a link that nobody can reach.
+var ErrNotListed = qerr("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
 
 // WaitHash waits until the torrent just added shows up (by its tag) and returns its hash.
 func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
@@ -394,7 +414,7 @@ func (q *QBit) WaitHash(tag string, timeout time.Duration) (string, error) {
 		}
 		time.Sleep(q.Every)
 	}
-	return "", qerr("torrent did not appear in qBittorrent after 2 minutes (it was accepted but never listed: check qBittorrent's own log, and that it is the same qBittorrent as in Settings)")
+	return "", ErrNotListed
 }
 
 // FindByName finds the torrent Prowlarr just sent: newest first, added after `since`, name matches.
@@ -437,6 +457,9 @@ func (q *QBit) Files(h string) ([]File, error) {
 	return l, nil
 }
 
+// ErrNoFiles: the torrent is there, its list of files is not.
+var ErrNoFiles = qerr("could not get the file list (no peers / metadata?)")
+
 // WaitFiles waits until qBittorrent knows the file list (a magnet link needs time to fetch its metadata).
 func (q *QBit) WaitFiles(h string, timeout time.Duration) ([]File, error) {
 	end := time.Now().Add(timeout)
@@ -450,7 +473,7 @@ func (q *QBit) WaitFiles(h string, timeout time.Duration) ([]File, error) {
 		}
 		time.Sleep(q.Every)
 	}
-	return nil, qerr("could not get the file list (no peers / metadata?)")
+	return nil, ErrNoFiles
 }
 
 // OnlyFile sets every file of the torrent to "do not download" except the one needed.

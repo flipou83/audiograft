@@ -1208,6 +1208,7 @@
   "this file is being worked on": "正在处理此文件",
   "no version can be compared: %s does not know the length of this film": "无法比较任何版本：{1} 不知道此影片的时长",
   "durations too different (about %s min announced, %s min): another cut?": "时长相差太大（标称约 {1} 分钟，实际 {2} 分钟）：是不同剪辑版吗？",
+  "SABnzbd paused this download by itself: %s": "SABnzbd 自行暂停了此下载：{1}",
   "SABnzbd keeps pausing this download": "SABnzbd 不断暂停此下载",
   "too low a resolution to replace the damaged file": "分辨率太低，不能替换损坏的文件",
   "would lose a language of the damaged file": "会丢失损坏文件中的一种语言",

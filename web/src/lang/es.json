@@ -1208,6 +1208,7 @@
   "this file is being worked on": "se está trabajando en este archivo",
   "no version can be compared: %s does not know the length of this film": "no se puede comparar ninguna versión: {1} no conoce la duración de esta película",
   "durations too different (about %s min announced, %s min): another cut?": "duraciones demasiado distintas (unos {1} min anunciados, {2} min): ¿otro montaje?",
+  "SABnzbd paused this download by itself: %s": "SABnzbd puso en pausa esta descarga por su cuenta: {1}",
   "SABnzbd keeps pausing this download": "SABnzbd pone en pausa esta descarga una y otra vez",
   "too low a resolution to replace the damaged file": "resolución demasiado baja para sustituir el archivo dañado",
   "would lose a language of the damaged file": "se perdería un idioma del archivo dañado",

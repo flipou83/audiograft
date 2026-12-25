@@ -1208,6 +1208,7 @@
   "this file is being worked on": "er wordt aan dit bestand gewerkt",
   "no version can be compared: %s does not know the length of this film": "er kan geen versie worden vergeleken: {1} kent de duur van deze film niet",
   "durations too different (about %s min announced, %s min): another cut?": "duur te verschillend (ongeveer {1} min aangekondigd, {2} min): een andere montage?",
+  "SABnzbd paused this download by itself: %s": "SABnzbd heeft deze download zelf gepauzeerd: {1}",
   "SABnzbd keeps pausing this download": "SABnzbd blijft deze download pauzeren",
   "too low a resolution to replace the damaged file": "resolutie te laag om het beschadigde bestand te vervangen",
   "would lose a language of the damaged file": "een taal van het beschadigde bestand zou verloren gaan",
