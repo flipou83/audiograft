@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/usenet"
 )
@@ -407,5 +408,21 @@ func TestAReleaseProwlarrForgotIsTakenByItsLink(t *testing.T) {
 	h, err := c.StartDownload(Rel{GUID: "x", IndexerID: &id, Prowlarr: true, Protocol: "usenet", DownloadURL: "http://prowlarr/3/download?x"}, Item{Key: "radarr-1"}, "Film", "t", "g")
 	if err != nil || h.ID != "n1" || asked != "http://prowlarr/3/download?x" {
 		t.Fatalf("%+v %v %q", h, err, asked)
+	}
+}
+
+// The same for what Radarr/Sonarr download: while the drive is full, nothing is blocked for having failed.
+func TestAFullDriveBlocksNothingInTheWaitingLine(t *testing.T) {
+	q := &realQbit{free: "1000000", info: map[string]any{"hash": "aa"}}
+	c := q.start(t)
+	st, k := c.QueueState(), &queued{Moved: Now(), Seen: true}
+	tr := torrentSeen{clients.Torrent{Hash: "aa", State: "error", SavePath: t.TempDir()}, true}
+	for range 8 {
+		if why := c.badTorrent(&st, "radarr", pull{download: "AA", torrent: true, left: 5e9}, k, tr, true, false); why != "" {
+			t.Fatal(why)
+		}
+	}
+	if got := (pull{status: "failed", says: "Unpacking failed, write error or disk is full?"}).problem(); got != "yours" {
+		t.Fatal(got)
 	}
 }

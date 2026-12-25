@@ -193,6 +193,8 @@ var (
 // problem names what is wrong with a finished download ("" = nothing, or not known).
 func (p pull) problem() string {
 	switch {
+	case p.status == "failed" && saysAny(p.says, "disk is full", "write error", "no space left"):
+		return "yours"
 	case p.status == "failed":
 		return "useless"
 	case p.status != "completed" && p.status != "warning" || p.left > 0:
@@ -594,6 +596,10 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 		more = suits(t, p, q.blockedBefore(app, p))
 	}
 	if known && (t.State == "error" || t.State == "missingFiles") {
+		if free := c.torrentRoom(c.qbitFor(torrentMain), &t.Torrent); free != nil && *free < 2 {
+			k.Moved, k.From = Now(), 0
+			return "" // its drive is full: no torrent can go on
+		}
 		limit := 3
 		if auto {
 			limit, _ = q.Learned.tries()
