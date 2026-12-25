@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "新しいプログラムが起動しません。何も変更していません",
   "ffmpeg: already up to date": "ffmpeg：すでに最新です",
   "No version found": "バージョンが見つかりません",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Protect を「auto」にする（新しいスコアがアップグレードを招く場合だけ、エピソードの監視をやめます）か、プロファイルの「Upgrade until custom format score」を下げてください。",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Protect を「auto」にする（新しいスコアがアップグレードを招く場合だけ、エピソードの監視をやめます）か、プロファイルの「Upgrade until custom format score」を下げてください。",
   "files of this item no longer needed": "この作品で不要になったファイル",
   "Waiting to be prepared": "準備を待っています",
   "Waiting for a download slot": "ダウンロードの空きを待っています",

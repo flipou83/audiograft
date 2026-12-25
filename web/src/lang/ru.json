@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "Новая программа не запускается, ничего не изменено",
   "ffmpeg: already up to date": "ffmpeg: уже актуален",
   "No version found": "Версии не найдены",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Установите Protect на «auto» (серия перестаёт отслеживаться, только если её новая оценка вызвала бы улучшение) или понизьте «Upgrade until custom format score» в профиле.",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Установите Protect на «auto» (серия перестаёт отслеживаться, только если её новая оценка вызвала бы улучшение) или понизьте «Upgrade until custom format score» в профиле.",
   "files of this item no longer needed": "больше не нужные файлы этого названия",
   "Waiting to be prepared": "Ожидает подготовки",
   "Waiting for a download slot": "Ожидает места для загрузки",

@@ -560,7 +560,7 @@ func VideoRows(p Prefs, orig string, v Vid, strict bool) (bool, []PtRow, []strin
 			if mx != 0 {
 				hi = strconv.Itoa(mx)
 			}
-			why = append(why, "video bitrate "+strconv.Itoa(v.KBPS)+" kb/s outside "+strconv.Itoa(mn)+"-"+hi)
+			why = append(why, "video bit rate "+strconv.Itoa(v.KBPS)+" kb/s outside "+strconv.Itoa(mn)+"-"+hi)
 		} else {
 			rows = append(rows, PtRow{Label: "Bit rate window", Value: "outside", Pts: 0, Max: p.Points(l, 5)})
 		}

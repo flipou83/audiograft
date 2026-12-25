@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "Det nya programmet startar inte, inget ändrades",
   "ffmpeg: already up to date": "ffmpeg: redan aktuell",
   "No version found": "Ingen version hittades",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Sätt Protect till ”auto” (ett avsnitt slutar bevakas bara när dess nya poäng skulle utlösa en uppgradering), eller sänk ”Upgrade until custom format score” i profilen.",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Sätt Protect till ”auto” (ett avsnitt slutar bevakas bara när dess nya poäng skulle utlösa en uppgradering), eller sänk ”Upgrade until custom format score” i profilen.",
   "files of this item no longer needed": "filer för denna titel som inte längre behövs",
   "Waiting to be prepared": "Väntar på förberedelse",
   "Waiting for a download slot": "Väntar på en nedladdningsplats",

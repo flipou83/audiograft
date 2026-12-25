@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "Het nieuwe programma start niet, er is niets gewijzigd",
   "ffmpeg: already up to date": "ffmpeg: al bijgewerkt",
   "No version found": "Geen versie gevonden",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Zet Protect op 'auto' (een aflevering wordt pas niet meer gevolgd als haar nieuwe score een upgrade zou uitlokken), of verlaag 'Upgrade until custom format score' in het profiel.",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Zet Protect op 'auto' (een aflevering wordt pas niet meer gevolgd als haar nieuwe score een upgrade zou uitlokken), of verlaag 'Upgrade until custom format score' in het profiel.",
   "files of this item no longer needed": "bestanden van deze titel die niet meer nodig zijn",
   "Waiting to be prepared": "Wacht op voorbereiding",
   "Waiting for a download slot": "Wacht op een downloadplaats",

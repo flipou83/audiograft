@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "新程序无法启动，没有作任何更改",
   "ffmpeg: already up to date": "ffmpeg：已是最新",
   "No version found": "没有找到版本",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "请将 Protect 设为“auto”（只有当新分数会触发升级时才停止监控该集），或降低配置中的“Upgrade until custom format score”。",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "请将 Protect 设为“auto”（只有当新分数会触发升级时才停止监控该集），或降低配置中的“Upgrade until custom format score”。",
   "files of this item no longer needed": "此作品不再需要的文件",
   "Waiting to be prepared": "等待准备",
   "Waiting for a download slot": "等待下载空位",

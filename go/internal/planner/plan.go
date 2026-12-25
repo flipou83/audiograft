@@ -1045,7 +1045,7 @@ func explain(current *Source, candidates []*Source, in *info, best *Combo, why s
 				if mx != nil {
 					r = "as the whole file it would be rated " + strconv.Itoa(*mx) + " once renamed to describe its content"
 				} else {
-					r = "usable, but a combination ranked higher by your menu was preferred"
+					r = "usable, but a combination ranked higher by your wishes was preferred"
 				}
 			default:
 				r = "not usable"
@@ -1109,7 +1109,7 @@ func explain(current *Source, candidates []*Source, in *info, best *Combo, why s
 	if len(top) > 0 {
 		out = append(out, "Best predicted Radarr/Sonarr scores of the combined files:")
 		for _, pe := range top {
-			out = append(out, fmt.Sprintf("   %d  (menu score %s): %s", *pe.arr, pyRepr(pe.menu), pe.text))
+			out = append(out, fmt.Sprintf("   %d  (score with your wishes %s): %s", *pe.arr, pyRepr(pe.menu), pe.text))
 		}
 	}
 	if best != nil {

@@ -77,7 +77,7 @@ func (c *Ctx) Audit() []Row {
 				loc := config.MapPath(comp, maps)
 				out = append(out, WriteTest("Finished-downloads folder as Audiograft sees it", loc))
 				if st, e := os.Stat(comp); loc == comp && (e != nil || !st.IsDir()) {
-					out = append(out, Row{"Folder translation", false, fmt.Sprintf("SABnzbd says '%s' and Audiograft has no translation for it: add one in Settings > Folders", comp)})
+					out = append(out, Row{"Folder translation", false, fmt.Sprintf("SABnzbd says '%s' and Audiograft has no translation for it: add one in Settings > Folders and access", comp)})
 				}
 			}
 		}

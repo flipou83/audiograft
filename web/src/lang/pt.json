@@ -1387,7 +1387,7 @@
   "The new program does not start, nothing was changed": "O programa novo não inicia, nada foi mudado",
   "ffmpeg: already up to date": "ffmpeg: já atualizado",
   "No version found": "Nenhuma versão encontrada",
-  "Set Protect to 'auto' (an episode is un-monitored only when its new score would trigger an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Ponha Protect em \"auto\" (um episódio só deixa de ser monitorado quando a nova pontuação provocaria uma melhoria), ou baixe \"Upgrade until custom format score\" no perfil.",
+  "Set it to Automatic (an episode is no longer watched only when its new score would start an upgrade), or lower 'Upgrade until custom format score' in the profile.": "Ponha Protect em \"auto\" (um episódio só deixa de ser monitorado quando a nova pontuação provocaria uma melhoria), ou baixe \"Upgrade until custom format score\" no perfil.",
   "files of this item no longer needed": "arquivos deste título que não são mais necessários",
   "Waiting to be prepared": "Aguardando a preparação",
   "Waiting for a download slot": "Aguardando uma vaga de download",
