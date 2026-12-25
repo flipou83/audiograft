@@ -245,9 +245,11 @@ func (c *Client) WaitCommand(id int) string {
 		}
 		if err := c.Req("GET", "command/"+strconv.Itoa(id), nil, nil, 0, &r); err == nil {
 			switch strings.ToLower(r.Status) {
-			case "completed", "failed", "aborted", "cancelled":
+			case "completed", "failed", "aborted", "cancelled", "orphaned": // (orphaned: it was running when the program was restarted)
 				return r.Status
 			}
+		} else if notFound(err) {
+			return ""
 		}
 		time.Sleep(2 * time.Second)
 	}

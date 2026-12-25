@@ -272,9 +272,19 @@ func (c *Client) ProfileSummary(id int) (*ProfileSummary, error) {
 		defs[d.Quality.ID] = def{d.MinSize, d.MaxSize}
 	}
 	var allowed []qpQuality
+	own := map[int]def{} // the limits written in the profile itself: they are the only ones that count then
+	size := func(v *float64) float64 {
+		if v == nil {
+			return 0
+		}
+		return *v
+	}
 	var walk func(items []qpItem, inherited bool)
 	walk = func(items []qpItem, inherited bool) {
 		for _, it := range items {
+			if it.Quality != nil && (it.MinSize != nil || it.MaxSize != nil) {
+				own[it.Quality.ID] = def{size(it.MinSize), size(it.MaxSize)}
+			}
 			ok := inherited || it.Allowed
 			if len(it.Items) > 0 {
 				walk(it.Items, ok)
@@ -284,6 +294,9 @@ func (c *Client) ProfileSummary(id int) (*ProfileSummary, error) {
 		}
 	}
 	walk(prof.Items, false)
+	if len(own) > 0 {
+		defs = own
+	}
 	resSet := map[int]bool{}
 	for _, q := range allowed {
 		if q.Resolution != 0 {
@@ -314,7 +327,7 @@ func (c *Client) ProfileSummary(id int) (*ProfileSummary, error) {
 	}
 	var mins, maxs []float64
 	for _, q := range allowed {
-		if d, ok := defs[q.ID]; ok {
+		if d, ok := defs[q.ID]; ok || len(own) > 0 {
 			mins = append(mins, d.min)
 			maxs = append(maxs, d.max)
 		}
@@ -358,6 +371,8 @@ type qpItem struct {
 	Allowed bool       `json:"allowed"`
 	Quality *qpQuality `json:"quality"`
 	Items   []qpItem   `json:"items"`
+	MinSize *float64   `json:"minSize"` // since Sonarr 5
+	MaxSize *float64   `json:"maxSize"`
 }
 
 // FileRecord is what Radarr/Sonarr keep about the item's file: its id, and whether they could read it (media info).

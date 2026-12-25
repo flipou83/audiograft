@@ -176,7 +176,8 @@ func (a *assembly) checkPlan() error {
 	a.before = c.arrView(a.item)
 	a.requireNotLower = config.At(a.cfg, "after.require_score_not_lower") != false && !c.Damaged(a.item) // a damaged file is never put back for its rating
 	if a.requireNotLower && FrankensteinScoring(a.cfg) && a.plan.NewTitle != "" && a.before.Score != nil {
-		if p := c.Parse(a.item.App, a.plan.NewTitle); p != nil && p.Score != nil && *p.Score < *a.before.Score {
+		// (a name that Radarr/Sonarr does not tie to this film has a score of 0 for them: it says nothing)
+		if p := c.Parse(a.item.App, a.plan.NewTitle); c.Arr(a.item.App).IsSameItem(p, a.item.Arr()) && p.Score != nil && *p.Score < *a.before.Score {
 			return skipf("the new file would be rated %d by %s, lower than the current %d: nothing was changed", *p.Score, capital(a.item.App), *a.before.Score)
 		}
 	}

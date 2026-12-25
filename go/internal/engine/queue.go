@@ -778,6 +778,32 @@ func (c *Ctx) importByHand(app string, p pull) (ok bool, why string) {
 	return true, why
 }
 
+// secondLook is what Radarr/Sonarr thinks of a file of the manual import, now that it knows which film or episode it is;
+// the quality and the languages it had not read are filled in. nil = no answer.
+func (c *Ctx) secondLook(app string, one, f map[string]any) map[string]any {
+	check := map[string]any{}
+	for k, v := range one {
+		if v != nil {
+			check[k] = v
+		}
+	}
+	for _, k := range []string{"id", "seasonNumber"} {
+		if f[k] != nil {
+			check[k] = f[k]
+		}
+	}
+	var back []map[string]any
+	if c.Arr(app).Req("POST", "manualimport", nil, []any{check}, 120*time.Second, &back) != nil || len(back) != 1 {
+		return nil
+	}
+	for _, k := range []string{"quality", "languages", "releaseGroup"} {
+		if back[0][k] != nil {
+			one[k] = back[0][k]
+		}
+	}
+	return back[0]
+}
+
 // judgeByHand looks at one file: what to send to import it, or why not. wait = nothing can be said now.
 func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[string]int) (one map[string]any, why string, wait bool) {
 	id := jint(p.owner, "id")
@@ -794,31 +820,31 @@ func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[str
 	}
 	one = map[string]any{"path": f["path"], "folderName": f["folderName"], "quality": f["quality"], "languages": f["languages"], "releaseGroup": f["releaseGroup"],
 		"indexerFlags": f["indexerFlags"], "downloadId": p.download}
-	check := map[string]any{"id": f["id"]}
-	for k, v := range one {
-		check[k] = v
-	}
 	if app == "radarr" {
-		one["movieId"], check["movieId"] = id, id
+		one["movieId"] = id
 	} else {
 		eps := episodesIn(stem)
 		if eps == "" {
 			eps = episodesIn(p.title)
 		}
-		ep, known := expected[eps]
-		if !known {
-			return nil, fmt.Sprintf("'%s' is not the episode that was asked for", short(stem, 90)), false
+		season, l, _ := strings.Cut(eps, ":")
+		var ids []int
+		for _, e := range strings.Split(strings.TrimSuffix(l, ","), ",") { // (there can be two in one file)
+			ep, known := expected[season+":"+e+","]
+			if !known {
+				return nil, fmt.Sprintf("'%s' is not the episode that was asked for", short(stem, 90)), false
+			}
+			ids = append(ids, ep)
 		}
-		one["seriesId"], one["episodeIds"], one["releaseType"] = id, []int{ep}, f["releaseType"]
-		check["seriesId"], check["episodeIds"], check["seasonNumber"] = id, []int{ep}, f["seasonNumber"]
+		one["seriesId"], one["episodeIds"], one["releaseType"] = id, ids, f["releaseType"]
 	}
-	var back []map[string]any // what Radarr/Sonarr thinks of it, now that it knows which film it is
-	if c.Arr(app).Req("POST", "manualimport", nil, []any{check}, 120*time.Second, &back) != nil || len(back) != 1 {
+	back := c.secondLook(app, one, f)
+	if back == nil {
 		return nil, "", true
 	}
 	var against []string
 	sample := false
-	l, _ := back[0]["rejections"].([]any)
+	l, _ := back["rejections"].([]any)
 	for _, x := range l {
 		if m, ok := x.(map[string]any); ok {
 			against = append(against, jstr(m, "reason"))
@@ -826,7 +852,7 @@ func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[str
 		}
 	}
 	no := strings.Join(against, " · ")
-	score := jint(back[0], "customFormatScore")
+	score := jint(back, "customFormatScore")
 	switch {
 	case saysAny(no, yourTurn...), saysAny(no, passes...):
 		return nil, "", true

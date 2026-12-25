@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseAndErrors(t *testing.T) {
@@ -57,5 +58,21 @@ func TestMoviesReadMissingScoresInBatches(t *testing.T) {
 	}
 	if items[0].Title != "A (2000)" || items[0].OrigLang != "fra" || *items[0].ArrScore != 250 || items[1].ArrScore == nil || *items[1].ArrScore != -4 {
 		t.Fatalf("items: %+v", items)
+	}
+}
+
+func TestACommandCutShortIsNotWaitedFor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/2") {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":1,"status":"orphaned"}`))
+	}))
+	defer srv.Close()
+	begun := time.Now()
+	c := New("radarr", srv.URL, "k")
+	if s := c.WaitCommand(1); s != "orphaned" || c.WaitCommand(2) != "" || time.Since(begun) > time.Second {
+		t.Fatal(s, time.Since(begun))
 	}
 }

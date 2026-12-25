@@ -34,7 +34,7 @@ type DoctorReport struct {
 	Status   map[string]int `json:"status"`
 	Results  map[string]int `json:"results"`
 	FailRate float64        `json:"fail_rate"` // failed / (applied + failed)
-	// the same over the last 24 hours: the all-time figure keeps the failures of versions that are long fixed
+	// the same over the last 24 hours: the figure over 7 days keeps the failures of versions that are long fixed
 	FailRate24 float64    `json:"fail_rate_24h"`
 	Applied24  int        `json:"applied_24h"`
 	Failed24   int        `json:"failed_24h"`
@@ -316,7 +316,7 @@ func (r DoctorReport) Text(version string) string {
 	if r.Applied24+r.Failed24 >= 10 && r.FailRate24 > 0.5 {
 		b.WriteString("More than half of the RECENT results are failures: fix the biggest cause below first, then retry the failures.\n")
 	} else if r.FailRate > 0.5 {
-		b.WriteString("The all-time figure is high, but it keeps failures of older versions: look at the 'last 24h' and 'last hour' columns below, a cause that shows 0 there is already fixed; just retry the failures.\n")
+		b.WriteString("The figure over 7 days is high, but it keeps failures of older versions: look at the 'last 24h' and 'last hour' columns below, a cause that shows 0 there is already fixed; just retry the failures.\n")
 	}
 	b.WriteString("\nFINDINGS, most urgent first (count = last 7 days / last 24h / last hour):\n")
 	if len(r.Findings) == 0 {
