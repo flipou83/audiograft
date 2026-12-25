@@ -1,9 +1,12 @@
 import { mount } from 'svelte';
 import './app.css';
+import './screens.css';
 import { loadLang } from './lib/i18n.svelte.js';
 import { applyMotion } from './lib/motion.js';
+import { watchScreen } from './lib/screen.svelte.js';
 
 applyMotion();
+watchScreen();
 
 // If the page cannot be drawn, say why on the page itself (instead of a blank screen).
 function show(err) {

@@ -4,18 +4,22 @@
   import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { moves } from './motion.js';
+  import { screen } from './screen.svelte.js';
+  import Glance from './Glance.svelte';
 
-  let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
+  let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, side = false, preview, line, children } = $props();
   let opened = $state(0); // the figures climb again each time the part is opened
   let was = false;
   $effect.pre(() => { if (open && !was) untrack(() => opened++); was = open; });
+  // on a wide screen a closed part still says what matters
+  const tile = $derived(side || (screen.wide === 'b' && !nested && !open));
   function key(e) {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ontoggle(); }
   }
 </script>
 
-<section class="n" class:open class:nested {id} data-c={color}>
+<section class="n" class:open class:nested class:tile id={side ? undefined : id} data-c={color}>
   <div class="hd" role="button" tabindex="0" aria-expanded={open} onclick={ontoggle} onkeydown={key}>
     {#if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
     <span class="t">{title}{#if sub} <small>{sub}</small>{/if}</span>
@@ -23,6 +27,7 @@
     <span class="cv" aria-hidden="true">▾</span>
     {#if line}<div class="ln">{@render line()}</div>{/if}
   </div>
+  {#if tile}<div class="bd"><Glance {id} /></div>{/if}
   {#if open}
     <div class="bd" transition:slide={{ duration: moves() ? 380 : 0 }}>{@render children?.()}</div>
   {/if}

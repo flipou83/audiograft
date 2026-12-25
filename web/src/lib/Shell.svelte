@@ -14,6 +14,7 @@
   import Bilan from './Bilan.svelte';
   import Atlas from './Atlas.svelte';
   import Programs from './Programs.svelte';
+  import { screen } from './screen.svelte.js';
 
   let { snap = null, upd = null } = $props();
 
@@ -21,12 +22,32 @@
   let open = $state((() => {
     try { return JSON.parse(localStorage.getItem('ag-open') || '{"act":true}'); } catch { return { act: true }; }
   })());
+  // ---- wide screens: which parts are open does not depend on the phone's list, and is remembered apart ----
+  // a: one part to read, the activity always beside it. b: a wall of tiles, one of them opened in full. c: upright shutters,
+  // as many open as the screen can hold; one more closes the one opened the longest ago.
+  const kept = (() => { try { return JSON.parse(localStorage.getItem('ag-open-wide') || '{}'); } catch { return {}; } })();
+  let read = $state(kept.read ?? 'med');
+  let tile = $state('');
+  let doors = $state(kept.doors ?? ['act', 'med', 'res', 'hist', 'san']); // the last ones opened come first
+  const up = $derived(screen.wide === 'a' ? { ...open, act: true, ...only(read) } : screen.wide === 'b' ? { ...open, ...only(tile) }
+    : screen.wide === 'c' ? { ...open, ...only(...doors.slice(0, screen.cols)) } : open);
+  function only(...ids) { return Object.fromEntries(NODES.filter(([id]) => id !== 'act' || screen.wide !== 'a').map(([id]) => [id, ids.includes(id)])); }
+  function pick(id) {
+    if (screen.wide === 'a') read = id;
+    else if (screen.wide === 'b') { tile = tile === id ? '' : id; if (tile) setTimeout(() => shell.scrollTo({ top: 0, behavior: moves() ? 'smooth' : 'instant' }), 30); }
+    else { const on = doors.slice(0, screen.cols); doors = on.includes(id) ? on.filter((x) => x !== id) : [id, ...on]; }
+    try { localStorage.setItem('ag-open-wide', JSON.stringify({ read, doors })); } catch { /* private mode: not remembered */ }
+  }
+  let shell;
+  $effect(() => { live.snap = snap; });
   function toggle(id) {
+    if (screen.wide && NODES.some((x) => x[0] === id)) return pick(id);
     open[id] = !open[id];
     try { localStorage.setItem('ag-open', JSON.stringify(open)); } catch { /* private mode: not remembered */ }
   }
   let current = $state('act');
   export function show(id) {
+    if (screen.wide) { if (!up[id] || screen.wide === 'a') pick(id); return; }
     open[id] = true;
     try { localStorage.setItem('ag-open', JSON.stringify(open)); } catch { /* ok */ }
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: moves() ? 'smooth' : 'instant', block: 'start' }), 60);
@@ -36,7 +57,7 @@
   $effect(() => {
     loadAct(); loadLast(); loadSum(); loadDoctor();
     const l = every(loadLast, 15000);
-    const a = every(() => { if (!open.act) loadAct(); }, 8000); // (open, the section asks by itself)
+    const a = every(() => { if (!up.act) loadAct(); }, 8000); // (open, the section asks by itself)
     const b = every(loadSum, 60000);
     const c = every(loadDoctor, 300000);
     const d = !moves() ? null : setInterval(() => (per.idx = (per.idx + 1) % 3), 4000);
@@ -122,10 +143,10 @@
 
 <svelte:window onscroll={spy} />
 
-<div class="shell" style="--pad:{pad}px">
+<div class="shell" style="--pad:{pad}px" data-read={read} bind:this={shell}>
   <nav class="side" aria-label={t('Sections')}>
     {#each NODES as [id, c, ic, name]}
-      <button data-c={c} class:on={current === id} onclick={() => go2(id)}>
+      <button data-c={c} class:on={(screen.wide === 'a' ? read : current) === id} onclick={() => go2(id)}>
         <span class="i">{ic}</span><span>{t(name)}</span>
         {#if id === 'act' && waiting}<b>{waiting}</b>{/if}
         {#if id === 'san' && findings}<b>{findings}</b>{/if}
@@ -134,7 +155,7 @@
   </nav>
 
   <div class="col" bind:this={col}>
-    <Node id="act" color="teal" icon="↯" title={t('Activity')} open={open.act} ontoggle={() => toggle('act')}>
+    <Node id="act" color="teal" icon="↯" title={t('Activity')} open={up.act} ontoggle={() => toggle('act')}>
       {#snippet preview()}
         <Pill value={running} label="now running" />
         <Pill value={waiting} label="in the queue" tone="y" />
@@ -147,41 +168,41 @@
           <span>{j.title}</span>
         {/if}
       {/snippet}
-      {#if open.act}<Activity part="live" />{/if}
+      {#if up.act}<Activity part="live" />{/if}
     </Node>
 
-    <Node id="med" color="purple" icon="▦" title={t('Media library')} sub={t('movies and series')} open={open.med} ontoggle={() => toggle('med')}>
+    <Node id="med" color="purple" icon="▦" title={t('Media library')} sub={t('movies and series')} open={up.med} ontoggle={() => toggle('med')}>
       {#snippet preview()}
         <Pill value={total} label="title|titles" />
         <Pill value={todo} label="to treat" tone="y" />
         <Pill value={nothing} label="already at best" tone="g" />
       {/snippet}
-      {#if open.med}<Library {snap} />{/if}
+      {#if up.med}<Library {snap} />{/if}
     </Node>
 
-    <Node id="hist" color="coral" icon="↺" title={t('History')} open={open.hist} ontoggle={() => toggle('hist')}>
+    <Node id="hist" color="coral" icon="↺" title={t('History')} open={up.hist} ontoggle={() => toggle('hist')}>
       {#snippet preview()}
         <Pill vals={perOf((b) => n(b.n))} label="change made|changes made" />
         <Pill vals={perOf((b) => n(b.audio))} label="track added|tracks added" />
         <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
       {/snippet}
-      {#if open.hist}<History />{/if}
+      {#if up.hist}<History />{/if}
     </Node>
 
-    <Node id="res" color="green" icon="▥" title={t('Results')} open={open.res} ontoggle={() => toggle('res')}>
+    <Node id="res" color="green" icon="▥" title={t('Results')} open={up.res} ontoggle={() => toggle('res')}>
       {#snippet preview()}
         <Pill value={sumDay?.changed ?? 0} label="file changed|files changed" tone="g" />
         <Pill vals={perOf(netOf)} label="net space" />
         <Pill value={sumDay?.nothing ?? 0} label="already at best" />
       {/snippet}
-      {#if open.res}<Bilan /><Atlas />{/if}
+      {#if up.res}<Bilan /><Atlas />{/if}
     </Node>
 
-    <Node id="prog" color="coral" icon="⧉" title={t('Programs')} sub="Radarr, Sonarr, Prowlarr…" open={open.prog} ontoggle={() => toggle('prog')}>
-      {#if open.prog}<Programs />{/if}
+    <Node id="prog" color="coral" icon="⧉" title={t('Programs')} sub="Radarr, Sonarr, Prowlarr…" open={up.prog} ontoggle={() => toggle('prog')}>
+      {#if up.prog}<Programs />{/if}
     </Node>
 
-    <Node id="mot" color="gray" icon="⚙︎" title={t('Engine and journal')} open={open.mot} ontoggle={() => toggle('mot')}>
+    <Node id="mot" color="gray" icon="⚙︎" title={t('Engine and journal')} open={up.mot} ontoggle={() => toggle('mot')}>
       {#snippet preview()}
         <Pill value={act?.worker?.paused ? t('Paused') : running ? t('Running') : t('Idle')} label="" tone={act?.worker?.paused ? 'y' : 'g'} />
         <Pill value={(lane('prepare').running ?? 0) + ' / ' + (act?.worker?.workers?.prepare ?? 0)} label="Preparation" />
@@ -196,22 +217,29 @@
       </Node>
     </Node>
 
-    <Node id="set" color="blue" icon="☰" title={t('Settings')} open={open.set} ontoggle={() => toggle('set')}>
+    <Node id="set" color="blue" icon="☰" title={t('Settings')} open={up.set} ontoggle={() => toggle('set')}>
       {#snippet preview()}
         <Pill value={snap?.release ?? ''} label="version" />
         <Pill value={upd?.newer ? t('Update available') : !upd || upd.error ? t('Update not checked') : t('Up to date')} label="" tone={upd?.newer ? 'y' : !upd || upd.error ? '' : 'g'} />
         <Pill value={snap?.mode === 'auto' ? t('automatic') : t('with approval')} label="mode" />
       {/snippet}
-      {#if open.set}{#await import('./Settings.svelte')}<p class="hint">…</p>{:then m}<m.default acc />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
+      {#if up.set}{#await import('./Settings.svelte')}<p class="hint">…</p>{:then m}<m.default acc />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>
 
-    <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={open.san} ontoggle={() => toggle('san')}>
+    <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={up.san} ontoggle={() => toggle('san')}>
       {#snippet preview()}
         <Pill value={findings} label="point to look at|points to look at" tone={findings ? 'y' : 'g'} />
         <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
       {/snippet}
-      {#if open.san}{#await import('./Tools.svelte')}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
+      {#if up.san}{#await import('./Tools.svelte')}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>
+    {#if screen.wide === 'a' && screen.room >= 1700}
+      <aside class="more" aria-label={t('At a glance')}>
+        {#each NODES.filter(([id]) => ['res', 'hist', 'mot', 'san'].includes(id) && id !== read) as [id, c, ic, name]}
+          <Node {id} side color={c} icon={ic} title={t(name)} ontoggle={() => pick(id)} />
+        {/each}
+      </aside>
+    {/if}
   </div>
 </div>
 

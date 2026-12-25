@@ -3,6 +3,11 @@
 const MARKS = '.strip, .gtitle, .ac .top, .wl, .g, .tl, .ba, .lab, .hint, .row-actions, .grp, .item, .rest';
 
 export function still(node) {
+  // what scrolls: the part itself on a wide screen, else the page
+  const box = () => {
+    for (let e = node.parentElement; e && e !== document.body; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+    return document.scrollingElement;
+  };
   let el = null;
   let top = 0;
   const hold = (e) => { el = e; top = e ? e.getBoundingClientRect().top : 0; };
@@ -25,7 +30,8 @@ export function still(node) {
     if (!el || !el.isConnected) return look();
     const d = el.getBoundingClientRect().top - top;
     // at the very top of the page there is nothing to hold: new things simply show
-    if (Math.abs(d) >= 1 && scrollY > 0) scrollBy({ top: d, behavior: 'instant' });
+    const b = Math.abs(d) >= 1 && box();
+    if (b && b.scrollTop > 0) b.scrollBy({ top: d, behavior: 'instant' });
     top = el.getBoundingClientRect().top;
   };
   const native = document.documentElement.style.overflowAnchor;
@@ -34,14 +40,14 @@ export function still(node) {
   changes.observe(node, { childList: true, subtree: true, characterData: true });
   const sizes = new ResizeObserver(fix);
   sizes.observe(node);
-  addEventListener('scroll', look, { passive: true });
+  addEventListener('scroll', look, { passive: true, capture: true });
   node.addEventListener('pointerdown', touch, { passive: true });
   look();
   return {
     destroy() {
       changes.disconnect();
       sizes.disconnect();
-      removeEventListener('scroll', look);
+      removeEventListener('scroll', look, { capture: true });
       node.removeEventListener('pointerdown', touch);
       document.documentElement.style.overflowAnchor = native;
     },
