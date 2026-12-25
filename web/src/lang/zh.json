@@ -209,7 +209,6 @@
   "Video wishes": "视频偏好",
   "Lists are typed with commas, best first (for example: av1, hevc, h264).": "列表用英文逗号分隔，最好的放在最前（例如：av1, hevc, h264）。",
   "Follow the Radarr/Sonarr profile": "遵循 Radarr/Sonarr 配置",
-  "Aim for the best Radarr/Sonarr score": "争取最高的 Radarr/Sonarr 分数",
   "Never take a worse video than the current one": "绝不采用比当前更差的视频",
   "Codec order": "编解码器顺序",
   "Importance of the codec": "编解码器的重要性",

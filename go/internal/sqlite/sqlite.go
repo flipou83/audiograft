@@ -43,6 +43,7 @@ func Open(path string) (*DB, error) {
 	}
 	d := &DB{h: h}
 	C.sqlite3_busy_timeout(h, 5000)
+	addPlain(unsafe.Pointer(h))
 	for _, p := range []string{"PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA foreign_keys=ON"} {
 		if err := d.Exec(p); err != nil {
 			d.Close()

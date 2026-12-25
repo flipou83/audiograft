@@ -7,6 +7,7 @@
 package selfupdate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -183,19 +184,25 @@ func Install(configDir, builtIn string) (string, error) {
 		f.Close()
 		return "", fail("The downloaded file is not the published one, nothing was changed")
 	}
-	if err := f.Close(); err != nil {
-		return "", err
+	err = f.Sync() // a power cut must not leave half a program under the final name
+	if e := f.Close(); err == nil {
+		err = e
 	}
-	out, err := exec.Command(tmp, "-version").Output()
-	version := strings.TrimSpace(string(out))
-	if err != nil || version == "" {
+	if err != nil {
+		return "", fail("Cannot write the download: %v", err)
+	}
+	version := versionOf(tmp)
+	if version == "" {
 		return "", fail("The new program does not start, nothing was changed")
 	}
 	if want := strings.TrimSpace(r.Name); want != "" && version != want {
 		return "", fail("The new program says it is version %s, not %s: nothing was changed", version, want)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "BASE"), []byte(builtIn), 0o644); err != nil {
-		return "", err
+	base := filepath.Join(dir, "BASE")
+	if b, _ := os.ReadFile(base); string(b) != builtIn { // (written for nothing on a full disk, it would be emptied)
+		if err := os.WriteFile(base, []byte(builtIn), 0o644); err != nil {
+			return "", err
+		}
 	}
 	bin := Bin(configDir)
 	_ = os.Remove(bin + ".old")
@@ -206,6 +213,7 @@ func Install(configDir, builtIn string) (string, error) {
 		return "", fail("Cannot put the new program in place: %v", err)
 	}
 	_ = os.Remove(bootFile(configDir)) // the starts counted so far were those of the program before
+	_ = os.Remove(refusedFile(configDir))
 	return version, nil
 }
 
@@ -216,7 +224,7 @@ func Reset(configDir string) { _ = os.RemoveAll(Dir(configDir)) }
 // running process (same container, same PID). A downloaded program made for an OLDER image is deleted. Returns only
 // when nothing was handed over.
 func HandOver(configDir, builtIn string) {
-	if os.Getenv(EnvOverlay) == "1" || !HasOverlay(configDir) {
+	if os.Getenv(EnvOverlay) == "1" {
 		return
 	}
 	base, _ := os.ReadFile(filepath.Join(Dir(configDir), "BASE"))
@@ -224,19 +232,18 @@ func HandOver(configDir, builtIn string) {
 		Reset(configDir) // the image is newer than the copy: the image wins
 		return
 	}
+	if !HasOverlay(configDir) {
+		return
+	}
 	// a downloaded program that keeps stopping before it has run a few minutes is put aside: the previous one (or the
 	// image's own) runs instead, so a bad update can never leave the software dead while nobody is there to fix it
 	if n := bootCount(configDir); n >= 3 {
 		bin := Bin(configDir)
-		bad, _ := exec.Command(bin, "-version").Output()
-		_ = os.WriteFile(filepath.Join(Dir(configDir), "REFUSED"), []byte(strings.TrimSpace(string(bad))), 0o644)
+		_ = os.WriteFile(refusedFile(configDir), []byte(versionOf(bin)), 0o644)
 		_ = os.Remove(bootFile(configDir))
-		if _, err := os.Stat(bin + ".old"); err == nil {
-			_ = os.Remove(bin)
-			_ = os.Rename(bin+".old", bin)
-		} else {
-			Reset(configDir)
-			return
+		_ = os.Remove(bin)
+		if os.Rename(bin+".old", bin) != nil {
+			return // no previous one: the image's own
 		}
 	}
 	_ = os.WriteFile(bootFile(configDir), []byte(fmt.Sprint(bootCount(configDir)+1)), 0o644)
@@ -271,6 +278,23 @@ func Restart(delay time.Duration) {
 
 func bootFile(configDir string) string { return filepath.Join(Dir(configDir), "BOOTS") }
 
+func refusedFile(configDir string) string { return filepath.Join(Dir(configDir), "REFUSED") }
+
+var versionTime = 30 * time.Second // replaced in tests
+
+// versionOf asks a program its version ("" = it does not start, or never answers).
+func versionOf(bin string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), versionTime)
+	defer cancel()
+	c := exec.CommandContext(ctx, bin, "-version")
+	c.WaitDelay = time.Second
+	out, err := c.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func bootCount(configDir string) int {
 	b, err := os.ReadFile(bootFile(configDir))
 	if err != nil {
@@ -286,7 +310,7 @@ func MarkHealthy(configDir string) { _ = os.Remove(bootFile(configDir)) }
 
 // Refused is the version that was put aside after it kept stopping ("" = none).
 func Refused(configDir string) string {
-	b, _ := os.ReadFile(filepath.Join(Dir(configDir), "REFUSED"))
+	b, _ := os.ReadFile(refusedFile(configDir))
 	return strings.TrimSpace(string(b))
 }
 

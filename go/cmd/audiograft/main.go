@@ -67,6 +67,12 @@ func main() {
 	web.ConfigDir, web.BuiltIn = dir, builtIn
 	go func() { // the program has run long enough: a bad update would have stopped by now
 		time.Sleep(15 * time.Minute) // well past the first update check and the resumed work
+		for n := 0; healthcheck(*addr) != 0; n++ {
+			if n == 5 { // running, but dead: Docker starts it again, and after three times the previous version comes back
+				log.Fatal("the page has not answered for 5 minutes: starting again")
+			}
+			time.Sleep(time.Minute)
+		}
 		selfupdate.MarkHealthy(dir)
 	}()
 	tools.Use(dir)
@@ -75,7 +81,7 @@ func main() {
 	cfg := config.Open("")
 	st, err := store.Open(filepath.Join(dir, "audiograft-go.db"))
 	if err != nil {
-		web.ShowTrouble(*addr, dir, err, func() error { // never comes back: the program restarts once the database opens
+		web.ShowTrouble(*addr, dir, err, web.AutoUpdateOn(cfg.Get()), func() error { // never comes back: the program restarts once the database opens
 			s, e := store.Open(filepath.Join(dir, "audiograft-go.db"))
 			if e == nil {
 				s.Close()
@@ -90,7 +96,7 @@ func main() {
 	// the search/assemble engine shares the database file (its own tables) and the inventory
 	edb, err := engine.OpenDB(filepath.Join(dir, "audiograft-go.db"))
 	if err != nil {
-		web.ShowTrouble(*addr, dir, err, func() error {
+		web.ShowTrouble(*addr, dir, err, web.AutoUpdateOn(cfg.Get()), func() error {
 			d, e := engine.OpenDB(filepath.Join(dir, "audiograft-go.db"))
 			if e == nil {
 				d.Close()

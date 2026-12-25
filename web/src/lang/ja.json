@@ -209,7 +209,6 @@
   "Video wishes": "映像の希望",
   "Lists are typed with commas, best first (for example: av1, hevc, h264).": "リストはコンマ区切りで、良いものから順に入力します（例：av1, hevc, h264）。",
   "Follow the Radarr/Sonarr profile": "Radarr/Sonarr のプロファイルに従う",
-  "Aim for the best Radarr/Sonarr score": "Radarr/Sonarr の最高スコアを目指す",
   "Never take a worse video than the current one": "現在より劣る映像は決して選ばない",
   "Codec order": "コーデックの順番",
   "Importance of the codec": "コーデックの重要度",

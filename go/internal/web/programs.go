@@ -82,6 +82,8 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]any{"ok": false, "message": "unknown item"})
 			return
 		}
+		s.offMu.Lock() // two buttons pressed together: the second must see what the first wrote
+		defer s.offMu.Unlock()
 		off := []any{}
 		l, _ := config.At(s.Cfg.Get(), "search.indexers_off").([]any)
 		for _, x := range l {

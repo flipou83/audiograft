@@ -11,7 +11,7 @@ priorities, and assembles it with MKVToolNix: video, audio and subtitles are cop
 * Streams are copied, not re-encoded: Dolby Vision, HDR10+ and Atmos/DTS:X data are kept as they are
 * Works for **movies (Radarr)** and **series (Sonarr)**; downloads through **SABnzbd (Usenet)** and/or **qBittorrent**
 * Searches through **Prowlarr** or through Radarr/Sonarr's own search
-* One web page for everything, in **English or French** (button at the top right)
+* One web page for everything, in **12 languages** (menu at the top right)
 * Ask before each change, or fully automatic
 
 > **Status: alpha.** Start with "With my approval" on a few files, and keep a copy of the originals while testing
@@ -137,6 +137,31 @@ MKVToolNix are installed in the image and can be updated from **Health and tools
 
 Audiograft updates itself when a new version is published (Settings > After the download > Updates). Updating the whole
 container image is described in [docs/auto-update.md](docs/auto-update.md).
+
+### Through your own web address
+
+Nginx Proxy Manager, Traefik, Caddy or a Cloudflare tunnel work without any setting, at the root of a name
+(`https://films.example.org/`, not `https://example.org/films/`). Choose a password first (Settings > Folders and access).
+Without a password, changes are only taken from the home network or through a proxy (https, or the usual port 80); another
+name, or an http address on an unusual port, can be allowed with the environment variable `AUDIOGRAFT_HOSTS=films.example.org`.
+
+### Settings that are not on the page
+
+They are written by hand in `/config/settings.json`, with Audiograft stopped. The value after the name is the usual one.
+
+| Setting | What it does |
+|---|---|
+| `backup.every_hours` 24 | A copy of the database and of the settings every N hours in `/config/backups` (0 = never) |
+| `search.exclude_upscale` true | Never take an upscale, not even for its sound |
+| `search.season_search` true | One search for a whole season instead of one per episode |
+| `search.language_tiers` true | When a wanted language is missing from everything found, search again step by step with other words |
+| `search.verify_protocol` "usenet" | Any other word: versions are judged by their name, none is downloaded to be measured |
+| `download.group_by_file` true | The next versions of a film already started go first in SABnzbd |
+| `download.fetch_wait_minutes` 6 | How long SABnzbd may wait for an NZB before another version is tried |
+| `download.indexer_cooldown_minutes` 60 | How long an indexer that refuses downloads is left alone |
+| `after.optimize_file_name` true | Choose, among the true names of a file, the one Radarr/Sonarr rates best |
+| `checks.spoken_language` true | Listen to the tracks whose language is doubtful |
+| `preferences.video.remux_cap.reference` "largest" | Which Remux the share is counted from: "largest", "median" or "mean" |
 
 ## Limits worth knowing
 
