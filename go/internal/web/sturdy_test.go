@@ -143,3 +143,16 @@ func TestTheHistoryIsSearchedWithAccents(t *testing.T) {
 		}
 	}
 }
+
+// A backup being read when the program was stopped leaves its folder, with the passwords of the other programs in it.
+func TestAnInterruptedBackupLeavesNothing(t *testing.T) {
+	old := ConfigDir
+	ConfigDir = t.TempDir()
+	defer func() { ConfigDir = old }()
+	_ = os.MkdirAll(ConfigDir+"/import-123", 0o700)
+	_ = os.WriteFile(ConfigDir+"/import-123/copy.db", []byte("passwords"), 0o600)
+	closedServer(t).Handler()
+	if _, err := os.Stat(ConfigDir + "/import-123"); err == nil {
+		t.Fatal("still there")
+	}
+}

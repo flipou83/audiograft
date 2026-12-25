@@ -60,6 +60,11 @@ func connected(cfg config.Map, svc string) bool {
 }
 
 func (s *Server) setupRoutes(mux *http.ServeMux) {
+	if left, _ := filepath.Glob(filepath.Join(ConfigDir, "import-*")); ConfigDir != "" { // a backup that was being read when the program stopped
+		for _, d := range left {
+			_ = os.RemoveAll(d)
+		}
+	}
 	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.Cfg.Get()
 		on := map[string]any{}
