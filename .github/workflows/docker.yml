@@ -10,12 +10,15 @@ concurrency:
   group: publish
   cancel-in-progress: false
 
+# What is published here installs itself on the owner's server. The actions are therefore written by the fingerprint of
+# their code, not by a name (v4) that their author, or whoever takes his account, can point to something else.
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg mkvtoolnix gcc libsqlite3-dev
@@ -28,10 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write, packages: write }
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -51,7 +54,7 @@ jobs:
             "$n"|"$n"-*) n="$n-${GITHUB_SHA::7}" ;;
           esac
           echo "v=$n" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Dockerfile.go
@@ -67,6 +70,14 @@ jobs:
               --build-arg VERSION=${{ steps.ver.outputs.v }} --output type=local,dest=out-$arch .
             cp out-$arch/audiograft audiograft-linux-$arch
           done
+      - name: The program starts and gives its page
+        run: |
+          chmod +x audiograft-linux-amd64
+          test "$(./audiograft-linux-amd64 -version)" = "${{ steps.ver.outputs.v }}"
+          AUDIOGRAFT_CONFIG_DIR=$(mktemp -d) ./audiograft-linux-amd64 -addr 127.0.0.1:8201 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:8201/api/health
+          js=$(curl -sf http://127.0.0.1:8201/ | grep -o 'assets/[^"]*\.js' | head -1)
+          curl -sf -o /dev/null "http://127.0.0.1:8201/$js"
       - name: Publish the update (release "latest-build")
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
