@@ -280,6 +280,7 @@ type JobStatus struct {
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
 	Held     bool    `json:"held,omitempty"`   // this job alone is paused, the queue runs
+	Locked   string  `json:"locked,omitempty"` // SABnzbd stopped this job halfway by itself, and why ("ENCRYPTED", in its own language)
 	Behind   bool    `json:"behind,omitempty"` // SABnzbd is busy with a job placed before it: nothing can arrive for this one
 	Action   string  `json:"action,omitempty"` // what SABnzbd says it is doing after the download ("Unpacking 3/12 ... 45%")
 }
@@ -305,8 +306,12 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 			if st == "fetching" || st == "grabbing" || (toFloat(sl["mb"]) == 0 && toFloat(sl["percentage"]) == 0 && st != "paused") {
 				state = "fetching"
 			}
+			held, locked := st == "paused" && queue["paused"] == false, ""
+			if l, _ := sl["labels"].([]any); held && len(l) > 0 && toFloat(sl["mbleft"]) < toFloat(sl["mb"]) {
+				locked = str(l[0])
+			}
 			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"]),
-				Held: st == "paused" && queue["paused"] == false, Behind: behind}, nil
+				Held: held, Locked: locked, Behind: behind}, nil
 		}
 		ahead = ahead || str(sl["status"]) == "Downloading"
 	}

@@ -651,6 +651,9 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 			start, lastMove = time.Now(), time.Now()
 			c.TouchStep(item.Key)
 		}
+		if st.Locked != "" {
+			return st, dlErr("SABnzbd paused this download by itself: %s", st.Locked)
+		}
 		if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
 			return st, e
 		}

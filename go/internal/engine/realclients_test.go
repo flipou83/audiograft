@@ -110,3 +110,27 @@ func TestRefusedSabKeyIsAwayNotABadVersion(t *testing.T) {
 		t.Fatal("it is said to be back")
 	}
 }
+
+// A post that needs a password: SABnzbd pauses it halfway and labels it. It would be paused again each time it is started.
+func TestAPostWithAPasswordIsGivenUpAtOnce(t *testing.T) {
+	resumed := 0
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["name"] == "resume" {
+			resumed++
+		}
+		return sabQueue("0.00", map[string]any{"nzo_id": "ours", "status": "Paused", "percentage": "26", "mb": "60000.00", "mbleft": "44000.00", "labels": []string{"CRYPTÉ"}})
+	})
+	end := make(chan error, 1)
+	go func() {
+		_, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(float64, string) {}, 20*time.Millisecond, 40*time.Millisecond)
+		end <- err
+	}()
+	select {
+	case err := <-end:
+		if err == nil || AsAway(err) || resumed > 0 {
+			t.Fatalf("%v, started again %d times", err, resumed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("still waiting")
+	}
+}
