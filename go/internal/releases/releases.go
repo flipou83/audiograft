@@ -84,7 +84,7 @@ type View struct {
 // ParseTitle makes a best-effort guess of video and main audio from a release name. Audio is marked unconfirmed.
 // languages: the language names Radarr/Sonarr read; original: the film's original language; customFormats: their names.
 func ParseTitle(title string, languages []string, original string, customFormats []string) View {
-	t := strings.ReplaceAll(title+" "+strings.Join(customFormats, " "), "_", ".")
+	t := strings.ReplaceAll(strings.Join(append([]string{title}, customFormats...), " | "), "_", ".")
 	codec := "unknown"
 	switch {
 	case reAV1.MatchString(t):

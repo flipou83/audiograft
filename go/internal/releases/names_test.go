@@ -53,3 +53,20 @@ func TestTheSoundOfAName(t *testing.T) {
 		}
 	}
 }
+
+// The names of the custom formats complete a name, they are not glued to one another: "DTS" then "HD Bluray Tier 01" is no
+// DTS-HD.
+func TestCustomFormatsAreReadOneByOne(t *testing.T) {
+	for _, x := range []struct {
+		name, cls string
+		formats   []string
+	}{
+		{"Show.S01E02.1080p.BluRay.DTS.x264-GRP", "dts", []string{"DTS", "HD Bluray Tier 01"}},
+		{"Show.S01E02.1080p.WEB-DL.H.264-GRP", "ddp", []string{"Dolby Digital +", "WEB Tier 01"}},
+		{"Show.S01E02.1080p.WEB-DL.H.264-GRP", "ac3", []string{"Dolby Digital", "WEB Tier 01"}},
+	} {
+		if cls, _ := soundOf(x.name, x.formats...); cls != x.cls {
+			t.Errorf("%s %v: %s, want %s", x.name, x.formats, cls, x.cls)
+		}
+	}
+}
