@@ -13,7 +13,7 @@ sans réencoder. C'est comme garder la carrosserie d'une voiture et y installer 
 2. **Les dossiers (le plus important).** Audiograft doit voir les films, les séries et les téléchargements **sous le même
    chemin** que Radarr, Sonarr, SABnzbd et qBittorrent. Exemple : si Radarr a `/mnt/pool/medias:/data/media`, mets la
    même ligne dans Audiograft.
-3. Ouvre `http://IP-DU-NAS:8201`. Le bouton **FR/EN** en haut à droite change la langue.
+3. Ouvre `http://IP-DU-NAS:8201`. Le menu en haut à droite change la langue.
 
 ## Régler
 

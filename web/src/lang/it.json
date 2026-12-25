@@ -209,7 +209,6 @@
   "Video wishes": "Preferenze video",
   "Lists are typed with commas, best first (for example: av1, hevc, h264).": "Gli elenchi si scrivono con le virgole, il migliore per primo (per esempio: av1, hevc, h264).",
   "Follow the Radarr/Sonarr profile": "Seguire il profilo Radarr/Sonarr",
-  "Aim for the best Radarr/Sonarr score": "Puntare al miglior punteggio Radarr/Sonarr",
   "Never take a worse video than the current one": "Non prendere mai un video peggiore di quello attuale",
   "Codec order": "Ordine dei codec",
   "Importance of the codec": "Importanza del codec",

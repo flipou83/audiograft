@@ -127,15 +127,12 @@ func Open(path string) *Settings {
 		var saved Map
 		if err := json.Unmarshal(b, &saved); err != nil { // never lose what was typed: the next save would replace the damaged file
 			_ = os.WriteFile(path+".damaged", b, 0o600)
-			from := ""
-			from, saved = latestCopy(filepath.Dir(path))
-			if from == "" {
-				from = "the defaults"
-			}
-			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with %s", err, path, from)
-			if saved == nil {
+			var from string
+			if from, saved = latestCopy(filepath.Dir(path)); saved == nil {
+				log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
 				return s
 			}
+			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the latest copy, %s", err, path, from)
 		}
 		s.data = merge(Defaults(), saved)
 		if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {

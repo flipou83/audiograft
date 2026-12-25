@@ -8,8 +8,9 @@ Audiograft updates itself. Every push to the main branch is tested and built by 
    ones, and it must start and announce the expected version;
 3. it restarts and goes on where it was. Downloads continue in SABnzbd or qBittorrent meanwhile.
 
-A new version that stops three times within its first minutes is put aside and the previous one runs again. To turn the
-automatic update off, set `"update": {"auto": false}` in `settings.json`; the button at the top of the page still works.
+A new version that stops three times within its first minutes, or whose page does not answer, is put aside and the previous
+one runs again. To turn the automatic update off: Settings > Folders and access > Updates; the button at the top of the page
+still works.
 
 Do not add Watchtower or another container that restarts Audiograft: it would not wait for the end of an assembly, and it
 needs full control of Docker.

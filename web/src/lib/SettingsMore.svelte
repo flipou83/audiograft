@@ -209,7 +209,6 @@
     ] },
     { title: 'Video wishes', hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },
-      { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
       { k: 'preferences.video.never_downgrade', kind: 'bool', label: 'Never take a worse video than the current one' },
       { k: 'preferences.video.video_first', kind: 'bool', def: true, label: 'Video first: resolution, then codec, then HDR, then bit rate decide before the sound', hint: 'A 4K HEVC beats a 1080p AV1; at the same resolution AV1 beats HEVC, which beats H.264; then Dolby Vision / HDR10+. The sound only breaks ties and is added afterwards from the other versions.' },
       { k: 'preferences.video.keep_mine', kind: 'bool', def: false, label: 'Only improve the sound: my picture is never replaced', hint: 'A damaged file is still replaced.' },

@@ -209,7 +209,6 @@
   "Video wishes": "Önskemål för video",
   "Lists are typed with commas, best first (for example: av1, hevc, h264).": "Listor skrivs med kommatecken, bäst först (till exempel: av1, hevc, h264).",
   "Follow the Radarr/Sonarr profile": "Följ Radarr/Sonarr-profilen",
-  "Aim for the best Radarr/Sonarr score": "Sikta på bästa Radarr/Sonarr-poäng",
   "Never take a worse video than the current one": "Ta aldrig en sämre video än den nuvarande",
   "Codec order": "Kodekordning",
   "Importance of the codec": "Kodekens vikt",

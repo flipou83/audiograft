@@ -209,7 +209,6 @@
   "Video wishes": "Пожелания к видео",
   "Lists are typed with commas, best first (for example: av1, hevc, h264).": "Списки пишутся через запятую, лучшее первым (например: av1, hevc, h264).",
   "Follow the Radarr/Sonarr profile": "Следовать профилю Radarr/Sonarr",
-  "Aim for the best Radarr/Sonarr score": "Стремиться к лучшей оценке Radarr/Sonarr",
   "Never take a worse video than the current one": "Никогда не брать видео хуже текущего",
   "Codec order": "Порядок кодеков",
   "Importance of the codec": "Важность кодека",
