@@ -14,11 +14,11 @@ for (const [en, said] of Object.entries(serverWords())) {
   let fixed = parts[0].length;
   marks.forEach((m, i) => {
     if (m === '%%') re += '%';
-    else re += /d$/.test(m) ? '([+-]?\\d+)' : /f$/.test(m) ? '([+-]?\\d+(?:\\.\\d+)?)' : '([\\s\\S]*?)';
+    else re += /d$/.test(m) ? '([+-]?\\d+|N)' : /f$/.test(m) ? '([+-]?\\d+(?:\\.\\d+)?|N)' : '([\\s\\S]*?)'; // (N: the doctor hides the numbers)
     re += esc(parts[i + 1]);
     fixed += parts[i + 1].length;
   });
-  if (fixed >= 3) patterns.push({ re: new RegExp('^' + re + '$'), said, fixed, sound: en.startsWith('Audio') });
+  if (fixed >= 3) patterns.push({ re: new RegExp('^' + re + '$'), said, fixed, marks: marks.filter((m) => m !== '%%'), sound: en.startsWith('Audio') });
 }
 // the most precise sentences first
 patterns.sort((a, b) => b.fixed - a.fixed);
@@ -39,7 +39,11 @@ function one(s, depth) {
   for (const p of patterns) {
     const m = p.re.exec(s);
     if (m) {
-      const out = p.said.replace(/\{(\d+)(?:\|([^}]*))?\}/g, (_, i, forms) => (forms ? form(forms, Number(m[+i])) : sentence(m[+i] ?? '', depth + 1)));
+      const out = p.said.replace(/\{(\d+)(?:\|([^}]*))?\}/g, (_, i, forms) => {
+        const v = m[+i] ?? '';
+        if (forms) return form(forms, Number(v));
+        return /[fv]$/.test(p.marks[i - 1]) && /^[+-]?\d+\.\d+$/.test(v) ? v.replace('.', POINT) : sentence(v, depth + 1);
+      });
       return p.sound ? languages(out) : out;
     }
   }

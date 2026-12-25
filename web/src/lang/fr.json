@@ -1754,7 +1754,7 @@
   "qBittorrent asks for a login but no user name / password is filled in: fill both in (or enable 'Bypass authentication for clients in whitelisted IP subnets' in qBittorrent)": "qBittorrent demande une connexion mais aucun nom ni mot de passe n'est rempli : remplis les deux",
   "qBittorrent login refused (HTTP %d: %s) at %s": "connexion qBittorrent refusée (HTTP {1} : {2}) à {3}",
   "qBittorrent refused the torrent (it may already be in qBittorrent, or the file is not a valid torrent)": "qBittorrent a refusé le torrent (déjà présent, ou fichier invalide)",
-  "A new version is published (%s, running %s): the running files finish, then it installs by itself": "Une nouvelle version est publiée ({1}, actuelle {2}) : les fichiers en cours se terminent, puis elle s'installe seule",
+  "A new version is published (%s, running %s): the running files finish, then it installs by itself": "Une nouvelle version est publiée ({1}, actuelle {2}) : les fichiers en cours se terminent, puis elle s'installe toute seule",
   "An update is waiting for the running files to finish": "Une mise à jour attend la fin des fichiers en cours",
   "Only downloads were running: the update starts now, the downloads go on after the restart": "Seuls des téléchargements étaient en cours : la mise à jour commence, ils continueront après le redémarrage",
   "The automatic update failed, nothing was changed: %s": "La mise à jour automatique a échoué, rien n'a changé : {1}",
@@ -2416,6 +2416,14 @@
   "damaged name": "nom abîmé",
   "no video in the bytes read": "pas de vidéo dans la partie lue",
   "damaged or incomplete header": "en-tête abîmé ou incomplet",
-  "hole between two parts": "trou entre deux morceaux"
+  "hole between two parts": "trou entre deux morceaux",
+  "%s -> %s": "{1} → {2}",
+  "disk: %s": "disque : {1}",
+  "leftover: %s": "reste : {1}",
+  "Repair failed, not enough repair blocks (%s short)": "réparation impossible, il manque {1} morceaux",
+  "RAR files failed to verify": "les fichiers RAR sont abîmés",
+  "Unpacking failed, archive requires a password": "décompression impossible, l'archive demande un mot de passe",
+  "Unpacking failed, %s": "décompression ratée, {1}",
+  "Repair failed, %s": "réparation ratée, {1}"
  }
 }
