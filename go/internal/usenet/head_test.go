@@ -300,3 +300,25 @@ func TestNamesInsideTheArchive(t *testing.T) {
 		t.Errorf("rar5, second volume: %+v %v", in, err)
 	}
 }
+
+// Some news servers say 451 ("removed on request") or 423 for an article that is not there; SABnzbd reads them the same way.
+func TestRemovedArticlesAreMissing(t *testing.T) {
+	for line, want := range map[string]error{"430 no such article": nil, "451 removed": nil, "423 no such article": nil, "480 log in first": &Refusal{}} {
+		a, b := net.Pipe()
+		go func() {
+			r := bufio.NewReader(b)
+			_, _ = b.Write([]byte("200 hello\r\n"))
+			_, _ = r.ReadString('\n')
+			_, _ = b.Write([]byte(line + "\r\n"))
+		}()
+		n, err := Dial(a, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := n.Exists("x@y"); ok || (err == nil) != (want == nil) {
+			t.Errorf("%s: %v %v", line, ok, err)
+		}
+		a.Close()
+		b.Close()
+	}
+}
