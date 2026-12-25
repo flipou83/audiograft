@@ -1,7 +1,7 @@
 <script>
   // The toolbox: everything that helps to understand or repair, each in its own folded card that loads when opened.
   import Count from './Count.svelte';
-  import { api } from './api.js';
+  import { api, localize } from './api.js';
   import { t, colon, dec, locale } from './i18n.svelte.js';
 
   import Machine from './Machine.svelte';
@@ -352,7 +352,7 @@
   <div class="card sc">
     {@render head('tools', 'Software tools', t('ffmpeg, mkvmerge and the others: versions and update'))}
     {#if open.tools}
-      {#each Object.entries(res.tools?.versions ?? {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{v}</span></div>{/each}
+      {#each Object.entries(res.tools?.versions ?? {}) as [n, v]}<div class="ln"><b>{n}</b> <span class="hint">{localize({ message: v }).message}</span></div>{/each}
       {#if res.tools?.check}<p class="hint">{t('Checked once a day, and updated by themselves')} · {res.tools.check.running ? t('Under way') : res.tools.check.at ? t('last check') + ' ' + new Date(res.tools.check.at * 1000).toLocaleString(locale()) : t('not checked yet')}{#each res.tools.check.messages ?? [] as m}<br />{m}{/each}</p>{/if}
       <button class="small" onclick={async () => { await run('toolsUp', '/api/tools/update', 'POST'); setTimeout(() => run('tools', '/api/tools'), 1500); }}>{t('Update the tools now')}</button>
       {#if res.toolsUp}<p class="hint">{say(res.toolsUp)}</p>{/if}

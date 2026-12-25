@@ -47,7 +47,7 @@
     msg = '';
     try { await api('/api/programs/indexer', 'POST', { key: x.key, on: x.on }); } catch (e) { x.on = !x.on; msg = '✗ ' + e.message; }
   }
-  const WHAT = ['in its list, no longer on the disk', 'on the disk, but it does not see them', 'of another size than it believes', 'folders not recognised', 'folders of a film that has a file elsewhere'];
+  const WHAT = ['in its list, no longer on the disk', 'on the disk, but it does not see them', 'of another size than it believes', 'folder not recognised|folders not recognised', 'folder of a film that has a file elsewhere|folders of a film that has a file elsewhere'];
   async function compare() {
     try { await api('/api/compare', 'POST', {}); msg = '✓ ' + t('The comparison has started: it takes a few minutes.'); } catch (e) { msg = '✗ ' + e.message; }
   }

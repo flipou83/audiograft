@@ -1180,7 +1180,10 @@
   "inside": "w zakresie",
   "outside": "poza zakresem",
   "all good": "wszystko w porządku",
-  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "Dla formatu, który karze nazwę, a nie plik, jak „No Audio”. Robi się to raz na profil, a Audiograft pomija te formaty."
+  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "Dla formatu, który karze nazwę, a nie plik, jak „No Audio”. Robi się to raz na profil, a Audiograft pomija te formaty.",
+  "Verification": "Weryfikacja",
+  "Moving": "Przenoszenie",
+  "Script": "Skrypt"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

@@ -1180,7 +1180,10 @@
   "inside": "范围内",
   "outside": "范围外",
   "all good": "一切正常",
-  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "适用于惩罚名称而非文件的格式，例如“No Audio”。每个配置文件只执行一次，Audiograft 会忽略这些格式。"
+  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "适用于惩罚名称而非文件的格式，例如“No Audio”。每个配置文件只执行一次，Audiograft 会忽略这些格式。",
+  "Verification": "校验",
+  "Moving": "移动",
+  "Script": "脚本"
  },
  "server": {
   "%s: answers": "{1}：有响应",

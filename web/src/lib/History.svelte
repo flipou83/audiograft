@@ -136,7 +136,7 @@
       if (/^Vid[eé]o\s?: /.test(l)) {
         if (video) continue;
         video = true;
-        const m = / -> .*, (?:taken from|prise de) ([\s\S]+)$/.exec(l);
+        const m = / (?:->|→) .*, (?:taken from|prise de) ([\s\S]+)$/.exec(l);
         out.push(m ? `${t('Picture taken from')} ${m[1]}` : l);
       } else out.push(l);
     }

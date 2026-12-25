@@ -63,8 +63,8 @@ function sentence(s, depth, complete = false) {
   const prefix = /^([^:]{2,60}): ([\s\S]+)$/.exec(body);
   if (prefix) {
     const a = one(prefix[1], depth);
-    const b = one(prefix[2], depth);
-    if (a !== null || b !== null) return lead + (a ?? prefix[1]) + colon + (b ?? prefix[2]);
+    const b = sentence(prefix[2], depth + 1);
+    if (a !== null || b !== prefix[2]) return lead + (a ?? prefix[1]) + colon + b;
   }
   return s;
 }

@@ -1180,7 +1180,10 @@
   "inside": "範囲内",
   "outside": "範囲外",
   "all good": "問題なし",
-  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "「No Audio」のように、ファイルではなく名前を減点するフォーマット用です。プロファイルごとに一度だけ行われ、Audiograft はこれらのフォーマットを無視します。"
+  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "「No Audio」のように、ファイルではなく名前を減点するフォーマット用です。プロファイルごとに一度だけ行われ、Audiograft はこれらのフォーマットを無視します。",
+  "Verification": "検証",
+  "Moving": "移動中",
+  "Script": "スクリプト"
  },
  "server": {
   "%s: answers": "{1}：応答あり",
