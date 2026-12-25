@@ -3,7 +3,8 @@
   // the work under way; touch it to see how long each step took, the file before and after, and the buttons.
   import { t, dec, unit } from './i18n.svelte.js';
   import { moves } from './motion.js';
-  import { SOUND as NAMES, soundName, videoName as video, fromMBs } from './names.js';
+  import { SOUND as NAMES, soundName, videoName as video, fromMBs, SHORTLY, layout } from './names.js';
+  import Flag from './Flag.svelte';
   import Comet from './Comet.svelte';
   import { slide } from 'svelte/transition';
 
@@ -74,7 +75,7 @@
   // a piece downloaded and not assembled yet keeps the colour of the downloads
   const tone = (p) => (p.note === 'Failed' ? 'var(--c-err)' : p.note === 'Downloaded' ? 'var(--c-dl)' : pctOf(p) >= 100 ? 'var(--c-done)' : 'var(--c)');
   const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t(r.kind === 'check' ? 'Assembly' : 'Final') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Sound check' : 'Video check') : NAMES[p.cls] ?? p.cls ?? '');
-  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : soundName(p.cls, p.ch, p.lang));
+  const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : [SHORTLY[p.cls] ?? p.cls, layout(p.ch)].filter(Boolean).join(' '));
   // a film at the video check is already assembled: two pieces say it all, the others come back when the card is open
   let shown = $derived(r.kind === 'check' && !open ? [{ kind: 'final', pct: 100, note: 'Done' }, ...parts.filter((p) => p.kind === 'check')] : parts);
   let total = $derived(r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(whole(parts)) : r.pct);
@@ -117,7 +118,7 @@
         {#each shown as p}<span><Comet pct={moving(p) && r.live && !pctOf(p) ? null : pctOf(p)} live={r.live && moving(p)} color={tone(p)} height={7} /><small>{short(p)}</small><em>{said(p)}</em></span>{/each}
       </span>
       {#each r.kind === 'check' && !open ? [] : shown as p}
-        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
+        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{#if p.lang && p.lang !== 'und'}<Flag lang={p.lang} quebec={p.quebec} /> {/if}{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
       {/each}
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}

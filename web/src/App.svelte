@@ -7,9 +7,10 @@
   import LangMenu from './lib/LangMenu.svelte';
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
-  import Bilan from './lib/Bilan.svelte';
+  import { paint, wishes } from './lib/quality.js';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
+  paint();
   setAccent();
 
   let shell = $state();
@@ -47,10 +48,12 @@
   checkUpdate();
   setInterval(checkUpdate, 6 * 3600 * 1000);
 
+  let asked = false; // the wishes and the points give the colours of the qualities
   async function refresh() {
     try {
       snap = await api('/api/state');
       offline = false;
+      if (!asked) { asked = true; api('/api/settings').then(wishes).catch(() => (asked = false)); }
     } catch {
       offline = true;
     }
@@ -154,7 +157,6 @@
     </div>
   {/if}
   <div class="right">
-    <Bilan compact onopen={() => shell?.show('res')} />
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
     {#if updMsg}<span class="pill gold">{updMsg}</span>
     {:else if upd?.auto_state}<span class="pill gold">{t(upd.auto_state)}</span>

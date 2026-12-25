@@ -1,9 +1,13 @@
 <script>
   // History: a summary over a chosen period on top, then three columns: results and causes, the list, and the
   // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
+  import Pills from './Pills.svelte';
+  import Flag from './Flag.svelte';
+  import { flagOf } from './flags.js';
+  import { inkOn } from './quality.js';
   import { api, every } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
-  import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone } from './names.js';
+  import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
@@ -108,8 +112,6 @@
     for (const [k, c] of V) if (u.startsWith(k)) return `var(--v-${c})`;
     const c = soundTone(s);
     if (c !== 'var(--a-other)') return c;
-    if (/\b(FR|FRA|FRE|FRENCH)\b/.test(u)) return 'var(--l-fr)';
-    if (/\b(EN|ENG|ENGLISH)\b/.test(u)) return 'var(--l-en)';
     return 'var(--a-other)';
   }
   const gb = (n) => (n == null ? '?' : dec((n / 1e9), 1) + '\u00a0' + unit('GB'));
@@ -163,6 +165,9 @@
   }
 </script>
 
+{#snippet picture(s, share)}{@const v = readVideo(s)}{#if v}<Pills video={v} {share} />{:else if s}<span class="chip" style="--cc:var(--v-other)">{tidy(s)}</span>{/if}{/snippet}
+{#snippet track(s)}{@const a = readTrack(s)}{#if a}<Pills audio={[a]} />{:else}<span class="chip" style="--cc:{pill(s)};color:{inkOn(pill(s))}">{tidy(s)}</span>{/if}{/snippet}
+
 <div class="bar">
   <span class="hint">{t('Summary over')}</span>
   {#each PERIODS as [k, label]}<button class="p" class:on={period === k} onclick={() => (period = k)}>{t(label)}</button>{/each}
@@ -191,8 +196,8 @@
       <h3><span>{t('Audio and languages')}</span></h3>
       <div class="hint">{t('Tracks added over the period')}</div>
       <div class="chips">
-        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="chip" style="--cc:{pill(l)}">{langName(l) || l} +{n}</span>{/each}
-        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{familyTone(k)}">{familyName(k)} +{n}</span>{/each}
+        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if} +{n}</span>{/each}
+        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{familyTone(k)};color:{inkOn(familyTone(k))}">{familyName(k)} +{n}</span>{/each}
       </div>
     </div>
   </div>
@@ -262,10 +267,10 @@
           <thead><tr><th></th><th>{t('Before')}</th><th>{t('After')}</th></tr></thead>
           <tbody>
             <tr><td>{t('Video')}</td>
-              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td>
-              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)};color:{inkOn(pill(k))}">{codecName(k)} ×{n}</span> {/each}</td>
+              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)};color:{inkOn(pill(k))}">{codecName(k)} ×{n}</span> {/each}</td></tr>
             <tr><td>{t('Added')}</td><td></td>
-              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{tidy(k)} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}{@render track(k)}<small>×{n}</small> {/each}</td></tr>
             <tr><td>{t('Size')}</td><td>{gb(rs.reduce((a, r) => a + (r.size_before ?? 0), 0))}</td>
               <td style="color:{sumDelta(rs) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(sumSize(rs))} · {dtxt(sumDelta(rs))}{dpct({ size_before: rs.reduce((a, r) => a + (r.size_before ?? 0), 0), size_after: sumSize(rs) })} <span class="hint">({gb(sumSize(rs) / rs.length)} {t('per episode')})</span></td></tr>
           </tbody>
@@ -290,14 +295,14 @@
           <tbody>
             {#if selRow.video_before || selRow.video_after}
               <tr><td>{t('Video')}</td>
-                <td>{#if selRow.video_before}<span class="chip" style="--cc:{pill(selRow.video_before)}">{tidy(selRow.video_before)}</span>{/if}</td>
-                <td>{#if selRow.video_after}<span class="chip" style="--cc:{pill(selRow.video_after)}">{tidy(selRow.video_after)}</span>{/if}</td></tr>
+                <td>{@render picture(selRow.video_before, 0)}</td>
+                <td>{@render picture(selRow.video_after, remuxOf(selRow)?.share ?? 0)}</td></tr>
             {/if}
             {#each Array(Math.max((selRow.audio_before ?? []).length, (selRow.audio_after ?? []).length)) as _, i}
               {@const a = (selRow.audio_before ?? [])[i]}{@const b = (selRow.audio_after ?? [])[i]}
               <tr><td>{t('Audio')} {i + 1}</td>
-                <td>{#if a}<span class="chip" style="--cc:{pill(a)}">{tidy(a)}</span>{:else}<span class="hint">—</span>{/if}</td>
-                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{tidy(b)}</span>{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
+                <td>{#if a}{@render track(a)}{:else}<span class="hint">—</span>{/if}</td>
+                <td>{#if b}{@render track(b)}{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
             {/each}
             {#if selRow.size_before != null}
               <tr><td>{t('Size')}</td><td>{gb(selRow.size_before)}</td><td style="color:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(selRow.size_after)} · {dtxt(d)}{dpct(selRow)}</td></tr>
@@ -340,6 +345,7 @@
   .sm-g { color: var(--s-small); }
   .vb { display: grid; grid-template-columns: 3.5em 1fr auto; gap: .6em; align-items: center; padding: .15em 0; }
   .bars i { display: block; height: 5px; border-radius: 9px; margin: 2px 0; }
+  .fl { display: inline-flex; align-items: center; gap: .4em; font-weight: 600; font-size: .85em; margin-right: .5em; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: .4em; }
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
   .page { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1.3fr); gap: .8em; align-items: start; }

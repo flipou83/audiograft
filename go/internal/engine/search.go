@@ -293,10 +293,14 @@ const remuxAudioBps = 5_000_000
 // for this title, per resolution. The sound never counts. A Remux that was really read gives its exact video bit rate;
 // the others are estimated from their size and the length of the film.
 func (c *Ctx) RemuxCaps(key string, cur *planner.Source, P planner.Prefs, cfg config.Map) map[string]CapInfo {
-	rc := P.Video.RemuxCap
 	if !config.Bool(cfg, "preferences.video.remux_cap.enabled") {
 		return map[string]CapInfo{}
 	}
+	return c.remuxRates(key, cur, P, cfg)
+}
+
+func (c *Ctx) remuxRates(key string, cur *planner.Source, P planner.Prefs, cfg config.Map) map[string]CapInfo {
+	rc := P.Video.RemuxCap
 	measured, guessed := map[string][]float64{}, map[string][]float64{}
 	for _, row := range c.DB.ListReleases(key) {
 		if !releases.IsRemux(row.Title) {

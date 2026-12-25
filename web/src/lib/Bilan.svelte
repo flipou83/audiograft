@@ -1,5 +1,6 @@
 <script>
   // The totals of what Audiograft has done: files treated, space won or lost, what changed per codec, what was added.
+  import { inkOn } from './quality.js';
   import Count from './Count.svelte';
   import { api, every } from './api.js';
   import { t, colon, locale } from './i18n.svelte.js';
@@ -66,7 +67,7 @@
     {/if}
     {#if rows(s.audio_added).length}
       <div class="lab">{t('Audio tracks added')} ({rows(s.audio_added).reduce((a, [, n]) => a + n, 0)})</div>
-      <div class="chips">{#each rows(s.audio_added) as [k, n]}<span class="fam" style="--cc:{familyTone(k)}">{k === 'other' ? t('other') : familyName(k)} +{n}</span>{/each}
+      <div class="chips">{#each rows(s.audio_added) as [k, n]}<span class="fam" style="--cc:{familyTone(k)};color:{inkOn(familyTone(k))}">{k === 'other' ? t('other') : familyName(k)} +{n}</span>{/each}
         {#if s.audio_removed}<span class="chip2 del">{t('removed', s.audio_removed)} <b>−{s.audio_removed}</b></span>{/if}</div>
     {/if}
     {#if rows(s.library).length}

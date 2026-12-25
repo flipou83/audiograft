@@ -1,9 +1,6 @@
-// The legend of colours: one colour per step, codec, language and size change. Kept in the browser and applied to the whole page.
+// The legend of colours: one colour per step and size change (the codecs and the sounds: quality.js). Kept in the browser and applied to the whole page.
 export const LEGEND = [
   ['Steps', [['--c-prep', 'Preparation'], ['--c-ready', 'Prepared'], ['--c-dl', 'Download'], ['--c-asm', 'Assembly'], ['--c-done', 'Done'], ['--c-err', 'Error']]],
-  ['Video codec', [['--v-av1', 'AV1'], ['--v-hevc', 'HEVC'], ['--v-h264', 'H.264'], ['--v-other', 'Other']]],
-  ['Audio codec', [['--a-truehd', 'Dolby TrueHD / Atmos'], ['--a-ddp', 'Dolby Digital Plus'], ['--a-dtshd', 'DTS-HD MA'], ['--a-dtsx', 'DTS:X'], ['--a-dts', 'DTS'], ['--a-ac3', 'Dolby Digital'], ['--a-aac', 'AAC'], ['--a-flac', 'FLAC'], ['--a-opus', 'Opus'], ['--a-other', 'Other']]],
-  ['Languages', [['--l-fr', 'French'], ['--l-en', 'English'], ['--l-other', 'Other']]],
   ['Size', [['--s-small', 'Smaller (space won)'], ['--s-big', 'Bigger (space lost)']]],
 ];
 const KEY = 'ag_colors';
@@ -11,7 +8,8 @@ export function loadColors() {
   try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; }
 }
 export function applyColors(m = loadColors()) {
-  for (const [k, v] of Object.entries(m)) document.documentElement.style.setProperty(k, v);
+  const mine = new Set(LEGEND.flatMap(([, l]) => l.map(([k]) => k)));
+  for (const [k, v] of Object.entries(m)) if (mine.has(k)) document.documentElement.style.setProperty(k, v);
 }
 export function setColor(k, v) {
   const m = loadColors(); m[k] = v;

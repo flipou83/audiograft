@@ -1,33 +1,13 @@
 <script>
   import { dec, unit } from './i18n.svelte.js';
-  import { SOUND, codecName, langName, soundTone } from './names.js';
-  // Small filled bubbles, black text on the colour of the codec / language. Colours come from the legend (Settings > Colors).
+  import Pills from './Pills.svelte';
+  // A line of the library: its picture and its sounds, then what a change did to its size.
   let { cur = null, delta = null, extra = [] } = $props();
-  const V = { av1: 'av1', hevc: 'hevc', h265: 'hevc', h264: 'h264', avc: 'h264' };
-  const L = { fra: 'fr', fre: 'fr', fr: 'fr', eng: 'en', en: 'en' };
-  let items = $derived.by(() => {
-    const out = [];
-    const v = cur?.video?.codec;
-    if (v) out.push([`var(--v-${V[v] ?? 'other'})`, codecName(v)]);
-    const seen = new Set();
-    for (const a of cur?.audio ?? []) {
-      if (a.cls && !seen.has(a.cls)) { seen.add(a.cls); out.push([soundTone(a.cls), SOUND[a.cls] ?? a.cls]); }
-    }
-    const lg = new Set();
-    for (const a of cur?.audio ?? []) {
-      const l = L[(a.lang ?? '').toLowerCase()] ?? (a.lang ?? '').slice(0, 3);
-      if (l && l !== 'und' && !lg.has(l)) { lg.add(l); out.push([`var(--l-${l === 'fr' || l === 'en' ? l : 'other'})`, langName(a.lang)]); }
-    }
-    for (const e of extra) out.push(e);
-    if (delta != null && delta !== 0) {
-      const g = dec((Math.abs(delta) / 1e9), 1);
-      out.push([delta < 0 ? 'var(--s-small)' : 'var(--s-big)', (delta < 0 ? '−' : '+') + g + ' ' + unit('GB')]);
-    }
-    return out;
-  });
 </script>
 
-{#each items as [c, x]}<span class="chip" style="--cc:{c}">{x}</span>{/each}
+{#if cur}<Pills video={cur.video} share={cur.share} audio={cur.audio ?? []} />{/if}
+{#each extra as [c, x]}<span class="chip" style="--cc:{c}">{x}</span>{/each}
+{#if delta}<span class="chip" style="--cc:{delta < 0 ? 'var(--s-small)' : 'var(--s-big)'}">{(delta < 0 ? '−' : '+') + dec(Math.abs(delta) / 1e9, 1) + ' ' + unit('GB')}</span>{/if}
 
 <style>
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }

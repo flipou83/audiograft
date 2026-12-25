@@ -1,0 +1,24 @@
+<script>
+  // What a file holds, at a glance: the picture in warm colours, each sound track in cold ones with the flag of its language.
+  // video: {codec, res, hdr, kbps}; share: its bit rate in % of the Remux of the same film; audio: [{cls, lang, channels, quebec}]
+  import Flag from './Flag.svelte';
+  import { warm, cold, codecQ, sizeQ, hdrQ, rateQ, soundQ } from './quality.js';
+  import { codecName, HDR, SHORTLY, layout, mbps } from './names.js';
+  import { t } from './i18n.svelte.js';
+  let { video = null, share = 0, audio = [], rate = true } = $props();
+  const V = $derived(video?.codec ? [
+    video.res && [sizeQ(video.res), video.res === '2160p' ? '4K' : video.res],
+    [codecQ(video.codec), codecName(video.codec)],
+    video.hdr && [hdrQ(video.hdr), HDR[video.hdr] ?? video.hdr],
+    rate && video.kbps > 0 && [rateQ(video, share), mbps(video.kbps / 1000), share > 0 ? t('{n} % of the Remux').replace('{n}', Math.round(share)) : ''],
+  ].filter(Boolean) : []);
+  const css = (c) => `background:${c.bg};color:${c.ink}`;
+</script>
+
+{#each V as [q, text, tip]}<span class="pl" style={css(warm(q))} title={tip || undefined}>{text}</span>{/each}
+{#each audio as a}<span class="pl" style={css(cold(soundQ(a.cls)))}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}{SHORTLY[a.cls] ?? a.cls}{#if a.channels}{' '}{layout(a.channels)}{/if}</span>{/each}
+
+<style>
+  .pl { display: inline-flex; align-items: center; gap: .45em; font-weight: 600; font-size: 11.5px; line-height: 1; min-height: 1.9em; padding: 0 .8em; border-radius: 99px; white-space: nowrap; }
+  .pl :global(.flag) { margin-left: -.5em; }
+</style>

@@ -461,7 +461,8 @@ func (s *Server) withJobs(page any) any {
 			}
 		}
 		job["target"] = target
-		row["job"] = job
+		row["job"], row["orig"] = job, it.OrigLang
+		s.Engine.Look(it, row)
 	}
 	return m
 }
