@@ -118,15 +118,22 @@ func limited(next http.Handler) http.Handler {
 }
 
 // ownName: without a password, a web site may give its own name the address of this server (DNS rebinding) and send
-// commands from the browser of the person. A change is then only taken under a name of the home network.
+// commands from the browser of the person. A change is then only taken under a name of the home network, or through the
+// person's own web address: the one of a proxy, which has a certificate (https) or the ordinary port of the web. The
+// trick has neither: it can only reach the port of Audiograft itself, and the page of a browser cannot lie about it.
 func (s *Server) ownName(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && config.Str(s.Cfg.Get(), "auth.password") == "" && !homeName(r.Host) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && config.Str(s.Cfg.Get(), "auth.password") == "" && !homeName(r.Host) && !byProxy(r.Header.Get("Origin")) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "message": "Choose a password first (Settings, Folders and access): without one, changes are only taken from an address of your home network."})
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func byProxy(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && (u.Scheme == "https" || u.Port() == "")
 }
 
 func homeName(host string) bool {

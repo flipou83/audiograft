@@ -53,7 +53,8 @@ func TestWithoutAPasswordOnlyTheHomeNetworkCommands(t *testing.T) {
 		s.ownName(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })).ServeHTTP(w, r)
 		return w.Code
 	}
-	for host, want := range map[string]int{"evil.example:8201": 403, "192.168.1.5:8201": 204, "truenas:8201": 204, "truenas.local:8201": 204, "[::1]:8201": 204, "ag.tail1.ts.net": 204, "local.evil.com": 403} {
+	for host, want := range map[string]int{"evil.example:8201": 403, "192.168.1.5:8201": 204, "truenas:8201": 204, "truenas.local:8201": 204, "[::1]:8201": 204, "ag.tail1.ts.net": 204, "local.evil.com:8201": 403,
+		"audiograft.mine.example": 204 /* (through a proxy) */} {
 		if got := ask(host); got != want {
 			t.Error(host, got)
 		}

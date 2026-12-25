@@ -2025,7 +2025,6 @@
   "The disks are the limit: the processor waits for them %.0f %% of the time": "Les disques sont la limite : le processeur les attend {1} % du temps",
   "The files are bigger than what the disks can give at once.": "Les fichiers sont trop gros pour ce que les disques peuvent fournir d'un coup.",
   "The processor is at its limit (%.0f %%)": "Le processeur est à sa limite ({1} %)",
-  "Fewer preparations at the same time would help (Settings > Engine).": "Moins de préparations en même temps aiderait (Réglages > Moteur).",
   "The network to the library is at its limit (%.0f Mbps)": "Le réseau vers la bibliothèque est à sa limite ({1} Mbps)",
   "The work goes on by itself as soon as it is back.": "Le travail reprendra tout seul dès son retour.",
   "Nothing to do: the files being assembled give their room back.": "Rien à faire : les fichiers en assemblage vont libérer leur place.",
@@ -2048,7 +2047,6 @@
   "%d film(s) wait for the video check: '%s' is at %.0f %%, %.0f frames/s by %s, %s left": "{1} film(s) en file pour la vérification vidéo : « {2} » est à {3} %, {4} images/s par {5}, encore {6}",
   "%d film(s) wait for the video check: '%s' is at %.0f %%": "{1} film(s) en file pour la vérification vidéo : « {2} » est à {3} %",
   "One film at a time is as fast as several together, and the first ones are ready sooner.": "Un film à la fois va aussi vite que plusieurs ensemble, et les premiers sont prêts plus tôt.",
-  "The graphics chip could not read '%s': %s": "La carte vidéo n'a pas pu lire « {1} » : {2}",
   "The film is read by the processor instead: it is as reliable, only slower.": "C'est le processeur qui lit le film : c'est aussi fiable, seulement plus lent.",
   "Waiting for the sound check: number %d of %d": "En file pour la vérification du son : {1} sur {2}",
   "Video check: %s, %.1f times the normal speed, by %s": "Vérification vidéo : {1}, {2} fois la vitesse normale, par {3}",
@@ -2141,6 +2139,8 @@
   "Radarr/Sonarr sees no film there, yet there is one: its folder or its rights need a look (%s)": "Radarr/Sonarr n'y voit pas de film, pourtant il y en a un : son dossier ou ses droits sont à vérifier ({1})",
   "the download drive is nearly full: no new search for now": "le disque des téléchargements est presque plein : pas de nouvelle recherche pour l'instant",
   "Bazarr did not give its list of sites": "Bazarr n'a pas donné sa liste de sites",
-  "Bazarr did not give its language profiles": "Bazarr n'a pas donné ses profils de langues"
+  "Bazarr did not give its language profiles": "Bazarr n'a pas donné ses profils de langues",
+  "The graphics chip cannot read '%s'": "La carte vidéo ne sait pas lire « {1} »",
+  "All of it goes to your films: there is nothing to do, the line goes as fast as this processor can.": "Tout sert à tes films : il n'y a rien à faire, la file avance aussi vite que ce processeur le permet."
  }
 }

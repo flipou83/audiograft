@@ -331,13 +331,13 @@ func (c *Ctx) blocks(s ServerState) []Block {
 		add("wait", "One film at a time is as fast as several together, and the first ones are ready sooner.", "%d film(s) wait for the video check: '%s' is at %.0f %%", n, short(s.Check.Title, 50), s.Check.Pct)
 	}
 	if s.Check.Busy && s.Check.Reason != "" {
-		add("wait", "The film is read by the processor instead: it is as reliable, only slower.", "The graphics chip could not read '%s': %s", short(s.Check.Title, 50), s.Check.Reason)
+		add("wait", "The film is read by the processor instead: it is as reliable, only slower.", "The graphics chip cannot read '%s'", short(s.Check.Title, 50))
 	}
 	if s.IOWait != nil && *s.IOWait >= 25 {
 		add("wait", "The files are bigger than what the disks can give at once.", "The disks are the limit: the processor waits for them %.0f %% of the time", *s.IOWait)
 	}
 	if s.CPU != nil && *s.CPU >= 90 {
-		add("wait", "Fewer preparations at the same time would help (Settings > Engine).", "The processor is at its limit (%.0f %%)", *s.CPU)
+		add("wait", "All of it goes to your films: there is nothing to do, the line goes as fast as this processor can.", "The processor is at its limit (%.0f %%)", *s.CPU)
 	}
 	if s.LibRead != nil && *s.LibRead+*s.LibWrite >= 8000 {
 		add("wait", "", "The network to the library is at its limit (%.0f Mbps)", *s.LibRead+*s.LibWrite)

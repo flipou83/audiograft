@@ -32,7 +32,7 @@
       <span class="m" style="--c:var(--c-asm)"><small>{t('Graphics chip')}</small><b>{s.gpu_on ? pct(s.gpu) : t('not used')}</b><i><u style="width:{s.gpu ?? 0}%"></u></i></span>
     </button>
     <button class="why" onclick={() => (open = !open)}>
-      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{blocks[0].text}{blocks.length > 1 ? ' · ' + t(blocks.length > 2 ? 'and {n} other causes' : 'and {n} other cause').replace('{n}', blocks.length - 1) : ''}</span>
+      {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{open ? '' : blocks[0].text}{!open && blocks.length > 1 ? ' · ' + t(blocks.length > 2 ? 'and {n} other causes' : 'and {n} other cause').replace('{n}', blocks.length - 1) : ''}</span>
       {:else}<span class="tag ok">{t('Nothing is blocking')}</span>{/if}
       <span class="ch" class:up={open}>▾</span>
     </button>
@@ -77,5 +77,5 @@
   .st { display: flex; flex-wrap: wrap; gap: .4em; }
   .st span { border: 1px solid var(--c-asm); border-radius: 99px; padding: .1em .8em; font-size: .85em; } .st .w { border-color: var(--c-ready); }
   .kv { display: flex; justify-content: space-between; gap: 1em; font-size: .88em; padding: .2em 0; } .kv span { color: var(--dim); } .kv b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-  @media (max-width: 600px) { .row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em 1em; } .why > span:nth-child(2):not(.ch) { white-space: normal; } }
+  @media (max-width: 600px) { .m { gap: .1em .3em; } .m small { font-size: .74em; } .m b { font-size: .88em; } .row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em 1em; } .why > span:nth-child(2):not(.ch) { white-space: normal; } }
 </style>
