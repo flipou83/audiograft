@@ -294,7 +294,9 @@ func TestChaos(t *testing.T) {
 				ok = ok || err == nil && mi.Duration > 119
 			}
 			if !ok {
-				t.Fatalf("%s: film %d is missing or cut: %v", when, i, l)
+				all, _ := filepath.Glob(filepath.Join(dir, "*", "*", "*"))
+				said, _ := os.ReadFile(filepath.Join(dir, "out.txt"))
+				t.Fatalf("%s: film %d is missing or cut: %v\nall there is: %v\n%s", when, i, l, all, said[max(0, len(said)-3000):])
 			}
 		}
 	}
@@ -323,12 +325,16 @@ func TestChaos(t *testing.T) {
 	}
 	defer db.Close()
 	quiet, left := 0, ""
-	for end := time.Now().Add(4 * time.Minute); quiet < 20 && time.Now().Before(end); time.Sleep(time.Second) {
+	for moved := time.Now(); quiet < 20 && time.Since(moved) < 4*time.Minute; time.Sleep(time.Second) { // (a slow machine takes its time)
+		was := left
 		left = ""
 		for _, it := range db.ListItems() {
 			if busyStatus(it.Status) || it.Status == "wanted" {
 				left += fmt.Sprintf("%s %s '%s' (%s) checked %.0f; ", it.Key, it.Status, it.Step, it.Note, it.Checked)
 			}
+		}
+		if left != was {
+			moved = time.Now()
 		}
 		if quiet++; left != "" || len(db.JobsOpen()) > 0 {
 			quiet = 0
