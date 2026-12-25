@@ -199,13 +199,16 @@ func (q *QBit) login() error {
 			return nil
 		}
 		last, lastBody = resp, body
-		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		if resp.StatusCode < 400 || resp.StatusCode == 401 {
 			if v, err := q.s.c.Get(q.Base + "/api/v2/app/version"); err == nil {
 				vb, _ := io.ReadAll(v.Body)
 				v.Body.Close()
 				if v.StatusCode == 200 && strings.TrimSpace(string(vb)) != "" {
 					q.s.logged.Store(true)
 					return nil
+				}
+				if resp.StatusCode == 401 && v.StatusCode == 403 { // since 5.2: it lets us in up to here, so the password is wrong
+					body, lastBody = "Fails.", "Fails."
 				}
 			}
 		}
@@ -220,14 +223,14 @@ func (q *QBit) login() error {
 	case body == "Fails.":
 		return refusedError{away(qerr("qBittorrent refused the user name or password (user '%s', password of %d characters): retype them; the address itself is correct since qBittorrent answered", q.User, len([]rune(q.PW))))}
 	case last.StatusCode == 401 || last.StatusCode == 403:
-		return qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base)
+		return away(qerr("qBittorrent answered HTTP %d at %s: in qBittorrent, Options > Web UI, untick 'Enable Cross-Site Request Forgery (CSRF) protection' and 'Enable Host header validation', or tick 'Bypass authentication for clients in whitelisted IP subnets' and add Audiograft's address", last.StatusCode, q.Base))
 	case last.StatusCode == 404:
-		return qerr("qBittorrent answered HTTP 404 at %s: check the address (http://IP:port) and that the Web UI is on", q.Base)
+		return away(qerr("qBittorrent answered HTTP 404 at %s: check the address (http://IP:port) and that the Web UI is on", q.Base))
 	}
 	if body == "" {
 		body = "empty answer"
 	}
-	return qerr("qBittorrent login refused (HTTP %d: %s) at %s", last.StatusCode, trunc(body, 80), q.Base)
+	return away(qerr("qBittorrent login refused (HTTP %d: %s) at %s", last.StatusCode, trunc(body, 80), q.Base))
 }
 
 type fileUpload struct {

@@ -1,8 +1,10 @@
 package clients
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,5 +59,51 @@ func TestBadAddressIsAnErrorNotACrash(t *testing.T) {
 		if _, err := NewQBit("192.168.1.5 :8080", "me", pw).Version(); err == nil {
 			t.Fatal("expected an error")
 		}
+	}
+}
+
+// Since 5.2, qBittorrent answers 401 to a wrong password (it was 200 and "Fails."), 204 to a good one, and still 401 when
+// it refuses the name it is called by. A wrong password must be sent once, not twice: five of them and it bans the address.
+func TestANewQBittorrentRefusesThePassword(t *testing.T) {
+	logins, badHost := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		_, err := r.Cookie("QBT_SID_8080")
+		switch {
+		case badHost:
+			w.WriteHeader(401)
+		case r.URL.Path == "/api/v2/auth/login":
+			logins++
+			if r.Form.Get("password") != "good" {
+				w.WriteHeader(401)
+				_, _ = w.Write([]byte("Unauthorized"))
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "QBT_SID_8080", Value: "x", Path: "/"})
+			w.WriteHeader(204)
+		case err != nil:
+			w.WriteHeader(403)
+			_, _ = w.Write([]byte("Forbidden"))
+		default:
+			_, _ = w.Write([]byte("v5.3.1"))
+		}
+	}))
+	defer srv.Close()
+	if v, err := NewQBit(srv.URL, "me", "good").Version(); err != nil || v != "v5.3.1" || logins != 1 {
+		t.Fatalf("good password: %q %v, %d logins", v, err, logins)
+	}
+	logins = 0
+	q := NewQBit(srv.URL, "me", "bad")
+	for range 3 {
+		if _, err := q.Version(); !errors.Is(err, ErrAway) || !strings.Contains(err.Error(), "refused the user name or password") {
+			t.Fatal(err)
+		}
+	}
+	if logins != 1 {
+		t.Fatalf("the wrong password was sent %d times", logins)
+	}
+	badHost = true
+	if _, err := NewQBit(srv.URL, "me", "other").Version(); !errors.Is(err, ErrAway) || !strings.Contains(err.Error(), "Host header validation") {
+		t.Fatal(err)
 	}
 }
