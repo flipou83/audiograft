@@ -121,6 +121,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	var P planner.Prefs
 	b, _ := json.Marshal(config.At(cfg, "preferences"))
 	_ = json.Unmarshal(b, &P)
+	P.Tidy() // typed by hand, on a phone most of the time: "Fr", "H.265", "4K"
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
 	P.Audio.AnySound = true                                                       // a missing language is added even in ordinary sound
@@ -1517,17 +1518,15 @@ func waitStable(p string, say func(string)) error {
 }
 
 // sameRelease: two release names that only differ by case and separators are the same release (offered by two indexers).
-func sameRelease(a, b string) bool {
-	norm := func(s string) string {
-		var o []rune
-		for _, r := range strings.ToLower(s) {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				o = append(o, r)
-			}
+func sameRelease(a, b string) bool { return a != "" && releaseKey(a) == releaseKey(b) }
+
+func releaseKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
 		}
-		return string(o)
-	}
-	return a != "" && norm(a) == norm(b)
+		return -1
+	}, strings.ToLower(s))
 }
 
 // renumberForStash gives the plan the track numbers of the files as they are now: a version reduced to its sound has

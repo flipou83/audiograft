@@ -1130,6 +1130,10 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 		}
 	}
 	curEd := current.Video.Edition
+	disc := make(map[*Source]bool, len(all)) // read once: the same question comes back for every combination
+	for _, s := range all {
+		disc[s] = IsUntouchedDisc(s.Title, s.Video)
+	}
 	reqs := Wishes(p)
 	reqs = append(reqs, plainWishes(p, orig)...)
 	_, curScore, _ := Score(p, orig, current.Video, current.Tracks, false)
@@ -1432,7 +1436,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 				tracks[i] = *pr.T
 			}
 			est := EstSizeGB(V, final, current.Duration)
-			if o.NoRemux && V != current && IsUntouchedDisc(V.Title, V.Video) {
+			if o.NoRemux && V != current && disc[V] {
 				if _, has := in.vreason[V.ID]; !has {
 					in.vreason[V.ID] = "is an untouched Remux video (you want a compressed one)"
 				}

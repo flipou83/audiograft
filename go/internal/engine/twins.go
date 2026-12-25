@@ -14,11 +14,34 @@ import (
 
 // sameFiles: indexers announce slightly different sizes for the same files: same name and size within 15 %.
 func sameFiles(titleA string, sizeA float64, titleB string, sizeB float64) bool {
+	return twinOf(titleA, sizeA).same(twinOf(titleB, sizeB))
+}
+
+// twin is what tells two copies apart, worked out once per version: hundreds are compared with one another.
+type twin struct {
+	name    string // letters and digits only
+	noGroup bool   // a name made up by the indexer says nothing about the files: only the size can
+	size    float64
+}
+
+func twinOf(title string, size float64) twin {
+	return twin{releaseKey(planner.PlainTitle(title)), reNoGroup.MatchString(title), size}
+}
+
+func (a twin) same(b twin) bool {
 	margin := 0.15
-	if reNoGroup.MatchString(titleA) { // a name made up by the indexer says nothing about the files: only the size can
+	if a.noGroup {
 		margin = 0.01
 	}
-	return sameRelease(planner.PlainTitle(titleA), planner.PlainTitle(titleB)) && (sizeA == 0 || sizeB == 0 || math.Abs(sizeA-sizeB) <= margin*math.Max(sizeA, sizeB))
+	return a.name != "" && a.name == b.name && (a.size == 0 || b.size == 0 || math.Abs(a.size-b.size) <= margin*math.Max(a.size, b.size))
+}
+
+func twinsOf(rows []twinRow) []twin {
+	out := make([]twin, len(rows))
+	for i, r := range rows {
+		out[i] = twinOf(r.title, r.size)
+	}
+	return out
 }
 
 // reNoGroup: "Earth (2007) DVDRip XVID NoGroup", three different posts under the same name on 24 December 2026.
@@ -46,12 +69,13 @@ func (r twinRow) measured() bool { return r.probed >= 2 && r.view.Probed >= 2 }
 // It returns the rows that learned something.
 func shareMeasurements(rows []twinRow) []int {
 	var changed []int
+	ids := twinsOf(rows)
 	for i := range rows {
 		if rows[i].probed >= 2 {
 			continue
 		}
-		for _, m := range rows {
-			if m.measured() && sameFiles(m.title, m.size, rows[i].title, rows[i].size) {
+		for j, m := range rows {
+			if m.measured() && ids[j].same(ids[i]) {
 				v := m.view
 				v.Cache = nil
 				rows[i].view, rows[i].probed = v, 2
@@ -79,6 +103,7 @@ func onePerMeasuredRelease(rows []twinRow) []bool {
 		}
 		return 0
 	}
+	ids := twinsOf(rows)
 	for i := range rows {
 		if !stays[i] || !rows[i].measured() {
 			continue
@@ -86,7 +111,7 @@ func onePerMeasuredRelease(rows []twinRow) []bool {
 		group := []int{}
 		best := i
 		for j := range rows {
-			if stays[j] && sameFiles(rows[i].title, rows[i].size, rows[j].title, rows[j].size) {
+			if stays[j] && ids[i].same(ids[j]) {
 				group = append(group, j)
 				if rank(rows[j]) > rank(rows[best]) {
 					best = j
