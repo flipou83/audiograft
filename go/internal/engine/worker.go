@@ -639,10 +639,18 @@ func (w *Worker) resume() {
 	}
 	var items []row
 	nP, nF := 0, 0
+	building := map[string]bool{} // stopped between "the assembly is in line" and "the download is over": both were written down
+	for _, j := range jobs {
+		building[j.Key] = building[j.Key] || j.Kind == "finalize"
+	}
 	for _, j := range jobs {
 		it := c.DB.GetItem(j.Key)
 		if it == nil || (j.Kind == "finalize" && it.Plan == "") {
 			c.DB.JobDone(j.Kind, j.Key) // the file left the library, or there is nothing to apply any more
+			continue
+		}
+		if j.Kind == "process" && building[j.Key] && it.Plan != "" {
+			c.DB.JobDone(j.Kind, j.Key) // a search would throw away the downloads that the assembly is using
 			continue
 		}
 		was, pct := it.Step, it.Progress

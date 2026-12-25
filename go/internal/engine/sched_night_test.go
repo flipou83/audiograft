@@ -38,3 +38,22 @@ func TestARetryInterruptedByAnOutageIsNotLost(t *testing.T) {
 		t.Fatalf("status %s, checked %.0f s ago: nothing will look at it", it.Status, Now()-it.Checked)
 	}
 }
+
+// A kill between "the assembly is in line" and "the download job is over" leaves both jobs written down: only the assembly
+// goes on, or the search would throw away the downloads that it is using.
+func TestOneFileIsResumedOnce(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "queued", "plan": "{}"})
+	c.DB.JobAdd("process", "radarr-1")
+	c.DB.JobState("process", "radarr-1", "running")
+	c.DB.JobAdd("finalize", "radarr-1")
+	w := NewWorker(c, Hooks{})
+	w.heavy.Lock() // the assembly stays in line
+	defer w.heavy.Unlock()
+	w.resume()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.queued[tag{"process", "radarr-1"}] || !w.queued[tag{"finalize", "radarr-1"}] {
+		t.Fatalf("resumed: %v", w.queued)
+	}
+}
