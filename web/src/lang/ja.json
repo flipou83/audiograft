@@ -1081,7 +1081,13 @@
   "Start on everything": "すべて開始",
   "Only save": "保存だけ",
   "nothing starts": "何も始まりません",
-  "Original language": "元の言語"
+  "Original language": "元の言語",
+  "Watch the versions the indexers announce (RSS)": "インデクサーが告知するバージョンを監視（RSS）",
+  "A finished file is improved as soon as a better version is announced, without waiting for the next look. Each indexer is asked one question per round. Those whose profile in Prowlarr has RSS off are left alone.": "完了したファイルは、より良いバージョンが告知されるとすぐに改善され、次回の確認を待ちません。各インデクサーへの問い合わせは 1 回につき 1 件だけです。Prowlarr のプロファイルで RSS がオフのものには問い合わせません。",
+  "Read the announcements every N minutes (at least 15)": "告知を N 分ごとに読む（15 以上）",
+  "announcements read (RSS)": "読んだ告知（RSS）",
+  "improvements found in them": "そこで見つかった改善",
+  "Better version announced": "より良いバージョンの告知"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

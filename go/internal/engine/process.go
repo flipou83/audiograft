@@ -240,7 +240,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 	if hours == 0 {
 		hours = 48
 	}
-	if prepareOnly || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
+	if seed := c.takeSeed(key); len(seed) > 0 { // a version just announced: judged with those already known, without any search
+		c.RelCache.Set(key, seed)
+	} else if prepareOnly || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
 		c.RelCache.Delete(key)
 	} else {
 		c.Logf(key, "Using the search prepared earlier (%d min ago): no new search", int((Now()-item.LastNames)/60))

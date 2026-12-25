@@ -153,6 +153,7 @@ const EN = {
   "cancelled": "Cancelled",
   "checked_detail": "Checked detail",
   "checked_names": "Checked names",
+  "announced": "Better version announced",
   "cleaned": "Cleaned",
   "download_failed": "Download failed",
   "download_removed": "Download removed",

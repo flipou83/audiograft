@@ -124,6 +124,10 @@ func (p *Prowlarr) search(id int, query string, tv bool, limit int, timeout time
 		}
 	}
 	q := url.Values{"query": {query}, "type": {kind}, "indexerIds": {strconv.Itoa(id)}, "categories": {strconv.Itoa(cat)}, "limit": {strconv.Itoa(limit)}}
+	return p.fetch(q, timeout)
+}
+
+func (p *Prowlarr) fetch(q url.Values, timeout time.Duration) ([]Release, error) {
 	b, err := p.req("GET", "search", q, nil, timeout)
 	if err != nil || b == nil {
 		return nil, err
@@ -151,6 +155,51 @@ func (p *Prowlarr) Search(query string, tv bool, limit int) ([]Release, error) {
 // SearchOne asks one indexer (so one slow indexer never blocks the others).
 func (p *Prowlarr) SearchOne(indexerID int, query string, tv bool, limit int, timeout time.Duration) ([]Release, error) {
 	return p.search(indexerID, query, tv, limit, timeout)
+}
+
+// Latest is what an indexer has just announced (its RSS), films and series together, in one single request.
+func (p *Prowlarr) Latest(indexerID, limit int, timeout time.Duration) ([]Release, error) {
+	return p.fetch(url.Values{"query": {""}, "type": {"search"}, "indexerIds": {strconv.Itoa(indexerID)}, "categories": {strconv.Itoa(MovieCats), strconv.Itoa(TVCats)}, "limit": {strconv.Itoa(limit)}}, timeout)
+}
+
+// NoRSS are the indexers whose owner does not want them read all the time (their profile in Prowlarr has RSS off:
+// usually those with a small limit per day), and those that have none.
+func (p *Prowlarr) NoRSS() (map[int]bool, error) {
+	b, err := p.req("GET", "appprofile", nil, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	var profs []struct {
+		ID  int   `json:"id"`
+		RSS *bool `json:"enableRss"`
+	}
+	if err := json.Unmarshal(b, &profs); err != nil {
+		return nil, fmt.Errorf("%w: unexpected profile answer", ErrProwlarr)
+	}
+	off := map[int]bool{}
+	for _, x := range profs {
+		if x.RSS != nil && !*x.RSS {
+			off[x.ID] = true
+		}
+	}
+	if b, err = p.req("GET", "indexer", nil, nil, 0); err != nil {
+		return nil, err
+	}
+	var l []struct {
+		ID      int   `json:"id"`
+		Profile int   `json:"appProfileId"`
+		RSS     *bool `json:"supportsRss"`
+	}
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, fmt.Errorf("%w: unexpected indexer answer", ErrProwlarr)
+	}
+	out := map[int]bool{}
+	for _, i := range l {
+		if off[i.Profile] || (i.RSS != nil && !*i.RSS) {
+			out[i.ID] = true
+		}
+	}
+	return out, nil
 }
 
 // Indexer is an enabled indexer.

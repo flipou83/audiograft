@@ -1081,7 +1081,13 @@
   "Start on everything": "Börja med allt",
   "Only save": "Bara spara",
   "nothing starts": "inget startar",
-  "Original language": "Originalspråk"
+  "Original language": "Originalspråk",
+  "Watch the versions the indexers announce (RSS)": "Bevaka versionerna som indexerarna annonserar (RSS)",
+  "A finished file is improved as soon as a better version is announced, without waiting for the next look. Each indexer is asked one question per round. Those whose profile in Prowlarr has RSS off are left alone.": "En färdig fil förbättras så snart en bättre version annonseras, utan att vänta på nästa kontroll. Varje indexerare får en enda fråga per runda. De vars profil i Prowlarr har RSS avstängt lämnas i fred.",
+  "Read the announcements every N minutes (at least 15)": "Läs annonserna var N:e minut (minst 15)",
+  "announcements read (RSS)": "lästa annonser (RSS)",
+  "improvements found in them": "förbättringar som hittats i dem",
+  "Better version announced": "Bättre version annonserad"
  },
  "server": {
   "%s: answers": "{1}: svarar",

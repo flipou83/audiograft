@@ -1081,7 +1081,13 @@
   "Start on everything": "全部开始",
   "Only save": "仅保存",
   "nothing starts": "什么都不启动",
-  "Original language": "原始语言"
+  "Original language": "原始语言",
+  "Watch the versions the indexers announce (RSS)": "关注索引器发布的新版本（RSS）",
+  "A finished file is improved as soon as a better version is announced, without waiting for the next look. Each indexer is asked one question per round. Those whose profile in Prowlarr has RSS off are left alone.": "一旦发布更好的版本，已完成的文件就会得到改进，无需等待下次检查。每轮只向每个索引器询问一次。在 Prowlarr 配置中关闭 RSS 的索引器不会被询问。",
+  "Read the announcements every N minutes (at least 15)": "每 N 分钟读取一次发布信息（至少 15）",
+  "announcements read (RSS)": "已读取的发布（RSS）",
+  "improvements found in them": "从中找到的改进",
+  "Better version announced": "已发布更好的版本"
  },
  "server": {
   "%s: answers": "{1}：有响应",

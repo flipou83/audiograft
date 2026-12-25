@@ -423,7 +423,7 @@ var ranges = map[string]limits{
 	"download.torrent_stall_hours": {0, 8760}, "download.torrent_max_days": {0, 365}, "download.torrent_keep_free_gb": {0, 1e6}, "download.keep_free_gb": {0, 1e6}, "download.torrent_slots": {0, 500},
 	"download.fetch_wait_minutes": {1, 1440}, "download.indexer_cooldown_minutes": {1, 10080}, "download.cache_max_gb": {0, 1e6},
 	"checks.sync_tolerance_ms": {20, 500}, "checks.max_shift_s": {1, 600}, "checks.sync_every_min": {1, 60}, "checks.duration_tolerance_s": {2, 600},
-	"search.indexer_timeout": {5, 300}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},
+	"search.indexer_timeout": {5, 300}, "search.news_minutes": {15, 1440}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},
 	"search.prowlarr_max_results": {0, 100000}, "backup.every_hours": {0, 720}, "update.check_minutes": {10, 100000}, "surveillance.every_hours": {1, 720},
 	"scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
 	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100},

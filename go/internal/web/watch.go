@@ -180,6 +180,7 @@ func (s *Server) journal(extra ...string) string {
 	b.WriteString(e.Indexers().Text())
 	b.WriteString(e.DownloadsText(7))
 	b.WriteString(e.PointsText())
+	b.WriteString(e.NewsText())
 	fmt.Fprintf(&b, "BUILT FILES REPLACED BY RADARR/SONARR: %d in 7 days, %d in all\n", e.DB.Undone(engine.Now()-7*86400), e.DB.Undone(0))
 	b.WriteString(e.Diagnose().Text(Version))
 	logs := e.DB.Logs("", 0, 3000)

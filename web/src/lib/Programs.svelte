@@ -98,6 +98,7 @@
           <div><b>{n(d.indexers.filter((i) => i.on).length)}</b>{t('indexers asked')}</div>
           <div><b>{n(d.indexers.filter((i) => i.until).length)}</b>{t('put aside by Prowlarr')}</div>
           {#if d.used}<div><b>{d.best_pct} %</b>{t('of the versions used come from')} {d.best.join(' + ')}</div>{/if}
+          {#if d.news?.rounds}<div><b>{n(d.news.read)}</b>{t('announcements read (RSS)')}</div><div><b>{n(d.news.good)}</b>{t('improvements found in them')}</div>{/if}
         </div>
         <h3>{t('Indexers, the most useful first')}</h3>
         <p class="hint">{t('Off: Audiograft no longer asks it. Nothing changes in Prowlarr.')}</p>

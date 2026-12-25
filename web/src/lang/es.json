@@ -1081,7 +1081,13 @@
   "Start on everything": "Empezar con todo",
   "Only save": "Solo guardar",
   "nothing starts": "nada empieza",
-  "Original language": "Idioma original"
+  "Original language": "Idioma original",
+  "Watch the versions the indexers announce (RSS)": "Vigilar las versiones que anuncian los indexadores (RSS)",
+  "A finished file is improved as soon as a better version is announced, without waiting for the next look. Each indexer is asked one question per round. Those whose profile in Prowlarr has RSS off are left alone.": "Un archivo terminado se mejora en cuanto se anuncia una versión mejor, sin esperar a la próxima revisión. A cada indexador se le hace una sola pregunta por ronda. Los que tienen el RSS desactivado en su perfil de Prowlarr se dejan tranquilos.",
+  "Read the announcements every N minutes (at least 15)": "Leer los anuncios cada N minutos (al menos 15)",
+  "announcements read (RSS)": "anuncios leídos (RSS)",
+  "improvements found in them": "mejoras encontradas en ellos",
+  "Better version announced": "Mejor versión anunciada"
  },
  "server": {
   "%s: answers": "{1}: responde",

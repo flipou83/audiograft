@@ -106,6 +106,9 @@ func (d *Direct) SearchOne(_ int, query string, tv bool, limit int, timeout time
 	}
 	q := url.Values{"t": {"search"}, "cat": {strconv.Itoa(cat)}, "limit": {strconv.Itoa(limit)}, "extended": {"1"}}
 	ids := reIdent.FindAllStringSubmatch(query, -1)
+	if query == "" {
+		q.Set("cat", fmt.Sprintf("%d,%d", MovieCats, TVCats)) // the latest ones: films and series in one request
+	}
 	for _, m := range ids {
 		v := strings.TrimSpace(m[2])
 		switch m[1] {
@@ -207,6 +210,14 @@ func (x *Indexers) List() ([]Indexer, error) {
 		return all, nil
 	}
 	return out, nil
+}
+
+// Latest is what one of them has just announced.
+func (x *Indexers) Latest(id, limit int, timeout time.Duration) ([]Release, error) {
+	if id < 0 || x.P == nil {
+		return x.Ask(id, "", false, limit, timeout)
+	}
+	return x.P.Latest(id, limit, timeout)
 }
 
 // Ask asks one of them.

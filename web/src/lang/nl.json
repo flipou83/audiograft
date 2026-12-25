@@ -1081,7 +1081,13 @@
   "Start on everything": "Met alles beginnen",
   "Only save": "Alleen opslaan",
   "nothing starts": "er start niets",
-  "Original language": "Oorspronkelijke taal"
+  "Original language": "Oorspronkelijke taal",
+  "Watch the versions the indexers announce (RSS)": "De versies volgen die de indexers aankondigen (RSS)",
+  "A finished file is improved as soon as a better version is announced, without waiting for the next look. Each indexer is asked one question per round. Those whose profile in Prowlarr has RSS off are left alone.": "Een voltooid bestand wordt verbeterd zodra er een betere versie wordt aangekondigd, zonder op de volgende controle te wachten. Elke indexer krijgt één vraag per ronde. Indexers waarvan het profiel in Prowlarr RSS uit heeft, worden met rust gelaten.",
+  "Read the announcements every N minutes (at least 15)": "De aankondigingen om de N minuten lezen (minstens 15)",
+  "announcements read (RSS)": "gelezen aankondigingen (RSS)",
+  "improvements found in them": "verbeteringen daarin gevonden",
+  "Better version announced": "Betere versie aangekondigd"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

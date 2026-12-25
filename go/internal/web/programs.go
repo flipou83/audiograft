@@ -186,6 +186,7 @@ func (s *Server) prowlarrPage(cfg config.Map, out map[string]any) error {
 		}
 		return a.Results > b.Results
 	})
+	out["news"] = s.Engine.NewsState()
 	out["indexers"], out["best"], out["best_pct"], out["used"] = rows, rep.Best, rep.BestPct, rep.Used
 	return err
 }
