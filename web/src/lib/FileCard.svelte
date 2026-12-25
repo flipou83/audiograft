@@ -1,5 +1,5 @@
 <script>
-  import { api, every } from './api.js';
+  import { api, every, localize } from './api.js';
   import { t, code, colon, locale } from './i18n.svelte.js';
 
   let { fkey, onclose, onchange = () => {} } = $props();
@@ -62,7 +62,7 @@
     {#if info.failure}
       <div class="fail">
         <b>{t('What went wrong')}</b>
-        {#if info.failure.cause}<div class="cause">{info.failure.cause}</div>{/if}
+        {#if info.failure.cause}<div class="cause">{localize({ message: info.failure.cause }).message}</div>{/if}
         <div class="hint note">{info.failure.note}</div>
         {#if info.failure.when}<div class="hint">{ago(info.failure.when)}</div>{/if}
         {#each info.failure.hypotheses ?? [] as h}<div class="hint">• {h}</div>{/each}

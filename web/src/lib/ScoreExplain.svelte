@@ -1,5 +1,5 @@
 <script>
-  import { api } from './api.js';
+  import { api, localize } from './api.js';
   import { t, colon, locale, dec, unit } from './i18n.svelte.js';
   import { tidy } from './names.js';
 
@@ -30,7 +30,7 @@
 
     {#if data.plan?.length}
       <div class="lab">{t('What is planned')}</div>
-      {#each data.plan as l}<div class="hint">{l}</div>{/each}
+      {#each localize({ lines: data.plan }).lines as l}<div class="hint">{l}</div>{/each}
     {/if}
 
     {#if data.changes?.length}
@@ -43,7 +43,7 @@
               {#if c.score_before != null && c.score_after != null}({sign(c.score_after - c.score_before)}){/if}</span>
           </div>
           <div class="hint">{tidy(c.video_before ?? '')} → {tidy(c.video_after ?? '')} · {gb(c.size_before)} → {gb(c.size_after)}</div>
-          <div class="hint">{t('Audio')}{colon}{(c.audio_before ?? []).join(', ')} → {(c.audio_after ?? []).join(', ')}</div>
+          <div class="hint">{t('Audio')}{colon}{(c.audio_before ?? []).map(tidy).join(', ')} → {(c.audio_after ?? []).map(tidy).join(', ')}</div>
           {#if c.note}<pre>{c.note}</pre>{/if}
         </div>
       {/each}
