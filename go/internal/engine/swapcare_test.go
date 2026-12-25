@@ -236,3 +236,22 @@ func TestWhatTheSwapCouldNotFinishIsDoneLater(t *testing.T) {
 		t.Fatal(names(lib))
 	}
 }
+
+func TestTheSubtitlesOfAnotherFilmAreNotTaken(t *testing.T) {
+	c, dir := newTestCtx(t)
+	lib := filepath.Join(dir, "lib")
+	for _, n := range []string{"Alien.mkv", "Alien.fr.srt", "Alien.3.mkv", "Alien.3.fr.srt", "Alien-Covenant.mkv", "Alien-Covenant.nfo"} {
+		write(t, filepath.Join(lib, n), n)
+	}
+	c.moveCompanions("k", filepath.Join(lib, "Alien.mkv"), filepath.Join(lib, "Alien.1979.mkv"))
+	if n := names(lib); n != "Alien-Covenant.mkv | Alien-Covenant.nfo | Alien.1979.fr.srt | Alien.3.fr.srt | Alien.3.mkv | Alien.mkv" {
+		t.Fatal(n)
+	}
+	// stopped half way through the renames, then gone through again: what has the new name keeps it
+	write(t, filepath.Join(lib, "Alien.1979.mkv"), "x")
+	write(t, filepath.Join(lib, "Alien.nfo"), "x")
+	c.moveCompanions("k", filepath.Join(lib, "Alien.mkv"), filepath.Join(lib, "Alien.1979.mkv"))
+	if n := names(lib); !strings.Contains(n, "| Alien.1979.fr.srt | Alien.1979.mkv | Alien.1979.nfo |") {
+		t.Fatal(n)
+	}
+}

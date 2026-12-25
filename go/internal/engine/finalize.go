@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -778,11 +779,18 @@ func (c *Ctx) moveCompanions(key, old, now string) (all bool) {
 	if err != nil || from == to || from == "" {
 		return true
 	}
+	var others []string // films whose name begins like this one ("Alien.mkv", "Alien.3.mkv"): what goes with them is theirs
+	for _, e := range ents {
+		if stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())); isVideo(e.Name()) && len(stem) > len(from) && strings.HasPrefix(stem, from) {
+			others = append(others, stem)
+		}
+	}
 	n := 0
 	var failed error
 	for _, e := range ents {
 		rest, ok := strings.CutPrefix(e.Name(), from)
-		if !ok || e.IsDir() || rest == "" || (rest[0] != '.' && rest[0] != '-') || !companionExt[strings.ToLower(filepath.Ext(rest))] {
+		if !ok || e.IsDir() || rest == "" || (rest[0] != '.' && rest[0] != '-') || !companionExt[strings.ToLower(filepath.Ext(rest))] ||
+			slices.ContainsFunc(others, func(o string) bool { return strings.HasPrefix(e.Name(), o) }) {
 			continue
 		}
 		dst := filepath.Join(filepath.Dir(now), to+rest)
