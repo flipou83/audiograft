@@ -29,7 +29,7 @@ type pointsRow struct {
 // PointsText is the part of the journal about them.
 func (c *Ctx) PointsText() string {
 	cfg := c.Config()
-	tag := "." + MarkTag(cfg)
+	rx := markRx(cfg)
 	data := c.Scoring.Load()
 	var b strings.Builder
 	used := map[string]map[int]int{"radarr": {}, "sonarr": {}}
@@ -40,12 +40,12 @@ func (c *Ctx) PointsText() string {
 		}
 		used[it.App][it.ProfileID]++
 		base := strings.TrimSuffix(filepath.Base(it.Path), filepath.Ext(it.Path))
-		if MarkTag(cfg) == "off" || !strings.Contains(base, tag) {
+		if MarkTag(cfg) == "off" || !rx.MatchString(base) {
 			continue
 		}
 		r := pointsRow{title: it.Title, now: it.ArrScore, name: base}
 		size := it.Size
-		if s, ok := scoring.LocalScore(data.Snap(it.App), it.App, it.ProfileID, scoring.Release{Title: strings.Replace(base, tag, "", 1), Size: &size}); ok {
+		if s, ok := scoring.LocalScore(data.Snap(it.App), it.App, it.ProfileID, scoring.Release{Title: withoutMark(cfg, base), Size: &size}); ok {
 			r.plain, r.known, r.formats = s.Score, true, strings.Join(s.Formats, ", ")
 		}
 		for _, o := range c.DB.ListReleases(it.Key) {

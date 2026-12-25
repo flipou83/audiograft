@@ -2,6 +2,9 @@ package planner
 
 import "github.com/flipou83/audiograft/internal/media"
 
+// PlainLanguages: see plainLanguages.
+func PlainLanguages(p Prefs, orig string) []string { return plainLanguages(p, orig) }
+
 // The languages asked for, "original" replaced by the real one (left out when it is not known).
 func plainLanguages(p Prefs, orig string) (out []string) {
 	for _, lg := range p.Audio.Languages {

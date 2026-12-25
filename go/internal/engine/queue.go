@@ -1,0 +1,529 @@
+//go:build cgo
+
+package engine
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+)
+
+// The waiting line of Radarr and Sonarr, kept free of what never ends by itself. Every five minutes:
+//
+//   - a torrent that has not received anything for hours: taken out, blocked, and another version is searched;
+//   - "not an upgrade": blocked, and another one is searched (ten times at most per film and per week);
+//   - "automatic import is not possible": the name of the file is compared with the film (its title, its other titles,
+//     its year) or with the episode; when it is the right one and its score is not negative, it is imported; when it is
+//     another one, it is blocked and another version is searched;
+//   - a virus, a sample, an empty download: blocked, and another version is searched.
+//
+// What only the person can solve (a folder that cannot be found, a full disk) is left as it is and written down.
+// Nothing of the library is ever deleted here: only downloads.
+
+const (
+	queueKey       = "arr_queue"
+	queueSearches  = 10       // per film or episode, in seven days
+	queueRemovals  = 15       // per round
+	queueSettle    = 4 * 60   // a problem must still be there at the next look
+	queueArchive   = 2 * 3600 // an archive may still be unpacked by another program
+	queueImportTry = 3
+)
+
+// QueueCare is what is known of the waiting line, for the page and the journal.
+type QueueCare struct {
+	Last     float64              `json:"last"`
+	Imported int                  `json:"imported"`
+	Refused  int                  `json:"refused"` // not an upgrade, wrong film, virus...
+	Stalled  int                  `json:"stalled"`
+	Waiting  int                  `json:"waiting"` // in the line now
+	Lines    []TidyLine           `json:"lines"`
+	Left     map[string]string    `json:"left"` // what needs the person: title -> why
+	Known    map[string]*queued   `json:"known"`
+	Searched map[string][]float64 `json:"searched"`
+}
+
+type queued struct {
+	Left  float64 `json:"left"`  // bytes still to come
+	Moved float64 `json:"moved"` // when that last changed
+	Kind  string  `json:"kind"`
+	Since float64 `json:"since"`
+	Tries int     `json:"tries"`
+}
+
+// QueueState reads it.
+func (c *Ctx) QueueState() (q QueueCare) {
+	c.DB.KVGet(queueKey, &q)
+	if q.Known == nil {
+		q.Known = map[string]*queued{}
+	}
+	if q.Searched == nil {
+		q.Searched = map[string][]float64{}
+	}
+	q.Left = map[string]string{}
+	return q
+}
+
+// QueueLeft is what only the person can solve: one sentence each.
+func (c *Ctx) QueueLeft() (out []TidyLine) {
+	var q QueueCare
+	c.DB.KVGet(queueKey, &q)
+	for t, why := range q.Left {
+		out = append(out, TidyLine{q.Last, t + ": " + why})
+	}
+	slices.SortFunc(out, func(a, b TidyLine) int { return strings.Compare(a.Text, b.Text) })
+	return out
+}
+
+func (c *Ctx) queueSay(q *QueueCare, format string, a ...any) {
+	s := fmt.Sprintf(format, a...)
+	c.Logf("", "%s", s)
+	q.Lines = append(q.Lines, TidyLine{Now(), s})
+	if len(q.Lines) > 100 {
+		q.Lines = q.Lines[len(q.Lines)-100:]
+	}
+}
+
+// one download: Sonarr has a line per episode for the same one.
+type pull struct {
+	id       int
+	download string
+	title    string
+	torrent  bool
+	status   string // downloading, warning, completed, paused, queued, failed...
+	left     float64
+	says     string // everything Radarr/Sonarr says about it
+	owner    map[string]any
+	episodes []map[string]any
+}
+
+func (c *Ctx) arrQueue(app string) ([]pull, error) {
+	p := url.Values{"page": {"1"}, "pageSize": {"2000"}, "includeUnknownMovieItems": {"true"}, "includeMovie": {"true"}}
+	if app == "sonarr" {
+		p = url.Values{"page": {"1"}, "pageSize": {"2000"}, "includeUnknownSeriesItems": {"true"}, "includeSeries": {"true"}, "includeEpisode": {"true"}}
+	}
+	var page struct {
+		Records []map[string]any `json:"records"`
+	}
+	if err := c.Arr(app).Req("GET", "queue", p, nil, 60*time.Second, &page); err != nil {
+		return nil, err
+	}
+	var out []pull
+	at := map[string]int{}
+	for _, r := range page.Records {
+		id := jstr(r, "downloadId")
+		if id == "" {
+			continue // waiting for its delay: not downloaded yet
+		}
+		i, ok := at[id]
+		if !ok {
+			i = len(out)
+			at[id] = i
+			x := pull{id: jint(r, "id"), download: id, title: jstr(r, "title"), torrent: jstr(r, "protocol") == "torrent", status: strings.ToLower(jstr(r, "status")), left: toF(r["sizeleft"])}
+			x.owner, _ = r["movie"].(map[string]any)
+			if app == "sonarr" {
+				x.owner, _ = r["series"].(map[string]any)
+			}
+			says := []string{jstr(r, "errorMessage")}
+			l, _ := r["statusMessages"].([]any)
+			for _, m := range l {
+				if m, ok := m.(map[string]any); ok {
+					ms, _ := m["messages"].([]any)
+					if len(ms) == 0 { // otherwise it is only the name of the file
+						says = append(says, jstr(m, "title"))
+					}
+					for _, s := range ms {
+						says = append(says, fmt.Sprint(s))
+					}
+				}
+			}
+			x.says = strings.Join(slices.DeleteFunc(says, func(s string) bool { return strings.TrimSpace(s) == "" }), " · ")
+			out = append(out, x)
+		}
+		if e, ok := r["episode"].(map[string]any); ok {
+			out[i].episodes = append(out[i].episodes, e)
+		}
+	}
+	return out, nil
+}
+
+func saysAny(s string, words ...string) bool {
+	s = strings.ToLower(s)
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
+}
+
+var (
+	notBetter   = []string{"not an upgrade", "not a custom format upgrade", "not a quality revision upgrade", "contains more episodes than this file"}
+	uselessFile = []string{"potentially dangerous", "executable file", "rejected extension", "no files found are eligible", "no audio tracks", "multi-part", "split into multiple files", "unsupported extension"}
+	byHand      = []string{"title mismatch", "matched to movie by id", "matched to series by id", "unable to parse", "unable to import automatically", "unable to determine if file is a sample",
+		"was not found in the grabbed release", "were not found in the grabbed release", "unexpected considering", "unknown movie", "unknown series", "invalid season or episode", "manual import", "manually import", "tba title", "does not have a title"}
+	yourTurn = []string{"not a valid local path", "intermediate path", "free space", "not in a category", "access to the path", "access denied", "permission denied"}
+)
+
+// problem names what is wrong with a finished download ("" = nothing, or not known).
+func (p pull) problem() string {
+	switch {
+	case p.status == "failed":
+		return "useless"
+	case p.status != "completed" && p.status != "warning" || p.left > 0:
+		return ""
+	case saysAny(p.says, yourTurn...):
+		return "yours"
+	case saysAny(p.says, "being unpacked", "locked file"):
+		return ""
+	case saysAny(p.says, "already imported"):
+		return "imported"
+	case saysAny(p.says, notBetter...):
+		return "not better"
+	case saysAny(p.says, "found archive"):
+		return "archive"
+	case saysAny(p.says, uselessFile...):
+		return "useless"
+	case saysAny(p.says, byHand...):
+		return "by hand"
+	case strings.TrimSpace(p.says) != "":
+		return "unknown"
+	}
+	return ""
+}
+
+func (w *Worker) queueLoop() {
+	c := w.c
+	for wait := 2 * time.Minute; ; wait = 5 * time.Minute {
+		select {
+		case <-w.stop:
+			return
+		case <-time.After(wait):
+		}
+		if config.At(c.Config(), "queue.on") == false || w.Draining() {
+			continue
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					c.Warn("", "waiting line of Radarr/Sonarr: %v", r)
+				}
+			}()
+			w.queueRound()
+		}()
+	}
+}
+
+func (w *Worker) queueRound() {
+	c := w.c
+	cfg := c.Config()
+	q := c.QueueState()
+	seen := map[string]bool{}
+	q.Waiting = 0
+	torrents := c.torrentStates()
+	removed := 0
+	all := true
+	for _, app := range []string{"radarr", "sonarr"} {
+		if !config.Bool(cfg, app+".enabled") {
+			continue
+		}
+		l, err := c.arrQueue(app)
+		if err != nil {
+			all = false
+			continue // not answering: the next round
+		}
+		q.Waiting += len(l)
+		for _, p := range l {
+			id := app + "|" + p.download
+			seen[id] = true
+			k := q.Known[id]
+			if k == nil {
+				k = &queued{Left: p.left, Moved: Now()}
+				q.Known[id] = k
+			}
+			moving, known := torrents[strings.ToLower(p.download)]
+			if k.Left != p.left || !p.torrent || p.left <= 0 || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
+				k.Left, k.Moved = p.left, Now() // it advances, or it is not its turn
+			}
+			kind := p.problem()
+			if kind != k.Kind {
+				k.Kind, k.Since = kind, Now()
+			}
+			if removed >= queueRemovals {
+				continue
+			}
+			hours := config.Float(cfg, "queue.stalled_hours")
+			if hours == 0 {
+				hours = 2
+			}
+			if p.torrent && p.left > 0 && Now()-k.Moved >= hours*3600 {
+				if c.refuse(&q, app, p, fmt.Sprintf("the torrent has received nothing for %.0f h", (Now()-k.Moved)/3600)) {
+					q.Stalled++
+					removed++
+				}
+				continue
+			}
+			if kind == "" || Now()-k.Since < queueSettle {
+				continue
+			}
+			switch kind {
+			case "yours", "unknown":
+				q.Left[short(p.title, 120)] = short(p.says, 300)
+			case "imported":
+				if c.dropPull(app, p, false) == nil {
+					c.queueSay(&q, "%s: '%s' was already imported: taken out of the line", capital(app), short(p.title, 110))
+				}
+			case "archive":
+				if Now()-k.Since > queueArchive && c.refuse(&q, app, p, "an archive that nothing unpacks") {
+					q.Refused++
+					removed++
+				}
+			case "not better", "useless":
+				why := "it is no better than the file you have"
+				if kind == "useless" {
+					why = "it holds no usable film (" + short(or(p.says, "failed download"), 160) + ")"
+				}
+				if c.refuse(&q, app, p, why) {
+					q.Refused++
+					removed++
+				}
+			case "by hand":
+				k.Tries++
+				ok, why := c.importByHand(app, p)
+				switch {
+				case ok:
+					q.Imported++
+					c.queueSay(&q, "%s: '%s' imported: %s", capital(app), short(p.title, 110), why)
+				case why == "":
+					q.Left[short(p.title, 120)] = short(p.says, 300)
+				}
+				if !ok && why != "" || k.Tries > queueImportTry {
+					if c.refuse(&q, app, p, or(why, "it cannot be imported")) {
+						q.Refused++
+						removed++
+					}
+				}
+			}
+		}
+	}
+	if all {
+		for id := range q.Known {
+			if !seen[id] {
+				delete(q.Known, id)
+			}
+		}
+	}
+	for t, l := range q.Searched {
+		if l = slices.DeleteFunc(l, func(x float64) bool { return Now()-x > 7*86400 }); len(l) == 0 {
+			delete(q.Searched, t)
+		} else {
+			q.Searched[t] = l
+		}
+	}
+	q.Last = Now()
+	c.DB.KVSet(queueKey, q)
+}
+
+// torrentStates says, for each torrent of qBittorrent, whether it should be advancing (paused, waiting for its turn or
+// being checked: no). Without a connection to the other peers none should. nil = qBittorrent cannot be asked.
+func (c *Ctx) torrentStates() map[string]bool {
+	if config.Str(c.Config(), "qbittorrent.url") == "" {
+		return nil
+	}
+	q := c.qbitFor(torrentMain)
+	l, err := q.Torrents("")
+	if err != nil {
+		return nil
+	}
+	up := q.Connected()
+	out := map[string]bool{}
+	for _, t := range l {
+		out[strings.ToLower(t.Hash)] = up && slices.Contains([]string{"downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL", "error", "missingFiles"}, t.State)
+	}
+	return out
+}
+
+func (c *Ctx) dropPull(app string, p pull, block bool) error {
+	return c.Arr(app).Req("DELETE", "queue/"+strconv.Itoa(p.id), url.Values{"removeFromClient": {"true"}, "blocklist": {strconv.FormatBool(block)}, "skipRedownload": {"true"}, "changeCategory": {"false"}}, nil, 60*time.Second, nil)
+}
+
+// refuse takes a download out, blocks that version for good, and has another one searched.
+func (c *Ctx) refuse(q *QueueCare, app string, p pull, why string) bool {
+	if err := c.dropPull(app, p, true); err != nil {
+		q.Left[short(p.title, 120)] = short(fmt.Sprintf("%s could not take it out: %v", capital(app), err), 300)
+		return false
+	}
+	var target string
+	body := map[string]any{}
+	if app == "radarr" && jint(p.owner, "id") != 0 {
+		target = fmt.Sprintf("radarr|%d", jint(p.owner, "id"))
+		body = map[string]any{"name": "MoviesSearch", "movieIds": []int{jint(p.owner, "id")}}
+	} else if app == "sonarr" && len(p.episodes) > 0 {
+		var ids []int
+		for _, e := range p.episodes {
+			ids = append(ids, jint(e, "id"))
+		}
+		slices.Sort(ids)
+		target = fmt.Sprintf("sonarr|%v", ids)
+		body = map[string]any{"name": "EpisodeSearch", "episodeIds": ids}
+	}
+	next := "nothing else is searched"
+	if target != "" {
+		if len(q.Searched[target]) >= queueSearches {
+			next = "blocked ten times this week: no new search"
+		} else if c.Arr(app).Req("POST", "command", nil, body, 0, nil) == nil {
+			q.Searched[target] = append(q.Searched[target], Now())
+			next = "another version is searched"
+		}
+	}
+	c.queueSay(q, "%s: '%s' blocked, %s; %s", capital(app), short(p.title, 110), why, next)
+	return true
+}
+
+// titlesOf are all the names a film or a series is known by.
+func titlesOf(owner map[string]any) map[string]bool {
+	out := map[string]bool{newsName(jstr(owner, "title")): true, newsName(jstr(owner, "originalTitle")): true}
+	l, _ := owner["alternateTitles"].([]any)
+	for _, x := range l {
+		if m, ok := x.(map[string]any); ok {
+			out[newsName(jstr(m, "title"))] = true
+		}
+	}
+	for n := range out {
+		out[reTrailYear.ReplaceAllString(n, "")] = true
+	}
+	delete(out, "")
+	return out
+}
+
+// nameSays compares a name with a film: 1 = it is this one, -1 = it is another one, 0 = it does not say.
+func nameSays(app string, owner map[string]any, name string) int {
+	titles := titlesOf(owner)
+	keys := newsKeysIn(name)
+	if len(titles) == 0 || len(keys) == 0 {
+		return 0
+	}
+	for _, k := range keys {
+		n, rest, _ := strings.Cut(k, "|")
+		if !titles[n] {
+			continue
+		}
+		if app == "sonarr" {
+			return 1 // the episode itself is compared apart
+		}
+		y, _ := strconv.Atoi(rest)
+		if d := y - jint(owner, "year"); d >= -1 && d <= 1 {
+			return 1
+		}
+	}
+	return -1
+}
+
+// importByHand does what one does in "manual import": look whether the file is the right film, whether its score is not
+// negative, then import it. ok = the import was asked; why = the reason (of the import or of the refusal); "" = not now.
+func (c *Ctx) importByHand(app string, p pull) (ok bool, why string) {
+	if jint(p.owner, "id") == 0 {
+		return false, ""
+	}
+	a := c.Arr(app)
+	var files []map[string]any
+	if a.Req("GET", "manualimport", url.Values{"downloadId": {p.download}, "filterExistingFiles": {"false"}}, nil, 180*time.Second, &files) != nil {
+		return false, ""
+	}
+	files = slices.DeleteFunc(files, func(f map[string]any) bool {
+		return toF(f["size"]) < 50<<20 || reExtraName.MatchString(strings.TrimSuffix(filepath.Base(jstr(f, "path")), filepath.Ext(jstr(f, "path"))))
+	})
+	if len(files) == 0 {
+		return false, "it holds no film"
+	}
+	if app == "radarr" {
+		slices.SortFunc(files, func(x, y map[string]any) int { return int(toF(y["size"])/1e6) - int(toF(x["size"])/1e6) })
+		files = files[:1]
+	}
+	expected := map[string]int{} // "2:5," -> the episode of the line
+	for _, e := range p.episodes {
+		expected[fmt.Sprintf("%d:%d,", jint(e, "seasonNumber"), jint(e, "episodeNumber"))] = jint(e, "id")
+	}
+	id := jint(p.owner, "id")
+	var send []map[string]any
+	for _, f := range files {
+		stem := strings.TrimSuffix(filepath.Base(jstr(f, "path")), filepath.Ext(jstr(f, "path")))
+		says := nameSays(app, p.owner, stem)
+		if says == 0 { // a file name that means nothing: the name of the download tells
+			says = nameSays(app, p.owner, p.title)
+		}
+		if says == 0 {
+			says = nameSays(app, p.owner, jstr(f, "folderName"))
+		}
+		if says != 1 {
+			return false, fmt.Sprintf("its name ('%s') is not the one of %s", short(stem, 90), jstr(p.owner, "title"))
+		}
+		one := map[string]any{"path": f["path"], "folderName": f["folderName"], "quality": f["quality"], "languages": f["languages"], "releaseGroup": f["releaseGroup"],
+			"indexerFlags": f["indexerFlags"], "downloadId": p.download}
+		check := map[string]any{"id": f["id"]}
+		for k, v := range one {
+			check[k] = v
+		}
+		if app == "radarr" {
+			one["movieId"], check["movieId"] = id, id
+		} else {
+			eps := episodesIn(stem)
+			if eps == "" {
+				eps = episodesIn(p.title)
+			}
+			ep, known := expected[eps]
+			if !known {
+				return false, fmt.Sprintf("'%s' is not the episode that was asked for", short(stem, 90))
+			}
+			one["seriesId"], one["episodeIds"], one["releaseType"] = id, []int{ep}, f["releaseType"]
+			check["seriesId"], check["episodeIds"], check["seasonNumber"] = id, []int{ep}, f["seasonNumber"]
+		}
+		var back []map[string]any // what Radarr/Sonarr thinks of it, now that it knows which film it is
+		if a.Req("POST", "manualimport", nil, []any{check}, 120*time.Second, &back) != nil || len(back) != 1 {
+			return false, ""
+		}
+		var against []string
+		l, _ := back[0]["rejections"].([]any)
+		for _, x := range l {
+			if m, ok := x.(map[string]any); ok {
+				against = append(against, jstr(m, "reason"))
+			}
+		}
+		no := strings.Join(against, " · ")
+		score := jint(back[0], "customFormatScore")
+		switch {
+		case saysAny(no, yourTurn...), saysAny(no, "being unpacked", "locked file"):
+			return false, ""
+		case saysAny(no, notBetter...):
+			return false, "it is no better than the file you have"
+		case saysAny(no, uselessFile...):
+			return false, short(no, 160)
+		case score < 0:
+			return false, fmt.Sprintf("its score is negative (%d)", score)
+		}
+		why = fmt.Sprintf("it is the right one, its score is %d", score)
+		send = append(send, one)
+	}
+	if err := a.Req("POST", "command", nil, map[string]any{"name": "ManualImport", "importMode": "auto", "files": send}, 0, nil); err != nil {
+		return false, ""
+	}
+	return true, why
+}
+
+// QueueText is its part of the journal.
+func (c *Ctx) QueueText() string {
+	var q QueueCare
+	c.DB.KVGet(queueKey, &q)
+	if q.Last == 0 {
+		return "WAITING LINE of Radarr/Sonarr: not looked at yet\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "WAITING LINE of Radarr/Sonarr: %d downloads now; since the beginning: %d imported, %d refused, %d torrents that did not advance; %d need you\n", q.Waiting, q.Imported, q.Refused, q.Stalled, len(q.Left))
+	for t, why := range q.Left {
+		fmt.Fprintf(&b, "  needs you: %s: %s\n", t, why)
+	}
+	for _, l := range q.Lines[max(0, len(q.Lines)-40):] {
+		b.WriteString("  " + l.Text + "\n")
+	}
+	return b.String()
+}

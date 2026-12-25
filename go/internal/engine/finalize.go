@@ -400,6 +400,10 @@ func (c *Ctx) Finalize(key string) (err error) {
 			if nm, _, note := c.bestName(item, title, strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), built.Audio, plan); note != "" {
 				title, nameNote = nm, note
 				c.Logf(key, "%s", note)
+				if nm, _, why := c.pointedName(item, title, built.Audio); nm != "" {
+					title, nameNote = nm, note+"\n"+why
+					c.Logf(key, "%s", why)
+				}
 			}
 			if !keepsEpisode(item, title, target) {
 				title = strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
@@ -1343,7 +1347,7 @@ func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newA
 		if have {
 			c.Logf(key, "The new file (%d) is rated above the best release found online (%d): Radarr will not replace it", *after.Score, best)
 		}
-	} else if item.ProfileID != 0 && MarkManaged(c.Config()) {
+	} else if item.ProfileID != 0 && MarkManaged(c.Config()) && !pointed(c.Config(), newArrPath) {
 		pts, err := c.EnsureMark(item.App, item.ProfileID, 0)
 		if err == nil {
 			need := pts + (best - *after.Score) + 100
@@ -1802,6 +1806,7 @@ func (c *Ctx) bestName(item Item, t0, oldBase string, tracks []media.AudioTrack,
 	if c.Config() == nil || config.At(c.Config(), "after.optimize_file_name") == false {
 		return t0, nil, ""
 	}
+	t0 = withoutMark(c.Config(), t0) // the number of the former version no longer holds
 	stem, grp := splitGroup(t0)
 	_, oldGrp := splitGroup(oldBase)
 	groups := []string{}

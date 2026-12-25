@@ -112,6 +112,9 @@ func (w *Worker) Start() {
 	go w.scheduler()
 	go w.careLoop()
 	go w.newsLoop()
+	go w.pointsLoop()
+	go w.tidyLoop()
+	go w.queueLoop()
 }
 
 // BackupDone tells when the last copy of the database was made (before Start).

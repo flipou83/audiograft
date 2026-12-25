@@ -1,0 +1,180 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/flipou83/audiograft/internal/config"
+)
+
+type lineArr struct {
+	mu    sync.Mutex
+	queue []map[string]any
+	files map[string][]map[string]any // download -> files of the manual import
+	says  map[string]any              // download -> what the second look answers
+	log   []string
+}
+
+func (f *lineArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, _ := io.ReadAll(r.Body)
+	send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	p := strings.TrimPrefix(r.URL.Path, "/api/v3/")
+	q := r.URL.Query()
+	switch {
+	case p == "queue":
+		send(map[string]any{"records": f.queue})
+	case strings.HasPrefix(p, "queue/") && r.Method == "DELETE":
+		f.log = append(f.log, "drop "+p[6:]+" block="+q.Get("blocklist"))
+		for i, x := range f.queue {
+			if fmt.Sprint(x["id"]) == p[6:] {
+				f.queue = append(f.queue[:i:i], f.queue[i+1:]...)
+				break
+			}
+		}
+		send(map[string]any{})
+	case p == "manualimport" && r.Method == "GET":
+		send(f.files[q.Get("downloadId")])
+	case p == "manualimport":
+		var l []map[string]any
+		_ = json.Unmarshal(b, &l)
+		send([]any{f.says[jstr(l[0], "downloadId")]})
+	case p == "command":
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		s := jstr(m, "name")
+		if l, ok := m["files"].([]any); ok {
+			x := l[0].(map[string]any)
+			s += fmt.Sprintf(" %v movie=%v episodes=%v", x["path"], x["movieId"], x["episodeIds"])
+		}
+		f.log = append(f.log, s)
+		send(map[string]any{"id": 1})
+	default:
+		send([]any{})
+	}
+}
+
+func TestTheWaitingLineEmptiesItself(t *testing.T) {
+	c, _ := newTestCtx(t)
+	f := &lineArr{files: map[string][]map[string]any{}, says: map[string]any{}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	w := NewWorker(c, Hooks{})
+	movie := map[string]any{"id": 7, "title": "Amelie", "originalTitle": "Le fabuleux destin d'Amélie Poulain", "year": 2001, "alternateTitles": []any{}}
+	add := func(id int, download, title, status string, left float64, says string) {
+		x := map[string]any{"id": id, "downloadId": download, "title": title, "status": status, "protocol": "torrent", "sizeleft": left, "movie": movie}
+		if says != "" {
+			x["statusMessages"] = []any{map[string]any{"title": title, "messages": []any{says}}}
+		}
+		f.queue = append(f.queue, x)
+	}
+	// a round, then the same line later (the problem has lasted)
+	twice := func(hours float64) string {
+		f.log = nil
+		w.queueRound()
+		if len(f.log) != 0 {
+			t.Fatal("nothing at the first look", f.log)
+		}
+		q := c.QueueState()
+		for _, k := range q.Known {
+			k.Since -= hours * 3600
+			k.Moved -= hours * 3600
+		}
+		c.DB.KVSet(queueKey, q)
+		w.queueRound()
+		out := strings.Join(f.log, " | ")
+		f.queue, f.log = nil, nil
+		w.queueRound()
+		return out
+	}
+
+	add(1, "AA", "Amelie.2001.1080p", "warning", 5e9, "")
+	if got := twice(3); got != "drop 1 block=true | MoviesSearch" {
+		t.Fatal("a torrent that does not advance:", got)
+	}
+	add(2, "AB", "Amelie.2001.1080p", "paused", 5e9, "")
+	add(3, "AC", "Amelie.2001.720p", "warning", 5e9, "")
+	f.queue[1]["sizeleft"] = 4e9
+	if got := twice(1); got != "" {
+		t.Fatal("paused, or stopped for an hour only: left alone:", got)
+	}
+	add(4, "AD", "Amelie.2001.x", "completed", 0, "Not a Custom Format upgrade for existing movie file(s). New: [] (10) do not improve on Existing: [] (20)")
+	if got := twice(1); got != "drop 4 block=true | MoviesSearch" {
+		t.Fatal("not an upgrade:", got)
+	}
+	add(5, "AE", "Access.Denied.2001", "completed", 0, "[/x] is not a valid local path. You may need a Remote Path Mapping.")
+	w.queueRound()
+	if got := twice(1); got != "" {
+		t.Fatal("only the person can solve it:", got)
+	}
+
+	byID := "Found matching movie via grab history, but release was matched to movie by ID. Manual Import required."
+	file := func(d, path string) {
+		f.files[d] = []map[string]any{{"id": 1, "path": path, "size": 8e9, "quality": map[string]any{}}, {"id": 2, "path": "/d/sample.mkv", "size": 6e7}}
+	}
+	add(6, "AF", "Le.Fabuleux.Destin.dAmelie.Poulain.2001.1080p", "completed", 0, byID)
+	file("AF", "/d/Le.Fabuleux.Destin.d'Amelie.Poulain.2001.1080p.mkv")
+	f.says["AF"] = map[string]any{"customFormatScore": 120, "rejections": []any{}}
+	if got := twice(1); got != "ManualImport /d/Le.Fabuleux.Destin.d'Amelie.Poulain.2001.1080p.mkv movie=7 episodes=<nil>" {
+		t.Fatal("the right film, a good score: imported:", got)
+	}
+	add(7, "AG", "Amelie.2001.1080p", "completed", 0, byID)
+	file("AG", "/d/abcdef0123456789.mkv")
+	f.says["AG"] = map[string]any{"customFormatScore": -50, "rejections": []any{}}
+	if got := twice(1); got != "drop 7 block=true | MoviesSearch" {
+		t.Fatal("a negative score:", got)
+	}
+	add(8, "AH", "Heat.1995.1080p", "completed", 0, byID)
+	file("AH", "/d/Heat.1995.1080p.mkv")
+	if got := twice(1); got != "drop 8 block=true | MoviesSearch" {
+		t.Fatal("another film:", got)
+	}
+	add(9, "AI", "Amelie.2001.1080p", "completed", 0, byID)
+	file("AI", "/d/Amelie.2001.1080p.mkv")
+	f.says["AI"] = map[string]any{"customFormatScore": 50, "rejections": []any{map[string]any{"reason": "Not an upgrade for existing movie file. Existing quality: A. New Quality B."}}}
+	if got := twice(1); got != "drop 9 block=true | MoviesSearch" {
+		t.Fatal("the right film, but no better:", got)
+	}
+	q := c.QueueState()
+	if q.Imported != 1 || q.Stalled != 1 || q.Refused != 4 || len(q.Searched["radarr|7"]) != 5 || !strings.Contains(c.QueueText(), "1 imported, 4 refused") {
+		t.Fatalf("%+v\n%s", q, c.QueueText())
+	}
+	for range 5 {
+		q.Searched["radarr|7"] = append(q.Searched["radarr|7"], Now())
+	}
+	c.DB.KVSet(queueKey, q)
+	add(10, "AJ", "Amelie.2001.x", "completed", 0, "Not an upgrade for existing movie file.")
+	if got := twice(1); got != "drop 10 block=true" {
+		t.Fatal("ten searches in a week are enough:", got)
+	}
+}
+
+func TestEpisodesAreImportedByHandToo(t *testing.T) {
+	c, _ := newTestCtx(t)
+	f := &lineArr{files: map[string][]map[string]any{}, says: map[string]any{}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"sonarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	series := map[string]any{"id": 3, "title": "The Office (US)", "year": 2005, "alternateTitles": []any{map[string]any{"title": "The Office"}}}
+	p := pull{id: 1, download: "S1", title: "The.Office.S02E05.1080p", owner: series, episodes: []map[string]any{{"id": 55.0, "seasonNumber": 2.0, "episodeNumber": 5.0}}}
+	f.files["S1"] = []map[string]any{{"id": 1, "path": "/d/The.Office.S02E05.1080p.mkv", "size": 1e9}}
+	f.says["S1"] = map[string]any{"customFormatScore": 0, "rejections": []any{}}
+	series["id"], series["year"] = 3.0, 2005.0
+	if ok, why := c.importByHand("sonarr", p); !ok || f.log[0] != "ManualImport /d/The.Office.S02E05.1080p.mkv movie=<nil> episodes=[55]" {
+		t.Fatal(ok, why, f.log)
+	}
+	f.files["S1"][0]["path"] = "/d/The.Office.S02E06.1080p.mkv"
+	if ok, why := c.importByHand("sonarr", p); ok || !strings.Contains(why, "not the episode") {
+		t.Fatal(ok, why)
+	}
+}

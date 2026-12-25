@@ -140,6 +140,20 @@
       { k: 'clean.posters', kind: 'bool', label: 'Remove the posters stuck to the file' },
       { k: 'clean.commentary', kind: 'bool', label: 'Remove the commentary tracks' },
       { k: 'clean.library', kind: 'bool', label: 'Clean the whole library, little by little' },
+      { k: 'clean.doubles', kind: 'bool', label: 'Keep one file only per film and per episode', hint: 'When a folder holds the same film twice, the one with the best score stays, once its picture has been read. The other is deleted for good.' },
+      { k: 'clean.gone', kind: 'bool', label: 'Delete the films removed from TheMovieDB', hint: 'They are looked for under another number first, which keeps the file. The film and its file are only deleted when it is nowhere, after two looks a day apart.' },
+    ] },
+    { title: 'Waiting line of Radarr and Sonarr', sum: (v) => (v['queue.on'] === false ? t('désactivée') : t('activé')), hint: 'Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.', fields: [
+      { k: 'queue.on', kind: 'bool', def: true, label: 'Keep the waiting line moving by itself' },
+      { k: 'queue.stalled_hours', kind: 'num', def: 2, label: 'Block a torrent that has received nothing for N hours' },
+    ] },
+    { title: 'Points of the sound tracks', sum: (v) => (v['after.track_points'] === false ? t('désactivée') : t('activé')), hint: 'Radarr and Sonarr only see one sound track per file. Audiograft counts each format once per language you want, and writes the points they miss in the file name.', fields: [
+      { k: 'after.track_points', kind: 'bool', def: true, label: 'Count every sound track' },
+      { k: 'after.points_lossless_spatial', kind: 'int', def: 1500, label: 'TrueHD Atmos, DTS:X' },
+      { k: 'after.points_lossless', kind: 'int', def: 1000, label: 'TrueHD, DTS-HD MA, FLAC' },
+      { k: 'after.points_lossy_spatial', kind: 'int', def: 500, label: 'Dolby Digital Plus Atmos' },
+      { k: 'after.points_lossy', kind: 'int', def: 250, label: 'Dolby Digital, DTS, AAC' },
+      { k: 'after.points_other_languages', kind: 'int', def: 0, label: 'Languages you did not ask for (% of these points)' },
     ] },
     { title: 'Video wishes', sum: (v) => (v['preferences.video.codec_order'] || t('ordre du profil')) + t(' · Remux max ') + (v['preferences.video.remux_cap.enabled'] ? v['preferences.video.remux_cap.percent'] + ' %' : t('sans limite')), hint: 'Lists are typed with commas, best first (for example: av1, hevc, h264).', fields: [
       { k: 'preferences.follow_arr_profile', kind: 'bool', label: 'Follow the Radarr/Sonarr profile' },

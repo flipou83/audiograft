@@ -72,6 +72,27 @@
           <div><b>{n(d.profiles.length)}</b>{t('quality profiles')}</div>
           <div><b>{n(d.formats)}</b>{t('custom formats')}</div>
         </div>
+        {#if d.queue?.last}
+          <h3>{t('Waiting line')}</h3>
+          <div class="m">
+            <div><b>{n(d.queue.waiting)}</b>{t('in the line now')}</div>
+            <div><b>{n(d.queue.imported)}</b>{t('imported by Audiograft')}</div>
+            <div><b>{n(d.queue.refused)}</b>{t('refused, another one searched')}</div>
+            <div><b>{n(d.queue.stalled)}</b>{t('stopped torrents removed')}</div>
+          </div>
+          {#each d.queue.left ?? [] as l}<p class="bad">{l.text}</p>{/each}
+          {#each d.queue.lines as l}<div class="r"><span>{l.text}</span><span>{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+        {/if}
+        {#if d.tidy?.last}
+          <h3>{t('Tidying of the library')}</h3>
+          <div class="m">
+            <div><b>{n(d.tidy.doubles)}</b>{t('second files deleted')}</div>
+            <div><b>{gb(d.tidy.gb)}</b>{t('freed')}</div>
+            <div><b>{n(d.tidy.relinked)}</b>{t('films linked to their new number')}</div>
+            <div><b>{n(d.tidy.gone)}</b>{t('films gone from TheMovieDB, deleted')}</div>
+          </div>
+          {#each d.tidy.lines as l}<div class="r"><span>{l.text}</span><span>{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+        {/if}
         <div class="cols">
           <div>
             <h3>{t('Quality profiles')}</h3>

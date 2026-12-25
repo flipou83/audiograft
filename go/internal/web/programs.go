@@ -4,6 +4,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 
 	"github.com/flipou83/audiograft/internal/clients"
@@ -131,6 +132,14 @@ func (s *Server) arrPage(app string, out map[string]any) {
 		sort.SliceStable(profs, func(i, j int) bool { return profs[i].Files > profs[j].Files })
 	}
 	out["profiles"] = profs
+	qs := s.Engine.QueueState()
+	slices.Reverse(qs.Lines)
+	out["queue"] = map[string]any{"last": qs.Last, "waiting": qs.Waiting, "imported": qs.Imported, "refused": qs.Refused, "stalled": qs.Stalled, "left": s.Engine.QueueLeft(), "lines": qs.Lines[:min(12, len(qs.Lines))]}
+	if app == "radarr" {
+		td := s.Engine.TidyState()
+		slices.Reverse(td.Lines)
+		out["tidy"] = map[string]any{"last": td.Last, "doubles": td.Doubles, "gb": td.GB, "relinked": td.Relinked, "gone": td.Gone, "lines": td.Lines[:min(12, len(td.Lines))]}
+	}
 	out["imported"] = config.Str(s.Cfg.Get(), "prefs_imported_from") == app
 }
 

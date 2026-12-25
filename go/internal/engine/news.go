@@ -315,15 +315,11 @@ func (w *Worker) newsOne(key string, found []Rel) bool {
 	if len(fresh) == 0 {
 		return false
 	}
-	t := tag{"prepare", key} // nobody else takes this file in the meantime
-	w.mu.Lock()
-	if w.queued[t] || w.running[t] || w.queued[tag{"process", key}] || w.running[tag{"process", key}] || w.queued[tag{"finalize", key}] || w.running[tag{"finalize", key}] {
-		w.mu.Unlock()
+	free := w.hold(key)
+	if free == nil {
 		return false
 	}
-	w.running[t] = true
-	w.mu.Unlock()
-	defer func() { w.mu.Lock(); delete(w.running, t); w.mu.Unlock() }()
+	defer free()
 
 	put := func() { // exactly as it was
 		c.DB.UpdateItem(key, F{"status": it.Status, "note": it.Note, "step": it.Step, "progress": it.Progress, "checked": it.Checked, "available": it.Available,

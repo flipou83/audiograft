@@ -154,6 +154,8 @@ const EN = {
   "checked_detail": "Checked detail",
   "checked_names": "Checked names",
   "announced": "Better version announced",
+  "points": "Points of the sound tracks",
+  "tidied": "Tidying of the library",
   "cleaned": "Cleaned",
   "download_failed": "Download failed",
   "download_removed": "Download removed",

@@ -83,6 +83,9 @@ func Dedupe(cands []*Source) []*Source {
 	return out
 }
 
+// Extra: a track that is not the sound of the film (commentary, audio description).
+func Extra(t *media.AudioTrack) bool { return extra(t) }
+
 func extra(t *media.AudioTrack) bool {
 	ti := strings.ToLower(t.Title)
 	return t.Comment || strings.Contains(ti, "comment") || strings.Contains(ti, "descript")

@@ -418,7 +418,8 @@ type limits struct{ min, max float64 }
 // ranges: what a number may be. A box emptied on the page, or a value that makes no sense (a copy kept 0 days is a copy
 // deleted within the hour), leaves the setting as it was; a value too small or too big is brought back to the limit.
 var ranges = map[string]limits{
-	"after.backup_days": {1, 3650}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
+	"after.backup_days": {1, 3650}, "after.points_lossless_spatial": {0, 10000}, "after.points_lossless": {0, 10000}, "after.points_lossy_spatial": {0, 10000},
+	"after.points_lossy": {0, 10000}, "after.points_other_languages": {0, 100}, "queue.stalled_hours": {0.5, 240}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
 	"download.max_hours": {1, 720}, "download.stall_minutes": {10, 10080}, "download.parallel": {1, 20}, "download.torrent_start_minutes": {0, 100000},
 	"download.torrent_stall_hours": {0, 8760}, "download.torrent_max_days": {0, 365}, "download.torrent_keep_free_gb": {0, 1e6}, "download.keep_free_gb": {0, 1e6}, "download.torrent_slots": {0, 500},
 	"download.fetch_wait_minutes": {1, 1440}, "download.indexer_cooldown_minutes": {1, 10080}, "download.cache_max_gb": {0, 1e6},
