@@ -59,3 +59,31 @@ func TestANameIsReadAgainAtEachSearch(t *testing.T) {
 		t.Errorf("%+v", l.keep)
 	}
 }
+
+// "VF2" is the French of France and the one of Québec together (TRaSH Guides), and "VFF.VFQ" says so in full.
+func TestTwoFrenchVoicesHoldTheVFQ(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Is.God.Is.2026.MULTi.VF2.HDR.2160p.WEB.H265-SUPPLY": true,
+		"Film.2020.MULTi.VFF.VFQ.1080p.BluRay.x264-GRP":      true,
+		"Film.2020.MULTi.VFQ.1080p.BluRay.x264-GRP":          true,
+		"Film.2020.VFQ.1080p.WEB.H264-GRP":                   true,
+		"Film.2020.MULTi.VFF.1080p.BluRay.x264-GRP":          false,
+		"Film.2020.MULTi.VFI.1080p.BluRay.x264-GRP":          false,
+	} {
+		for _, first := range []string{"English", "French"} {
+			v := releases.ParseTitle(name, []string{first}, "eng", nil)
+			vfq := false
+			for _, a := range announcedVFQ(name, 0, v.Audio) {
+				vfq = vfq || a.IsVFQ()
+			}
+			if vfq != want {
+				t.Errorf("%s (%s first): VFQ %v", name, first, vfq)
+			}
+		}
+		for _, a := range announcedVFQ(name, 2, []media.AudioTrack{{Lang: "eng", Cls: "ddp"}}) {
+			if a.IsVFQ() {
+				t.Errorf("%s was read: it has no French", name)
+			}
+		}
+	}
+}

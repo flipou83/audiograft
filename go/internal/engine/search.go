@@ -883,14 +883,14 @@ func relFromArr(m map[string]any) Rel {
 }
 
 // announcedVFQ marks the Québec track of a version, and adds the one its name announces beside another language
-// ("MULTi VFQ") when the file was not read yet: it is read before it is used, like any guess.
+// ("MULTi VFQ") or beside the French of France ("VF2") when the file was not read yet: it is read before it is used, like any guess.
 func announcedVFQ(name string, probed int, tracks []media.AudioTrack) []media.AudioTrack {
 	out := media.MarkFrench(name, tracks)
-	if probed > 0 || !media.NameSaysVFQ(name) {
+	if probed > 0 || !media.NameHoldsVFQ(name) {
 		return out
 	}
 	for _, t := range out {
-		if t.Lang == "fra" {
+		if t.IsVFQ() || t.Lang == "fra" && media.NameSaysVFQ(name) {
 			return out
 		}
 	}

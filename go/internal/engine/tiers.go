@@ -67,7 +67,7 @@ func NeededLanguages(P planner.Prefs, cur *media.Info, orig string) []string {
 	return need
 }
 
-var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vf[fqib2]?|vof|multi)\b`)
+var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vf[fqib2]?|vq|vo[fq]|multi)\b`)
 
 // HasNeededLanguage says whether a release looks like it carries one of the wanted languages: Radarr/Sonarr read it
 // in the name, the name says MULTI/VFF/TRUEFRENCH..., or the guess made from the name lists it.
