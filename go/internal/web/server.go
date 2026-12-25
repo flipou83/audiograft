@@ -285,7 +285,7 @@ func (s *Server) keyForAnother(body config.Map) string {
 		old, _ := cfg[sk[0]].(config.Map)
 		to, moved := nw["url"].(string)
 		v, typed := nw[sk[1]]
-		if !moved || to == "" || str(old["url"]) == "" || str(old[sk[1]]) == "" || typed && v != nil && v != config.Mask || hostOf(to) == hostOf(str(old["url"])) {
+		if !moved || to == "" || str(old[sk[1]]) == "" || typed && v != nil && v != config.Mask || hostOf(to) == hostOf(str(old["url"])) {
 			continue
 		}
 		return capital(sk[0])
@@ -328,7 +328,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// the saved key is only ever sent to the saved address: typing another address asks for the key again
-	if svc != "surveillance" && (str(saved["url"]) != "" || svc == "usenet") && !sameURL(str(sec["url"]), str(saved["url"])) {
+	if svc != "surveillance" && !sameURL(str(sec["url"]), str(saved["url"])) {
 		for _, k := range []string{"api_key", "password"} {
 			if v, typed := body[k]; str(saved[k]) != "" && (!typed || v == config.Mask || v == nil) {
 				writeJSON(w, 200, map[string]any{"ok": false, "message": "The address changed: type the key or the password again to test it"})
