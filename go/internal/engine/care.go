@@ -205,7 +205,7 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		}
 		back("")
 	}
-	tmp := target + ".audiograft-tmp"
+	tmp := beside(target, ".audiograft-tmp")
 	defer removeQuiet(tmp)
 	defer func() {
 		if r := recover(); r != nil {
