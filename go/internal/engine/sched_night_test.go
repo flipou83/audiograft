@@ -92,3 +92,18 @@ func TestAFileNobodyWorksOnComesBack(t *testing.T) {
 		t.Fatalf("%s, %s", a.Status, b.Status)
 	}
 }
+
+// The start-up checks change nothing: they need not wait for the assemblies under way.
+func TestTheChecksDoNotWaitForTheAssemblies(t *testing.T) {
+	c, _ := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	w.heavy.RLock() // an assembly
+	defer w.heavy.RUnlock()
+	done := make(chan bool)
+	go func() { w.run(tag{"preflight", ""}); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the checks wait for the assembly, and all the searches wait for the checks")
+	}
+}

@@ -473,7 +473,7 @@ func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")
 	switch t.Kind {
-	case "process", "prepare", "house":
+	case "process", "prepare", "house", "preflight":
 	case "finalize": // several files may be assembled together, but never while the inventory runs
 		w.heavy.RLock()
 		defer w.heavy.RUnlock()
