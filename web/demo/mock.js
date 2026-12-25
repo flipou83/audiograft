@@ -2,14 +2,15 @@
 import real from './real.json';
 
 const GB = 1e9, T0 = Date.now();
-const NOW = () => Date.now() / 1000;
+// ?freeze: the figures stand still, to compare two pictures
+const gone = () => (location.search.includes('freeze') ? 50 : (Date.now() - T0) / 1000);
 const past = (s) => T0 / 1000 - s;
 const A = (cls, lang, ch) => ({ cls, lang, ch, channels: ch });
 const V = (codec, res, hdr) => ({ codec, res, hdr });
 const cur = (video, ...audio) => ({ video, audio });
 // a figure that climbs from a to b, then starts again (slowly: a page that is looked at for a few minutes moves on)
-const climb = (a, b, secs) => a + (((Date.now() - T0) / 1000 / secs) % 1) * (b - a);
-const wave = (mid, amp, secs) => mid + amp * Math.sin((Date.now() - T0) / 1000 / secs);
+const climb = (a, b, secs) => a + ((gone() / secs) % 1) * (b - a);
+const wave = (mid, amp, secs) => mid + amp * Math.sin(gone() / secs);
 
 const TITLES = ['Blade Runner 2049 (2017)', 'Dune : deuxième partie (2024)', "Le Seigneur des anneaux : La Communauté de l'anneau (2001)", 'Mad Max: Fury Road (2015)', 'Incendies (2010)', 'Interstellar (2014)', 'Heat (1995)', 'Alien (1979)',
   "Le Fabuleux Destin d'Amélie Poulain (2001)", 'Arrival (2016)', 'Oppenheimer (2023)', 'The Grand Budapest Hotel (2014)', 'Mommy (2014)', 'Ronin (1998)', 'La Haine (1995)', 'Sicario (2015)', 'Ran (1985)', 'C.R.A.Z.Y. (2005)', 'Collateral (2004)', 'Whiplash (2014)',

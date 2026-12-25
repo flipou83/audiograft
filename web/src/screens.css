@@ -10,7 +10,7 @@
 :root[data-device-text] { font: -apple-system-body; }
 :root[data-device-text] body { font-family: system-ui, -apple-system, sans-serif; font-size: .8235rem; }
 @media (min-width: 701px) { :root[data-device-text] body { font-size: .8824rem; } }
-#app :is(.chip, .chip2) { font-size: calc(11.5px * var(--ts)); }
+#app .chip[style*="--cc"] { font-size: calc(11.5px * var(--ts)); }
 
 /* ---- edges: the notch, the round corners, the bar of the iPhone ---- */
 header { padding-left: max(1.2em, env(safe-area-inset-left)) !important; padding-right: max(1.2em, env(safe-area-inset-right)) !important; padding-top: max(.7em, env(safe-area-inset-top)) !important; }
@@ -56,13 +56,18 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 :root[data-low] header :is(.brand strong, .brand .pill, .lang, .right > .pill:not(.gold)) { display: none; }
 :root[data-low] header :is(.ctl, .right) { flex-wrap: nowrap; width: auto; }
 :root[data-low] header button { white-space: nowrap; }
+:root[data-low] header .state { white-space: nowrap; }
+@media (max-width: 780px) { :root[data-low] header .chip.gold { display: none; } }
 :root[data-low] main { padding: .4em .8em .4em max(.8em, env(safe-area-inset-left)) !important; }
 :root[data-low] .sb { padding: .35em .8em; margin-bottom: .5em; }
 :root[data-low] :is(.det.raised, .fiche.open) { right: var(--rail); max-height: 94dvh; }
 
 /* ---- the state of the machine on one line as soon as it fits ---- */
 .sb { container: machine / inline-size; }
-@container machine (min-width: 540px) { .sb .row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 1em; } }
+@container machine (min-width: 540px) { #app .sb .row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 1em; } }
+
+/* (too narrow for a name beside its figure: the name goes above) */
+@container machine (min-width: 540px) and (max-width: 780px) { #app .sb .m { grid-template-columns: minmax(0, 1fr); gap: 0; } #app .sb .m i { margin-top: .25em; } }
 
 /* ---- every part looks at its own width ---- */
 @media (min-width: 600px) {
@@ -70,15 +75,11 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 }
 /* the files at work side by side, the three lines under them too */
 @container part (min-width: 700px) {
-  .shell .page.one .list:has(> .ac) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24em), 1fr)); gap: .6em; align-items: start; }
+  .shell .page.one .list:has(> .ac) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: .6em; align-items: start; }
   .shell .page.one .list > .ac { margin-top: 0; }
-  .shell .page.one > .main { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: .7em; align-items: start; }
-  .shell .page.one > .main > :is(.strip, .now, .hint) { grid-column: 1 / -1; margin-bottom: 0; }
-  .shell .page.one > .main > .grp { margin-top: 0; }
-}
-@container part (min-width: 860px) {
-  .shell #mot > .bd { display: block; }
-  .shell #res .bd > .card { margin-bottom: 0; }
+  .shell .page.one > .main { display: flex; flex-wrap: wrap; gap: .7em; align-items: flex-start; }
+  .shell .page.one > .main > :is(.strip, .now, .hint) { flex: 1 0 100%; min-width: 0; margin-bottom: 0; }
+  .shell .page.one > .main > .grp { flex: 1 1 15em; min-width: 0; margin-top: 0; }
 }
 @media (min-width: 600px) { .shell #med .det .det { background: #0b0b0b; } } /* (it was brown) */
 /* an explanation is never wider than what the eye follows (about 85 characters) */

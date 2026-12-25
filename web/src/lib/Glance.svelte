@@ -3,6 +3,7 @@
   import { api, every } from './api.js';
   import { t, dec, unit, locale } from './i18n.svelte.js';
   import { live } from './live.svelte.js';
+  import { screen } from './screen.svelte.js';
   import { size, tidy, codecName, videoTone } from './names.js';
   import Comet from './Comet.svelte';
   import Count from './Count.svelte';
@@ -13,6 +14,8 @@
   let h = $state(0);
   let rowH = $state(40);
   const fit = $derived(Math.max(2, Math.floor(h / rowH)));
+
+  const em = $derived(screen.font / 15); // the heights below are for a text of 15 px
 
   // each part asks only for what it shows, and only while it is shown
   let d = $state(null);
@@ -44,7 +47,7 @@
   }));
 
   // what comes next fills the room that is left
-  const soon = $derived([...(live.act?.ready ?? []).map((x) => ({ ...x, c: 'var(--c-ready)', s: 'Ready' })), ...(live.act?.next ?? []).map((x) => ({ ...x, c: 'var(--c-prep)', s: 'Queue' }))].slice(0, Math.max(0, Math.floor((h - work.length * 58 - 30) / 34))));
+  const soon = $derived([...(live.act?.ready ?? []).map((x) => ({ ...x, c: 'var(--c-ready)', s: 'Ready' })), ...(live.act?.next ?? []).map((x) => ({ ...x, c: 'var(--c-prep)', s: 'Queue' }))].slice(0, Math.max(0, Math.floor((h / em - work.length * 58 - 20) / 36))));
 
   const files = $derived(live.snap?.files ?? {});
   const all = $derived(live.snap?.items ?? 0);
@@ -70,7 +73,7 @@
     <div class="stack" role="img" aria-label={share.map(([l, v]) => n(v) + ' ' + t(l, v)).join(', ')}>{#each share as [l, v, c]}<i style="flex:{v};background:{c}" title="{n(v)} {t(l, v)}"></i>{/each}</div>
     <div class="leg">{#each share as [l, v, c]}<span><i style="background:{c}"></i><b>{n(v)}</b> {t(l, v)}</span>{/each}</div>
     {#each codecs as [k, v]}<div class="cod"><span>{codecName(k)}</span><span class="tr"><i style="width:{(100 * v) / (codecs[0][1] || 1)}%;background:{videoTone(k)}"></i></span><span class="nb">{n(v)}</span></div>{/each}
-    <div class="gain">{#each (gains?.best ?? []).slice(0, Math.max(0, Math.floor((h - 170) / 34))) as x (x.title)}<div class="nx"><i style="background:var(--c-ready)"></i><span>{x.title}</span><small>{t('can be improved')}</small></div>{/each}</div>
+    <div class="gain">{#each (gains?.best ?? []).slice(0, Math.max(0, Math.floor((h / em - 175) / 36))) as x (x.title)}<div class="nx"><i style="background:var(--c-ready)"></i><span>{x.title}</span><small>{t('can be improved')}</small></div>{/each}</div>
   {:else if id === 'hist'}
     {#each (d?.rows ?? []).slice(0, fit) as r (r.id)}
       {@const s = r.size_before != null && r.size_after != null ? r.size_after - r.size_before : null}
