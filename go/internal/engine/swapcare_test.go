@@ -255,3 +255,20 @@ func TestTheSubtitlesOfAnotherFilmAreNotTaken(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+// Radarr deletes the whole folder of a film that TheMovieDB removed: only when what is inside is known.
+func TestAFolderNobodyLookedAtIsNotDeleted(t *testing.T) {
+	c, w, f, d := library(t)
+	unknown := film(t, d+"/Two (2020)/Another film.mkv", "640x360", "4", "440") // Radarr did not recognise it
+	f.movies = append(f.movies,
+		map[string]any{"id": 1.0, "tmdbId": 1001.0, "title": "One", "year": 2020.0, "status": "deleted", "path": "/not/mounted/One (2020)", "hasFile": true,
+			"movieFile": map[string]any{"id": 10.0, "path": "/not/mounted/One (2020)/One.mkv"}},
+		map[string]any{"id": 2.0, "tmdbId": 1002.0, "title": "Two", "year": 2020.0, "status": "deleted", "path": filepath.Dir(unknown), "hasFile": false},
+		map[string]any{"id": 3.0, "tmdbId": 1003.0, "title": "Three", "year": 2020.0, "status": "deleted", "path": "/not/mounted/Three (2020)", "hasFile": false})
+	tt := c.TidyState()
+	tt.Seen["1"], tt.Seen["2"], tt.Seen["3"] = 1, 1, 1
+	w.tidyGone(&tt)
+	if got := strings.Join(f.log, " | "); got != "DELETE movie/3 false" {
+		t.Fatal(got)
+	}
+}
