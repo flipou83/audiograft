@@ -98,3 +98,27 @@ func TestTheTitleOfTheFilmSaysNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestThePictureOfAName(t *testing.T) {
+	for _, x := range []struct{ name, res, hdr string }{
+		{"[Grp]_Film!!_(1920x1080_Blu-ray_FLAC)_[8370CB8F]", "1080p", "sdr"},
+		{"Film.2020.3840x2160.HDR.HEVC-GRP", "2160p", "hdr10"},
+		{"[Grp] Film - 07 (1280x720 Hi10P AAC)", "720p", "sdr"},
+		{"Show.S01E08.1440p.WEB-DL.H.264-LiGHT", "1080p", "sdr"},
+		{"Film 04 VOSTFR FHD", "1080p", "sdr"},
+		{"Film.2010.FRENCH.720p.BluRay.x264-FHD", "720p", "sdr"}, // a group
+		{"Film.2020.1080p.BluRay.UHD.x265-GRP", "1080p", "sdr"},
+		{"Film.2020.2160p.WEB-DL.HDR10P.H.265-GRP", "2160p", "hdr10plus"},
+		{"Film.2020.2160p.WEB-DL.HDR10+.H.265-GRP", "2160p", "hdr10plus"},
+		{"Film.2020.2160p.WEB-DL.DV.HDR10P.H.265-GRP", "2160p", "dv_hdr10plus"},
+	} {
+		if v := ParseTitle(x.name, nil, "eng", nil).Video; v.Res != x.res || v.HDR != x.hdr {
+			t.Errorf("%s: %s %s, want %s %s", x.name, v.Res, v.HDR, x.res, x.hdr)
+		}
+	}
+	for _, n := range []string{"Film.2016.UHDRemux.2160p.HEVC", "Film 2022 (BDRemux 1080p HEVC FLAC)", "Film.2016.REMUX.1080p"} {
+		if !IsRemux(n) {
+			t.Error("a Remux:", n)
+		}
+	}
+}

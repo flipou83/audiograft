@@ -13,17 +13,18 @@ import (
 func rx(p string) *regexp.Regexp { return regexp.MustCompile(`(?i)` + p) }
 
 var (
-	reRemux  = rx(`\bremux\b`)
+	reRemux  = rx(`(?:\b|bd|uhd|dvd|ray)remux(?:\b|\d)`)
 	reAV1    = rx(`\bav1\b`)
 	reHEVC   = rx(`x265|h[ .]?265|hevc`)
 	reH264   = rx(`x264|h[ .]?264|\bavc\b`)
 	reVC1    = rx(`\bvc-?1\b`)
-	re2160   = rx(`2160p`)
+	re2160   = rx(`2160p|3840x2160`)
 	re4K     = rx(`\b4k\b|\buhd\b`) // only a hint: a name can say "1080p.UHD.BluRay" for a downscaled disc
-	re1080   = rx(`1080[pi]`)
-	re720    = rx(`720p`)
+	reFHD    = rx(`\bfhd\b`)        // a hint too: it is also a group
+	re1080   = rx(`1080[pi]|1920x1080|1440p`)
+	re720    = rx(`720p|1280x720`)
 	reDV     = rx(`\bdv\b|(?:^|[^a-z])dovi|dolby[ .]?vision`) // not "Ludovic"
-	reHDR10P = rx(`hdr10\+|hdr10plus`)
+	reHDR10P = rx(`hdr10\+|hdr10plus|hdr10p\b`)
 	// the enhancement layer of the disc merged into the picture, as the name announces it
 	reFELBaked = rx(`\bfel[ ._-]{0,3}bak(?:ed|e)\b|\bbak(?:ed|e)[ ._-]{0,3}fel\b|\bfelbaked\b|\bbakedfel\b`)
 	reHDR      = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
@@ -122,6 +123,8 @@ func ParseTitle(title string, languages []string, original string, customFormats
 		res = "720p"
 	case re4K.MatchString(t):
 		res = "2160p"
+	case reFHD.MatchString(t):
+		res = "1080p"
 	}
 	hdr := "sdr"
 	switch {
