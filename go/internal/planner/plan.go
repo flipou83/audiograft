@@ -699,6 +699,48 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 	return keep
 }
 
+// addLossy keeps, for each cut and each language wished for, the best versions of the ordinary sound that goes with a
+// lossless one (see KeepBestLossy): the wishes alone would only keep the lossless ones.
+func addLossy(pool map[string]bool, sources []*Source, order []Wish, orig string) {
+	spare := func(t *media.AudioTrack) bool { return lossyCandidate(t) && Universal(t.Cls) }
+	done := map[string]bool{}
+	for _, r := range order {
+		lg := r.Language
+		if lg == "original" {
+			lg = orig
+		}
+		if done[lg] {
+			continue
+		}
+		done[lg] = true
+		for _, x := range []struct {
+			fits   func(*media.AudioTrack) bool
+			better func(a, b *media.AudioTrack) bool
+		}{{lossyCandidate, lossyBetter}, {spare, backupBetter}} {
+			best := map[*Source]*media.AudioTrack{}
+			var l []*Source
+			for _, s := range sources {
+				for i := range s.Tracks {
+					if t := &s.Tracks[i]; t.Lang == lg && x.fits(t) && (best[s] == nil || x.better(t, best[s])) {
+						best[s] = t
+					}
+				}
+				if best[s] != nil {
+					l = append(l, s)
+				}
+			}
+			sort.SliceStable(l, func(i, j int) bool { return x.better(best[l[i]], best[l[j]]) })
+			taken := map[string]int{}
+			for _, s := range l {
+				if ed := s.Video.Edition; taken[ed] < PoolPerWish {
+					taken[ed]++
+					pool[s.ID] = true
+				}
+			}
+		}
+	}
+}
+
 // UnwantedLanguages are the languages found in these tracks that you did not ask for (never "und", never the original
 // language when it is wanted). Empty unless the server's "drop other languages" rule is on, and empty when none of the
 // tracks is in a wanted language (then nothing would be left worth keeping).

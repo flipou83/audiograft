@@ -60,3 +60,20 @@ func TestTheVFQIsLookedForInTheSameCut(t *testing.T) {
 		t.Errorf("%+v %s", plan, why)
 	}
 }
+
+// A French TrueHD goes with a French Dolby Digital that every player reads: the only version that has one is not
+// forgotten because many others hold a TrueHD.
+func TestThePlainDolbyIsNotCrowdedOut(t *testing.T) {
+	v, low := Vid{Codec: "hevc", Res: "1080p", HDR: "sdr", KBPS: 9000}, Vid{Codec: "h264", Res: "720p", HDR: "sdr"}
+	for _, others := range []int{3, 30} {
+		cur := version("existing", "Film.2020.1080p.x265-ME", v, snd("eng", "ddp", 6))
+		l := []*Source{version("dd", "Film.2020.FRENCH.720p.DD5.1.x264-A", low, snd("fra", "ac3", 6))}
+		for i := range others {
+			l = append(l, version(fmt.Sprint("t", i), fmt.Sprintf("Film.2020.FRENCH.720p.TrueHD.x264-T%d", i), low, snd("fra", "truehd", 6)))
+		}
+		plan, why := Plan(serverPrefs("fra", "eng"), "eng", cur, l, Options{NoRemux: true, Lightest: true})
+		if plan == nil || len(plan.Donors) != 2 {
+			t.Errorf("%d versions in TrueHD: %s %s", others, why, zzSay(plan))
+		}
+	}
+}

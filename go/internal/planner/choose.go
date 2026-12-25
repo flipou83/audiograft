@@ -156,6 +156,7 @@ func newChooser(p Prefs, orig string, current *Source, candidates []*Source, o O
 	var pool map[string]bool
 	if len(all) > PoolAbove {
 		pool = DonorPool(all, current, order, orig)
+		addLossy(pool, all, order, orig)
 		if p.Audio.PreferVFQ {
 			addVFQ(pool, all)
 		}
