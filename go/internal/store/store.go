@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -351,11 +350,6 @@ type PageResult struct {
 	Items  []Entry        `json:"items"`
 }
 
-func likeEscape(q string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return r.Replace(q)
-}
-
 // Page returns entries of one app matching a filter and a text search, worst Radarr/Sonarr score first.
 // An unknown filter name is treated as "all". limit is capped at 500.
 func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, error) {
@@ -372,7 +366,7 @@ func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, 
 	if offset < 0 {
 		offset = 0
 	}
-	like := "%" + likeEscape(strings.ToLower(query)) + "%"
+	like := sqlite.Like(query)
 	res := PageResult{Counts: map[string]int{}, Items: []Entry{}}
 	// app "all" = films and series together; the "?" is then compared with itself so the query keeps the same shape
 	appCond, appArg := "app=?", app
@@ -387,7 +381,7 @@ func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, 
 		return append(a, more...)
 	}
 	for name, c := range filterSQL {
-		n, err := s.count("SELECT COUNT(*) FROM entries WHERE "+appCond+" AND "+c+" AND lower(title) LIKE ? ESCAPE '\\'", args(like)...)
+		n, err := s.count("SELECT COUNT(*) FROM entries WHERE "+appCond+" AND "+c+" AND plain(title) LIKE ? ESCAPE '\\'", args(like)...)
 		if err != nil {
 			return res, err
 		}
@@ -397,7 +391,7 @@ func (s *Store) Page(app, filter, query string, offset, limit int) (PageResult, 
 	if !ok {
 		res.Total = res.Counts["all"]
 	}
-	rows, err := s.db.Query(`SELECT data FROM entries WHERE `+appCond+` AND `+cond+` AND lower(title) LIKE ? ESCAPE '\'
+	rows, err := s.db.Query(`SELECT data FROM entries WHERE `+appCond+` AND `+cond+` AND plain(title) LIKE ? ESCAPE '\'
 		ORDER BY COALESCE(arr_score,0), title, key LIMIT ? OFFSET ?`, args(like, limit, offset)...)
 	if err != nil {
 		return res, err

@@ -5,6 +5,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -128,5 +129,17 @@ func TestAVersionPutAsideIsNotInstalledAgain(t *testing.T) {
 	}
 	if name = "9.03"; newBuild() != "9.03" {
 		t.Fatal("the next one is welcome")
+	}
+}
+
+// The history is searched like the library: with or without accents, and "%" is only a character.
+func TestTheHistoryIsSearchedWithAccents(t *testing.T) {
+	s := engineServer(t)
+	s.Engine.DB.UpsertItem("radarr-1", engine.F{"app": "radarr", "title": "Être et avoir (2002)", "path": "/x.mkv"})
+	s.Engine.DB.AddChange("radarr-1", "applied", engine.Change{})
+	for q, want := range map[string]string{"Être": `"total":1`, "etre": `"total":1`, "%": `"total":0`} {
+		if w := ask(s.Handler(), "GET", "/api/changes?q="+url.QueryEscape(q), "", nil); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %s", q, w.Body)
+		}
 	}
 }

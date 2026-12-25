@@ -718,8 +718,8 @@ func nz1(s []string) []string {
 func (d *DB) Changes(outcome, query string, limit, offset int) (int, []Change) {
 	where, args := "outcome=?", []any{outcome}
 	if query != "" {
-		where += " AND title LIKE ?"
-		args = append(args, "%"+query+"%")
+		where += ` AND plain(title) LIKE ? ESCAPE '\'`
+		args = append(args, sqlite.Like(query))
 	}
 	total := 0
 	if r := d.q("SELECT COUNT(*) FROM changes WHERE "+where, args...); len(r) > 0 {
