@@ -616,7 +616,7 @@
   "Read the start of the versions before downloading them": "Lire le début des versions avant de les télécharger",
   "Password of your Usenet account": "Mot de passe de ton compte Usenet",
   "User name (empty = the one SABnzbd uses)": "Nom d'utilisateur (vide = celui de SABnzbd)",
-  "News server (empty = the one SABnzbd uses)": "Serveur de nouvelles (vide = celui de SABnzbd)",
+  "News server (empty = the one SABnzbd uses)": "Serveur Usenet (vide = celui de SABnzbd)",
   "Free space to keep on the download drive, in GB (0 = off)": "Espace libre à garder sur le disque de téléchargement, en Go (0 = désactivé)",
   "Below it nothing new is downloaded: what is being assembled finishes and gives its room back, and the cleanup becomes stricter. On a small drive, 15% at most.": "En dessous, rien de nouveau n'est téléchargé : ce qui est en assemblage se termine et libère sa place, et le ménage devient plus sévère. Sur un petit disque, 15 % au maximum.",
   "Custom formats to put at 0 in Radarr/Sonarr": "Formats personnalisés à mettre à 0 dans Radarr/Sonarr",
@@ -941,7 +941,7 @@
   "put aside": "mis de côté",
   "repaired": "réparé|réparés",
   "failing now": "en panne maintenant",
-  "dead one deleted|dead ones deleted": "mort supprimé|morts supprimés",
+  "dead one deleted|dead ones deleted": "indexeur mort, supprimé|indexeurs morts, supprimés",
   "day|days": "jour|jours",
   "Learn the limits from my own torrents": "Apprendre les limites avec mes propres torrents",
   "How long a torrent may be silent or slow, and how often it is started again, follow what really happened to yours. Without this box, the two numbers below are used.": "La durée de silence ou de lenteur permise, et le nombre de redémarrages, suivent ce qui est vraiment arrivé aux tiens. Sans cette case, les deux nombres plus bas sont utilisés.",
@@ -1964,7 +1964,7 @@
   "wish: lowest": "souhait : le plus bas",
   "wish: middle": "souhait : le milieu",
   "files of this item no longer needed": "fichiers devenus inutiles pour ce titre",
-  "Removed %d:%d": "Retiré à {1} h {2}",
+  "Removed %d:%d": "Supprimé à {1} h {2}",
   "Download: %s": "Téléchargement : {1}",
   "still in SABnzbd's queue": "encore dans la file de SABnzbd",
   "asked for by a file still being worked on": "demandé par un fichier en cours de traitement",
@@ -2124,7 +2124,7 @@
   "outside": "en dehors",
   "This file is not a backup of Radarr, Sonarr, Prowlarr, SABnzbd or qBittorrent.": "Ce fichier n'est pas une sauvegarde de Radarr, Sonarr, Prowlarr, SABnzbd ou qBittorrent.",
   "Temporary folder": "Dossier temporaire",
-  "Finished folder": "Dossier terminé",
+  "Finished folder": "Dossier des téléchargements terminés",
   "News server": "Serveur Usenet",
   "Category": "Catégorie",
   "you keep the picture you have": "tu gardes l'image que tu as",
@@ -2445,6 +2445,8 @@
   "qBittorrent is reporting an error": "qBittorrent signale une erreur",
   "qBittorrent is reporting missing files": "qBittorrent dit que des fichiers manquent",
   "Unable to connect to indexer, check the log above the ValidationFailure for more details": "Impossible de joindre l'indexeur",
-  "Manual Import required": "Il faut l'importer à la main"
+  "Manual Import required": "Il faut l'importer à la main",
+  "Throttled until %s": "en pause jusqu'à {1}",
+  "No such file or directory": "fichier introuvable"
  }
 }

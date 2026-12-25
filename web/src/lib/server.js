@@ -2,7 +2,7 @@
 import { colon, dec, form, i18n, serverWords, unit } from './i18n.svelte.js';
 import { langName, tidy } from './names.js';
 
-const exact = new Map();
+const exact = new Map([['radarr', 'Radarr'], ['sonarr', 'Sonarr']]); // (the server names them by their code)
 const patterns = [];
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const VAR = /%%|%\+?\.?\d*[dfsvqwx]/g;

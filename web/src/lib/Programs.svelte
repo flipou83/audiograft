@@ -1,6 +1,6 @@
 <script>
   // One page for each program Audiograft works with: what was read from it, and the choices that are Audiograft's own.
-  import { api } from './api.js';
+  import { api, localize } from './api.js';
   import { t, colon, dec, unit, locale } from './i18n.svelte.js';
   import { fromMBs, langName } from './names.js';
 
@@ -179,7 +179,7 @@
             {:else}<div><b>0</b>{t('without subtitles')}</div>{/each}
           </div>
           <h3>{t('Subtitle sites')}</h3>
-          {#each d.subs.sites ?? [] as x (x.key)}<div class="r"><span>{x.key}{#if x.mine}<small>{t('added by Audiograft, free')}</small>{/if}</span><span class:ok={x.status === 'Good'} class:bad={x.status !== 'Good'}>{x.status === 'Good' ? '✓' : x.status}</span></div>{/each}
+          {#each d.subs.sites ?? [] as x (x.key)}<div class="r"><span>{x.key}{#if x.mine}<small>{t('added by Audiograft, free')}</small>{/if}</span><span class:ok={x.status === 'Good'} class:bad={x.status !== 'Good'}>{x.status === 'Good' ? '✓' : localize({ message: x.status }).message}</span></div>{/each}
           {#if d.subs.offers?.length}<p class="hint">{t('These sites need a free account, to be typed in Bazarr:')} {d.subs.offers.join(', ')}</p>{/if}
           {#each d.subs.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
         {/if}

@@ -1,7 +1,7 @@
 <script>
   // How the points are calculated, written out, plus a calculator that uses the wishes currently SAVED.
   import { api } from './api.js';
-  import { t, colon } from './i18n.svelte.js';
+  import { t, colon, locale } from './i18n.svelte.js';
   import { tidy } from './names.js';
 
   let info = $state(null);
@@ -36,7 +36,7 @@
     return () => clearTimeout(timer);
   });
 
-  const fmt = (x) => (Math.round(x * 100) / 100).toString();
+  const fmt = (x) => x.toLocaleString(locale(), { maximumFractionDigits: 2 });
   const winner = $derived(res && res.versions.length === 2 ? (res.versions[0].total === res.versions[1].total ? t('tie') : res.versions[0].total > res.versions[1].total ? res.versions[0].name : res.versions[1].name) : '');
 </script>
 
