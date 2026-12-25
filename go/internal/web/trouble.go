@@ -10,20 +10,41 @@ import (
 	"github.com/flipou83/audiograft/internal/selfupdate"
 )
 
+func updateInTrouble() {
+	v := newBuild()
+	if v == "" {
+		return
+	}
+	if _, err := selfupdate.Install(ConfigDir, BuiltIn); err != nil {
+		log.Printf("version %s could not be installed: %v", v, err)
+		return
+	}
+	selfupdate.SetAutoTried(ConfigDir, v)
+	log.Printf("version %s is installed: starting", v)
+	selfupdate.Restart(0)
+	time.Sleep(time.Minute)
+}
+
 // ShowTrouble keeps the program up when its database cannot be opened (a full disk, a damaged file): the page says why,
 // and the program starts for good as soon as the database opens. Before, it stopped at once, Docker started it again and
 // again, and after three times the update itself was taken for the culprit and thrown away.
-func ShowTrouble(addr, configDir string, err error, try func() error) {
+//
+// The cause may also be the program itself (a version that does not know this database): a new version is then installed
+// from here too (auto: the owner lets it update by itself), otherwise nothing could ever repair it from a distance.
+func ShowTrouble(addr, configDir string, err error, auto bool, try func() error) {
 	log.Printf("cannot open the database: %v", err)
 	selfupdate.MarkHealthy(configDir) // the program is not at fault
 	why := html.EscapeString(err.Error())
 	go func() {
-		for {
+		for n := 1; ; n++ {
 			time.Sleep(20 * time.Second)
 			if try() == nil {
 				log.Print("the database opens again: starting")
 				selfupdate.Restart(0)
 				time.Sleep(time.Minute)
+			}
+			if auto && n%90 == 9 { // after 3 minutes, then every half hour
+				updateInTrouble()
 			}
 		}
 	}()

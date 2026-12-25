@@ -14,6 +14,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/engine"
+	"github.com/flipou83/audiograft/internal/selfupdate"
 )
 
 func engineServer(t *testing.T) *Server {
@@ -106,5 +107,26 @@ func TestABigFileIsNotReadAsABackup(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; err == nil || mb > 50 {
 		t.Fatalf("%d MB read, %v", mb, err)
+	}
+}
+
+// A version that was put aside because it kept stopping is not installed again by itself; the next one is.
+func TestAVersionPutAsideIsNotInstalledAgain(t *testing.T) {
+	name := "9.02"
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]any{"name": name}) }))
+	defer gh.Close()
+	oldDir, oldAPI, oldV := ConfigDir, selfupdate.API, Version
+	ConfigDir, selfupdate.API, Version = t.TempDir(), gh.URL, "9.01"
+	defer func() { ConfigDir, selfupdate.API, Version = oldDir, oldAPI, oldV }()
+	if newBuild() != "9.02" {
+		t.Fatal(newBuild())
+	}
+	_ = os.MkdirAll(selfupdate.Dir(ConfigDir), 0o755)
+	_ = os.WriteFile(selfupdate.Dir(ConfigDir)+"/REFUSED", []byte("9.02"), 0o644)
+	if newBuild() != "" {
+		t.Fatal("installed again")
+	}
+	if name = "9.03"; newBuild() != "9.03" {
+		t.Fatal("the next one is welcome")
 	}
 }

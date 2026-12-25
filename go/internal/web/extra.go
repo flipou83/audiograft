@@ -125,7 +125,7 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 			Auto      bool   `json:"auto"`
 			AutoState string `json:"auto_state,omitempty"`
 			Refused   string `json:"refused,omitempty"`
-		}{selfupdate.Check(Version, ConfigDir), autoUpdateOn(s.Cfg.Get()), AutoState(), selfupdate.Refused(ConfigDir)})
+		}{selfupdate.Check(Version, ConfigDir), AutoUpdateOn(s.Cfg.Get()), AutoState(), selfupdate.Refused(ConfigDir)})
 	})
 	mux.HandleFunc("POST /api/update/install", func(w http.ResponseWriter, r *http.Request) {
 		if s.Engine != nil && s.Engine.FinalizeRunning() {
