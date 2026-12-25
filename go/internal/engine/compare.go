@@ -152,6 +152,12 @@ var (
 
 // foldersOf lists the folders of a root that belong to nobody.
 func foldersOf(root, loc string, known map[string]bool) (out []string) {
+	above := map[string]bool{} // every folder that holds a known one
+	for k := range known {
+		for d := filepath.Dir(k); len(d) > 1 && !above[d]; d = filepath.Dir(d) {
+			above[d] = true
+		}
+	}
 	ents, _ := os.ReadDir(loc)
 	for _, e := range ents {
 		p := root + "/" + e.Name()
@@ -159,18 +165,10 @@ func foldersOf(root, loc string, known map[string]bool) (out []string) {
 			continue
 		}
 		// a folder that only holds folders of films ("Collection/Film (2020)") belongs to them
-		if slices.ContainsFunc(keysOf(known), func(k string) bool { return inside(k, strings.ToLower(p)) }) {
+		if above[strings.ToLower(p)] {
 			continue
 		}
 		out = append(out, p)
-	}
-	return out
-}
-
-func keysOf(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
 	}
 	return out
 }
@@ -272,14 +270,28 @@ func (r *compareRun) add(folder string, x map[string]any, all []map[string]any) 
 
 func (r *compareRun) unknownFolders(roots map[string]string, known map[string]bool, byID map[int]map[string]any, all []map[string]any) {
 	field := map[string]string{"radarr": "tmdbId", "sonarr": "tvdbId"}[r.app]
+	mine := map[string]bool{} // the real folders of the films and series both applications know
+	for _, it := range r.w.c.DB.ListItems() {
+		d := filepath.Dir(r.w.c.Local(it.Path))
+		if it.App == "sonarr" && reSeasonDir.MatchString(filepath.Base(d)) {
+			d = filepath.Dir(d)
+		}
+		mine[d] = true
+	}
+	var done []os.FileInfo
 	for _, root := range sortedKeys(roots) {
+		fi, err := os.Stat(roots[root])
+		if err != nil || slices.ContainsFunc(done, func(x os.FileInfo) bool { return os.SameFile(x, fi) }) {
+			continue // the same folder under another name: already looked at
+		}
+		done = append(done, fi)
 		for _, folder := range foldersOf(root, roots[root], known) {
 			if r.w.stopped() {
 				return
 			}
 			loc := roots[root] + strings.TrimPrefix(folder, root)
-			if !holdsVideo(loc) {
-				continue
+			if mine[loc] || !holdsVideo(loc) || r.app == "radarr" && holdsEpisodes(loc) {
+				continue // a series is no film: Sonarr looks at it in its turn
 			}
 			x, sure := r.recognise(filepath.Base(folder))
 			switch {
@@ -306,6 +318,21 @@ func (r *compareRun) unknownFolders(roots map[string]string, known map[string]bo
 			}
 		}
 	}
+}
+
+var reSeasonDir = regexp.MustCompile(`(?i)^(season|saison|specials?|s)[ ._-]*\d*$`)
+
+// holdsEpisodes: at least one video in there says which episode it is.
+func holdsEpisodes(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && slices.Contains(MuxExt, strings.ToLower(filepath.Ext(p))) && episodesIn(d.Name()) != "" {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func sortedKeys(m map[string]string) (out []string) {

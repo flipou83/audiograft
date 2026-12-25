@@ -82,6 +82,8 @@ func (f *libRadarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{})
 	case p == "command" || strings.HasPrefix(p, "command/"):
 		send(map[string]any{"id": 1, "status": "completed"})
+	case p == "config/mediamanagement":
+		send(map[string]any{})
 	case p == "parse":
 		send(map[string]any{"customFormatScore": 0})
 	default:
@@ -105,7 +107,7 @@ func library(t *testing.T) (*Ctx, *Worker, *libRadarr, string) {
 func film(t *testing.T, p, size, dur, tone string) string {
 	t.Helper()
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size="+size+":rate=10:duration="+dur, "-f", "lavfi",
+	out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration="+dur+",scale="+strings.ReplaceAll(size, "x", ":"), "-f", "lavfi",
 		"-i", "sine=frequency="+tone+":duration="+dur, "-c:v", "libx264", "-g", "10", "-c:a", "ac3", "-metadata:s:a:0", "language=eng", p).CombinedOutput()
 	if err != nil {
 		t.Fatal(string(out))
@@ -212,6 +214,11 @@ func TestFilmsRemovedFromTheMovieDB(t *testing.T) {
 	twinNew["movieFile"], twinNew["path"] = map[string]any{"id": 60.0, "path": better}, filepath.Dir(better)
 	f.online = append(f.online, map[string]any{"tmdbId": 1006.0, "title": "Twin", "year": 2020.0, "imdbId": "tt5", "status": "released"})
 	f.log = nil
+	w.tidyGone(&tt)
+	if len(f.log) != 0 {
+		t.Fatal("nothing is deleted at the first look", f.log)
+	}
+	tt.Seen["5"] = Now() - goneWait - 1
 	w.tidyGone(&tt)
 	if strings.Join(f.log, "|") != "DELETE movie/5 true" || exists(path(twinOld)) || !exists(better) || c.TidyState().Doubles != 1 {
 		t.Fatal(f.log)

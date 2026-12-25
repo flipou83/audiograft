@@ -198,7 +198,7 @@ func (x *Indexers) List() ([]Indexer, error) {
 		all = l
 	}
 	for _, d := range x.Own {
-		all = append(all, Indexer{ID: d.ID, Name: d.Name, Movies: true, TV: true, Proto: d.Proto, Local: atHome(d.endpoint())})
+		all = append(all, Indexer{ID: d.ID, Name: d.Name, Movies: true, TV: true, Proto: d.Proto, Local: AtHome(d.endpoint())})
 	}
 	var out []Indexer
 	for _, i := range all {

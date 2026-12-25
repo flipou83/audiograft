@@ -227,8 +227,8 @@ type Indexer struct {
 	Local  bool   `json:"local"`    // it runs at home (bitmagnet, Spottarr...): quick, and without any limit
 }
 
-// atHome says whether an address is one of the local network.
-func atHome(addr string) bool {
+// AtHome says whether an address is one of the local network.
+func AtHome(addr string) bool {
 	u, err := url.Parse(strings.TrimSpace(addr))
 	if err != nil || u.Hostname() == "" {
 		return false
@@ -309,7 +309,7 @@ func (p *Prowlarr) Indexers() ([]Indexer, error) {
 		}
 		home := false
 		for _, fd := range i.Fields {
-			if v, ok := fd.Value.(string); ok && strings.EqualFold(fd.Name, "baseUrl") && atHome(v) {
+			if v, ok := fd.Value.(string); ok && strings.EqualFold(fd.Name, "baseUrl") && AtHome(v) {
 				home = true
 			}
 		}

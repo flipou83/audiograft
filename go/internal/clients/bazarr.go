@@ -56,7 +56,7 @@ func (b *Bazarr) Do(method, path string, q, form url.Values, timeout time.Durati
 		}
 		return err
 	}
-	if out == nil || len(body) == 0 {
+	if out == nil {
 		return nil
 	}
 	if err := json.Unmarshal(body, out); err != nil {

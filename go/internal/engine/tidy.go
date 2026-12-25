@@ -76,7 +76,7 @@ func (c *Ctx) tidySay(t *Tidy, key, format string, a ...any) {
 var (
 	reExtraDir  = regexp.MustCompile(`(?i)^(extras?|trailers?|featurettes?|behind the scenes|deleted scenes|interviews?|scenes?|shorts?|samples?|other|bonus|specials?|@eadir|\..*|#recycle)$`)
 	reExtraName = regexp.MustCompile(`(?i)([-._ ](trailer|sample|featurette|behindthescenes|deleted|interview|scene|short|other|bonus|making[-._ ]?of)\d*$|^sample\b|\btrailer\b)`)
-	reParts     = regexp.MustCompile(`(?i)[-._ \[(](cd|dvd|disc|disk|part|pt|partie)[-._ ]?([0-9]{1,2}|[ivx]{1,4}|one|two|a|b)\b`)
+	reParts     = regexp.MustCompile(`(?i)[-._ \[(](cd|dvd|disc|disk|disque|vol|volume|part|pt|partie)[-._ ]?([0-9]{1,2}|[ivx]{1,4}|one|two|a|b)\b|\b[0-9]{1,2}[-._ ]?(of|de|sur)[-._ ]?[0-9]{1,2}\b`)
 )
 
 // filmsIn lists the films of a folder: the videos big enough, not being written, that are not extras.
@@ -151,32 +151,18 @@ func readable(w worth) bool {
 	return err == nil && r.State != "damaged"
 }
 
-// theSameTwice says whether two files of one folder are the same film (or the same episode).
-func (c *Ctx) theSameTwice(it Item, main, other worth) bool {
+// sameFilmTwice says whether two files are the same film (or the same episode), in the same cut: the same length and the
+// same pictures. Names prove nothing: a long version, the second half, another film of the same title. A doubt = no.
+func sameFilmTwice(main, other worth) bool {
 	stem := func(p string) string { return strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)) }
 	if reParts.MatchString(stem(main.path)) || reParts.MatchString(stem(other.path)) {
 		return false
 	}
 	a, b := main.mi.Duration, other.mi.Duration
-	if a <= 0 || b <= 0 || min(a, b) < 0.6*max(a, b) {
-		return false // an extra, or half a film
-	}
-	if it.App == "radarr" {
-		mine := newsKeysOf(it)
-		in := newsKeysIn(stem(other.path))
-		for _, k := range in {
-			if slices.Contains(mine, k) {
-				return true
-			}
-		}
-		if p := c.Parse(it.App, stem(other.path)); p != nil && p.MovieID != 0 {
-			return p.MovieID == it.ArrID
-		}
-	}
-	if min(a, b) < 0.985*max(a, b) {
+	if a <= 0 || b <= 0 || min(a, b) < 0.985*max(a, b) {
 		return false
 	}
-	same, seen := sameLooks(main.path, other.path, a, b) // the pictures decide
+	same, seen := sameLooks(main.path, other.path, a, b)
 	return seen >= 5 && same*2 > seen
 }
 
@@ -235,7 +221,7 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 	}
 	a, e1 := c.worthOf(it, c.Local(it.Path))
 	b, e2 := c.worthOf(it, other)
-	if e1 != nil || e2 != nil || a.path == b.path || !c.theSameTwice(it, a, b) {
+	if e1 != nil || e2 != nil || a.path == b.path || !sameFilmTwice(a, b) {
 		return
 	}
 	keep, drop := a, b
@@ -251,6 +237,9 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 	y, e2 := os.Stat(drop.path)
 	if e1 != nil || e2 != nil || os.SameFile(x, y) || x.Size() != keep.size || y.Size() != drop.size {
 		return // the same file under two names, or one of them has just changed
+	}
+	if drop.path == a.path && unmonitorsMissing(c, it.App) {
+		return // Radarr/Sonarr would stop watching it when its file goes, even for a moment
 	}
 	if err := os.Remove(drop.path); err != nil {
 		c.Warn(it.Key, "The second file of this film could not be deleted: %v", err)
@@ -307,10 +296,6 @@ func (w *Worker) tidyGone(t *Tidy) {
 				t.Seen[id] = Now()
 			}
 			list = append(list, m)
-			continue
-		}
-		if m["hasFile"] != true && len(filmsIn(c.Local(jstr(m, "path")))) == 1 { // the file is there, Radarr does not know
-			_, _ = a.Rescan(Item{App: "radarr", ArrID: jint(m, "id")}.Arr())
 		}
 	}
 	for id := range t.Seen {
@@ -319,16 +304,25 @@ func (w *Worker) tidyGone(t *Tidy) {
 		}
 	}
 	c.DB.KVSet(tidyKey, *t)
+	if len(list) > max(20, len(all)/20) {
+		c.Warn("", "Radarr believes that %d films left TheMovieDB: too many at once to be true, nothing is done", len(list))
+		return
+	}
 	deleted := 0
 	for _, m := range list {
 		if w.tidyStop() || deleted >= goneMaxADay {
 			return
 		}
 		title := fmt.Sprintf("%s (%d)", jstr(m, "title"), jint(m, "year"))
-		same, sure := c.newNumber(m)
+		same, state := c.newNumber(m)
 		key := fmt.Sprintf("radarr-%d", jint(m, "id"))
-		if !sure {
-			continue // TheMovieDB does not answer well: another day
+		if state == numberAlive { // Radarr asks again for a film it believes gone only every six months
+			delete(t.Seen, strconv.Itoa(jint(m, "id")))
+			_ = a.Req("POST", "command", nil, map[string]any{"name": "RefreshMovie", "movieIds": []int{jint(m, "id")}}, 0, nil)
+			continue
+		}
+		if state == numberUnsure {
+			continue // TheMovieDB does not answer well, or a film looks like it: another day
 		}
 		free := w.hold(key)
 		if free == nil {
@@ -339,12 +333,26 @@ func (w *Worker) tidyGone(t *Tidy) {
 			if it := c.DB.GetItem(key); it != nil && busyStatus(it.Status) {
 				return
 			}
+			long := Now()-t.Seen[strconv.Itoa(jint(m, "id"))] >= goneWait // nothing is deleted at the first look
 			if same != nil {
-				w.relink(t, m, same, all)
+				if w.relink(t, m, same, all, long) {
+					var now []map[string]any
+					if a.Req("GET", "movie", nil, nil, 180*time.Second, &now) == nil {
+						all = now // the next one may lead to the same number
+					}
+				}
 				return
 			}
-			if Now()-t.Seen[strconv.Itoa(jint(m, "id"))] < goneWait {
+			if !long {
 				return
+			}
+			mf, _ := m["movieFile"].(map[string]any)
+			mine := c.Local(jstr(mf, "path"))
+			for _, f := range filmsIn(c.Local(jstr(m, "path"))) { // Radarr deletes the whole folder
+				if mine != "" && filepath.Base(f) != filepath.Base(mine) {
+					c.Warn(key, "%s no longer exists on TheMovieDB, but its folder holds another film ('%s'): left alone", title, short(filepath.Base(f), 110))
+					return
+				}
 			}
 			if err := a.Req("DELETE", "movie/"+strconv.Itoa(jint(m, "id")), url.Values{"deleteFiles": {"true"}, "addImportExclusion": {"false"}}, nil, 0, nil); err != nil {
 				c.Warn(key, "The film removed from TheMovieDB could not be deleted: %v", err)
@@ -358,8 +366,16 @@ func (w *Worker) tidyGone(t *Tidy) {
 	}
 }
 
-// newNumber looks for a film under another number. sure = TheMovieDB answers, so that "nil" really means nowhere.
-func (c *Ctx) newNumber(m map[string]any) (found map[string]any, sure bool) {
+// What is known of a film that Radarr believes removed from TheMovieDB.
+const (
+	numberUnsure  = iota // no clear answer
+	numberAlive          // it is still there, under its own number
+	numberChanged        // it is there under another one
+	numberNowhere        // it is really gone
+)
+
+// newNumber looks for a film under its own number, then under another one.
+func (c *Ctx) newNumber(m map[string]any) (found map[string]any, state int) {
 	a := c.Arr("radarr")
 	look := func(term string) (l []map[string]any, err error) {
 		err = a.Req("GET", "movie/lookup", url.Values{"term": {term}}, nil, 60*time.Second, &l)
@@ -368,6 +384,7 @@ func (c *Ctx) newNumber(m map[string]any) (found map[string]any, sure bool) {
 	old, year, imdb := jint(m, "tmdbId"), jint(m, "year"), jstr(m, "imdbId")
 	names := map[string]bool{nameKey(jstr(m, "title")): true, nameKey(jstr(m, "originalTitle")): true}
 	delete(names, "")
+	alike := false // a film that may be this one, without any proof
 	fits := func(x map[string]any) bool {
 		if jint(x, "tmdbId") == 0 || jint(x, "tmdbId") == old || jstr(x, "status") == "deleted" {
 			return false
@@ -379,34 +396,54 @@ func (c *Ctx) newNumber(m map[string]any) (found map[string]any, sure bool) {
 			return false
 		}
 		d, r1, r2 := jint(x, "year")-year, jint(m, "runtime"), jint(x, "runtime")
-		return d >= -1 && d <= 1 && (r1 == 0 || r2 == 0 || r1-r2 <= 15 && r2-r1 <= 15)
+		if d < -1 || d > 1 {
+			return false
+		}
+		if r1 == 0 || r2 == 0 { // the same title at a year's distance is often another film
+			alike = alike || d != 0
+			return d == 0
+		}
+		return r1-r2 <= 15 && r2-r1 <= 15
+	}
+	l, err := look(fmt.Sprintf("tmdb:%d", old))
+	if err != nil {
+		return nil, numberUnsure
+	}
+	if slices.ContainsFunc(l, func(x map[string]any) bool { return jint(x, "tmdbId") == old }) {
+		return nil, numberAlive
 	}
 	if imdb != "" {
-		if l, err := look("imdb:" + imdb); err == nil {
-			for _, x := range l {
-				if fits(x) {
-					return x, true
-				}
+		l, err := look("imdb:" + imdb)
+		if err != nil {
+			return nil, numberUnsure
+		}
+		for _, x := range l {
+			if fits(x) {
+				return x, numberChanged
 			}
 		}
 	}
 	for _, term := range []string{fmt.Sprintf("%s %d", jstr(m, "title"), year), jstr(m, "title")} {
 		l, err := look(term)
 		if err != nil {
-			return nil, false
+			return nil, numberUnsure
 		}
 		for _, x := range l {
 			if fits(x) {
-				return x, true
+				return x, numberChanged
 			}
 		}
 	}
-	l, err := look("tmdb:603") // a film that is always there
-	return nil, err == nil && len(l) > 0 && jint(l[0], "tmdbId") == 603
+	l, err = look("tmdb:603") // a film that is always there: TheMovieDB answers well
+	if alike || err != nil || len(l) == 0 || jint(l[0], "tmdbId") != 603 {
+		return nil, numberUnsure
+	}
+	return nil, numberNowhere
 }
 
-// relink gives a film its new number; its file does not move.
-func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any) {
+// relink gives a film its new number; its file does not move. mayDelete: a second file of the same film may go. true =
+// something changed in Radarr.
+func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any, mayDelete bool) bool {
 	c := w.c
 	a := c.Arr("radarr")
 	id := jint(m, "id")
@@ -429,7 +466,7 @@ func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any) {
 		body["addOptions"] = map[string]any{"searchForMovie": false}
 		body["audiograft_old"] = float64(id)
 		if forget(false) != nil {
-			return
+			return false
 		}
 		t.Pending = append(t.Pending, body) // written down first: nothing is forgotten if the program stops here
 		c.DB.KVSet(tidyKey, *t)
@@ -438,7 +475,7 @@ func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any) {
 			t.Relinked++
 			c.tidySay(t, "", "%s has changed number on TheMovieDB (%d -> %d): linked to it, its file is untouched", title, jint(m, "tmdbId"), jint(same, "tmdbId"))
 		}
-		return
+		return true
 	}
 	// the right entry is already in Radarr
 	moveHere := func() bool {
@@ -466,28 +503,45 @@ func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any) {
 		it := Item{Key: fmt.Sprintf("radarr-%d", jint(twin, "id")), App: "radarr", ArrID: jint(twin, "id"), ProfileID: jint(twin, "qualityProfileId"), Title: title}
 		if x := c.DB.GetItem(it.Key); x != nil {
 			if busyStatus(x.Status) {
-				return
+				return false
 			}
 			it.OrigLang = x.OrigLang
 		}
 		old, e1 := c.worthOf(it, c.Local(jstr(mf, "path")))
 		right, e2 := c.worthOf(it, c.Local(jstr(tf, "path")))
 		if e1 != nil || e2 != nil {
-			return
+			return false
+		}
+		x, e1 := os.Stat(old.path)
+		y, e2 := os.Stat(right.path)
+		if e1 != nil || e2 != nil {
+			return false
+		}
+		if os.SameFile(x, y) { // one file seen through two folders: only the entry goes
+			if forget(false) != nil {
+				return false
+			}
+			t.Relinked++
+			c.tidySay(t, "", "%s was in Radarr twice, for one and the same file: the entry removed from TheMovieDB is gone", title)
+			return true
+		}
+		if !mayDelete || !sameFilmTwice(old, right) {
+			return false
 		}
 		if old.better(right) && readable(old) {
 			if a.Req("DELETE", "moviefile/"+strconv.Itoa(jint(tf, "id")), nil, nil, 0, nil) != nil || !moveHere() {
-				return
+				return false
 			}
 			right, old = old, right
 		} else if !readable(right) || forget(true) != nil {
-			return
+			return false
 		}
 		t.Doubles++
 		t.GB += float64(old.size) / 1e9
 		c.tidySay(t, "", "%s was in Radarr twice: '%s' (score %.1f) stays, '%s' (score %.1f) is deleted, %.1f GB freed", title,
 			short(filepath.Base(right.path), 110), right.score, short(filepath.Base(old.path), 110), old.score, float64(old.size)/1e9)
 	}
+	return true
 }
 
 // addAgain adds a film under its new number, in the folder where its file already is.
@@ -501,6 +555,14 @@ func (w *Worker) addAgain(t *Tidy, body map[string]any) bool {
 	}
 	var made map[string]any
 	if err := c.Arr("radarr").Req("POST", "movie", nil, send, 60*time.Second, &made); err != nil || jint(made, "id") == 0 {
+		var all []map[string]any
+		if c.Arr("radarr").Req("GET", "movie", nil, nil, 180*time.Second, &all) == nil {
+			for _, x := range all {
+				if jint(x, "tmdbId") == jint(body, "tmdbId") {
+					return true // it is there already (added by hand, or found again by the comparison with the disk)
+				}
+			}
+		}
 		c.Warn("", "Radarr did not take '%s' under its new number yet (its file is untouched; tried again later): %v", jstr(body, "title"), err)
 		return false
 	}

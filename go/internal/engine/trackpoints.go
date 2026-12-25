@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -170,13 +171,19 @@ func bonusRx(tag string, bit int) string {
 // EnsureBonus creates the formats when missing and gives them their points in every profile of the application, where
 // something changed them (Profilarr puts back at 0 what it does not know).
 func (c *Ctx) EnsureBonus(app string) error {
+	_, err := c.putBonus(app)
+	return err
+}
+
+// putBonus: reset = the points were there and somebody (Profilarr, Recyclarr) had put them back at 0.
+func (c *Ctx) putBonus(app string) (reset bool, err error) {
 	markMu.Lock()
 	defer markMu.Unlock()
 	a := c.Arr(app)
 	tag := MarkTag(c.Config())
 	var formats []map[string]any
 	if err := a.Req("GET", "customformat", nil, nil, 0, &formats); err != nil {
-		return err
+		return false, err
 	}
 	ids := map[int]int{} // format -> points
 	for bit := range bonusBits {
@@ -191,7 +198,7 @@ func (c *Ctx) EnsureBonus(app string) error {
 				if !strings.Contains(fmt.Sprint(f["specifications"]), rx) {
 					body["id"] = id
 					if err := a.Req("PUT", "customformat/"+strconv.Itoa(id), nil, body, 0, nil); err != nil {
-						return fmt.Errorf("cannot update the custom format: %w", err)
+						return false, fmt.Errorf("cannot update the custom format: %w", err)
 					}
 				}
 			}
@@ -199,7 +206,7 @@ func (c *Ctx) EnsureBonus(app string) error {
 		if id == 0 {
 			var made map[string]any
 			if err := a.Req("POST", "customformat", nil, body, 0, &made); err != nil {
-				return fmt.Errorf("cannot create the custom format: %w", err)
+				return false, fmt.Errorf("cannot create the custom format: %w", err)
 			}
 			id = int(toF(made["id"]))
 			c.Logf("", "Created the custom format '%s' in %s", name, capital(app))
@@ -208,9 +215,12 @@ func (c *Ctx) EnsureBonus(app string) error {
 	}
 	var profs []map[string]any
 	if err := a.Req("GET", "qualityprofile", nil, nil, 0, &profs); err != nil {
-		return err
+		return false, err
 	}
 	for _, p := range profs {
+		var before map[string]bool
+		mark := fmt.Sprintf("bonus|%s|%d", app, int(toF(p["id"])))
+		c.DB.KVGet(mark, &before)
 		items, _ := p["formatItems"].([]any)
 		have := map[int]bool{}
 		changed := false
@@ -221,6 +231,7 @@ func (c *Ctx) EnsureBonus(app string) error {
 				have[id] = true
 				if int(toF(m["score"])) != pts {
 					m["score"], changed = pts, true
+					reset = reset || before["set"]
 				}
 			}
 		}
@@ -230,15 +241,19 @@ func (c *Ctx) EnsureBonus(app string) error {
 			}
 		}
 		if !changed {
+			if !before["set"] {
+				c.DB.KVSet(mark, map[string]bool{"set": true})
+			}
 			continue
 		}
 		p["formatItems"] = items
 		if err := a.Req("PUT", "qualityprofile/"+strconv.Itoa(int(toF(p["id"]))), nil, p, 0, nil); err != nil {
-			return fmt.Errorf("cannot set the points in the profile '%v': %w", p["name"], err)
+			return false, fmt.Errorf("cannot set the points in the profile '%v': %w", p["name"], err)
 		}
 		c.Logf("", "%s, profile '%v': the points of the sound tracks are in place", capital(app), p["name"])
+		c.DB.KVSet(mark, map[string]bool{"set": true})
 	}
-	return nil
+	return reset, nil
 }
 
 // pointedName puts the number in a name that carries the tag, once Radarr/Sonarr have confirmed that they count it as
@@ -366,21 +381,40 @@ func (w *Worker) pointsLoop() {
 				if !config.Bool(cfg, app+".enabled") {
 					continue
 				}
-				if err := c.EnsureBonus(app); err != nil {
+				reset, err := c.putBonus(app)
+				if err != nil {
 					continue // not answering: the next round
+				}
+				if reset { // Profilarr has just rewritten the profiles: the rest of what Audiograft keeps there comes back too
+					for k := range c.DB.KVPrefix("zeroed|" + app + "|") {
+						c.DB.KVDel(k)
+					}
+					c.ZeroFormats()
+					c.EnsureMarkAll()
 				}
 				ready[app] = !unmonitorsMissing(c, app)
 			}
 			if p := fmt.Sprint(PointsOfFormats(cfg), config.Int(cfg, "after.points_other_languages")); p != book.Points {
-				book.Points, book.Since = p, Now()
+				if book.Points != "" { // (at the very first look, nothing has changed)
+					book.Since = Now()
+				}
+				book.Points = p
 			}
 			defer func() { c.DB.KVSet("points_book", book) }()
+			items := c.DB.ListItems()
+			if len(items) > 0 {
+				here := map[string]bool{}
+				for _, it := range items {
+					here[it.Key] = true
+				}
+				maps.DeleteFunc(book.Seen, func(k string, _ float64) bool { return !here[k] })
+			}
 			n := 0
-			for _, it := range c.DB.ListItems() {
+			for _, it := range items {
 				if n >= 25 || w.Draining() || w.scanPending() {
 					return
 				}
-				if seen := book.Seen[it.Key]; ready[it.App] && (Now()-seen > 86400 && c.needsPoints(it) || seen > 0 && seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
+				if seen := book.Seen[it.Key]; ready[it.App] && (Now()-seen > 86400 && c.needsPoints(it) || seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
 					book.Seen[it.Key] = Now()
 					if w.retag(it.Key) {
 						n++

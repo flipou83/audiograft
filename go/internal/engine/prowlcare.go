@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 )
 
 // The care of Prowlarr's indexers, once a day. Prowlarr puts aside an indexer that fails, for longer and longer, and never
@@ -196,6 +199,17 @@ func (c *Ctx) addIndexerAgain(x map[string]any, schema []map[string]any, solver 
 			y[k] = v
 		}
 	}
+	was, _ := x["fields"].([]any)
+	for _, f := range was { // an account that cannot be copied would be lost
+		m, _ := f.(map[string]any)
+		v, name := fmt.Sprint(m["value"]), jstr(m, "name")
+		if m["value"] == nil || v == "" || name == "baseUrl" || name == "definitionFile" || jstr(m, "type") == "info" {
+			continue
+		}
+		if v == "********" || fieldOf(y, name) == nil && saysAny(name, "user", "pass", "cookie", "key", "token", "pid", "rss", "mail", "login", "2fa") {
+			return false
+		}
+	}
 	l, _ := y["fields"].([]any)
 	for _, f := range l {
 		m, _ := f.(map[string]any)
@@ -226,6 +240,11 @@ func (c *Ctx) addIndexerAgain(x map[string]any, schema []map[string]any, solver 
 	return true
 }
 
+// namedIn: the message of Prowlarr lists the names after ": ", between commas, up to a full stop.
+func namedIn(message, name string) bool {
+	return message != "" && regexp.MustCompile(`(?:^|: |, )`+regexp.QuoteMeta(name)+`(?:, |\. |\.?$|\.?\s*\n)`).MatchString(message)
+}
+
 // indexerRound looks after them; an error = Prowlarr did not answer.
 func (w *Worker) indexerRound(s *IndexerCare) error {
 	c := w.c
@@ -241,7 +260,7 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 	obsolete := ""
 	for _, h := range health {
 		if strings.Contains(jstr(h, "source"), "OutdatedDefinition") || saysAny(jstr(h, "message"), "obsolete") {
-			obsolete += " " + jstr(h, "message")
+			obsolete += jstr(h, "message") + "\n"
 		}
 	}
 	sick := map[int]bool{}
@@ -276,15 +295,20 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			continue
 		}
 		present[name] = true
-		old := obsolete != "" && strings.Contains(obsolete, name)
+		old := namedIn(obsolete, name)
+		base, _ := fieldOf(x, "baseUrl")["value"].(string)
 		if !old && !sick[jint(x, "id")] && s.Failing[name] == nil {
-			online++
+			if !clients.AtHome(base) { // one that runs at home proves nothing about the internet
+				online++
+			}
 			continue
 		}
 		why := c.prowlTest(x)
 		if why == "" && !old {
 			delete(s.Failing, name)
-			online++
+			if !clients.AtHome(base) {
+				online++
+			}
 			continue
 		}
 		if old {
@@ -300,7 +324,7 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 	}
 	for _, b := range bads {
 		if online == 0 && len(all) > 1 {
-			break // none answers: it is not their fault
+			break // none answers (or only those at home): the internet of Prowlarr, or its VPN, is cut
 		}
 		name := jstr(b.x, "name")
 		if y, what := c.repair(b.x, b.why, solver); y != nil {
@@ -317,7 +341,7 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			s.Failing[name] = f
 		}
 		f.Days, f.Why, f.Own = f.Days+1, short(b.why, 200), jstr(b.x, "privacy") != "public"
-		if f.Own || f.Days < deadDays || config.At(c.Config(), "indexers.delete_dead") == false {
+		if f.Own || f.Days < deadDays || len(bads) > online || config.At(c.Config(), "indexers.delete_dead") == false {
 			continue
 		}
 		if p.Raw("DELETE", "indexer/"+strconv.Itoa(jint(b.x, "id")), nil, nil, 0, nil) == nil {
@@ -355,17 +379,15 @@ func (w *Worker) offerIndexers(s *IndexerCare, all, schema []map[string]any, sol
 		have[strings.ToLower(jstr(x, "definitionName"))] = true
 	}
 	s.Offers = slices.DeleteFunc(s.Offers, func(o IndexerOffer) bool { return have[strings.ToLower(o.Name)] })
-	langs := []string{"en", "fr"}
+	wanted := []string{"en", "fr"}
 	for _, l := range c.EffectivePrefs(Item{}).Audio.Languages {
-		if code := map[string]string{"fra": "fr", "spa": "es", "deu": "de", "ita": "it", "por": "pt", "nld": "nl", "pol": "pl", "swe": "sv", "rus": "ru", "jpn": "ja", "zho": "zh"}[l]; code != "" {
-			langs = append(langs, code)
-		}
+		wanted = append(wanted, langs.Short(l))
 	}
 	var can []map[string]any
 	for _, x := range schema {
 		n := jstr(x, "definitionName")
 		lang, _, _ := strings.Cut(jstr(x, "language"), "-")
-		if jstr(x, "privacy") != "public" || jstr(x, "protocol") != "torrent" || n == "" || have[strings.ToLower(n)] || !slices.Contains(langs, lang) || !filmsOrSeries(x) {
+		if jstr(x, "privacy") != "public" || jstr(x, "protocol") != "torrent" || n == "" || have[strings.ToLower(n)] || !slices.Contains(wanted, lang) || !filmsOrSeries(x) {
 			continue
 		}
 		if Now()-s.Tested[n] < 30*86400 {

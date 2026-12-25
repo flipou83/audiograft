@@ -22,10 +22,10 @@ func TestTheIndexersAreLookedAfter(t *testing.T) {
 			"indexerUrls": urls, "fields": []any{map[string]any{"name": "baseUrl", "value": base}, map[string]any{"name": "sort", "value": 3}},
 			"capabilities": map[string]any{"categories": []any{map[string]any{"id": 2000}}}}
 	}
-	list := []map[string]any{idx(1, "Fine", "https://fine", "public"), idx(2, "Moved", "https://old", "public", "https://old", "https://new"), idx(3, "Guarded", "https://guard", "public"),
-		idx(4, "Dead", "https://dead", "public", "https://dead", "https://dead2"), idx(5, "Account", "https://acc", "private"), idx(6, "Stale", "https://stale", "public")}
-	schema := []map[string]any{idx(0, "Stale", "https://stale-new", "public"), idx(0, "Offer", "https://offer", "public"), idx(0, "Silent", "https://silent", "public"), idx(0, "Club", "https://club", "private"), idx(0, "Fine", "https://fine", "public")}
-	ok := map[string]bool{"https://fine": true, "https://new": true, "https://stale-new": true, "https://offer": true}
+	list := []map[string]any{idx(1, "Fine", "https://fine.org", "public"), idx(2, "Moved", "https://old.org", "public", "https://old.org", "https://new.org"), idx(3, "Guarded", "https://guard.org", "public"),
+		idx(4, "Dead", "https://dead.org", "public", "https://dead.org", "https://dead2.org"), idx(5, "Account", "https://acc.org", "private"), idx(6, "Stale", "https://stale.org", "public")}
+	schema := []map[string]any{idx(0, "Stale", "https://stale-new.org", "public"), idx(0, "Offer", "https://offer.org", "public"), idx(0, "Silent", "https://silent.org", "public"), idx(0, "Club", "https://club.org", "private"), idx(0, "Fine", "https://fine.org", "public")}
+	ok := map[string]bool{"https://fine.org": true, "https://new.org": true, "https://stale-new.org": true, "https://offer.org": true}
 	var log []string
 	allDown := false
 	now := time.Now().UTC()
@@ -48,7 +48,7 @@ func TestTheIndexersAreLookedAfter(t *testing.T) {
 			send(l)
 		case p == "health":
 			for _, x := range list {
-				if x["name"] == "Stale" && fieldOf(x, "baseUrl")["value"] == "https://stale" {
+				if x["name"] == "Stale" && fieldOf(x, "baseUrl")["value"] == "https://stale.org" {
 					send([]any{map[string]any{"source": "OutdatedDefinitionCheck", "message": "Indexers are obsolete or have been updated: Stale"}})
 					return
 				}
@@ -64,7 +64,7 @@ func TestTheIndexersAreLookedAfter(t *testing.T) {
 			u := fmt.Sprint(fieldOf(m, "baseUrl")["value"])
 			switch {
 			case allDown:
-			case u == "https://guard":
+			case u == "https://guard.org":
 				if strings.Contains(string(b), `"tags":[7]`) {
 					return
 				}
@@ -104,7 +104,7 @@ func TestTheIndexersAreLookedAfter(t *testing.T) {
 	if err := w.indexerRound(&s); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(log, " | "); got != "add Stale (new) https://stale-new profile 1 | delete Stale | save Stale https://stale-new [] | save Moved https://new [] | save Guarded https://guard [7]" {
+	if got := strings.Join(log, " | "); got != "add Stale (new) https://stale-new.org profile 1 | delete Stale | save Stale https://stale-new.org [] | save Moved https://new.org [] | save Guarded https://guard.org [7]" {
 		t.Fatal(got)
 	}
 	if s.Repaired != 3 || len(s.Failing) != 2 || !s.Failing["Account"].Own || len(s.Offers) != 1 || s.Offers[0].Name != "Offer" {
@@ -126,7 +126,7 @@ func TestTheIndexersAreLookedAfter(t *testing.T) {
 	}
 	c.DB.KVSet(careIdxKey, s)
 	log = nil
-	if err := c.AddIndexer("Offer"); err != nil || strings.Join(log, "") != "add Offer https://offer profile 4" || len(c.IndexerCareState().Offers) != 0 {
+	if err := c.AddIndexer("Offer"); err != nil || strings.Join(log, "") != "add Offer https://offer.org profile 4" || len(c.IndexerCareState().Offers) != 0 {
 		t.Fatal(err, log)
 	}
 	if c.AddIndexer("Club") == nil {

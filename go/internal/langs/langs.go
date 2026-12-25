@@ -39,13 +39,14 @@ var also = map[string]string{"nob": "nor", "nno": "nor", "nb": "nor", "nn": "nor
 
 var byKey = map[string]string{}
 var nameOf = map[string]string{}
+var shortOf = map[string]string{}
 
 func init() {
 	for _, e := range table {
 		for _, k := range []string{e.t, e.b, e.a, e.name} {
 			byKey[k] = e.t
 		}
-		nameOf[e.t] = e.name
+		nameOf[e.t], shortOf[e.t] = e.name, e.a
 	}
 	for k, t := range also {
 		byKey[k] = t
@@ -69,6 +70,14 @@ func Norm(value string) string {
 		return t
 	}
 	return v
+}
+
+// Short is the two-letter code ("fra" -> "fr"), or the value itself when there is none.
+func Short(code string) string {
+	if s, ok := shortOf[Norm(code)]; ok {
+		return s
+	}
+	return code
 }
 
 // Name is the readable, capitalised language name of a 3-letter code ("fra" -> "French").

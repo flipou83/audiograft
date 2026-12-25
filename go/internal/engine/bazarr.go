@@ -15,6 +15,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 )
 
 // The subtitles, with Bazarr. Bazarr knows some sixty sites of subtitles; Audiograft drives it, so that every film and
@@ -55,6 +56,7 @@ type Subs struct {
 	Movies  map[string]int     `json:"movies"` // films without subtitles, by language
 	Shows   map[string]int     `json:"shows"`
 	Asked   map[string]float64 `json:"asked"` // files searched just after they were made
+	Given   map[string]bool    `json:"given"` // films and series that have had a language profile
 	Lines   []TidyLine         `json:"lines"`
 	Problem string             `json:"problem"`
 }
@@ -74,6 +76,9 @@ func (c *Ctx) SubsState() (s Subs) {
 			*m = map[string]float64{}
 		}
 	}
+	if s.Given == nil {
+		s.Given = map[string]bool{}
+	}
 	return s
 }
 
@@ -86,7 +91,7 @@ func (c *Ctx) bazarr() *clients.Bazarr {
 func subLangs(cfg config.Map) (out []string) {
 	l, _ := config.At(cfg, "clean.subtitle_languages").([]any)
 	for _, x := range l {
-		if s := strings.ToLower(strings.TrimSpace(fmt.Sprint(x))); len(s) == 2 && !slices.Contains(out, s) {
+		if s := langs.Short(fmt.Sprint(x)); len(s) == 2 && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	}
@@ -190,6 +195,17 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	if err := b.Do("GET", "system/languages/profiles", nil, nil, 0, &l); err != nil {
 		return 0, err
 	}
+	if len(l) == 0 { // none at all, or an answer that is not one? A film that already has one tells
+		var m struct {
+			Data []map[string]any `json:"data"`
+		}
+		if err := b.Do("GET", "movies", nil, nil, 300*time.Second, &m); err != nil {
+			return 0, err
+		}
+		if slices.ContainsFunc(m.Data, func(x map[string]any) bool { return x["profileId"] != nil }) {
+			return 0, errors.New("Bazarr did not give its language profiles")
+		}
+	}
 	top := 0
 	for _, p := range l {
 		top = max(top, jint(p, "profileId"))
@@ -205,10 +221,10 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	if err := b.Do("GET", "system/languages", nil, nil, 0, &known); err != nil {
 		return 0, err
 	}
-	langs := slices.Clone(want)
+	on := slices.Clone(want)
 	for _, x := range known {
-		if x["enabled"] == true && !slices.Contains(langs, jstr(x, "code2")) {
-			langs = append(langs, jstr(x, "code2"))
+		if x["enabled"] == true && !slices.Contains(on, jstr(x, "code2")) {
+			on = append(on, jstr(x, "code2"))
 		}
 	}
 	items := []any{}
@@ -225,7 +241,7 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	name := "Audiograft " + strings.ToUpper(strings.Join(want, "+"))
 	l = append(l, map[string]any{"profileId": top + 1, "name": name, "cutoff": nil, "items": items, "mustContain": []any{}, "mustNotContain": []any{}, "originalFormat": nil, "tag": nil})
 	js, _ := json.Marshal(l)
-	if err := b.Do("POST", "system/settings", nil, url.Values{"languages-enabled": langs, "languages-profiles": {string(js)}}, 300*time.Second, nil); err != nil {
+	if err := b.Do("POST", "system/settings", nil, url.Values{"languages-enabled": on, "languages-profiles": {string(js)}}, 300*time.Second, nil); err != nil {
 		return 0, err
 	}
 	s.say(c, "Bazarr: a language profile was created: %s", name)
@@ -243,7 +259,12 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 		}
 		var ids, prof []string
 		for _, x := range l.Data {
-			if x["profileId"] == nil && jint(x, kind[1]) != 0 {
+			id := kind[0] + strconv.Itoa(jint(x, kind[1]))
+			if x["profileId"] != nil || s.Given[id] { // given once: one taken away since then was taken away on purpose
+				s.Given[id] = true
+				continue
+			}
+			if jint(x, kind[1]) != 0 {
 				ids, prof = append(ids, strconv.Itoa(jint(x, kind[1]))), append(prof, strconv.Itoa(profile))
 			}
 		}
@@ -251,6 +272,9 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 			j := min(i+50, len(ids))
 			if err := b.Do("POST", kind[0], nil, url.Values{kind[2]: ids[i:j], "profileid": prof[i:j]}, 300*time.Second, nil); err != nil {
 				return err
+			}
+			for _, id := range ids[i:j] {
+				s.Given[kind[0]+id] = true
 			}
 		}
 		if len(ids) > 0 {
@@ -308,6 +332,9 @@ func (w *Worker) subsRound(s *Subs) error {
 	for _, k := range []string{"general", "subsync"} {
 		x, _ := json.Marshal(map[string]any{k: raw[k]})
 		_ = json.Unmarshal(x, &set)
+	}
+	if _, there := raw["general"]["enabled_providers"].([]any); !there { // never write a list that could not be read
+		return errors.New("Bazarr did not give its list of sites")
 	}
 	want := subLangs(c.Config())
 	s.Offers = nil
