@@ -1,0 +1,1013 @@
+{
+ "/api/state": {
+  "by_status": {},
+  "engine": "go",
+  "files": {
+   "improved": 6
+  },
+  "items": 0,
+  "mode": "semi",
+  "radarr": true,
+  "release": "2.16",
+  "scan": {
+   "running": false,
+   "note": "",
+   "total": 0,
+   "done": 0,
+   "started": 0,
+   "finished": 0,
+   "error": ""
+  },
+  "sonarr": false,
+  "version": "dev"
+ },
+ "/api/session": {
+  "inside": true,
+  "needed": false,
+  "user": false
+ },
+ "/api/setup": {
+  "indexers": 0,
+  "needed": false,
+  "programs": {
+   "bazarr": {
+    "key": true,
+    "on": true,
+    "url": "http://127.0.0.1:21543",
+    "user": ""
+   },
+   "prowlarr": {
+    "key": true,
+    "on": true,
+    "url": "http://127.0.0.1:21542",
+    "user": ""
+   },
+   "qbittorrent": {
+    "key": false,
+    "on": false,
+    "url": "http://qbittorrent:8080",
+    "user": ""
+   },
+   "radarr": {
+    "key": true,
+    "on": true,
+    "url": "http://127.0.0.1:21541",
+    "user": ""
+   },
+   "sabnzbd": {
+    "key": false,
+    "on": false,
+    "url": "http://sabnzbd:8080",
+    "user": ""
+   },
+   "sonarr": {
+    "key": false,
+    "on": false,
+    "url": "http://sonarr:8989",
+    "user": ""
+   },
+   "tdarr": {
+    "key": false,
+    "on": false,
+    "url": "http://tdarr:8265",
+    "user": ""
+   }
+  }
+ },
+ "/api/settings": {
+  "after": {
+   "archive_dir": "",
+   "backup_days": 7,
+   "backup_dir": "",
+   "delete_donor": true,
+   "keep_backup": false,
+   "keep_unused_versions": false,
+   "protect": "auto",
+   "rename_to_match": true,
+   "require_score_not_lower": false,
+   "work_dir": "",
+   "zero_formats": []
+  },
+  "auth": {
+   "password": "",
+   "username": ""
+  },
+  "auto_search": true,
+  "bazarr": {
+   "api_key": "********",
+   "enabled": true,
+   "url": "http://127.0.0.1:21543"
+  },
+  "checks": {
+   "duration_tolerance_s": 15,
+   "max_shift_s": 60,
+   "sync_every_min": 10,
+   "sync_tolerance_ms": 60,
+   "verify_video_hash": true
+  },
+  "clean": {
+   "commentary": true,
+   "library": true,
+   "posters": true,
+   "subtitle_languages": [
+    "fr",
+    "en"
+   ],
+   "subtitles": true
+  },
+  "concurrency": 1,
+  "download": {
+   "cache_max_gb": 0,
+   "keep_free_gb": 200,
+   "keep_versions": true,
+   "max_hours": 12,
+   "stall_minutes": 45,
+   "torrent_keep_free_gb": 100,
+   "torrent_max_days": 7,
+   "torrent_slots": 0,
+   "torrent_stall_hours": 24,
+   "torrent_start_minutes": 15
+  },
+  "import_notes": [],
+  "integrity": {
+   "gpu_device": "/dev/dri/renderD128",
+   "known_good": true,
+   "library": true,
+   "new": true
+  },
+  "max_items_per_run": 0,
+  "mode": "semi",
+  "path_maps": {
+   "arr": [],
+   "download": []
+  },
+  "preferences": {
+   "arr_score_weight": 0,
+   "audio": {
+    "keep_original_language": true,
+    "kinds": {},
+    "languages": [],
+    "pair_lossless": false,
+    "remove_codecs": [],
+    "remove_languages": [],
+    "requirements": []
+   },
+   "fallback": "keep_current",
+   "follow_arr_profile": true,
+   "optimize_arr_score": false,
+   "video": {
+    "codec_ban": [],
+    "codec_level": "important",
+    "codec_order": [],
+    "edition_ban": [],
+    "edition_level": "important",
+    "edition_order": [],
+    "format_ban": [],
+    "format_level": "important",
+    "format_order": [],
+    "hdr_ban": [],
+    "hdr_level": "nice",
+    "hdr_order": [],
+    "kbps_level": "nice",
+    "max_gb": 0,
+    "max_mbps": 0,
+    "min_mbps": 0,
+    "never_downgrade": true,
+    "remux_cap": {
+     "enabled": true,
+     "percent": 50,
+     "reference": "largest",
+     "rules": []
+    },
+    "resolution_ban": [],
+    "resolution_level": "important",
+    "resolution_order": []
+   }
+  },
+  "prefs_imported_from": "",
+  "prowlarr": {
+   "api_key": "********",
+   "enabled": true,
+   "url": "http://127.0.0.1:21542"
+  },
+  "qbittorrent": {
+   "category": "audiograft",
+   "password": "",
+   "save_path": "",
+   "url": "http://qbittorrent:8080",
+   "username": ""
+  },
+  "qbittorrent2": {
+   "category": "audiograft",
+   "password": "",
+   "save_path": "",
+   "url": "",
+   "username": ""
+  },
+  "radarr": {
+   "api_key": "********",
+   "enabled": true,
+   "url": "http://127.0.0.1:21541"
+  },
+  "recheck_days": 90,
+  "retry_days": 7,
+  "sabnzbd": {
+   "api_key": "",
+   "category": "audiograft",
+   "enabled": false,
+   "url": "http://sabnzbd:8080"
+  },
+  "scan_interval_minutes": 0,
+  "scoring": {
+   "refresh_hours": 24,
+   "use_local": true
+  },
+  "search": {
+   "_defaults_v": 12,
+   "avoid_fake_4k": true,
+   "avoid_penalized_video": true,
+   "full_scan_max": 8,
+   "grab_via": "direct",
+   "indexer_timeout": 40,
+   "max_candidates": 5,
+   "min_seeders": 1,
+   "penalty_block_at": -1000,
+   "precheck_names": true,
+   "probe_mb": 12,
+   "probe_mode": "none",
+   "probe_top_n": 6,
+   "protocol_priority": "arr",
+   "prowlarr_max_results": 1000,
+   "respect_profile_min_score": false,
+   "source": "auto",
+   "verify_protocol": "usenet"
+  },
+  "search_confirmed": false,
+  "search_order": "worth",
+  "setup": {
+   "done": true
+  },
+  "sonarr": {
+   "api_key": "",
+   "enabled": false,
+   "url": "http://sonarr:8989"
+  },
+  "surveillance": {
+   "enabled": false,
+   "every_hours": 6,
+   "repo": "",
+   "token": ""
+  },
+  "tdarr": {
+   "enabled": false,
+   "library_id": "",
+   "library_movies": "",
+   "library_tv": "",
+   "url": "http://tdarr:8265"
+  },
+  "tools": {
+   "auto_update": true
+  },
+  "ui_language": "en",
+  "usenet": {
+   "enabled": false,
+   "password": "",
+   "url": "",
+   "username": ""
+  }
+ },
+ "/api/activity": {
+  "auto_search": true,
+  "confirmed": false,
+  "jobs": [],
+  "mode": "semi",
+  "next": [],
+  "order": "worth",
+  "priority": "",
+  "ready": [],
+  "recent": [],
+  "waiting": 0,
+  "worker": {
+   "concurrency": 1,
+   "current": null,
+   "disk": null,
+   "feeder": {
+    "why": "unconfirmed",
+    "text": "Waiting for you to press Start searching"
+   },
+   "lanes": {
+    "finalize": {},
+    "prepare": {},
+    "process": {}
+   },
+   "next": null,
+   "next_total": 0,
+   "paused": false,
+   "pinned": null,
+   "preflight": {
+    "state": "failed",
+    "checks": [
+     {
+      "id": "radarr.status",
+      "name": "Radarr: answers",
+      "ok": false,
+      "detail": "radarr: Get \"http://127.0.0.1:21541/api/v3/system/status\": dial tcp 127.0.0.1:21541: connect: connection refused"
+     },
+     {
+      "id": "tool.ffprobe",
+      "name": "Tool ffprobe",
+      "ok": true,
+      "detail": "/usr/bin/ffprobe"
+     },
+     {
+      "id": "tool.mkvmerge",
+      "name": "Tool mkvmerge",
+      "ok": true,
+      "detail": "/usr/bin/mkvmerge"
+     },
+     {
+      "id": "tool.ffmpeg",
+      "name": "Tool ffmpeg",
+      "ok": true,
+      "detail": "/usr/local/bin/ffmpeg"
+     }
+    ],
+    "finished": 1798214569.5439792
+   },
+   "queued": 0,
+   "queues": {
+    "auto": true,
+    "downloads": 1,
+    "log": null,
+    "prepare": 4,
+    "ready_ahead": 8,
+    "why": "balanced"
+   },
+   "ready": 0,
+   "ready_ahead": 8,
+   "round_total": 0,
+   "running": null,
+   "slots": {},
+   "torrent_wait": null,
+   "workers": {
+    "finalize": 1,
+    "prepare": 4,
+    "process": 1
+   }
+  }
+ },
+ "/api/engine/logs": [
+  {
+   "id": 1,
+   "ts": 1798214564.58557,
+   "item_key": "",
+   "level": "error",
+   "msg": "Start-up checks: FAILED - Radarr / Sonarr: Neither is enabled: turn one on in Settings, press Test, then Save"
+  },
+  {
+   "id": 2,
+   "ts": 1798214569.5439947,
+   "item_key": "",
+   "level": "error",
+   "msg": "Start-up checks: FAILED - Radarr: answers: radarr: Get \"http://127.0.0.1:21541/api/v3/system/status\": dial tcp 127.0.0.1:21541: connect: connection refused"
+  }
+ ],
+ "/api/logs": [
+  {
+   "ts": 1798214565.5104609,
+   "level": "warning",
+   "msg": "Scoring copy: could not read radarr: radarr: Get \"http://127.0.0.1:21541/api/v3/customformat\": dial tcp 127.0.0.1:21541: connect: connection refused"
+  }
+ ],
+ "/api/summary?period=day&tz=300": {
+  "audio_added": {},
+  "audio_removed": 0,
+  "changed": 0,
+  "failed": 0,
+  "gained": 0,
+  "library": {},
+  "library_size": 54,
+  "lost": 0,
+  "moved": {},
+  "nothing": 0,
+  "period": "day",
+  "score_gain": 0,
+  "score_n": 0,
+  "series": null,
+  "size_after": 0,
+  "size_before": 0,
+  "video_from": {},
+  "video_to": {},
+  "windows": {
+   "day": {
+    "changed": 0,
+    "nothing": 0,
+    "failed": 0,
+    "audio": 0,
+    "net": 0
+   },
+   "hour": {
+    "changed": 0,
+    "nothing": 0,
+    "failed": 0,
+    "audio": 0,
+    "net": 0
+   },
+   "week": {
+    "changed": 0,
+    "nothing": 0,
+    "failed": 0,
+    "audio": 0,
+    "net": 0
+   }
+  }
+ },
+ "/api/doctor": {
+  "journal": [
+   "2026-12-25 16:02 failure rate over 7 days 0% (24h: 0%); "
+  ],
+  "report": {
+   "at": 1798214570.5420423,
+   "status": {
+    "done": 6
+   },
+   "results": {},
+   "fail_rate": 0,
+   "fail_rate_24h": 0,
+   "applied_24h": 0,
+   "failed_24h": 0,
+   "findings": [],
+   "slowest": null
+  },
+  "text": "AUDIOGRAFT DOCTOR REPORT (version dev)\nfiles by status: map[done:6]\nresults so far: map[] (files that failed and did not succeed since, last 7 days: 0%)\nlast 24 hours: 0 applied, 0 failed (failure rate 0%)\n\nFINDINGS, most urgent first (count = last 7 days / last 24h / last hour):\nnone\n"
+ },
+ "/api/server": {
+  "cpu": null,
+  "iowait": null,
+  "cores": 2,
+  "mem_used": 2.2857208251953125,
+  "mem_total": 7.835472106933594,
+  "down": null,
+  "lib_read": null,
+  "lib_write": null,
+  "lib_max": 0,
+  "down_max": 0,
+  "gpu": null,
+  "gpu_on": false,
+  "disk": null,
+  "check": {
+   "busy": false,
+   "pct": 0,
+   "gpu": false,
+   "waiting": 0,
+   "idle": 0
+  },
+  "steps": [],
+  "blocks": [],
+  "ts": 1798214569.5341635
+ },
+ "/api/history-bilan?period=day&tz=300": {
+  "bilan": {
+   "files": 0,
+   "size_before": 0,
+   "size_after": 0,
+   "gained": 0,
+   "lost": 0,
+   "bigger": 0,
+   "video_from": {},
+   "video_to": {},
+   "audio_added": {},
+   "languages_added": {},
+   "failed": 0,
+   "nothing": 0
+  },
+  "causes": {},
+  "period": "day",
+  "repair": []
+ },
+ "/api/changes?outcome=applied&q=&limit=5&offset=0": {
+  "counts": {},
+  "rows": null,
+  "total": 0
+ },
+ "/api/items?app=all&filter=all&q=&offset=0&limit=60": {
+  "counts": {
+   "all": 0,
+   "error": 0,
+   "h264": 0,
+   "lossy": 0,
+   "new": 0,
+   "sdr": 0
+  },
+  "items": [],
+  "total": 0
+ },
+ "/api/programs/radarr": {
+  "best": 6,
+  "compare": {
+   "added": 2,
+   "d": {
+    "files": 812,
+    "lost": [
+     "Heat (1995)",
+     "Ronin (1998)"
+    ],
+    "unseen": [
+     "Dune (2021)"
+    ],
+    "changed": [
+     "Alien (1979)"
+    ],
+    "unknown": [
+     "/data/movies/Un Vieux Film 1951"
+    ],
+    "double": [
+     "/data/movies/Heat (1995) old"
+    ],
+    "away": [],
+    "n": [
+     2,
+     3,
+     1,
+     1,
+     2
+    ]
+   },
+   "fixed": 7,
+   "last": 1798214565.4818382,
+   "lines": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Radarr did not know 'Amelie (2001)': added where it is, as Amelie (2001)"
+    }
+   ]
+  },
+  "files": 6,
+  "imported": false,
+  "on": true,
+  "orphans": {
+   "aside": 0,
+   "gb": 14.2,
+   "last": 1798214565.4818382,
+   "list": [
+    {
+     "path": "/downloads/complet/torrents/movies/Old.Film.2019.1080p",
+     "gb": 14.2,
+     "days": 40
+    }
+   ],
+   "n": 1
+  },
+  "profiles": [],
+  "queue": {
+   "imported": 23,
+   "last": 1798214565.4818382,
+   "left": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Un.Film.2020.1080p: [/data/x] is not a valid local path. You may need a Remote Path Mapping."
+    }
+   ],
+   "limits": [
+    {
+     "name": "Waiting for the list of files",
+     "value": 1,
+     "unit": "h",
+     "seen": 0
+    },
+    {
+     "name": "Silence of a torrent under way",
+     "value": 1,
+     "unit": "h",
+     "seen": 29
+    },
+    {
+     "name": "Silence of a torrent nearly finished",
+     "value": 6,
+     "unit": "h",
+     "seen": 0
+    },
+    {
+     "name": "Time left accepted for a slow torrent",
+     "value": 25,
+     "unit": "h",
+     "seen": 22
+    },
+    {
+     "name": "New starts after an error",
+     "value": 3,
+     "unit": "",
+     "seen": 0
+    }
+   ],
+   "lines": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Radarr: 'Dune.2021.2160p' blocked, it is no better than the file you have; another version is searched"
+    },
+    {
+     "ts": 1798214565.4818382,
+     "text": "Radarr: 'Amelie.2001.1080p' imported: it is the right one, its score is 120"
+    },
+    {
+     "ts": 1798214565.4818382,
+     "text": "Radarr: 'Heat.1995.1080p.WEB' blocked, the torrent has received nothing for 2 h; another version is searched"
+    }
+   ],
+   "refused": 41,
+   "stalled": 9,
+   "waiting": 14
+  },
+  "seek": {
+   "asked": 48,
+   "found": 17,
+   "last": 1798214565.4818382,
+   "missing": 122,
+   "resting": 31
+  },
+  "svc": "radarr",
+  "tidy": {
+   "doubles": 3,
+   "gb": 41.2,
+   "gone": 1,
+   "last": 1798214565.4818382,
+   "lines": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Heat (1995) was there twice: 'Heat.1995.2160p.mkv' (score 212.4) stays, 'Heat.1995.720p.mkv' (score 88.0) is deleted, 6.1 GB freed"
+    }
+   ],
+   "relinked": 5
+  },
+  "url": "http://127.0.0.1:21541"
+ },
+ "/api/programs/sonarr": {
+  "on": false,
+  "svc": "sonarr",
+  "url": "http://sonarr:8989"
+ },
+ "/api/programs/prowlarr": {
+  "best": [],
+  "best_pct": 0,
+  "care": {
+   "deleted": 1,
+   "failing": [
+    {
+     "days": 3,
+     "key": "1337x",
+     "own": false,
+     "why": "Unable to access 1337x.to, blocked by CloudFlare Protection."
+    }
+   ],
+   "last": 1798214565.4818382,
+   "lines": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Prowlarr: EZTV works again: its address is now https://eztvx.to"
+    }
+   ],
+   "offers": [
+    {
+     "name": "YourBittorrent",
+     "language": "en-US",
+     "solver": false
+    },
+    {
+     "name": "OxTorrent",
+     "language": "fr-FR",
+     "solver": true
+    }
+   ],
+   "repaired": 2
+  },
+  "error": "Nothing answers at http://127.0.0.1:21542: wrong port, or the program is stopped.",
+  "indexers": [],
+  "news": {
+   "rounds": 0,
+   "read": 0,
+   "mine": 0,
+   "good": 0,
+   "asked": 0,
+   "last": 0
+  },
+  "on": true,
+  "svc": "prowlarr",
+  "url": "http://127.0.0.1:21542",
+  "used": 0
+ },
+ "/api/programs/sabnzbd": {
+  "on": false,
+  "svc": "sabnzbd",
+  "url": "http://sabnzbd:8080"
+ },
+ "/api/programs/qbittorrent": {
+  "on": false,
+  "svc": "qbittorrent",
+  "url": "http://qbittorrent:8080"
+ },
+ "/api/programs/bazarr": {
+  "error": "Nothing answers at http://127.0.0.1:21543: wrong port, or the program is stopped.",
+  "on": true,
+  "subs": {
+   "last": 1798214565.4818382,
+   "lines": [
+    {
+     "ts": 1798214565.4818382,
+     "text": "Bazarr: 12 movies had no language profile: they have one now"
+    },
+    {
+     "ts": 1798214565.4818382,
+     "text": "Bazarr: yifysubtitles switched on (free, no account)"
+    }
+   ],
+   "movies": {
+    "en": 34,
+    "fr": 211
+   },
+   "offers": [
+    "SubDL",
+    "SubSource",
+    "BetaSeries"
+   ],
+   "problem": "",
+   "shows": {
+    "en": 96,
+    "fr": 1820
+   },
+   "sites": [
+    {
+     "key": "opensubtitlescom",
+     "status": "Good",
+     "mine": false
+    },
+    {
+     "key": "yifysubtitles",
+     "status": "Good",
+     "mine": true
+    },
+    {
+     "key": "tvsubtitles",
+     "status": "Throttled until 5 h",
+     "mine": true
+    }
+   ],
+   "version": "1.5.6"
+  },
+  "svc": "bazarr",
+  "url": "http://127.0.0.1:21543",
+  "version": "Nothing answers at http://127.0.0.1:21543: wrong port, or the program is stopped."
+ },
+ "/api/programs/tdarr": {
+  "on": false,
+  "svc": "tdarr",
+  "url": "http://tdarr:8265"
+ },
+ "/api/atlas": {
+  "files": 6,
+  "mapped": 5,
+  "better": 2,
+  "other": 1,
+  "none": 1,
+  "blank": 1,
+  "home": [
+   "Spottarr",
+   "bitmagnet"
+  ],
+  "best": [
+   {
+    "title": "Dune (2021)",
+    "better": "codec: hevc -> av1, + language fr (E-AC-3)",
+    "from": "Dune.2021.2160p.AV1.MULTi (Spottarr)",
+    "gain": 64,
+    "other": false
+   },
+   {
+    "title": "Heat (1995)",
+    "better": "+ en TrueHD Atmos (lossless)",
+    "from": "its sound, taken from another version",
+    "gain": 20,
+    "other": false
+   },
+   {
+    "title": "Alien (1979)",
+    "better": "resolution: 1080p -> 2160p",
+    "from": "Alien.1979.2160p (bitmagnet)",
+    "gain": 30,
+    "other": true
+   }
+  ],
+  "kinds": {
+   "codec": 1,
+   "language": 1,
+   "lossless": 1,
+   "resolution": 1
+  }
+ },
+ "/api/stats?app=radarr": {
+  "codecs": {},
+  "status": {},
+  "total": 0
+ },
+ "/api/scoring": {
+  "apps": [],
+  "changes": [],
+  "busy": false
+ },
+ "/api/update-check": {
+  "running": "dev",
+  "newer": false,
+  "overlay": false,
+  "error": "Could not reach GitHub: Get \"https://api.github.com/repos/flipou83/audiograft/releases/tags/latest-build\": proxyconnect tcp: dial tcp 127.0.0.1:9: connect: connection refused",
+  "auto": true
+ },
+ "/api/bench": {
+  "bench": null,
+  "pace": {
+   "auto": true,
+   "cost": {
+    "cores": 0,
+    "mem_gb": 0,
+    "n": 0
+   },
+   "films": 1,
+   "why": ""
+  }
+ },
+ "/api/advice": {
+  "pending": true
+ },
+ "/api/architect": {
+  "report": {
+   "at": 1798214570.5857956,
+   "checked": 20,
+   "findings": [
+    {
+     "id": "no_client",
+     "category": "config",
+     "severity": "high",
+     "title": "No download client is set up",
+     "detail": "Neither SABnzbd nor qBittorrent is usable: Audiograft can plan, but never fetch anything.",
+     "proposal": "Settings: set up one of them."
+    },
+    {
+     "id": "paths_unseen",
+     "category": "radarr",
+     "severity": "high",
+     "title": "Many library files are not visible to Audiograft",
+     "detail": "6 of 6 files checked cannot be reached at the path Radarr/Sonarr give: the folder translation is wrong or a folder is not mounted.",
+     "proposal": "Settings > Folders and access: fix the translation of the library folder, then Health and tools > Check the folders.",
+     "count": 6
+    },
+    {
+     "id": "no_languages",
+     "category": "config",
+     "severity": "medium",
+     "title": "No wanted language is set",
+     "detail": "Without a wanted language, the unwanted languages are never taken out and no missing language is looked for.",
+     "proposal": "Settings > Search and wishes: write the languages you want (for example eng, fra, original)."
+    },
+    {
+     "id": "no_profile",
+     "category": "radarr",
+     "severity": "medium",
+     "title": "6 files have no quality profile",
+     "detail": "Their Radarr/Sonarr profile was not imported: the minimum score and the profile's rules cannot be applied.",
+     "proposal": "Run a new inventory (Scan library) and check the Radarr/Sonarr address and key.",
+     "count": 6
+    },
+    {
+     "id": "no_scores",
+     "category": "radarr",
+     "severity": "low",
+     "title": "6 files have no Radarr/Sonarr score",
+     "detail": "The scores are not imported yet, or the scoring copy is stale.",
+     "proposal": "The scores refresh every 24 h; run an inventory to force it.",
+     "count": 6
+    }
+   ]
+  },
+  "text": "ARCHITECT (20 checks, 5 findings)\n1. [high/config] No download client is set up\n   Neither SABnzbd nor qBittorrent is usable: Audiograft can plan, but never fetch anything.\n   proposal: Settings: set up one of them.\n2. [high/radarr] Many library files are not visible to Audiograft\n   6 of 6 files checked cannot be reached at the path Radarr/Sonarr give: the folder translation is wrong or a folder is not mounted.\n   proposal: Settings > Folders and access: fix the translation of the library folder, then Health and tools > Check the folders.\n3. [medium/config] No wanted language is set\n   Without a wanted language, the unwanted languages are never taken out and no missing language is looked for.\n   proposal: Settings > Search and wishes: write the languages you want (for example eng, fra, original).\n4. [medium/radarr] 6 files have no quality profile\n   Their Radarr/Sonarr profile was not imported: the minimum score and the profile's rules cannot be applied.\n   proposal: Run a new inventory (Scan library) and check the Radarr/Sonarr address and key.\n5. [low/radarr] 6 files have no Radarr/Sonarr score\n   The scores are not imported yet, or the scoring copy is stale.\n   proposal: The scores refresh every 24 h; run an inventory to force it.\n"
+ },
+ "/api/items/radarr-1/detail": {
+  "attempts": null,
+  "history": null,
+  "item": {
+   "key": "radarr-1",
+   "app": "radarr",
+   "arr_id": 1,
+   "search_id": 0,
+   "title": "Dune (2021)",
+   "path": "/x",
+   "size": 9,
+   "mtime": 0,
+   "status": "done",
+   "step": "",
+   "progress": 0,
+   "note": "",
+   "checked": 0,
+   "updated": 0,
+   "orig_lang": "",
+   "profile_id": 0,
+   "season": null,
+   "episode": null,
+   "current": "{}",
+   "wanted": "",
+   "series_id": 0,
+   "last_names": 0,
+   "last_detail": 0,
+   "last_modified": 0,
+   "fail_count": 0,
+   "arr_score": null
+  },
+  "job": {
+   "step": "",
+   "progress": 0,
+   "status": "done",
+   "note": "",
+   "stages": [],
+   "story": null,
+   "downloads": null,
+   "attempts": 0
+  },
+  "logs": []
+ },
+ "/api/items/radarr-1/score": {
+  "changes": null,
+  "file": "x",
+  "key": "radarr-1",
+  "score": null,
+  "title": "Dune (2021)"
+ },
+ "/api/items/radarr-1/syncs": [],
+ "/api/releases/radarr-1": [],
+ "/api/tofix": [],
+ "/api/care": {
+  "bad": [],
+  "by_gpu": 0,
+  "cleaned": 0,
+  "cpu_waiting": 6,
+  "damaged": 0,
+  "glitchy": [],
+  "gpu_problem": "the graphics chip is not passed to the container (/dev/dri/renderD128)",
+  "improving": false,
+  "light": 0,
+  "not_cleaned": 0,
+  "now": null,
+  "ok": 0,
+  "slight": 0,
+  "total": 6
+ },
+ "/api/tools": {
+  "check": {
+   "at": 0,
+   "messages": null,
+   "running": false
+  },
+  "versions": {
+   "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+   "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+   "mediainfo": "MediaInfo Command line,",
+   "mkvmerge": "mkvmerge v82.0 ('I'm The President') 64-bit"
+  }
+ },
+ "/api/unreadable": {
+  "items": []
+ },
+ "/api/upscaled": {
+  "rows": []
+ },
+ "/api/penalties": {
+  "block_at": -1000,
+  "profiles": []
+ },
+ "/api/indexers": {
+  "used": 0,
+  "rows": [],
+  "best": [],
+  "best_pct": 0,
+  "looks": {
+   "ok": 0,
+   "useless": 0,
+   "failed": 0,
+   "why": {},
+   "saved_gb": 0,
+   "right": 0,
+   "wrong": 0,
+   "other_cut": 0
+  }
+ },
+ "/api/timings": [],
+ "/api/setup/machine": {
+  "cores": 2,
+  "gpus": [],
+  "mem_gb": 7.835472106933594,
+  "paths": [
+   {
+    "error": "Nothing answers at http://127.0.0.1:21541: wrong port, or the program is stopped.",
+    "ok": false,
+    "path": "",
+    "what": "Radarr folders"
+   }
+  ]
+ }
+}
