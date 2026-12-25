@@ -8,7 +8,7 @@
 </script>
 
 <div class="card">
-  <h2>{t('Colors')}</h2>
+  <h2>{t('Colours')}</h2>
   <p class="hint">{t('One colour per step, codec, language and size change, used everywhere in the interface.')}</p>
   <div class="g">
     {#each LEGEND as [title, items]}
@@ -23,7 +23,7 @@
   <h3>{t('Animations')}</h3>
   <div class="row mo">{#each [['auto', 'As the device asks'], ['on', 'Always'], ['off', 'Never']] as [k, name]}<button class:primary={mo === k} aria-pressed={mo === k} onclick={() => { mo = k; setMotion(k); }}>{t(name)}</button>{/each}</div>
   {#if mo === 'auto' && deviceIsCalm()}<p class="hint">{t('This device asks for less motion: nothing moves for now. Choose “Always” to see the animations.')}</p>{/if}
-  <div class="row"><button onclick={() => { resetColors(); rev++; }}>{t('Default colors')}</button></div>
+  <div class="row"><button onclick={() => { resetColors(); rev++; }}>{t('Default colours')}</button></div>
 </div>
 
 <style>

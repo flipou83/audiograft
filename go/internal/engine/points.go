@@ -34,12 +34,16 @@ func (c *Ctx) PointsText() string {
 	var b strings.Builder
 	used := map[string]map[int]int{"radarr": {}, "sonarr": {}}
 	rows := map[string][]pointsRow{}
+	var lost []string
 	for _, it := range c.DB.ListItems() {
 		if used[it.App] == nil {
 			continue
 		}
 		used[it.App][it.ProfileID]++
 		base := strings.TrimSuffix(filepath.Base(it.Path), filepath.Ext(it.Path))
+		if MarkTag(cfg) != "off" && c.lostTag(it) {
+			lost = append(lost, short(base, 120))
+		}
 		if MarkTag(cfg) == "off" || !rx.MatchString(base) {
 			continue
 		}
@@ -54,6 +58,9 @@ func (c *Ctx) PointsText() string {
 			}
 		}
 		rows[it.App] = append(rows[it.App], r)
+	}
+	if len(lost) > 0 {
+		fmt.Fprintf(&b, "POINTS: %d files built here have lost the tag in their name (renamed by Radarr/Sonarr?), for example: %s\n", len(lost), strings.Join(lost[:min(3, len(lost))], " | "))
 	}
 	for _, app := range []string{"radarr", "sonarr"} {
 		sn := data.Snap(app)

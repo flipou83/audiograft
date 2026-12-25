@@ -1,5 +1,5 @@
 <script>
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
   import ScoreExplain from './ScoreExplain.svelte';
   import FileTools from './FileTools.svelte';
   import SyncView from './SyncView.svelte';
@@ -12,7 +12,7 @@
 <div class="det">
   <FileTools {item} />
   {#if item.arr_score != null}
-    <button class="link scorebtn" onclick={() => (showScore = !showScore)}>{t(item.app === 'sonarr' ? 'Sonarr score' : 'Radarr score')}: <b>{item.arr_score}</b> ▾</button>
+    <button class="link scorebtn" onclick={() => (showScore = !showScore)}>{t(item.app === 'sonarr' ? 'Sonarr score' : 'Radarr score')}{colon}<b>{item.arr_score}</b> ▾</button>
     {#if showScore}<ScoreExplain {item} />{/if}
   {/if}
   <button class="link scorebtn" onclick={() => (showSync = !showSync)}>{t('Synchronisation')} ▾</button>

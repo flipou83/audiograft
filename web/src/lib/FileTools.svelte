@@ -1,7 +1,7 @@
 <script>
   // Everything the engine knows about one file, one click away: versions found, forecast, history; and its buttons.
   import { api } from './api.js';
-  import { t, dec, locale, unit } from './i18n.svelte.js';
+  import { t, code, colon, dec, locale, unit } from './i18n.svelte.js';
 
   let { item } = $props();
   let panel = $state('');
@@ -57,14 +57,13 @@
     {#if data.releases.error}<p class="hint">{data.releases.error}</p>
     {:else if (data.releases ?? []).length === 0}<p class="hint">{t('No version has been looked at for this file yet.')}</p>
     {:else}
-      <p class="hint">{(data.releases ?? []).length} {t('versions seen, best score first')}</p>
+      <p class="hint">{(data.releases ?? []).length} {t('version seen|versions seen, best score first', data.releases?.length)}</p>
       {#each data.releases ?? [] as r}
         <div class="rel">
           <div class="nm">{r.title}</div>
           <div class="row2">
-            <span class="hint">{r.indexer} · {r.protocol} · {gb(r.size)}{r.protocol === 'torrent' ? ' · ' + r.seeders + ' seeders' : ''}</span>
+            <span class="hint">{r.indexer} · {r.protocol} · {gb(r.size)}{r.protocol === 'torrent' ? ' · ' + r.seeders + ' ' + t('seeder|seeders', r.seeders) : ''}</span>
             <span class="pill">{t('Score')} {r.cf_score}</span>
-            {#if r.status}<span class="pill dim">{r.status}</span>{/if}
           </div>
         </div>
       {/each}
@@ -85,7 +84,7 @@
     {#if data.history.error}<p class="hint">{data.history.error}</p>
     {:else if !data.history?.length}<p class="hint">{t('Nothing here yet.')}</p>
     {:else}
-      {#each data.history as h}<div class="hint"><b>{when(h.ts)}</b> · {t(h.event)}{h.detail ? ': ' + h.detail : ''}</div>{/each}
+      {#each data.history as h}<div class="hint"><b>{when(h.ts)}</b> · {code(h.event)}{h.detail ? colon + h.detail : ''}</div>{/each}
     {/if}
   {/if}
 </div>

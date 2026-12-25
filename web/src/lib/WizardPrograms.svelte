@@ -2,7 +2,7 @@
   // The programs of the assistant: found on the network, read from a backup, or typed. A connection is saved as soon as
   // its test succeeds; one that already works is never changed by a search or a backup.
   import { api, localize } from './api.js';
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
 
   let { info, fresh = false, onchange } = $props();
   const P = [
@@ -96,7 +96,7 @@
 </div>
 <p class="hint">{t('A backup of Radarr, Sonarr, Prowlarr or SABnzbd (System > Backup) gives me the addresses and the keys. The file is erased once read.')}</p>
 {#each read as r}
-  <div class="rd" class:ok={r.state === 'ok'} class:bad={r.state === 'error'} class:warn={r.state === 'address' || r.state === 'key'}>{r.svc ? nameOf(r.svc) : r.file} : {r.message ?? t(SAYS[r.state])}</div>
+  <div class="rd" class:ok={r.state === 'ok'} class:bad={r.state === 'error'} class:warn={r.state === 'address' || r.state === 'key'}>{r.svc ? nameOf(r.svc) : r.file}{colon}{r.message ?? t(SAYS[r.state])}</div>
 {/each}
 
 <div class="ps">
@@ -114,7 +114,7 @@
             <label class="field"><span>{t('User name')}</span><input bind:value={form[s].username} autocapitalize="off" /></label>
             <label class="field"><span>{t('Password')}</span><input type="password" autocomplete="off" bind:value={form[s].password} /></label>
           {:else if s !== 'tdarr'}
-            <label class="field"><span>{t('API key')} — {name} : {KEYS[s]}</span><input type="password" autocomplete="off" placeholder={st(s).key ? '********' : ''} bind:value={form[s].api_key} /></label>
+            <label class="field"><span>{t('API key')} — {name}{colon}{t(KEYS[s])}</span><input type="password" autocomplete="off" placeholder={st(s).key ? '********' : ''} bind:value={form[s].api_key} /></label>
           {/if}
           <button class="primary" onclick={() => connect(s)}>{t('Connect')}</button>
         </div>

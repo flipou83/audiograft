@@ -18,8 +18,8 @@ import (
 // Audiograft and Radarr/Sonarr working together. Radarr/Sonarr rate a file with the custom formats of its quality
 // profile, read from the FILE NAME. Audiograft therefore asks them, for invented names such as
 // 'Movie.2020.2160p.WEB-DL.DV.AV1.TrueHD.Atmos.7.1-GRP', how they would rate such a file. From that it learns what each
-// choice (codec, HDR, resolution, audio) is worth, the best score a file can reach under your menu, and where the
-// profile and your menu disagree. It never changes your profiles: it tells you what to change by hand.
+// choice (codec, HDR, resolution, audio) is worth, the best score a file can reach with your wishes, and where the
+// profile and your wishes disagree. It never changes your profiles: it tells you what to change by hand.
 
 var (
 	advVCodec = map[string]string{"av1": "AV1", "hevc": "x265", "h264": "x264"}
@@ -166,15 +166,8 @@ type Advice struct {
 	Time        float64             `json:"time,omitempty"`
 }
 
-// Analyse builds the report for one item of a profile. lang is "en" or "fr".
-func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[string]int, item Item, P planner.Prefs, lang string) *Advice {
-	fr := lang == "fr"
-	say := func(en, f string) string {
-		if fr {
-			return f
-		}
-		return en
-	}
+// Analyse builds the report for one item of a profile.
+func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[string]int, item Item, P planner.Prefs) *Advice {
 	sc := &advScorer{a: a, item: item.Arr(), cache: map[string]*advScore{}}
 	base := advBaseName(item.Title)
 	V := P.Video
@@ -218,8 +211,7 @@ func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[s
 	baseT := advBuild(base, b)
 	ref := sc.rate(baseT)
 	if ref == nil {
-		return &Advice{Error: say("Radarr/Sonarr could not match a test name to this title, so no score can be predicted (needs Radarr 5+ / Sonarr 4+).",
-			"Radarr/Sonarr n'a pas reconnu un nom de test pour ce titre : impossible de prédire un score (il faut Radarr 5+ / Sonarr 4+).")}
+		return &Advice{Error: "Radarr/Sonarr could not match a test name to this title, so no score can be predicted (needs Radarr 5+ / Sonarr 4+)."}
 	}
 	rows := map[string][]AdvRow{}
 	type grp struct {
@@ -291,11 +283,10 @@ func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[s
 	bestMenu := best(codecs, hdrs, ress, audios)
 	bestAny := best(advCodecs, advHDRs, ress, advAudios)
 	var advice []AdvLine
-	add := func(level, en, f string) { advice = append(advice, AdvLine{level, say(en, f)}) }
+	add := func(level, text string) { advice = append(advice, AdvLine{level, text}) }
 	where := map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"}[app]
 	prof := sum.Name
-	pathEN := fmt.Sprintf("%s > Settings > Profiles > '%s' > Custom Formats", where, prof)
-	pathFR := fmt.Sprintf("%s > Paramètres > Profils > « %s » > Formats personnalisés", where, prof)
+	path := fmt.Sprintf("%s > Settings > Profiles > '%s' > Custom Formats", where, prof)
 	cfNames := func(r *AdvRow) string {
 		var p []string
 		for _, n := range append(append([]string{}, r.Gained...), r.Lost...) {
@@ -327,27 +318,22 @@ func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[s
 			switch {
 			case ra.Delta < rb.Delta:
 				what := "a format that recognises " + a
-				whatFR := "un format qui reconnaît " + a
 				if len(ra.Gained) > 0 {
-					what, whatFR = cfNames(ra), cfNames(ra)
+					what = cfNames(ra)
 				}
-				add("warn", fmt.Sprintf("You prefer %s over %s, but %s rates %s lower (%+d vs %+d). In %s: raise the score of %s above %+d. Without this, %s may replace your %s file with a %s one.", a, b2, where, a, ra.Delta, rb.Delta, pathEN, what, rb.Delta, where, a, b2),
-					fmt.Sprintf("Tu préfères %s à %s, mais %s note %s plus bas (%+d contre %+d). Dans %s : monte le score de %s au-dessus de %+d. Sinon %s peut remplacer ton fichier %s par un fichier %s.", a, b2, where, a, ra.Delta, rb.Delta, pathFR, whatFR, rb.Delta, where, a, b2))
+				add("warn", fmt.Sprintf("You prefer %s over %s, but %s rates %s lower (%+d vs %+d). In %s: raise the score of %s above %+d. Without this, %s may replace your %s file with a %s one.", a, b2, where, a, ra.Delta, rb.Delta, path, what, rb.Delta, where, a, b2))
 			case ra.Delta == 0 && rb.Delta == 0 && len(ra.Gained) == 0 && len(rb.Gained) == 0:
-				add("info", fmt.Sprintf("No custom format tells %s and %s apart, so %s treats them the same; only Audiograft applies your preference. Optional: create custom formats for them in %s > Settings > Custom Formats.", a, b2, where, where),
-					fmt.Sprintf("Aucun format personnalisé ne distingue %s et %s : %s les traite pareil, seul Audiograft applique ta préférence. Facultatif : crée des formats personnalisés pour eux dans %s > Paramètres > Formats personnalisés.", a, b2, where, where))
+				add("info", fmt.Sprintf("No custom format tells %s and %s apart, so %s treats them the same; only Audiograft applies your preference. Optional: create custom formats for them in %s > Settings > Custom Formats.", a, b2, where, where))
 			}
 		}
 		for _, v := range g.order {
 			if r := row(g.g, v); r != nil && r.Delta < 0 {
-				add("warn", fmt.Sprintf("%s is accepted by your menu but lowers the %s score by %d because of %s. If you want to keep such files, set that score to 0 in %s.", v, where, -r.Delta, cfNames(r), pathEN),
-					fmt.Sprintf("%s est accepté par ton menu mais baisse le score %s de %d à cause de %s. Pour garder de tels fichiers, mets ce score à 0 dans %s.", v, where, -r.Delta, cfNames(r), pathFR))
+				add("warn", fmt.Sprintf("%s is accepted by your wishes but lowers the %s score by %d because of %s. If you want to keep such files, set that score to 0 in %s.", v, where, -r.Delta, cfNames(r), path))
 			}
 		}
 		for _, v := range g.ban {
 			if r := row(g.g, v); r != nil && r.Delta > 0 {
-				add("info", fmt.Sprintf("You banned %s in Audiograft, but %s gives it +%d (%s). Audiograft will never build such a file, yet %s may fetch one by itself: consider lowering that score in %s.", v, where, r.Delta, cfNames(r), where, pathEN),
-					fmt.Sprintf("Tu as banni %s dans Audiograft, mais %s lui donne +%d (%s). Audiograft n'en fabriquera jamais, mais %s peut en télécharger de lui-même : pense à baisser ce score dans %s.", v, where, r.Delta, cfNames(r), where, pathFR))
+				add("info", fmt.Sprintf("You banned %s in Audiograft, but %s gives it +%d (%s). Audiograft will never build such a file, yet %s may fetch one by itself: consider lowering that score in %s.", v, where, r.Delta, cfNames(r), where, path))
 			}
 		}
 	}
@@ -358,8 +344,7 @@ func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[s
 		}
 	}
 	if bestEd != nil && bestEd.Delta > 0 {
-		add("info", fmt.Sprintf("%s rates the '%s' cut %+d compared with the theatrical cut (%s): Audiograft will take that cut whenever the resulting file gets a higher total %s score (it looks at the whole score, not only this one).", where, bestEd.Value, bestEd.Delta, cfNames(bestEd), where),
-			fmt.Sprintf("%s note la version « %s » à %+d par rapport à la version cinéma (%s) : Audiograft la prendra quand le fichier obtenu a un meilleur score %s total (il regarde le score au complet, pas seulement celui-ci).", where, bestEd.Value, bestEd.Delta, cfNames(bestEd), where))
+		add("info", fmt.Sprintf("%s rates the '%s' cut %+d compared with the theatrical cut (%s): Audiograft will take that cut whenever the resulting file gets a higher total %s score (it looks at the whole score, not only this one).", where, bestEd.Value, bestEd.Delta, cfNames(bestEd), where))
 	}
 	for _, c := range wished {
 		r := row("audio", c)
@@ -367,27 +352,22 @@ func Analyse(a *arr.Client, app string, sum *arr.ProfileSummary, fmtScores map[s
 			continue
 		}
 		if r.Delta < 0 {
-			add("warn", fmt.Sprintf("You want %s audio, but %s lowers the score by %d for it (%s). Set that score to a positive value in %s.", c, where, -r.Delta, cfNames(r), pathEN),
-				fmt.Sprintf("Tu veux de l'audio %s, mais %s baisse le score de %d pour lui (%s). Mets ce score à une valeur positive dans %s.", c, where, -r.Delta, cfNames(r), pathFR))
+			add("warn", fmt.Sprintf("You want %s audio, but %s lowers the score by %d for it (%s). Set that score to a positive value in %s.", c, where, -r.Delta, cfNames(r), path))
 		} else if r.Delta == 0 {
-			add("info", fmt.Sprintf("You want %s audio, but no custom format of this profile rewards it, so %s cannot tell a file with %s from one without. Optional: add a custom format for it and give it a positive score.", c, where, c),
-				fmt.Sprintf("Tu veux de l'audio %s, mais aucun format personnalisé de ce profil ne le récompense : %s ne voit pas la différence. Facultatif : ajoute un format personnalisé pour lui avec un score positif.", c, where))
+			add("info", fmt.Sprintf("You want %s audio, but no custom format of this profile rewards it, so %s cannot tell a file with %s from one without. Optional: add a custom format for it and give it a positive score.", c, where, c))
 		}
 	}
 	if bestMenu != nil && bestAny != nil && bestMenu.Score < bestAny.Score {
-		add("info", fmt.Sprintf("The best score a file can reach under your menu is %d; the profile alone would give up to %d (%s). The gap comes from your menu's choices, which is fine if you want it that way.", bestMenu.Score, bestAny.Score, bestAny.Title),
-			fmt.Sprintf("Le meilleur score possible avec ton menu est %d ; le profil seul irait jusqu'à %d (%s). L'écart vient des choix de ton menu, ce qui est normal si c'est voulu.", bestMenu.Score, bestAny.Score, bestAny.Title))
+		add("info", fmt.Sprintf("The best score a file can reach with your wishes is %d; the profile alone would give up to %d (%s). The gap comes from your wishes, which is fine if you want it that way.", bestMenu.Score, bestAny.Score, bestAny.Title))
 	}
 	if bestMenu != nil && sum.MinScore != 0 && bestMenu.Score < sum.MinScore {
-		add("warn", fmt.Sprintf("No file made under your menu can reach this profile's minimum score (%d); %s would reject it. Lower the minimum or raise the scores in %s.", sum.MinScore, where, pathEN),
-			fmt.Sprintf("Aucun fichier fait avec ton menu ne peut atteindre le score minimum du profil (%d) ; %s le rejetterait. Baisse le minimum ou monte les scores dans %s.", sum.MinScore, where, pathFR))
+		add("warn", fmt.Sprintf("No file made with your wishes can reach this profile's minimum score (%d); %s would reject it. Lower the minimum or raise the scores in %s.", sum.MinScore, where, path))
 	}
 	if bestMenu != nil && sum.CutoffScore != 0 && bestMenu.Score < sum.CutoffScore && sum.UpgradeAllowed {
-		add("warn", fmt.Sprintf("The profile wants a custom-format score of %d before it stops looking for upgrades, but your menu can reach at most %d: %s will keep trying to replace your files. Lower the cutoff score or raise the scores in %s (Audiograft's protection can also un-monitor titles).", sum.CutoffScore, bestMenu.Score, where, pathEN),
-			fmt.Sprintf("Le profil veut un score de %d avant d'arrêter de chercher des améliorations, mais ton menu ne peut dépasser %d : %s va continuer à vouloir remplacer tes fichiers. Baisse le score de coupure ou monte les scores dans %s (la protection d'Audiograft peut aussi arrêter la surveillance).", sum.CutoffScore, bestMenu.Score, where, pathFR))
+		add("warn", fmt.Sprintf("The profile wants a custom-format score of %d before it stops looking for upgrades, but your wishes can reach at most %d: %s will keep trying to replace your files. Lower the cutoff score or raise the scores in %s (Audiograft's protection can also un-monitor titles).", sum.CutoffScore, bestMenu.Score, where, path))
 	}
 	if len(advice) == 0 {
-		add("info", fmt.Sprintf("Your menu and this %s profile agree: nothing to change.", where), fmt.Sprintf("Ton menu et ce profil %s concordent : rien à changer.", where))
+		add("info", fmt.Sprintf("Your wishes and this %s profile agree: nothing to change.", where))
 	}
 	return &Advice{App: app, Profile: prof, MinScore: sum.MinScore, CutoffScore: sum.CutoffScore, Sample: item.Title,
 		Reference: map[string]any{"title": baseT, "score": ref.score}, Groups: rows, BestMenu: bestMenu, BestAny: bestAny, Advice: advice,
@@ -408,12 +388,8 @@ type advHit struct {
 // name is the sample.
 func (c *Ctx) ReportFor(app string, pid int, items []Item, refresh bool) *Advice {
 	cfg := c.Config()
-	lang := "en"
-	if v, ok := cfg["ui_language"].(string); ok && v != "" {
-		lang = v
-	}
 	pb, _ := json.Marshal(cfg["preferences"])
-	key := fmt.Sprintf("%s|%d|%s|%s", app, pid, lang, pb)
+	key := fmt.Sprintf("%s|%d|%s", app, pid, pb)
 	advMu.Lock()
 	if h, ok := advCache[key]; ok && !refresh && time.Since(h.t) < 10*time.Minute {
 		advMu.Unlock()
@@ -430,7 +406,7 @@ func (c *Ctx) ReportFor(app string, pid int, items []Item, refresh bool) *Advice
 	_ = json.Unmarshal(pb, &P)
 	rep := &Advice{Error: "no item"}
 	for _, it := range items[:min(5, len(items))] {
-		rep = Analyse(a, app, sum, fs, it, P, lang)
+		rep = Analyse(a, app, sum, fs, it, P)
 		if rep.Error == "" {
 			break
 		}

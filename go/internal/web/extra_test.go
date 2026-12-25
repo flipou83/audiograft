@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,5 +118,13 @@ func TestEmptyReportsAreListsNotNull(t *testing.T) {
 		if rec.Code != 200 || strings.Contains(body, `"findings":null`) || strings.Contains(body, `"rows":null`) {
 			t.Fatalf("%s: %d %.200s", p, rec.Code, body)
 		}
+	}
+}
+
+// The address of another program (a wrong port) is said in words, not as the complaint of the reader of its answer.
+func TestFriendlyNamesAWrongProgram(t *testing.T) {
+	got := friendly(errors.New("radarr: answer unreadable: invalid character '<' looking for beginning of value"), "http://x")
+	if got != "The address answers, but it is not this program (wrong port or URL base?)." {
+		t.Fatal(got)
 	}
 }

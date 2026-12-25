@@ -74,6 +74,12 @@ func (p *Prowlarr) req(method, path string, q url.Values, body any, timeout time
 		if json.Unmarshal(b, &said) == nil && len(said) > 0 && said[0].Message != "" { // what is wrong with an indexer
 			err = fmt.Errorf("%w: %s", ErrProwlarr, said[0].Message)
 		}
+		var one struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(b, &one) == nil && one.Message != "" { // "Search failed due to all selected indexers being unavailable"
+			err = fmt.Errorf("%w: %d %s", ErrProwlarr, resp.StatusCode, one.Message)
+		}
 		if awayStatus(resp.StatusCode) {
 			err = away(err)
 		}

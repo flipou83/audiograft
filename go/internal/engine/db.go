@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/flipou83/audiograft/internal/clients"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -596,6 +597,15 @@ func (d *DB) Logs(key string, after, limit int) []LogLine {
 	return out
 }
 
+// Troubles are the warnings and errors written since a moment, the oldest first.
+func (d *DB) Troubles(since float64, most int) (out []LogLine) {
+	for _, r := range d.q("SELECT id,ts,item_key,level,msg FROM logs WHERE ts>=? AND level IN ('warning','warn','error') ORDER BY id DESC LIMIT ?", since, most) {
+		out = append(out, LogLine{int(r.Int(0)), r.Float(1), r.Str(2), r.Str(3), r.Str(4)})
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // AddSource writes the long-term memory of which release gave what (never the file itself).
 func (d *DB) AddSource(key, title, release, indexer, protocol string, sizeGB float64, gives []string, outcome, note string) {
 	note = short(note, 300)
@@ -896,6 +906,14 @@ func wholeLines(s string, max int) string {
 		return cut[:i]
 	}
 	return short(s, max)
+}
+
+// TreatedSince counts the files whose work ended since a moment, whatever became of them after ("analyse everything again").
+func (d *DB) TreatedSince(ts float64) int {
+	if r := d.q("SELECT COUNT(DISTINCT item_key) FROM changes WHERE ts>=?", ts); len(r) > 0 {
+		return int(r[0].Int(0))
+	}
+	return 0
 }
 
 // CheckedSince counts the files that were looked at since a moment.

@@ -2,8 +2,8 @@
   // The map of the library: what each file could still gain, worked out ahead with the indexers that run at home.
   import Count from './Count.svelte';
   import { api, every } from './api.js';
-  import { t } from './i18n.svelte.js';
-  import { langName, codecName } from './names.js';
+  import { t, colon } from './i18n.svelte.js';
+  import { HDR, langName, codecName } from './names.js';
 
   const OWN = 'its sound, taken from another version';
   let s = $state(null);
@@ -12,12 +12,13 @@
   $effect(() => { load(); return every(load, 60000); });
   // the gains, in the words of the page
   const WHAT = { resolution: 'Resolution', edition: 'Edition', cut: 'Edition', codec: 'Codec', HDR: 'HDR', score: 'Score' };
+  const said = (what, v) => (what === 'codec' ? codecName(v) : what === 'HDR' ? HDR[v] ?? v : v);
   const gain = (x) => x.split('; ').map((g) => {
     let m;
-    if ((m = /^\+ language (\w+) \((.+)\)$/.exec(g))) return t('new language') + ' : ' + langName(m[1]) + ' ' + m[2];
+    if ((m = /^\+ language (\w+) \((.+)\)$/.exec(g))) return t('new language') + colon + langName(m[1]) + ' ' + m[2];
     if ((m = /^\+ (\w+) (.+?)( \(lossless\))?$/.exec(g))) return '+ ' + langName(m[1]) + ' ' + m[2];
-    if ((m = /^better audio: (.+)$/.exec(g))) return t('better sound') + ' : ' + m[1];
-    if ((m = /^(\w+): (.+) -> (.+)$/.exec(g))) return t(WHAT[m[1]] ?? m[1]) + ' : ' + (m[1] === 'codec' ? codecName(m[2]) + ' → ' + codecName(m[3]) : m[2] + ' → ' + m[3]);
+    if ((m = /^better audio: (.+)$/.exec(g))) return t('better sound') + colon + m[1];
+    if ((m = /^(\w+): (.+) -> (.+)$/.exec(g))) return t(WHAT[m[1]] ?? m[1]) + colon + said(m[1], m[2]) + ' → ' + said(m[1], m[3]);
     return g === 'a better combination of tracks' ? t(g) : g.replace('->', '→');
   }).join(' · ');
   let pct = $derived(s?.files ? Math.round((100 * s.mapped) / s.files) : 0);
@@ -30,12 +31,12 @@
     {#if !s.home?.length}<p class="hint">{t('No indexer at home was found in Prowlarr (Spottarr, bitmagnet...).')}</p>
     {:else}
       <div class="bar"><i style="width:{pct}%"></i></div>
-      <p class="hint">{s.mapped} / {s.files} {t('files')} · {s.home.join(', ')}</p>
+      <p class="hint">{s.mapped} / {s.files} {t('file|files', s.files)} · {s.home.join(', ')}</p>
       <div class="grid">
-        <div><b class="good"><Count n={s.better} /></b><span>{t('can be improved')}</span></div>
+        <div><b class="good"><Count n={s.better} /></b><span>{t('can be improved', s.better)}</span></div>
         <div><b>{s.other}</b><span>{t('only with the other kind of download')}</span></div>
         <div><b>{s.none}</b><span>{t('nothing better at home')}</span></div>
-        <div><b>{s.blank}</b><span>{t('not found at home')}</span></div>
+        <div><b>{s.blank}</b><span>{t('not found at home', s.blank)}</span></div>
       </div>
       {#each (s.best ?? []).slice(0, all ? 100 : 8) as x}
         <div class="r"><b>{x.title}</b><span>{gain(x.better)}</span><small>{x.from === OWN ? t(OWN) : x.from}</small></div>

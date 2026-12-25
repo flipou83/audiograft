@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/config"
@@ -62,6 +63,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	if e := json.Unmarshal([]byte(it.Plan), &plan); e != nil {
 		return skipf("the stored plan is unreadable: %v", e)
 	}
+	defer c.takeFilm(key, LocalPath(c.Config(), it.Path, "arr"))()
 	if plan.CleanOnly {
 		return c.cleanItem(key, *it, plan)
 	}
@@ -88,10 +90,27 @@ func (c *Ctx) Finalize(key string) (err error) {
 		err = a.replaceFile()
 	}()
 	if err != nil {
-		a.failed(short(err.Error(), 200))
+		if !AsAway(err) { // (the library is away: what was downloaded is kept for when it is back)
+			a.failed(short(err.Error(), 200))
+		}
 		return err
 	}
 	return a.settle()
+}
+
+// takeFilm waits until nobody else is replacing this file. Sonarr may give an episode a new number while it is being worked
+// on: the same file is then in the list twice, and two assemblies would write in the same working file.
+func (c *Ctx) takeFilm(key, target string) (free func()) {
+	for {
+		if _, taken := c.films.LoadOrStore(target, key); !taken {
+			return func() { c.films.Delete(target) }
+		}
+		if c.IsCancelled(key) {
+			panic(Cancelled{})
+		}
+		c.TouchStep(key)
+		c.sleep(5 * time.Second)
+	}
 }
 
 func (a *assembly) handles() []Handle {
@@ -105,7 +124,7 @@ func (a *assembly) handles() []Handle {
 // failed forgets the downloads of a plan that could not be applied.
 func (a *assembly) failed(why string) {
 	a.c.rememberSources(a.key, &a.plan, "failed", why)
-	a.c.Cleanup(a.handles())
+	a.c.Cleanup(a.handles(), wasStopped)
 	a.c.PurgeCache(a.key, nil)
 }
 
@@ -122,7 +141,7 @@ func (a *assembly) letGoEarly() func() {
 		if hs := a.handles(); len(hs) > 0 {
 			c.DB.KVSet("early:"+a.key, true)
 			c.Log(a.key, "The new file is identical to its sources: the downloads are removed now, before the video check")
-			c.Cleanup(hs)
+			c.Cleanup(hs, wasUsed)
 		}
 	}
 	c.mu.Unlock()
@@ -135,7 +154,7 @@ func (a *assembly) checkPlan() error {
 	a.target = LocalPath(a.cfg, a.item.Path, "arr")
 	var e error
 	if a.st, e = os.Stat(a.target); e != nil {
-		return skipf("file not found - check path mapping")
+		return c.vanished(a.item, e)
 	}
 	// stopped while it waited for its video check, when its downloads were already removed: nothing failed
 	var early bool
@@ -192,12 +211,15 @@ func (a *assembly) replaceFile() error {
 	}
 	c.part(a.key, "Replacing the file", -1, 95, "Putting in place")
 	newTarget := a.newName()
+	if a.tmp, err = c.nextToTheFilm(a.key, a.tmp, or(newTarget, a.target)); err != nil {
+		return err
+	}
 	if err := c.waitWatched(a.item, a.target); err != nil {
 		return err
 	}
 	// the last look: hours may have passed since the first line of this function
 	if now, e := os.Stat(a.target); e != nil {
-		return skipf("file not found - check path mapping")
+		return c.vanished(a.item, e)
 	} else if now.Size() != a.st.Size() || !now.ModTime().Equal(a.st.ModTime()) {
 		return skipf("the file changed while the new one was being built - search again")
 	}
@@ -207,9 +229,6 @@ func (a *assembly) replaceFile() error {
 	}
 	if a.finalPath != a.target {
 		c.Logf(a.key, "New file name: %s", filepath.Base(a.finalPath))
-		// recorded at once: if the program stops during what follows, the start-up recovery must not think the film
-		// vanished and put the old one back beside the new one
-		c.DB.UpdateItem(a.key, F{"path": renamedPath(a.item.Path, a.finalPath)})
 	}
 	return nil
 }
@@ -378,21 +397,24 @@ func (a *assembly) nameTracks(spec *mux.Spec) {
 // build runs mkvmerge. When the subtitles of the present file cannot be added, they are taken out of the spec.
 func (a *assembly) build(spec *mux.Spec) error {
 	c := a.c
-	cmd, e := mux.BuildCommand(*spec)
-	if e != nil {
-		return e
+	run := func() (warns []string, e error) {
+		cmd, e := mux.BuildCommand(*spec)
+		if e != nil {
+			return nil, e
+		}
+		_, warns, e = mux.Run(cmd, func(p int) {
+			c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
+		})
+		return warns, e
 	}
-	_, warns, e := mux.Run(cmd, func(p int) {
-		c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
-	})
+	warns, e := run()
+	if e != nil && len(spec.Subs) > 0 && !errors.Is(e, mux.ErrStalled) { // a bad moment (no memory left, a share that hiccups) is no reason to lose them
+		warns, e = run()
+	}
 	if e != nil && len(spec.Subs) > 0 && !errors.Is(e, mux.ErrStalled) { // the film matters more than its subtitles
 		c.Warn(a.key, "The subtitles of the present file could not be added, the file is assembled without them: %v", e)
 		spec.Subs = nil
-		if cmd, e = mux.BuildCommand(*spec); e == nil {
-			_, warns, e = mux.Run(cmd, func(p int) {
-				c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
-			})
-		}
+		warns, e = run()
 	}
 	if e != nil {
 		return e
@@ -421,6 +443,9 @@ func (a *assembly) expected(spec mux.Spec) *media.Info {
 	return &expected
 }
 
+// noDiskName takes out of a name what a disk refuses, or a share made for Windows ("Fahrenheit 9/11").
+var noDiskName = strings.NewReplacer("/", "-", `\`, "-", ":", "-", "*", "", "?", "", `"`, "", "<", "", ">", "", "|", "-")
+
 // newName is the path the new file will have when its name changes ("" = it keeps the name of the old one).
 func (a *assembly) newName() string {
 	c := a.c
@@ -441,7 +466,7 @@ func (a *assembly) newName() string {
 		if !keepsEpisode(a.item, title, a.target) {
 			title = strings.TrimSuffix(filepath.Base(a.target), filepath.Ext(a.target))
 		}
-		cand := filepath.Join(filepath.Dir(a.target), title+".mkv")
+		cand := filepath.Join(filepath.Dir(a.target), noDiskName.Replace(title)+".mkv")
 		if filepath.Base(cand) != filepath.Base(a.target) && !exists(cand) && len(filepath.Base(cand)) <= 240 {
 			newTarget = cand
 		}
@@ -457,7 +482,7 @@ func (a *assembly) newName() string {
 // settle: the new file is in place. Radarr/Sonarr are told, and the old one comes back if they rate the new one lower.
 func (a *assembly) settle() error {
 	c := a.c
-	c.Cleanup(a.handles()) // the work is done: nothing downloaded is kept
+	c.Cleanup(a.handles(), wasUsed) // the work is done: nothing downloaded is kept
 	c.PurgeCache(a.key, nil)
 	arrPath := a.item.Path
 	renamed := ""

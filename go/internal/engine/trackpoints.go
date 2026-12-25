@@ -304,16 +304,31 @@ func (w *Worker) retag(key string) (done bool) {
 	if err != nil {
 		return false
 	}
-	name, score, why := c.pointedName(*it, stem, mi.Audio)
+	from := stem
+	if c.lostTag(*it) {
+		if body, group := splitGroup(stem); group != "" {
+			from = body + "." + MarkTag(c.Config()) + "-" + group
+		} else {
+			from = body + "." + MarkTag(c.Config())
+		}
+	}
+	name, score, why := c.pointedName(*it, from, mi.Audio)
 	if name == "" || name == stem || len(name+ext) > 240 || !keepsEpisode(*it, name, local) {
 		return false
 	}
 	to := filepath.Join(filepath.Dir(local), name+ext)
-	if exists(to) || os.Rename(local, to) != nil {
+	if on, _ := c.watched(*it, local, false); on || exists(to) {
+		return false // (a player that reads the film would no longer find it)
+	}
+	c.DB.KVSet(swapKey+key, swapNote{Target: local, Final: to}) // stopped in the middle: the next start ends it
+	if os.Rename(local, to) != nil {
+		c.DB.KVDel(swapKey + key)
 		return false
 	}
 	c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, to)})
-	c.moveCompanions(key, local, to)
+	if c.moveCompanions(key, local, to) {
+		c.DB.KVDel(swapKey + key)
+	}
 	c.Logf(key, "%s", why)
 	c.Logf(key, "New file name: %s", filepath.Base(to))
 	c.DB.AddHistory(key, "points", short(why, 600))
@@ -331,11 +346,20 @@ func (w *Worker) retag(key string) (done bool) {
 	return true
 }
 
+// lostTag: a file built here whose name no longer carries the tag. "Rename Files" in Radarr/Sonarr writes the names again
+// from what they know, and without its points the file could be replaced by any single version.
+func (c *Ctx) lostTag(it Item) bool {
+	return it.Status == "done" && !markRx(c.Config()).MatchString(filepath.Base(it.Path)) && c.builtHere(it)
+}
+
 // needsPoints: a finished file with the old tag, or that Radarr/Sonarr could replace by a version already judged.
 func (c *Ctx) needsPoints(it Item) bool {
 	m := markRx(c.Config()).FindStringSubmatch(filepath.Base(it.Path))
-	if m == nil || !newsFor(it) || it.ProfileID == 0 {
+	if !newsFor(it) || it.ProfileID == 0 {
 		return false
+	}
+	if m == nil {
+		return c.lostTag(it)
 	}
 	if m[1] == "" {
 		return true

@@ -189,7 +189,7 @@ func TestABrokenChipDoesNotShortenTheCheck(t *testing.T) {
 	plan.Base.ID = "g"
 	state := func(chip string) string {
 		_ = c.Cfg.Update(config.Map{"auto_search": true, "search_confirmed": true, "integrity": config.Map{"new": true, "gpu_device": chip}})
-		if l := c.checkNew("k", plan, mi, p, nil); len(l) > 0 {
+		if l := c.checkNew("k", plan, mi, p, nil, map[string]bool{}); len(l) > 0 {
 			t.Fatal(l)
 		}
 		c.mu.Lock()

@@ -280,7 +280,7 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 			return none, &uselessVersion{fmt.Sprintf("about %.0f %% of it is no longer on the news server, more than it can repair", gone*100)}
 		}
 	}
-	in, head, err := usenet.Head(n, z, lookMB<<20, 12)
+	in, head, err := usenet.Head(n, z, lookMB<<20, usenet.MaxTry)
 	if err != nil {
 		if in.Encrypted && !z.Password() {
 			return none, &uselessVersion{"it is locked with a password nobody gives"}
@@ -310,7 +310,11 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 	if err != nil {
 		return none, err
 	}
-	return viewOfStart(row, mi)
+	view, err = viewOfStart(row, mi)
+	if !usenet.SaysLength(head) {
+		view.Length = 0
+	}
+	return view, err
 }
 
 // sabRefuses says whether SABnzbd is set to stop the downloads that hold this type of file (".avi").
@@ -445,6 +449,17 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		}
 		by := viewOf(row)
 		c.DB.SetReleaseInfo(key, g, v, 2)
+		why := c.refusedCut(key, v.Length)
+		if c.replaceAsked(item) != whyUnreadable && wrongLength(duration, v.Length) { // (an unreadable file has only a rough length)
+			why = fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", duration, v.Length)
+		}
+		if why != "" {
+			c.Logf(key, "Not downloaded: '%s': %s", short(row.Title, 70), why)
+			c.noteLook(func(s *LookStat) { s.OtherCut++; s.SavedGB += float64(row.Size) / GB })
+			failed[g] = true
+			again = true
+			continue
+		}
 		nv := vidOfGuess(v.Video)
 		if len(releases.Mismatch(by, v)) == 0 && tracksText(cd.S.Tracks) == tracksText(v.Audio) {
 			continue

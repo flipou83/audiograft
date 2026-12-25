@@ -2,7 +2,7 @@
   // The totals of what Audiograft has done: files treated, space won or lost, what changed per codec, what was added.
   import Count from './Count.svelte';
   import { api, every } from './api.js';
-  import { t, locale } from './i18n.svelte.js';
+  import { t, colon, locale } from './i18n.svelte.js';
   import { size, codecName, familyName, familyTone, videoTone } from './names.js';
   const moved = (k) => k.split(/ ?(?:→|->) ?/).map(codecName).join(' → ');
 
@@ -33,20 +33,20 @@
 
 {#if s && compact}
   <button class="pill gold chip" onclick={onopen} title={t('Open the summary')}>
-    {s.changed} {t('treated')} · {net <= 0 ? '−' : '+'}{go(net)}
+    {s.changed} {t('treated', s.changed)} · {net <= 0 ? '−' : '+'}{go(net)}
   </button>
 {:else if s}
   <div class="card bilan">
     <h2>{t('Results so far')}</h2>
     <div class="grid">
-      <div class="big"><b><Count n={s.changed} /></b><span>{t('files changed')}</span></div>
+      <div class="big"><b><Count n={s.changed} /></b><span>{t('file changed|files changed', s.changed)}</span></div>
       <div class="big"><b><Count n={s.nothing} /></b><span>{t('already the best')}</span></div>
-      <div class="big"><b class:bad={s.failed > 0}><Count n={s.failed} /></b><span>{t('failed attempts')}</span></div>
+      <div class="big"><b class:bad={s.failed > 0}><Count n={s.failed} /></b><span>{t('failed attempt|failed attempts', s.failed)}</span></div>
       <div class="big"><b class:good={net <= 0} class:bad={net > 0}>{net <= 0 ? '−' : '+'}<Count n={Math.abs(net)} show={go} /></b><span>{t('space, net')}</span></div>
     </div>
     <p class="hint">
-      {t('Space freed')} : {go(s.gained)} · {t('Space added')} : {go(s.lost)}
-      {#if s.score_n} · {t('Score gained')} : {s.score_gain >= 0 ? '+' : ''}{s.score_gain} {t('points over')} {s.score_n} {t('files')}{/if}
+      {t('Space freed')}{colon}{go(s.gained)} · {t('Space added')}{colon}{go(s.lost)}
+      {#if s.score_n} · {t('Score gained')}{colon}{s.score_gain >= 0 ? '+' : ''}{s.score_gain} {t('point over|points over', s.score_gain)} {s.score_n} {t('file|files', s.score_n)}{/if}
     </p>
 
     <div class="lab">{t('Over time')}</div>
@@ -56,7 +56,7 @@
       {/each}
     </div>
     {#each s.series ?? [] as b}
-      <div class="per"><span class="k2">{label(b.t)}</span><span>{b.n} {t('files')}</span><span class:good={b.net <= 0} class:bad={b.net > 0}>{b.net <= 0 ? '−' : '+'}{go(b.net)}</span><span class="hint">{b.audio ? '+' + b.audio + ' ' + t('audio') : ''}</span></div>
+      <div class="per"><span class="k2">{label(b.t)}</span><span>{b.n} {t('file|files', b.n)}</span><span class:good={b.net <= 0} class:bad={b.net > 0}>{b.net <= 0 ? '−' : '+'}{go(b.net)}</span><span class="hint">{b.audio ? '+' + b.audio + ' ' + t('audio') : ''}</span></div>
     {/each}
     {#if !(s.series ?? []).length}<p class="hint">{t('Nothing here yet.')}</p>{/if}
 
@@ -67,7 +67,7 @@
     {#if rows(s.audio_added).length}
       <div class="lab">{t('Audio tracks added')} ({rows(s.audio_added).reduce((a, [, n]) => a + n, 0)})</div>
       <div class="chips">{#each rows(s.audio_added) as [k, n]}<span class="fam" style="--cc:{familyTone(k)}">{k === 'other' ? t('other') : familyName(k)} +{n}</span>{/each}
-        {#if s.audio_removed}<span class="chip2 del">{t('removed')} <b>−{s.audio_removed}</b></span>{/if}</div>
+        {#if s.audio_removed}<span class="chip2 del">{t('removed', s.audio_removed)} <b>−{s.audio_removed}</b></span>{/if}</div>
     {/if}
     {#if rows(s.library).length}
       <div class="lab">{t('Your library by video codec')} ({libTotal})</div>

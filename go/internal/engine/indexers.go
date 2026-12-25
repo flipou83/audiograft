@@ -191,8 +191,8 @@ func (r IndexerReport) Text() string {
 		fmt.Fprintf(&b, "  %s: had %d (%d %%), alone %d, taken %d · %d searches, %.1f s, %.0f results, %d failures\n", x.Name, x.Had, x.Pct, x.Only, x.Gave, x.Asked, x.Secs, x.Results, x.Fails)
 	}
 	l := r.Looks
-	fmt.Fprintf(&b, "USENET LOOKS: %d read, %d useless versions avoided, %d not readable (%v), %.0f GB not downloaded; compared with the real file afterwards: %d right, %d wrong\n",
-		l.OK, l.Useless, l.Failed, l.Why, l.SavedGB, l.Right, l.Wrong)
+	fmt.Fprintf(&b, "USENET LOOKS: %d read, %d useless versions avoided, %d of another length, %d not readable (%v), %.0f GB not downloaded; compared with the real file afterwards: %d right, %d wrong\n",
+		l.OK, l.Useless, l.OtherCut, l.Failed, l.Why, l.SavedGB, l.Right, l.Wrong)
 	return b.String()
 }
 
@@ -207,6 +207,8 @@ type LookStat struct {
 	SavedGB float64        `json:"saved_gb"`
 	Right   int            `json:"right"` // the real file, once downloaded, had the same tracks
 	Wrong   int            `json:"wrong"`
+	// OtherCut: films of another length, seen before the download
+	OtherCut int `json:"other_cut"`
 }
 
 const lookStatKey = "look_stat"
@@ -230,7 +232,8 @@ func (c *Ctx) noteLook(f func(*LookStat)) {
 // lookReason groups the failures.
 func lookReason(err error) string {
 	t := strings.ToLower(err.Error())
-	for _, x := range []struct{ in, out string }{{"compressed or encrypted", "compressed or locked archive"}, {"encrypted", "locked archive"}, {"news server says", "news server"},
+	for _, x := range []struct{ in, out string }{{"no video in the bytes read", "first volume not found"}, {"first volume", "first volume not found"}, {"not a start", "first volume not found"},
+		{"compressed or encrypted", "compressed or locked archive"}, {"encrypted", "locked archive"}, {"news server says", "news server"},
 		{"indexer answered", "indexer"}, {"nzb", "nzb"}, {"does not say enough", "start not clear enough"}, {"ffprobe", "start not clear enough"}, {"format", "unknown archive"}, {"timeout", "too slow"}} {
 		if strings.Contains(t, x.in) {
 			return x.out

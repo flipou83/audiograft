@@ -602,7 +602,7 @@ func (c *Ctx) searchFound(key string, item Item, q string, tv bool) []Rel {
 	c.Stage(key, "prowlarr", "", "done", fmt.Sprintf("%d results in %.1f s", len(found), el), -1)
 	c.Logf(key, "Prowlarr returned %d results in %.1f s", len(found), el)
 	if cap := config.Int(c.Config(), "search.prowlarr_max_results"); cap > 0 && len(found) > cap {
-		c.Logf(key, "Only the first %d of %d results are read (setting 'Results read per search')", cap, len(found))
+		c.Logf(key, "Only the first %d of %d results are read (setting 'Most results asked from Prowlarr')", cap, len(found))
 		found = found[:cap]
 	}
 	return found

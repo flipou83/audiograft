@@ -7,6 +7,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,64 @@ func sameEnd(basePath string, dur, end float64) bool {
 func (c *Ctx) failPlanBase(key string, plan StoredPlan, why string) {
 	c.DB.MarkRelease(key, plan.Base.ID, "failed")
 	c.DB.AddAttempt(key, plan.Base.ID, plan.Base.ID, "failed", why)
+	c.failCopies(key, plan.Base.ID, why)
+}
+
+// failCopies: a version refused for what it holds (another cut, a sound that cannot line up) is refused in all its copies.
+// The same files offered by another indexer would be downloaded to give the same answer.
+func (c *Ctx) failCopies(key, guid, why string) {
+	rows, tried := c.DB.ListReleases(key), c.DB.TriedGuids(key)
+	i := slices.IndexFunc(rows, func(r Release) bool { return r.Guid == guid })
+	if i < 0 {
+		return
+	}
+	n := 0
+	for _, r := range rows {
+		if !tried[r.Guid] && r.Guid != guid && sameFiles(r.Title, float64(r.Size)/GB, rows[i].Title, float64(rows[i].Size)/GB) {
+			c.DB.MarkRelease(key, r.Guid, "failed")
+			c.DB.AddAttempt(key, r.Guid, r.Title, "failed", why)
+			n++
+		}
+	}
+	if n > 0 {
+		c.Logf(key, "%d copies of the same release are set aside with it", n)
+	}
+}
+
+var reCut = regexp.MustCompile(`durations too different|sound drifts by|the sound jumps by`)
+
+// refusedCut: versions of exactly this length were downloaded and refused for this file, because their film does not run
+// like yours. The others made from the same disc would be refused in the same way ("Taare Zameen Par": eight times 268 ms, on
+// 25 December 2026). One is enough when the length was the reason, two for the rest. "" = nothing known.
+func (c *Ctx) refusedCut(key string, length float64) string {
+	if length <= 0 {
+		return ""
+	}
+	rows := map[string]Release{}
+	for _, r := range c.DB.ListReleases(key) {
+		rows[r.Guid] = r
+	}
+	seen := map[string]bool{}
+	for _, a := range c.DB.q("SELECT guid,reason FROM attempts WHERE item_key=? AND result='failed'", key) {
+		r, why := rows[a.Str(0)], a.Str(1)
+		if r.Guid == "" || !reCut.MatchString(why) || math.Abs(viewOf(r).Length-length) > 0.5 {
+			continue
+		}
+		seen[releaseKey(r.Title)] = true
+		if len(seen) >= 2 || strings.Contains(why, "durations too different") {
+			return why
+		}
+	}
+	return ""
+}
+
+// wrongLength: neither a small gap nor a known speed explains the two lengths. It is another cut (or another film), and a
+// version whose length was read is not downloaded to find that out. Less than half: the start alone may not say it well.
+func wrongLength(yours, its float64) bool {
+	if yours <= 0 || its < yours/2 || math.Abs(its-yours) <= 120 {
+		return false
+	}
+	return !slices.ContainsFunc(CandidateRatios(yours, its), func(k Ratio) bool { return math.Abs(k.F()-1) <= 0.01 })
 }
 
 // sameFilm compares a version that would bring the picture with the library file it would replace: length, picture whole
