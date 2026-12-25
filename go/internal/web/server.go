@@ -43,6 +43,8 @@ type Server struct {
 	door    door
 	closing chan struct{} // closed when the program stops: the live connections end at once
 	once    sync.Once
+	// the totals read the whole history and the whole library: their answer is kept for a minute
+	sumCache kept
 }
 
 // New builds the server.
