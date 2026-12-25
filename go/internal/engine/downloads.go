@@ -227,9 +227,9 @@ func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 	}
 	var order []string
 	switch config.Str(cfg, "search.protocol_priority") {
-	case "usenet_first":
+	case "usenet_first", "usenet": // ("usenet": the torrents only when Usenet has nothing better, see rescue.go)
 		order = []string{"usenet", "torrent"}
-	case "torrent_first":
+	case "torrent_first", "torrent":
 		order = []string{"torrent", "usenet"}
 	case "usenet_only":
 		order = []string{"usenet"}
@@ -761,8 +761,9 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 	q := c.qbitFor(h.Client)
 	idx := h.File.Index
 	// torrents are slow, often for days: see torrentWatch for when one is given up
-	rules, watch := torrentRulesFrom(cfg), torrentWatch{}
-	misses, lastPct := 0, 0.0
+	watch, speed := torrentWatch{}, torrentPace{}
+	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
+	misses, lastPct, began := 0, 0.0, start
 	for {
 		t, err := q.One(h.ID)
 		var files []clients.File
@@ -804,13 +805,32 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 		added := start
 		if t.AddedOn > 0 {
 			added = time.Unix(int64(t.AddedOn), 0)
+			began = added // (it may have been under way before a restart)
 		}
 		waiting := notItsTurn(t.State) || c.usenetBusy()
+		if time.Since(ruled) > time.Minute { // they follow the drive
+			ruled = time.Now()
+			rules, slow = c.torrentRules(fi.Progress)
+		}
+		if h := watch.idle.Hours(); rescues(cfg) && h >= minSilence && t.Downloaded > watch.bytes { // it had stopped, and starts again
+			stage := map[bool]string{true: "end", false: "start"}[fi.Progress >= 0.9]
+			c.teach(func(l *Learned) { l.silence(stage, h, true) })
+		}
+		if left := speed.see(time.Now(), fi.Progress, waiting); slow > 0 && left > slow {
+			return "", &TooSlow{DownloadError{fmt.Sprintf("torrent too slow: about %.0f h left, more than %.0f h is not worth it", left, slow)}, false}
+		}
 		if why := watch.see(rules, time.Now(), added, fi.Progress, t.Downloaded, waiting); why != "" {
+			if h := watch.idle.Hours(); rescues(cfg) && watch.bytes > 0 {
+				stage := map[bool]string{true: "end", false: "start"}[watch.progress >= 0.9]
+				c.teach(func(l *Learned) { l.silence(stage, h, false) })
+			}
 			return "", &TooSlow{DownloadError{why}, watch.progress <= 0 && watch.bytes <= 0}
 		}
 		c.TouchStep(item.Key) // a slow torrent is not a stuck file
 		c.sleep(10 * time.Second)
+	}
+	if took := time.Since(began); rescues(cfg) && took > time.Minute {
+		c.teach(func(l *Learned) { l.Took = keepLast(append(l.Took, took.Hours())) })
 	}
 	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {
 		c.noteRoot(h, c.DownloadLocal(t.ContentPath))

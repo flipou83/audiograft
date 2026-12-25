@@ -1187,7 +1187,9 @@
   "a better combination of tracks": "更好的音轨组合",
   "its sound, taken from another version": "取自另一版本的声音",
   "movies without subtitles": "没有字幕的电影",
-  "episodes without subtitles": "没有字幕的剧集"
+  "episodes without subtitles": "没有字幕的剧集",
+  "Usenet, then torrents (only when Usenet has nothing better)": "先 Usenet，后种子（仅当 Usenet 没有更好的版本时）",
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "选择“先 Usenet，后种子”时，同时下载的种子数和对慢速种子的等待时间会随磁盘剩余空间以及你的种子经验而调整。"
  },
  "server": {
   "%s: answers": "{1}：有响应",

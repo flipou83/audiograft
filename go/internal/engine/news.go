@@ -50,6 +50,12 @@ func (c *Ctx) takeSeed(key string) []Rel {
 	return l
 }
 
+func (c *Ctx) hasSeed(key string) bool {
+	c.news.mu.Lock()
+	defer c.news.mu.Unlock()
+	return len(c.news.seed[key]) > 0
+}
+
 var (
 	reItemYear  = regexp.MustCompile(`^(.*?)\s*\((\d{4})\)$`)
 	reItemEp    = regexp.MustCompile(`^(.*?)\s+(S\d+E\d+)$`)

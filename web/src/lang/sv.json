@@ -1187,7 +1187,9 @@
   "a better combination of tracks": "en bättre kombination av spår",
   "its sound, taken from another version": "dess ljud, taget från en annan version",
   "movies without subtitles": "filmer utan undertexter",
-  "episodes without subtitles": "avsnitt utan undertexter"
+  "episodes without subtitles": "avsnitt utan undertexter",
+  "Usenet, then torrents (only when Usenet has nothing better)": "Usenet, sedan torrenter (bara när Usenet inte har något bättre)",
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Med ”Usenet, sedan torrenter” följer antalet samtidiga torrenter och väntetiden för en långsam det lediga diskutrymmet och vad dina torrenter har lärt."
  },
  "server": {
   "%s: answers": "{1}: svarar",

@@ -40,6 +40,7 @@ type Skip struct {
 	Msg   string
 	Space bool
 	Later bool // the indexer asked to wait: the version is good, it is asked for again another day
+	None  bool // nothing (left) that would do: the other kind of download may be tried
 }
 
 func (s *Skip) Error() string { return s.Msg }

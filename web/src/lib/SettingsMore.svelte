@@ -13,7 +13,7 @@
   const OPTS = {
     semi: 'With my approval', auto: 'Automatic', any: 'Movies and series together', movies: 'Movies first', series: 'Series first',
     worth: 'Best gain first', worst_video: 'Worst video first', lowest_score: 'Lowest score first', oldest: 'Checked longest ago first', lossy_only: 'Lossy audio first', one_language: 'Fewest languages first', biggest: 'Biggest files first', smallest: 'Smallest files first', bitrate_high: 'Highest bit rate first', bitrate_low: 'Lowest bit rate first', alphabetical: 'Alphabetical',
-    prowlarr: 'Prowlarr', arr: 'Radarr/Sonarr', direct: 'Directly', usenet: 'Usenet first', torrent: 'Torrent first', usenet_only: 'Usenet only', torrent_only: 'Torrent only',
+    prowlarr: 'Prowlarr', arr: 'Radarr/Sonarr', direct: 'Directly', usenet: 'Usenet, then torrents (only when Usenet has nothing better)', torrent: 'Torrent first', usenet_only: 'Usenet only', torrent_only: 'Torrent only',
     none: 'No', header: 'Read the start of the file', full: 'Download the whole file', never: 'Never', always: 'Always',
     highest: 'The highest', lowest: 'The lowest', middle: 'The middle', nice: 'Nice to have', important: 'Important', required: 'Required', critical: 'Critical',
   };
@@ -83,7 +83,7 @@
     { title: 'Search', sum: (v) => v['search.source'] + ' · ' + v['search.protocol_priority'], fields: [
       { k: 'search.source', kind: 'sel', label: 'Where to search', opts: ['auto', 'prowlarr', 'arr'] },
       { k: 'search.grab_via', adv: true, kind: 'sel', label: 'How to download', opts: ['direct', 'auto', 'prowlarr'] },
-      { k: 'search.protocol_priority', kind: 'sel', label: 'Usenet or torrent', opts: ['arr', 'usenet', 'torrent', 'usenet_only', 'torrent_only'] },
+      { k: 'search.protocol_priority', kind: 'sel', label: 'Usenet or torrent', hint: 'With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.', opts: ['arr', 'usenet', 'torrent', 'usenet_only', 'torrent_only'] },
       { k: 'search.full_scan_max', adv: true, kind: 'int', label: 'Versions downloaded in full to be measured, at most' },
       { k: 'search.min_seeders', adv: true, kind: 'int', label: 'Fewest seeders for a torrent' },
       { k: 'search.indexer_timeout', adv: true, kind: 'int', label: 'Time allowed to an indexer (seconds)' },

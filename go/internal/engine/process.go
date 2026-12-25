@@ -197,7 +197,7 @@ func (c *Ctx) planOpts(item Item, cfg config.Map, scorer planner.Scorer, weight 
 // Any exit (done, nothing better, error) removes what was downloaded.
 func (c *Ctx) ProcessItem(key string) error {
 	defer c.releaseDownloads(key)
-	return c.processItem(key, false)
+	return c.searchFile(key, false)
 }
 
 // PrepareItem is the first part of ProcessItem on its own: read the release names, work out whether something better
@@ -205,7 +205,7 @@ func (c *Ctx) ProcessItem(key string) error {
 // slot; the others are finished here ("nothing better").
 func (c *Ctx) PrepareItem(key string) error {
 	defer c.releaseDownloads(key)
-	return c.processItem(key, true)
+	return c.searchFile(key, true)
 }
 
 // loadStoredReleases puts the releases written down by an earlier search back in the short-term memory.
@@ -236,10 +236,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		return &Prepared{Msg: "ready"} // no name check wanted: the download step does the whole search
 	}
 	// a search made a little while ago (by the preparation) is reused: the download starts right away
-	hours := config.Float(cfg, "search.reuse_hours")
-	if hours == 0 {
-		hours = 48
-	}
+	hours := reuseHours(cfg)
 	if seed := c.takeSeed(key); len(seed) > 0 { // a version just announced: judged with those already known, without any search
 		c.RelCache.Set(key, seed)
 	} else if prepareOnly || item.LastNames == 0 || Now()-item.LastNames > hours*3600 || !c.loadStoredReleases(key) {
@@ -443,7 +440,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			if len(real) == 0 && dlFailures == 0 {
 				return &UpToDate{why}
 			}
-			return &Skip{Msg: why}
+			return &Skip{Msg: why, None: true}
 		}
 		msg := fmt.Sprintf("Best combination: video from %s, score %v (now %v), about %v GB", nameOf(plan.VideoSource, cands), plan.ScoreNew, plan.ScoreCur, plan.EstSizeGB)
 		c.Log(key, msg)
@@ -597,7 +594,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 				c.rememberDlFail(key, plan, cands, g, sk.Msg)
 				dlFailures++
 				if inARow++; inARow >= 15 { // a safety stop: something is wrong with the download client or the indexers
-					return skipf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", inARow)
+					return &Skip{Msg: fmt.Sprintf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", inARow), None: true}
 				}
 			}
 			if hard != nil {
@@ -665,7 +662,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		c.Log(key, "Ready - waiting for your approval in the web page")
 		return nil
 	}
-	return skipf("no suitable version found after several attempts")
+	return &Skip{Msg: "no suitable version found after several attempts", None: true}
 }
 
 func roundTo(x float64, n int) float64 { return pyRound(x, n) }

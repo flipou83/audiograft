@@ -132,8 +132,9 @@ func torrentSlots(cfg config.Map) int { return max(0, config.Int(cfg, "download.
 // already downloading, picked up after a restart).
 func (c *Ctx) takeTorrentSlot(force bool, wait func()) (release func()) {
 	for {
+		n := c.torrentPlaces()
 		c.torrents.mu.Lock()
-		if n := torrentSlots(c.Config()); force || n == 0 || c.torrents.used < n {
+		if force || n == 0 || c.torrents.used < n {
 			c.torrents.used++
 			c.torrents.mu.Unlock()
 			var once sync.Once

@@ -1108,7 +1108,9 @@
   "a better combination of tracks": "une meilleure combinaison de pistes",
   "its sound, taken from another version": "son audio, pris dans une autre version",
   "movies without subtitles": "films sans sous-titres",
-  "episodes without subtitles": "épisodes sans sous-titres"
+  "episodes without subtitles": "épisodes sans sous-titres",
+  "Usenet, then torrents (only when Usenet has nothing better)": "Usenet, puis torrents (seulement quand Usenet n'a rien de mieux)",
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Avec « Usenet, puis torrents », le nombre de torrents à la fois et le temps d'attente d'un torrent lent suivent l'espace libre du disque et ce que tes torrents ont appris à Audiograft."
  },
  "server": {
   "%s: answers": "{1} : répond",
@@ -2113,6 +2115,9 @@
   "Bazarr: the subtitles are now set in time with the sound": "Bazarr : les sous-titres sont maintenant calés sur le son",
   "%s did not know '%s': added where it is, as %s (%d)": "{1} ne connaissait pas « {2} » : ajouté là où il est, sous le nom {3} ({4})",
   "%s was looking for %s in a folder that no longer exists: it now looks in '%s'": "{1} cherchait {2} dans un dossier qui n'existe plus : il cherche maintenant dans « {3} »",
-  "%s did not see '%s' although it is in its folder: imported by hand": "{1} ne voyait pas « {2} », pourtant dans son dossier : importé à la main"
+  "%s did not see '%s' although it is in its folder: imported by hand": "{1} ne voyait pas « {2} », pourtant dans son dossier : importé à la main",
+  "Usenet has nothing better (%v): the torrents are looked at": "Usenet n'a rien de mieux ({1}) : recherche parmi les torrents",
+  "The torrents may now be used when Usenet has nothing better: %d files are looked at again": "Les torrents peuvent maintenant servir quand Usenet n'a rien de mieux : {1} fichiers sont examinés de nouveau",
+  "torrent too slow: about %.0f h left, more than %.0f h is not worth it": "torrent trop lent : environ {1} h restantes, plus de {2} h n'en vaut pas la peine"
  }
 }

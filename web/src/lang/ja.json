@@ -1187,7 +1187,9 @@
   "a better combination of tracks": "より良いトラックの組み合わせ",
   "its sound, taken from another version": "別のバージョンから取った音声",
   "movies without subtitles": "字幕のない映画",
-  "episodes without subtitles": "字幕のないエピソード"
+  "episodes without subtitles": "字幕のないエピソード",
+  "Usenet, then torrents (only when Usenet has nothing better)": "Usenet、次にトレント(Usenet により良いものがない場合のみ)",
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "「Usenet、次にトレント」では、同時トレント数と遅いトレントの待ち時間が、ディスクの空き容量とこれまでのトレントの実績に応じて変わります。"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

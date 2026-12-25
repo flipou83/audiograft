@@ -853,6 +853,7 @@ func (c *Ctx) interests() map[string]float64 {
 // DueItems are the files to look at in this round: never checked, or last checked more than recheck_days ago.
 func (w *Worker) DueItems() []Item {
 	cfg := w.c.Config()
+	w.c.rescueStarts(cfg)
 	return w.order(w.c.DB.DueItems(Now()-recheckDays(cfg)*86400), true)
 }
 
@@ -1044,7 +1045,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		}
 	}
 	w.mu.Unlock()
-	ready := w.order(w.c.withoutTorrentWaits(w.c.DB.ReadyItems()), false)
+	ready := w.order(w.c.withoutFullLine(w.c.withoutTorrentWaits(w.c.DB.ReadyItems())), false)
 	freeP := 2*w.prepareWorkers() - nPrep
 	if len(ready)+nPrep >= w.readyAhead() {
 		freeP = 0

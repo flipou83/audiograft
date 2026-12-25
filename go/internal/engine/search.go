@@ -970,7 +970,7 @@ func (c *Ctx) CandidatesFor(key string, item Item, cur *media.Info, orig string,
 	minSeeders := config.Int(cfg, "search.min_seeders")
 	for _, r := range rels {
 		g := r.GUID
-		if r.Protocol == "torrent" && !allowed["torrent"] && slices.Contains(UsableProtocols(cfg, a, item), "torrent") {
+		if r.Protocol == "torrent" && !allowed["torrent"] && c.TorrentsAway() && slices.Contains(UsableProtocols(cfg, a, item), "torrent") {
 			c.lookAgainIn(key, 86400) // only because qBittorrent is away
 		}
 		if failed[g] || real[g] || !allowed[r.Protocol] || (r.DownloadURL == "" && r.MagnetURL == "") {

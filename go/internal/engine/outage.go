@@ -343,7 +343,11 @@ func (c *Ctx) TorrentsAway() bool {
 
 // protocols is UsableProtocols, without the torrents while qBittorrent is away.
 func (c *Ctx) protocols(item Item) []string {
-	all := UsableProtocols(c.Config(), c.Arr(item.App), item)
+	cfg := c.Config()
+	if rescues(cfg) {
+		return c.rescueOrder(item)
+	}
+	all := UsableProtocols(cfg, c.Arr(item.App), item)
 	if len(all) < 2 || !c.TorrentsAway() {
 		return all
 	}
@@ -361,7 +365,7 @@ func (c *Ctx) withoutTorrentWaits(l []Item) []Item {
 			held[d.ItemKey] = true
 		}
 	}
-	return slices.DeleteFunc(l, func(i Item) bool { return held[i.Key] })
+	return slices.DeleteFunc(l, func(i Item) bool { return held[i.Key] || c.onRescue(i.Key) })
 }
 
 // WaitingFor says which service the work waits for ("" = none). After each pause the service is asked once.

@@ -119,8 +119,12 @@ func (c *Ctx) mapOne(it Item, rels []Rel) (row AtlasRow) {
 	mi := &media.Info{Path: it.Path, Duration: cur.Duration, Size: it.Size, Audio: cur.Audio, Video: cur.Video}
 	curSrc := SourceFromMedia("existing", "existing", it.Title, mi)
 	usable := map[string]bool{}
-	for _, p := range c.protocols(it) {
+	for _, p := range UsableProtocols(cfg, c.Arr(it.App), it) {
 		usable[p] = true
+	}
+	rescue := rescues(cfg)
+	if rescue { // Usenet first, then the torrents
+		usable["torrent"] = false
 	}
 	for _, all := range []bool{false, true} { // first with what can be downloaded, then with everything
 		var cands []*Cand
@@ -148,7 +152,7 @@ func (c *Ctx) mapOne(it Item, rels []Rel) (row AtlasRow) {
 			continue
 		}
 		av := AvailableSummary(curSrc, plan, cands, len(rels))
-		row.Gain, row.Text, row.Other = plan.ScoreNew-plan.ScoreCur, short(av.Text, 300), all
+		row.Gain, row.Text, row.Other = plan.ScoreNew-plan.ScoreCur, short(av.Text, 300), all && !rescue
 		if b := findCand(cands, plan.VideoSource); b != nil {
 			row.From = short(b.Raw.Title, 160) + " (" + b.Raw.Indexer + ")"
 		} else if len(plan.FinalAudio) > 0 {

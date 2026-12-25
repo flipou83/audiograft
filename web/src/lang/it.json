@@ -1187,7 +1187,9 @@
   "a better combination of tracks": "una combinazione migliore di tracce",
   "its sound, taken from another version": "il suo audio, preso da un'altra versione",
   "movies without subtitles": "film senza sottotitoli",
-  "episodes without subtitles": "episodi senza sottotitoli"
+  "episodes without subtitles": "episodi senza sottotitoli",
+  "Usenet, then torrents (only when Usenet has nothing better)": "Usenet, poi torrent (solo se Usenet non ha nulla di meglio)",
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Con «Usenet, poi torrent», il numero di torrent insieme e l'attesa di uno lento seguono lo spazio libero del disco e ciò che i tuoi torrent hanno insegnato."
  },
  "server": {
   "%s: answers": "{1}: risponde",

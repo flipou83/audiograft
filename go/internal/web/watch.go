@@ -188,6 +188,7 @@ func (s *Server) journal(extra ...string) string {
 	b.WriteString(e.IndexerCareText())
 	b.WriteString(e.CompareText())
 	b.WriteString(e.AtlasText())
+	b.WriteString(e.RescueText())
 	b.WriteString(e.SubsText())
 	fmt.Fprintf(&b, "BUILT FILES REPLACED BY RADARR/SONARR: %d in 7 days, %d in all\n", e.DB.Undone(engine.Now()-7*86400), e.DB.Undone(0))
 	b.WriteString(e.Diagnose().Text(Version))
