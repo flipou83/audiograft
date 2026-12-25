@@ -197,3 +197,21 @@ func TestABrokenValueCanBeTypedAgain(t *testing.T) {
 		t.Fatal(At(s.Get(), "radarr"))
 	}
 }
+
+// A damaged settings file must not open the page to everybody nor forget Radarr when a good copy is beside.
+func TestADamagedFileComesBackFromTheLatestCopy(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "settings.json")
+	_ = os.MkdirAll(filepath.Join(d, "backups"), 0o755)
+	for n, js := range map[string]string{"20261220-040000": `{"auth":{"password":"old"}}`, "20261221-040000": `{"auth":{"password":"P"},"radarr":{"url":"http://a:1"}}`, "20261222-040000": `{"auth":{`} {
+		_ = os.WriteFile(filepath.Join(d, "backups", "audiograft-"+n+".settings.json"), []byte(js), 0o600)
+	}
+	_ = os.WriteFile(p, []byte(`{"auth":{"passw`), 0o600)
+	c := Open(p).Get()
+	if Str(c, "auth.password") != "P" || Str(c, "radarr.url") != "http://a:1" {
+		t.Fatal(At(c, "auth"), At(c, "radarr"))
+	}
+	if b, _ := os.ReadFile(p + ".damaged"); len(b) == 0 {
+		t.Fatal("the damaged file must be kept aside")
+	}
+}

@@ -125,18 +125,38 @@ func Open(path string) *Settings {
 	}
 	if err == nil {
 		var saved Map
-		if err := json.Unmarshal(b, &saved); err == nil {
-			s.data = merge(Defaults(), saved)
-			if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
-				delete(section(s.data, "search"), "_defaults_v") // written by a very old version
-			}
-			migrate(s.data)
-		} else { // never lose what was typed: the next save would replace the damaged file with the defaults
-			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
+		if err := json.Unmarshal(b, &saved); err != nil { // never lose what was typed: the next save would replace the damaged file
 			_ = os.WriteFile(path+".damaged", b, 0o600)
+			from := ""
+			from, saved = latestCopy(filepath.Dir(path))
+			if from == "" {
+				from = "the defaults"
+			}
+			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with %s", err, path, from)
+			if saved == nil {
+				return s
+			}
 		}
+		s.data = merge(Defaults(), saved)
+		if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
+			delete(section(s.data, "search"), "_defaults_v") // written by a very old version
+		}
+		migrate(s.data)
 	}
 	return s
+}
+
+// latestCopy reads the newest settings kept with the copies of the database ("" = none).
+func latestCopy(dir string) (string, Map) {
+	l, _ := filepath.Glob(filepath.Join(dir, "backups", "audiograft-*.settings.json"))
+	slices.Sort(l) // the date is in the name
+	for _, f := range slices.Backward(l) {
+		var m Map
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &m) == nil && m != nil {
+			return f, m
+		}
+	}
+	return "", nil
 }
 
 func section(m Map, k string) Map {
