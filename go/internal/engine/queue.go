@@ -230,7 +230,7 @@ func (w *Worker) queueRound() {
 			k.Moved, k.Since = k.Moved+away, k.Since+away
 		}
 	}
-	torrents := c.torrentStates()
+	torrents, blind := c.torrentStates()
 	removed := 0
 	all := true
 	for _, app := range []string{"radarr", "sonarr"} {
@@ -253,7 +253,7 @@ func (w *Worker) queueRound() {
 				q.Known[id] = k
 			}
 			moving, known := torrents[strings.ToLower(p.download)]
-			if k.Left-p.left >= queueProgress || k.Left < p.left || !p.torrent || p.left <= 0 || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
+			if k.Left-p.left >= queueProgress || k.Left < p.left || blind || !p.torrent || p.left <= 0 || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
 				k.Left, k.Moved = p.left, Now() // it advances, or it is not its turn
 			}
 			kind := p.problem()
@@ -361,22 +361,26 @@ func (c *Ctx) arrMoving(app string) bool {
 }
 
 // torrentStates says, for each torrent of qBittorrent, whether it should be advancing (paused, waiting for its turn or
-// being checked: no). Without a connection to the other peers none should. nil = qBittorrent cannot be asked.
-func (c *Ctx) torrentStates() map[string]bool {
+// being checked: no). blind = it has
+// no way out to the other peers: nothing can be said of any torrent.
+func (c *Ctx) torrentStates() (states map[string]bool, blind bool) {
 	if config.Str(c.Config(), "qbittorrent.url") == "" {
-		return nil
+		return nil, false
 	}
 	q := c.qbitFor(torrentMain)
-	l, err := q.Torrents("")
+	l, err := q.All()
 	if err != nil {
-		return nil
+		return nil, false // Radarr/Sonarr says itself when its client is away
 	}
 	up := q.Connected()
+	if !up {
+		return nil, true // its VPN is down: no torrent can advance
+	}
 	out := map[string]bool{}
 	for _, t := range l {
-		out[strings.ToLower(t.Hash)] = up && slices.Contains([]string{"downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL", "error", "missingFiles"}, t.State)
+		out[strings.ToLower(t.Hash)] = slices.Contains([]string{"downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL", "error", "missingFiles"}, t.State)
 	}
-	return out
+	return out, false
 }
 
 func (c *Ctx) dropPull(app string, p pull, block bool) error {
@@ -469,7 +473,7 @@ func (c *Ctx) importByHand(app string, p pull) (ok bool, why string) {
 		return false, ""
 	}
 	files = slices.DeleteFunc(files, func(f map[string]any) bool {
-		return toF(f["size"]) < 50<<20 || reExtraName.MatchString(strings.TrimSuffix(filepath.Base(jstr(f, "path")), filepath.Ext(jstr(f, "path"))))
+		return toF(f["size"]) < 15<<20 || reExtraName.MatchString(strings.TrimSuffix(filepath.Base(jstr(f, "path")), filepath.Ext(jstr(f, "path"))))
 	})
 	if len(files) == 0 {
 		return false, "it holds no film"

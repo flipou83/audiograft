@@ -189,6 +189,55 @@ func TestTheWaitingLineEmptiesItself(t *testing.T) {
 	}
 }
 
+// qBittorrent answers but its VPN is down, or it does not answer at all: nothing is held against the torrents.
+func TestTorrentsAreNotBlamedForTheVPN(t *testing.T) {
+	c, _ := newTestCtx(t)
+	f := &lineArr{files: map[string][]map[string]any{}, says: map[string]any{}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	link, state := "connected", "stalledDL"
+	qb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case link == "":
+			w.WriteHeader(500)
+		case strings.HasSuffix(r.URL.Path, "auth/login"):
+			fmt.Fprint(w, "Ok.")
+		case strings.HasSuffix(r.URL.Path, "torrents/info"):
+			if _, asked := r.URL.Query()["category"]; asked {
+				fmt.Fprint(w, "[]") // an empty category means "without a category"
+				return
+			}
+			fmt.Fprintf(w, `[{"hash":"aabb","state":%q,"category":"radarr"}]`, state)
+		case strings.HasSuffix(r.URL.Path, "transfer/info"):
+			fmt.Fprintf(w, `{"connection_status":%q}`, link)
+		}
+	}))
+	defer qb.Close()
+	_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "qbittorrent": config.Map{"url": qb.URL, "username": "u", "password": "p"}})
+	w := NewWorker(c, Hooks{})
+	try := func() string {
+		status := "warning"
+		if link == "" {
+			status = "downloadClientUnavailable" // what Radarr says then
+		}
+		f.log, f.queue = nil, []map[string]any{{"id": 1, "downloadId": "AABB", "title": "Film.2001", "status": status, "protocol": "torrent", "sizeleft": 5e9, "movie": map[string]any{"id": 7, "title": "Film", "year": 2001}}}
+		w.queueRound()
+		q := c.QueueState()
+		for _, k := range q.Known {
+			k.Moved -= 3 * 3600
+		}
+		c.DB.KVSet(queueKey, q)
+		w.queueRound()
+		return strings.Join(f.log, " | ")
+	}
+	for _, x := range [][3]string{{"disconnected", "stalledDL", ""}, {"", "stalledDL", ""}, {"connected", "queuedDL", ""}, {"connected", "stoppedDL", ""}, {"firewalled", "stalledDL", "drop 1 block=true | MoviesSearch"}, {"connected", "metaDL", "drop 1 block=true | MoviesSearch"}} {
+		link, state = x[0], x[1]
+		if got := try(); got != x[2] {
+			t.Errorf("%s, %s: %q", link, state, got)
+		}
+	}
+}
+
 func TestEpisodesAreImportedByHandToo(t *testing.T) {
 	c, _ := newTestCtx(t)
 	f := &lineArr{files: map[string][]map[string]any{}, says: map[string]any{}}

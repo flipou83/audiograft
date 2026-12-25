@@ -466,6 +466,9 @@ func (q *QBit) OnlyFile(h string, files []File, keep int) error {
 	return err
 }
 
+// All lists every torrent, whatever its category (an empty category would mean "those without one").
+func (q *QBit) All() ([]Torrent, error) { return q.torrentList(nil) }
+
 // Torrents lists every torrent of a category.
 func (q *QBit) Torrents(category string) ([]Torrent, error) {
 	return q.torrentList(url.Values{"category": {category}})
