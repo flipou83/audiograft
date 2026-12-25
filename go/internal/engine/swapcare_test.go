@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -281,5 +282,29 @@ func TestAReleaseNameWithASlash(t *testing.T) {
 	}
 	if n := names(filepath.Dir(target)); n != "Fahrenheit 9-11- 2004 1080p BluRay x264.AudioGraft-GRP.mkv" {
 		t.Fatal(n)
+	}
+}
+
+// mkvmerge is killed once (no memory left): the French subtitles of the old file were lost for good.
+func TestABadMomentDoesNotCostTheSubtitles(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	filmWithSubs(t, target)
+	var sp StoredPlan
+	_ = json.Unmarshal([]byte(c.DB.GetItem("radarr-1").Plan), &sp)
+	sp.Subs, sp.TargetSize = &PlanSubs{IDs: []int{2}}, 0
+	storePlan(t, c, "radarr-1", "radarr", target, &sp)
+	real, _ := exec.LookPath("mkvmerge")
+	tools := filepath.Join(dir, "tools")
+	write(t, filepath.Join(tools, "mkvmerge"), "#!/bin/sh\nif [ \"$1\" = --gui-mode ] && mkdir "+tools+"/once 2>/dev/null; then kill -9 $$; fi\nexec "+real+" \"$@\"\n")
+	_ = os.Chmod(filepath.Join(tools, "mkvmerge"), 0o755)
+	old := media.ToolDir
+	media.ToolDir = tools
+	defer func() { media.ToolDir = old }()
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := subsIn(t, c.DB.GetItem("radarr-1").Path); n != 1 || !exists(tools+"/once") {
+		t.Fatal(n, "subtitles")
 	}
 }

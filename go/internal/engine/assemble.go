@@ -378,21 +378,24 @@ func (a *assembly) nameTracks(spec *mux.Spec) {
 // build runs mkvmerge. When the subtitles of the present file cannot be added, they are taken out of the spec.
 func (a *assembly) build(spec *mux.Spec) error {
 	c := a.c
-	cmd, e := mux.BuildCommand(*spec)
-	if e != nil {
-		return e
+	run := func() (warns []string, e error) {
+		cmd, e := mux.BuildCommand(*spec)
+		if e != nil {
+			return nil, e
+		}
+		_, warns, e = mux.Run(cmd, func(p int) {
+			c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
+		})
+		return warns, e
 	}
-	_, warns, e := mux.Run(cmd, func(p int) {
-		c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
-	})
+	warns, e := run()
+	if e != nil && len(spec.Subs) > 0 && !errors.Is(e, mux.ErrStalled) { // a bad moment (no memory left, a share that hiccups) is no reason to lose them
+		warns, e = run()
+	}
 	if e != nil && len(spec.Subs) > 0 && !errors.Is(e, mux.ErrStalled) { // the film matters more than its subtitles
 		c.Warn(a.key, "The subtitles of the present file could not be added, the file is assembled without them: %v", e)
 		spec.Subs = nil
-		if cmd, e = mux.BuildCommand(*spec); e == nil {
-			_, warns, e = mux.Run(cmd, func(p int) {
-				c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
-			})
-		}
+		warns, e = run()
 	}
 	if e != nil {
 		return e
