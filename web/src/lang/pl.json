@@ -1183,7 +1183,20 @@
   "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "Dla formatu, który karze nazwę, a nie plik, jak „No Audio”. Robi się to raz na profil, a Audiograft pomija te formaty.",
   "Verification": "Weryfikacja",
   "Moving": "Przenoszenie",
-  "Script": "Skrypt"
+  "Script": "Skrypt",
+  "Size of the text": "Rozmiar tekstu",
+  "Small": "Mały",
+  "Normal": "Normalny",
+  "Large": "Duży",
+  "Very large": "Bardzo duży",
+  "Like my device": "Jak w moim urządzeniu",
+  "Spacing": "Odstępy",
+  "Comfortable": "Luźne",
+  "Tight": "Ciasne",
+  "This screen": "Ten ekran",
+  "television": "telewizor",
+  "finger": "palec",
+  "mouse": "mysz"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

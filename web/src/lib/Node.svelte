@@ -5,7 +5,7 @@
   import { slide } from 'svelte/transition';
   import { moves } from './motion.js';
 
-  let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
+  let { id = undefined, color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
   let opened = $state(0); // the figures climb again each time the part is opened
   let was = false;
   $effect.pre(() => { if (open && !was) untrack(() => opened++); was = open; });

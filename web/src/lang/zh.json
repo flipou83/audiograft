@@ -1183,7 +1183,20 @@
   "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "适用于惩罚名称而非文件的格式，例如“No Audio”。每个配置文件只执行一次，Audiograft 会忽略这些格式。",
   "Verification": "校验",
   "Moving": "移动",
-  "Script": "脚本"
+  "Script": "脚本",
+  "Size of the text": "文字大小",
+  "Small": "小",
+  "Normal": "标准",
+  "Large": "大",
+  "Very large": "特大",
+  "Like my device": "与我的设备相同",
+  "Spacing": "间距",
+  "Comfortable": "宽松",
+  "Tight": "紧凑",
+  "This screen": "此屏幕",
+  "television": "电视",
+  "finger": "手指",
+  "mouse": "鼠标"
  },
  "server": {
   "%s: answers": "{1}：有响应",

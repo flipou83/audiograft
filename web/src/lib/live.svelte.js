@@ -1,7 +1,7 @@
 // What the closed lines of the unified page show without being opened. Every number comes from the server, nothing is invented.
 import { api } from './api.js';
 
-export const live = $state({ act: null, sum: { hour: null, day: null, week: null }, doctor: null, lastLine: '', trouble: '' });
+export const live = $state({ snap: null, act: null, sum: { hour: null, day: null, week: null }, doctor: null, lastLine: '', trouble: '' });
 // the period shown by the counters that change between hour, day and week (shared, so they all turn together)
 export const per = $state({ idx: 0 });
 export const PERIODS = ['hour', 'day', 'week'];

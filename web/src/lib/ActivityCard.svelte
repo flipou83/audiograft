@@ -59,17 +59,32 @@
     if (j.job?.parts?.length) return j.job.parts;
     if (r.kind !== 'dl' || !items.length) return [];
     const out = items.flatMap((it) => (it.gives ?? []).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
-      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : 'Downloading' })));
+      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : it.phase && it.phase !== 'download' ? (it.sub === 'repair' ? 'Repairing' : 'Unpacking') : 'Downloading' })));
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
   // a piece that waits, or whose turn is over, does not shine
-  const STILL = ['Waiting', 'Downloaded', 'Kept', 'Synced', 'Verified', 'Done', 'Failed'];
+  const OVER = ['Downloaded', 'Kept', 'Synced', 'Verified', 'Done'];
+  const ARRIVING = ['Downloading', 'Unpacking', 'Repairing', 'Waiting'];
+  const STILL = [...OVER, 'Waiting', 'Failed'];
   const moving = (p) => p.pct < 100 && !STILL.includes(p.note);
+  // what is shown of a piece is the step it is in, from 0 to 100, then a tick: not its share of the whole work, where a
+  // piece that has arrived counts for half
+  const pctOf = (p) => (OVER.includes(p.note) ? 100 : p.kind === 'final' || p.kind === 'check' ? p.pct : ARRIVING.includes(p.note) ? p.pct * 2 : Math.max(0, p.pct - 50) * 2);
+  const said = (p) => (OVER.includes(p.note) ? '✓' : p.note === 'Failed' ? '✕' : p.note === 'Unpacking' && !p.pct ? '…' : Math.round(pctOf(p)) + ' %');
+  // a piece downloaded and not assembled yet keeps the colour of the downloads
+  const tone = (p) => (p.note === 'Failed' ? 'var(--c-err)' : p.note === 'Downloaded' ? 'var(--c-dl)' : pctOf(p) >= 100 ? 'var(--c-done)' : 'var(--c)');
   const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t(r.kind === 'check' ? 'Assembly' : 'Final') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Sound check' : 'Video check') : NAMES[p.cls] ?? p.cls ?? '');
   const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : soundName(p.cls, p.ch, p.lang));
   // a film at the video check is already assembled: two pieces say it all, the others come back when the card is open
   let shown = $derived(r.kind === 'check' && !open ? [{ kind: 'final', pct: 100, note: 'Done' }, ...parts.filter((p) => p.kind === 'check')] : parts);
-  let total = $derived(r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : r.pct);
+  let total = $derived(r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(whole(parts)) : r.pct);
+  const mean = (l, f) => l.reduce((s, p) => s + f(p), 0) / l.length;
+  // of the whole step: the download, then the assembly, each from 0 to 100
+  function whole(l) {
+    if (r.kind === 'dl') return mean(l.filter((p) => p.kind !== 'final'), pctOf);
+    const start = (50 * l.filter((p) => p.kind === 'video' || p.kind === 'audio').length) / l.length;
+    return Math.max(0, ((mean(l, (p) => p.pct) - start) * 100) / (100 - start));
+  }
   let reading = $derived(j.job?.reading);
 
   let before = $derived([video(j.current?.video), gb(j.size), ...list(j.current?.audio ?? [])].filter(Boolean).join(' · '));
@@ -99,10 +114,10 @@
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
     {#if parts.length}
       <span class="pseg" style="grid-template-columns: repeat({shown.length}, minmax(0, 1fr))">
-        {#each shown as p}<span><Comet pct={moving(p) && r.live && !p.pct ? null : p.pct} live={r.live && moving(p)} color={p.pct >= 100 ? 'var(--c-done)' : 'var(--c)'} height={7} /><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
+        {#each shown as p}<span><Comet pct={moving(p) && r.live && !pctOf(p) ? null : pctOf(p)} live={r.live && moving(p)} color={tone(p)} height={7} /><small>{short(p)}</small><em>{said(p)}</em></span>{/each}
       </span>
       {#each r.kind === 'check' && !open ? [] : shown as p}
-        <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
+        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
       {/each}
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}

@@ -5,6 +5,7 @@
   import SettingsMore from './SettingsMore.svelte';
   import PointsCalc from './PointsCalc.svelte';
   import Colors from './Colors.svelte';
+  import ScreenChoice from './ScreenChoice.svelte';
   import { unsaved } from './live.svelte.js';
 
   // Two columns: the sections on the left, the settings of the chosen section on the right
@@ -178,7 +179,7 @@
       </div>
 
       {@render hd('colors')}
-      <div class="sec" class:hide={hide('colors')}><Colors /></div>
+      <div class="sec" class:hide={hide('colors')}><div class="card"><ScreenChoice /></div><Colors /></div>
 
       {@render hd('other')}
       <div class="sec" class:hide={hide('other')}>
