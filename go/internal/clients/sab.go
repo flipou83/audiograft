@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -469,6 +470,15 @@ func (s *SAB) FreeGB() (*float64, error) {
 		left += toFloat(sl["mbleft"])
 	}
 	left = max(left, toFloat(q["mbleft"])) / 1024
+	free := freeOf(q)
+	if free != nil {
+		*free -= left
+	}
+	return free, nil
+}
+
+// freeOf is the smallest free space (GB) written in an answer about the queue.
+func freeOf(q map[string]any) *float64 {
 	var best *float64
 	for _, k := range []string{"diskspace1", "diskspace2"} {
 		var f float64
@@ -484,12 +494,26 @@ func (s *SAB) FreeGB() (*float64, error) {
 		default:
 			continue
 		}
-		if best == nil || f-left < *best {
-			v := f - left
-			best = &v
+		if best == nil || f < *best {
+			best = &f
 		}
 	}
-	return best, nil
+	return best
+}
+
+var reFull = regexp.MustCompile(`(?i)disk is full|no space left|write error|espace disque insuffisant`)
+
+// Full says whether a job failed because SABnzbd has no room left on one of its drives: unpacking says so, moving the
+// finished film says nothing.
+func (s *SAB) Full(failure string) (free float64, full bool) {
+	j, err := s.get(map[string]string{"mode": "queue", "limit": "1"})
+	if err != nil {
+		return 0, false
+	}
+	if f := freeOf(sub(j, "queue")); f != nil {
+		return *f, *f < 2 || reFull.MatchString(failure)
+	}
+	return 0, false
 }
 
 // FetchProblem returns the latest SABnzbd warning that talks about a job (why its NZB could not be fetched), or "".

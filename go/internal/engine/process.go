@@ -580,7 +580,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				release()
 				return c.downloadSource(key, item, &again, cur, onPct)
 			}
-			return nil, &Skip{Msg: e.Error(), Later: AsFetchWait(e)}
+			return nil, &Skip{Msg: e.Error(), Later: AsFetchWait(e), Space: AsNoSpace(e)}
 		}
 		p, handle = path, h
 	}

@@ -692,6 +692,15 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 		if st.State == "completed" {
 			return st, nil
 		}
+		if st.State == "failed" {
+			if free, full := s.Full(st.Msg); full {
+				need := 0.0
+				if row := c.DB.DlByID(h.Client, h.ID); row != nil {
+					need = row.SizeGB
+				}
+				return st, &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", free, need)}}
+			}
+		}
 		if st.State == "failed" || st.State == "gone" {
 			return st, dlErr("SABnzbd: %s", st.Msg)
 		}

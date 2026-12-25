@@ -151,3 +151,28 @@ func TestASingleFileThatIsNoVideoSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The drive of SABnzbd is full: unpacking and moving fail, sometimes without a word. No version is to blame.
+func TestAFullDriveIsNotHeldAgainstTheVersion(t *testing.T) {
+	for _, x := range []struct {
+		msg, free string
+		full      bool
+	}{
+		{"Unpacking failed, write error or disk is full? Write error in the file /done/Film.mkv [R]etry, [A]bort ", "40.00", true},
+		{"", "0.00", true},
+		{"", "900.00", false},
+		{"Repair failed, not enough repair blocks (122 short)", "900.00", false},
+	} {
+		c := realSab(t, func(q map[string]string) (int, any) {
+			if q["mode"] == "queue" {
+				return 200, map[string]any{"queue": map[string]any{"status": "Idle", "paused": false, "kbpersec": "0.00", "mbleft": "2000000.00",
+					"diskspace1": "900.00", "diskspace2": x.free, "slots": []any{}}}
+			}
+			return sabHistory(map[string]any{"nzo_id": "ours", "status": "Failed", "fail_message": x.msg})
+		})
+		_, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(float64, string) {}, time.Minute, time.Hour)
+		if err == nil || AsNoSpace(err) != x.full {
+			t.Errorf("%q with %s GB free: %v", x.msg, x.free, err)
+		}
+	}
+}
