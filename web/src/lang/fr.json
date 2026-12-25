@@ -1171,7 +1171,16 @@
   "stops at": "s'arrête à",
   "minimum": "minimum",
   "Movies and series": "Films et séries",
-  "damaged": "abîmé|abîmés"
+  "damaged": "abîmé|abîmés",
+  "Settings > General": "Paramètres > Général",
+  "Config > General": "Configuration > Général",
+  "Reading the start of a version": "Lecture du début d'une version",
+  "Measuring a version": "Mesure d'une version",
+  "Reading of the library": "Lecture de la bibliothèque",
+  "inside": "dedans",
+  "outside": "en dehors",
+  "all good": "tout va bien",
+  "For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.": "Pour un format qui punit un nom et non un fichier, comme « No Audio ». C'est fait une seule fois par profil, et Audiograft ignore ces formats."
  },
  "server": {
   "%s: answers": "{1} : répond",

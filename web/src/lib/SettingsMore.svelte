@@ -134,7 +134,7 @@
       { k: 'download.torrent_keep_free_gb', kind: 'int', label: 'Free space that torrents must leave on the drive (GB)' },
     ] },
     { title: 'After the merge', fields: [
-      { k: 'after.zero_formats', adv: true, kind: 'list', label: 'Custom formats to put at 0 in Radarr/Sonarr', hint: 'For a format that punishes a name and not a file, like "No Audio". It is done once per profile, and Audiograft ignores these formats.' },
+      { k: 'after.zero_formats', adv: true, kind: 'list', label: 'Custom formats to put at 0 in Radarr/Sonarr', hint: 'For a format that punishes a name and not a file, like “No Audio”. It is done once per profile, and Audiograft ignores these formats.' },
       { k: 'after.protect', kind: 'sel', label: 'Stop Sonarr from replacing the improved file', opts: ['auto', 'never', 'always'], hint: 'When the improved episode would be rated lower than another version, Audiograft stops watching it in Sonarr so that it is not replaced. This does not keep a copy of your original: that is the next box.' },
       { k: 'after.keep_backup', kind: 'bool', label: 'Keep a copy of the original file' },
       { k: 'after.backup_dir', adv: true, kind: 'text', label: 'Folder for those copies' },
@@ -364,6 +364,7 @@
     {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else}
     <label class="field"><span>{t(f.label)}</span><input type="text" bind:value={vals[f.k]} /></label>
+    {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {/if}
 {/snippet}
 
