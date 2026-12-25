@@ -1,6 +1,6 @@
 // One colour says how good a thing is. Picture: warm, from pale yellow to deep red. Sound: cold, from pale blue to deep blue.
 // The deeper, the better: by the wishes of the settings for the codec and the resolution, by the points for the sound.
-const WARM = ['#fff3cf', '#ffd45e', '#ff9d2e', '#f5531f', '#d3150f', '#8f0010'];
+const WARM = ['#fff3cf', '#ffd45e', '#ff9d2e', '#fb5a1c', '#e4180f', '#a80018'];
 const COLD = ['#dff8ff', '#92e4ff', '#41b5ff', '#1f76ff', '#2440e0', '#1a1a9e'];
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 function ramp(stops, q) {
