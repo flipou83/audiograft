@@ -176,3 +176,26 @@ func TestAFullDriveIsNotHeldAgainstTheVersion(t *testing.T) {
 		}
 	}
 }
+
+// The history of SABnzbd was emptied (by hand, or by itself after each download): since 4.3 its lines go to the archive.
+func TestADownloadInTheArchiveOfSabIsFound(t *testing.T) {
+	film := filepath.Join(t.TempDir(), "Film", "Film.mkv")
+	_ = os.MkdirAll(filepath.Dir(film), 0o755)
+	_ = os.WriteFile(film, []byte("x"), 0o644)
+	c := realSab(t, func(q map[string]string) (int, any) {
+		switch {
+		case q["mode"] == "queue":
+			return sabQueue("0.00")
+		case q["archive"] == "1" && q["nzo_ids"] == "ours":
+			return sabHistory(map[string]any{"nzo_id": "ours", "status": "Completed", "storage": film, "archive": true})
+		}
+		return sabHistory()
+	})
+	p, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(float64, string) {}, time.Minute, time.Hour)
+	if err != nil || p != film {
+		t.Fatalf("%q %v", p, err)
+	}
+	if st, _ := c.sab().Status("unknown"); st.State != "gone" {
+		t.Fatalf("%+v", st)
+	}
+}

@@ -316,30 +316,32 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 		}
 		ahead = ahead || str(sl["status"]) == "Downloading"
 	}
-	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
-	if err != nil {
-		return JobStatus{}, err
-	}
-	for _, sl := range slots(sub(h, "history")) {
-		if str(sl["nzo_id"]) != nzo {
-			continue
+	for _, ask := range []map[string]string{{"mode": "history", "nzo_ids": nzo}, {"mode": "history", "nzo_ids": nzo, "archive": "1"}} { // (an emptied history goes to the archive)
+		h, err := s.get(ask)
+		if err != nil {
+			return JobStatus{}, err
 		}
-		st := strings.ToLower(str(sl["status"]))
-		switch st {
-		case "completed":
-			var p *string
-			if v, ok := sl["storage"].(string); ok {
-				p = &v
+		for _, sl := range slots(sub(h, "history")) {
+			if str(sl["nzo_id"]) != nzo {
+				continue
 			}
-			return JobStatus{State: "completed", Progress: 1, Path: p}, nil
-		case "failed":
-			msg := str(sl["fail_message"])
-			if msg == "" {
-				msg = "failed"
+			st := strings.ToLower(str(sl["status"]))
+			switch st {
+			case "completed":
+				var p *string
+				if v, ok := sl["storage"].(string); ok {
+					p = &v
+				}
+				return JobStatus{State: "completed", Progress: 1, Path: p}, nil
+			case "failed":
+				msg := str(sl["fail_message"])
+				if msg == "" {
+					msg = "failed"
+				}
+				return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
 			}
-			return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
+			return JobStatus{State: "post", Progress: 1, Msg: st, Action: str(sl["action_line"])}, nil
 		}
-		return JobStatus{State: "post", Progress: 1, Msg: st, Action: str(sl["action_line"])}, nil
 	}
 	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
 }
