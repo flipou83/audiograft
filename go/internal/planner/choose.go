@@ -3,6 +3,7 @@ package planner
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -703,16 +704,21 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 			best = f
 		}
 	}
-	best.ScoreCur = round2(curTotal)
 	// taking out the languages you did not ask for is worth doing on its own, with the same score
-	cleanup := best.isKeep && len(best.Donors) == 0 && len(best.Drop) > 0 && len(UnwantedLanguages(p, ch.orig, current.Tracks)) > 0
+	unwanted := len(UnwantedLanguages(p, ch.orig, current.Tracks)) > 0
+	cleanup := func(f *Combo) bool { return unwanted && f.isKeep && len(f.Donors) == 0 && len(f.Drop) > 0 }
 	// video first: a clearly better video is worth taking whatever happens to the score of the sound
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
 	// so are the Québec voices instead of other French ones
 	better = better || best.vfq && !ch.curVFQ
-	if best.ScoreNew < curTotal+MinGain && !cleanup && !better && !o.CurrentBad {
-		return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
+	if best.ScoreNew < curTotal+MinGain && !cleanup(best) && !better && !o.CurrentBad {
+		i := slices.IndexFunc(all, cleanup)
+		if i < 0 {
+			return nil, fmt.Sprintf("no improvement (best possible %s vs current %s)", pyRepr(best.ScoreNew), pyRepr(round2(curTotal)))
+		}
+		best = all[i] // what is online is not worth it, the cleaning is
 	}
+	best.ScoreCur = round2(curTotal)
 	nd := []Donor{}
 	for _, d := range best.Donors {
 		if len(d.Tracks) > 0 {
