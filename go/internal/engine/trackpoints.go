@@ -309,11 +309,18 @@ func (w *Worker) retag(key string) (done bool) {
 		return false
 	}
 	to := filepath.Join(filepath.Dir(local), name+ext)
-	if exists(to) || os.Rename(local, to) != nil {
+	if on, _ := c.watched(*it, local, false); on || exists(to) {
+		return false // (a player that reads the film would no longer find it)
+	}
+	c.DB.KVSet(swapKey+key, swapNote{Target: local, Final: to}) // stopped in the middle: the next start ends it
+	if os.Rename(local, to) != nil {
+		c.DB.KVDel(swapKey + key)
 		return false
 	}
 	c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, to)})
-	c.moveCompanions(key, local, to)
+	if c.moveCompanions(key, local, to) {
+		c.DB.KVDel(swapKey + key)
+	}
 	c.Logf(key, "%s", why)
 	c.Logf(key, "New file name: %s", filepath.Base(to))
 	c.DB.AddHistory(key, "points", short(why, 600))

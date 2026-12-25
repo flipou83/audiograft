@@ -391,3 +391,37 @@ func TestTheLibraryGoesAwayDuringTheAssembly(t *testing.T) {
 		t.Fatalf("%s %q, download kept: %v", it.Status, it.Note, exists(stash))
 	}
 }
+
+// Only the name changes, but a player that reads the film would no longer find it.
+func TestTheNameDoesNotChangeWhileItIsWatched(t *testing.T) {
+	c, f := rating(t)
+	old := filepath.Join(f.dir, "Film (2000).AudioGraft-GRP.mkv")
+	makeVideo(t, old)
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "arr_id": 1, "title": "x", "path": old, "profile_id": 1, "orig_lang": "eng", "status": "done", "arr_score": 9400})
+	w, on := NewWorker(c, Hooks{}), true
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if on {
+			_, _ = fmt.Fprintf(rw, `[{"NowPlayingItem":{"Path":%q,"Name":"y"}}]`, old)
+			return
+		}
+		_, _ = fmt.Fprint(rw, `[]`)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"jellyfin": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	if w.retag("radarr:1") || !exists(old) {
+		t.Fatal("renamed while somebody was watching")
+	}
+	on = false
+	if !w.retag("radarr:1") || exists(old) || len(c.DB.KVPrefix(swapKey)) != 0 {
+		t.Fatal(names(f.dir))
+	}
+	// stopped between the rename and the writing down: the next start ends it
+	now := c.DB.GetItem("radarr:1").Path
+	write(t, strings.TrimSuffix(old, ".mkv")+".fr.srt", "bonjour")
+	c.DB.UpdateItem("radarr:1", F{"path": old})
+	c.DB.KVSet(swapKey+"radarr:1", swapNote{Target: old, Final: now})
+	c.RecoverInterruptedSwaps()
+	if c.DB.GetItem("radarr:1").Path != now || !exists(strings.TrimSuffix(now, ".mkv")+".fr.srt") {
+		t.Fatal(names(f.dir))
+	}
+}
