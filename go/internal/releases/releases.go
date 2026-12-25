@@ -28,18 +28,20 @@ var (
 	reFELBaked = rx(`\bfel[ ._-]{0,3}bak(?:ed|e)\b|\bbak(?:ed|e)[ ._-]{0,3}fel\b|\bfelbaked\b|\bbakedfel\b`)
 	reHDR      = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
 	reWeb      = rx(`web[ .-]?(dl|rip)|\bamzn\b|\bnf\b|\bdsnp\b|\batvp\b`)
-	reAtmos    = rx(`atmos`)
+	reAtmos    = rx(`atmos|ddpa(?:\b|\d)`)
 	reTrueHD   = rx(`true[ .-]?hd`)
-	reDTSX     = rx(`dts[ .:-]?x\b`)
-	reDTSHD    = rx(`dts[ .-]?hd[ .-]?(ma)?|dts[ .-]?ma`)
-	reDDP      = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus`)
-	reFLAC     = rx(`\bflac\b`)
-	reOpus     = rx(`\bopus\b`)
-	reDTS      = rx(`\bdts\b`)
-	reAC3      = rx(`\bac3\b|\bdd[ .]?[5-7]|dolby[ .]?digital`)
-	reAAC      = rx(`\baac\b`)
-	reChan     = rx(`(?:truehd|ddp|dd\+|dd|dts(?:[ .-]?hd)?(?:[ .-]?ma)?|atmos|flac|opus|aac|ac3)[ .]?(\d)[ .](\d)`)
-	reMulti    = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
+	// the word ends there, or the channels follow at once ("AAC2.0"): "DTS-HDChina" and "DTS-MaG" are groups
+	reDTSX   = rx(`dts[ .:-]?x(?:\b|[57][ .]1)`)
+	reDTSHRA = rx(`dts[ .-]?(?:hd[ .-]?)?hra?(?:\b|\d)`)
+	reDTSHD  = rx(`dts[ .-]?(?:hd|hd[ .-]?ma|ma)(?:\b|\d)`)
+	reDDP    = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus|dolby[ .]?digital[ .]?(?:\+|plus)`)
+	reFLAC   = rx(`\bflac(?:\b|\d)`)
+	reOpus   = rx(`\bopus(?:\b|\d)`)
+	reDTS    = rx(`\bdts(?:\b|\d)`)
+	reAC3    = rx(`\bac-?3(?:\b|\d)|\bdd[ .]?(?:[5-7]|[12][ .]\d)|dolby[ .]?digital`)
+	reAAC    = rx(`\baac(?:\b|\d)`)
+	reChan   = rx(`(?:truehd|ddpa?|dd\+|dd|dts(?:[ .-]?(?:x|es))?(?:[ .-]?hd)?(?:[ .-]?(?:ma|hra?))?|atmos|flac|opus|aac|ac-?3)[ .]?(\d)[ .](\d)`)
+	reMulti  = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
 )
 
 // IsRemux is true for a release named REMUX (untouched disc video).
@@ -125,6 +127,8 @@ func ParseTitle(title string, languages []string, original string, customFormats
 		cls = pick(atmos, "truehd_atmos", "truehd")
 	case reDTSX.MatchString(t):
 		cls = "dts_x"
+	case reDTSHRA.MatchString(t):
+		cls = "dtshd_hra"
 	case reDTSHD.MatchString(t):
 		cls = "dtshd_ma"
 	case reDDP.MatchString(t):

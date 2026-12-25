@@ -1,0 +1,55 @@
+package releases
+
+import "testing"
+
+func soundOf(name string, formats ...string) (string, int) {
+	v := ParseTitle(name, nil, "eng", formats)
+	if len(v.Audio) == 0 {
+		return "", 0
+	}
+	return v.Audio[0].Cls, v.Audio[0].Channels
+}
+
+// The sound as the indexers write it (the definitions of the TRaSH Guides are the reference).
+func TestTheSoundOfAName(t *testing.T) {
+	for _, x := range []struct {
+		name, cls string
+		ch        int
+	}{
+		{"Film.2020.1080p.WEB-DL.AAC2.0.H.264-GRP", "aac", 2},
+		{"Film_2015_1080p_NF_WEB-DL_AAC5_1_AV1-Saon", "aac", 6},
+		{"Film.2020.1080p.WEB-DL.DD2.0.H.264-GRP", "ac3", 2},
+		{"Film.2020.1080p.BluRay.DD.2.0.x264-GRP", "ac3", 2},
+		{"Film.1950.1080p.BluRay.DD1.0.x264-GRP", "ac3", 1},
+		{"Film.2020.1080p.BluRay.AC-3.5.1.x264-GRP", "ac3", 6},
+		{"Film.2020.1080p.BluRay.AC35.1.x264-GRP", "ac3", 6},
+		{"Film.2020.1080p.BluRay.E-AC-3.5.1.x264-GRP", "ddp", 6},
+		{"Film.1950.1080p.BluRay.FLAC2.0.x264-GRP", "flac", 2},
+		{"Film.2020.1080p.WEB.Opus5.1.AV1-GRP", "opus", 6},
+		{"Film.2020.1080p.BluRay.DTS5.1.x264-GRP", "dts", 6},
+		{"Film.2020.1080p.BluRay.DTS-ES.6.1.x264-GRP", "dts", 7},
+		{"Film.2009.1080p.BluRay.x264.DTS-HDChina", "dts", 0}, // names of groups
+		{"Film.2009.1080p.BluRay.x264.DTS-HDC", "dts", 0},
+		{"Film.2009.1080p.BluRay.x264.DTS-HDMaNiAcS", "dts", 0},
+		{"Film.2009.1080p.BluRay.x264.DTS-MaG", "dts", 0},
+		{"Film.2020.2160p.BluRay.DTS.HDR.x265-GRP", "dts", 0},
+		{"Film.2009.1080p.BluRay.DTS-HDMA5.1.x264-GRP", "dtshd_ma", 6},
+		{"Film.2009.1080p.BluRay.DTS-HD.MA5.1.x264-GRP", "dtshd_ma", 6},
+		{"Film.2009.1080p.BluRay.DTS-HD.MA.7.1.x264-GRP", "dtshd_ma", 8},
+		{"Film.2009.1080p.BluRay.DTS-MA.5.1.x264-GRP", "dtshd_ma", 6},
+		{"Film.2009.1080p.BluRay.DTSHD.5.1.x264-GRP", "dtshd_ma", 6},
+		{"Film.2009.1080p.BluRay.DTS-HD.HRA.5.1.x264-GRP", "dtshd_hra", 6},
+		{"Film.2009.1080p.BluRay.DTS-HR.5.1.x264-GRP", "dtshd_hra", 6},
+		{"Film.2020.1080p.BluRay.DTS-X.7.1.x264-GRP", "dts_x", 8},
+		{"Film.2020.1080p.BluRay.DTS-X7.1.x264-GRP", "dts_x", 8},
+		{"Film.2020.1080p.BluRay.DTS.x264-GRP", "dts", 0},
+		{"Film.1988.2160p.MAX.WEB-DL.DDPA.5.1.DV.H.265-PiRaTeS", "ddp_atmos", 6},
+		{"Film.1988.2160p.WEB-DL.DDPA5.1.H.265-GRP", "ddp_atmos", 6},
+		{"Film.2020.2160p.WEB-DL.DDP5.1.Atmos.H.265-GRP", "ddp_atmos", 6},
+		{"Film.2020.2160p.BluRay.TrueHD.7.1.x265-GRP", "truehd", 8},
+	} {
+		if cls, ch := soundOf(x.name); cls != x.cls || ch != x.ch {
+			t.Errorf("%s: %s %d, want %s %d", x.name, cls, ch, x.cls, x.ch)
+		}
+	}
+}
