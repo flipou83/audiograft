@@ -552,6 +552,22 @@ func sameDev(a, b string) bool {
 	return x.Dev == y.Dev
 }
 
+// nextToTheFilm gives the new file its last working place: on the drive of the film (a copy, when it was assembled in a work
+// folder on another disk) and really written, so that the swap itself is instant.
+func (c *Ctx) nextToTheFilm(key, tmp, final string) (string, error) {
+	if !sameDev(filepath.Dir(tmp), filepath.Dir(final)) {
+		local := beside(final, ".audiograft-tmp")
+		c.DB.KVSet(swapKey+key, swapNote{Tmp: local}) // half a copy of a film: removed at the next start if we are stopped
+		if err := copyFile(tmp, local); err != nil {
+			removeQuiet(local)
+			return tmp, err
+		}
+		_ = os.Remove(tmp)
+		tmp = local
+	}
+	return tmp, onDisk(tmp) // a power cut must not find half a film
+}
+
 // replace swaps in the new file (the old one becomes a backup). With newTarget the new file gets a different name.
 func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string, forceBackup bool) (_ string, failed error) {
 	defer func() { // a failed swap must not leave a whole film's worth of temporary file behind
@@ -570,23 +586,16 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 			_ = os.Chown(tmp, int(sys.Uid), int(sys.Gid))
 		}
 	}
-	if !sameDev(filepath.Dir(tmp), filepath.Dir(final)) {
-		// assembled in a work folder on another disk: copy it next to the target first, then swap with an instant rename
-		local := beside(final, ".audiograft-tmp")
-		c.DB.KVSet(swapKey+key, swapNote{Tmp: local}) // half a copy of a film: removed at the next start if we are stopped
-		if err := copyFile(tmp, local); err != nil {
-			removeQuiet(local)
-			return "", err
-		}
-		_ = os.Remove(tmp)
-		tmp = local
-		// that copy took minutes: Radarr/Sonarr may have put another file there meanwhile
-		if now, err := os.Stat(target); was != nil && (err != nil || now.Size() != was.Size() || !now.ModTime().Equal(was.ModTime())) {
-			return "", skipf("the file changed while the new one was being built - search again")
-		}
+	tmp, failed = c.nextToTheFilm(key, tmp, final)
+	if failed != nil {
+		return "", failed
 	}
-	if err := onDisk(tmp); err != nil { // before the old one leaves: a power cut must not find half a film
-		return "", err
+	// all that took minutes, perhaps: Radarr/Sonarr may have put another file there meanwhile
+	if now, err := os.Stat(target); was != nil && (err != nil || now.Size() != was.Size() || !now.ModTime().Equal(was.ModTime())) {
+		return "", skipf("the file changed while the new one was being built - search again")
+	}
+	if final != target { // free when it was chosen, hours ago perhaps
+		final = freeName(strings.TrimSuffix(final, filepath.Ext(final)), filepath.Ext(final))
 	}
 	keepBackup := config.Bool(cfg, "after.keep_backup")
 	backup := ""

@@ -192,6 +192,9 @@ func (a *assembly) replaceFile() error {
 	}
 	c.part(a.key, "Replacing the file", -1, 95, "Putting in place")
 	newTarget := a.newName()
+	if a.tmp, err = c.nextToTheFilm(a.key, a.tmp, or(newTarget, a.target)); err != nil {
+		return err
+	}
 	if err := c.waitWatched(a.item, a.target); err != nil {
 		return err
 	}

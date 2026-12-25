@@ -158,3 +158,57 @@ func TestALongNameCrossesTheDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// swapReady stores a plan that takes the whole of another version (same length, same sound).
+func swapReady(t *testing.T, c *Ctx, dir, title string) (target string) {
+	t.Helper()
+	answeringRadarr(t, c, "radarr", nil)
+	target = filepath.Join(dir, "lib", "Film (2000).mkv")
+	rel := filepath.Join(dir, "dl", "rel.mkv")
+	makeFilm(t, target, "10", "1")
+	makeFilm(t, rel, "10", "1")
+	sp := &StoredPlan{Keep: []int{0}, NewTitle: title}
+	sp.Base.ID, sp.Base.Path = "g", rel
+	storePlan(t, c, "radarr-1", "radarr", target, sp)
+	c.DB.UpdateItem("radarr-1", F{"title": "Film (2000)"})
+	return target
+}
+
+// A copy from the work folder takes minutes: nobody asked again whether the film was being watched.
+func TestWhoWatchesIsAskedAfterTheCopy(t *testing.T) {
+	work, err := os.MkdirTemp("/dev/shm", "ag")
+	if err != nil || sameDev(work, t.TempDir()) {
+		t.Skip("one disk only")
+	}
+	defer os.RemoveAll(work)
+	c, dir := newTestCtx(t)
+	target, asked := swapReady(t, c, dir, ""), 0
+	_ = c.Cfg.Update(config.Map{"after": config.Map{"work_dir": work}})
+	watchedWhen(t, c, func() bool {
+		if asked++; !strings.Contains(names(filepath.Dir(target)), ".audiograft-tmp") {
+			t.Error("asked before the copy")
+		}
+		return false
+	})
+	if err := c.Finalize("radarr-1"); err != nil || asked != 1 {
+		t.Fatal(err, asked)
+	}
+	if n := names(filepath.Dir(target)); strings.Contains(n, "audiograft-") || names(work) != "" {
+		t.Fatal(n, names(work))
+	}
+}
+
+// The new name was free when it was chosen; the film was then watched for two hours.
+func TestANameTakenMeanwhileIsNotOverwritten(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "Film.2000.1080p-GRP")
+	watching, other := true, filepath.Join(dir, "lib", "Film.2000.1080p.AudioGraft-GRP.mkv")
+	watchedWhen(t, c, func() bool { return watching })
+	c.Sleep = func(time.Duration) { watching = false; write(t, other, "ANOTHER FILM") }
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, other) != "ANOTHER FILM" || c.DB.GetItem("radarr-1").Path == other || !exists(c.DB.GetItem("radarr-1").Path) || exists(target) {
+		t.Fatal(names(filepath.Dir(target)))
+	}
+}
