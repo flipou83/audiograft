@@ -5,6 +5,7 @@ package engine
 import (
 	"testing"
 
+	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/releases"
 )
@@ -34,5 +35,27 @@ func TestATitleIsNoLanguage(t *testing.T) {
 	v := huntVersion{r: Rel{Title: "Cam.2018.1080p.NF.WEB-DL.DDP5.1.H.264-GRP", Protocol: "usenet"}, audio: []media.AudioTrack{{Lang: "eng", Cls: "ddp", Channels: 6}}}
 	if n := huntRank(v, []string{"eng"}, map[string]map[string]bool{}, map[string]map[string]bool{}, "eng"); n != 1 {
 		t.Errorf("'Cam' is a film, not a copy made in a cinema: %d", n)
+	}
+}
+
+// What was understood of a name is worked out again at each search: only what was read in the file is kept.
+func TestANameIsReadAgainAtEachSearch(t *testing.T) {
+	c, _ := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": "http://127.0.0.1:1", "api_key": "k"}})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film (2020)", "path": "/x.mkv"})
+	r := Rel{GUID: "g", Title: "Film.2020.1080p.WEB-DL.AAC2.0.H.264-GRP", Protocol: "usenet", DownloadURL: "http://x/1", Size: 5 << 30}
+	seen := Rel{GUID: "m", Title: "Film.2020.1080p.WEB-DL.DDP5.1.H.264-GRP", Protocol: "usenet", DownloadURL: "http://x/2", Size: 6 << 30}
+	c.DB.SaveRelease("radarr-1", r)
+	c.DB.SaveRelease("radarr-1", seen)
+	old := releases.View{Video: releases.VideoGuess{Codec: "h264", Res: "1080p"}, Audio: []media.AudioTrack{}} // written by an older Audiograft
+	c.DB.SetReleaseInfo("radarr-1", "g", old, -1)
+	read := releases.View{Video: releases.VideoGuess{Codec: "h264", Res: "1080p"}, Audio: []media.AudioTrack{{Lang: "fra", Cls: "ddp_atmos"}}, Probed: 2}
+	c.DB.SetReleaseInfo("radarr-1", "m", read, 2)
+	l := &shortlist{c: c, cfg: c.Config(), key: "radarr-1", item: *c.DB.GetItem("radarr-1"), orig: "eng"}
+	if err := l.filter([]Rel{r, seen}, func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.keep) != 2 || soundsOf(l.keep[0].view) != "eng aac" || soundsOf(l.keep[1].view) != "fra ddp_atmos" {
+		t.Errorf("%+v", l.keep)
 	}
 }
