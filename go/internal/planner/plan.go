@@ -656,13 +656,15 @@ const (
 	PoolPerWish = 3
 )
 
-// DonorPool are the ids of the versions worth trying as sound donors.
+// DonorPool are the ids of the versions worth trying as sound donors: the best of each cut of the film, because a sound
+// only goes with the picture of its own cut.
 func DonorPool(sources []*Source, current *Source, order []Wish, orig string) map[string]bool {
 	keep := map[string]bool{current.ID: true}
 	for _, r := range order {
 		type sc struct {
 			k  bk
 			id string
+			ed string
 		}
 		var scored []sc
 		for _, s := range sources {
@@ -678,7 +680,7 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 				}
 			}
 			if best != nil {
-				scored = append(scored, sc{*best, s.ID})
+				scored = append(scored, sc{*best, s.ID, s.Video.Edition})
 			}
 		}
 		sort.SliceStable(scored, func(i, j int) bool {
@@ -687,11 +689,11 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 			}
 			return scored[i].id > scored[j].id
 		})
-		for i, s := range scored {
-			if i >= PoolPerWish {
-				break
+		taken := map[string]int{}
+		for _, s := range scored {
+			if taken[s.ed]++; taken[s.ed] <= PoolPerWish {
+				keep[s.id] = true
 			}
-			keep[s.id] = true
 		}
 	}
 	return keep
