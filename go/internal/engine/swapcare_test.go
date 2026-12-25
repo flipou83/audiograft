@@ -347,3 +347,47 @@ func TestTwoAssembliesNeverShareAFile(t *testing.T) {
 		t.Fatal("half a film in the library", fi, err)
 	}
 }
+
+// Radarr upgrades the film while the versions are being downloaded: its file has another name. That is no failure.
+func TestAFileReplacedUnderAnotherNameIsFollowed(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	better := filepath.Join(filepath.Dir(target), "Film.2000.2160p.mkv")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `[{"id":2,"path":%q}]`, better)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"radarr": config.Map{"url": srv.URL}})
+	_ = os.Rename(target, better)
+	c.RunGuarded("radarr-1", c.Finalize)
+	if it := c.DB.GetItem("radarr-1"); it.Status != "wanted" || it.Checked != 0 || it.Path != better || c.DB.CountSince("failed", 0) != 0 {
+		t.Fatalf("%s %q %v %s", it.Status, it.Note, it.Checked, it.Path)
+	}
+}
+
+// The share goes away during the assembly: the downloads are kept and the file goes on when it is back.
+func TestTheLibraryGoesAwayDuringTheAssembly(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	lib := filepath.Dir(target)
+	for i := 2; i < 6; i++ {
+		c.DB.UpsertItem(fmt.Sprintf("radarr-%d", i), F{"app": "radarr", "title": "x", "path": fmt.Sprintf("%s/%d/f.mkv", dir, i), "status": "done"})
+	}
+	var sp StoredPlan
+	_ = json.Unmarshal([]byte(c.DB.GetItem("radarr-1").Plan), &sp)
+	work := filepath.Join(dir, "work")
+	stash := filepath.Join(work, "audiograft-stash", "rel.mkv")
+	write(t, stash, "")
+	_ = os.Rename(sp.Base.Path, stash)
+	sp.Base.Path, sp.Downloads = stash, []PlanDownload{{GUID: "g", Handle: Handle{Client: stashClient, ID: stash}}}
+	storePlan(t, c, "radarr-1", "radarr", target, &sp)
+	_ = c.Cfg.Update(config.Map{"after": config.Map{"work_dir": work}})
+	watching := true
+	watchedWhen(t, c, func() bool { return watching })
+	c.DB.UpdateItem("radarr-1", F{"title": "Film (2000)"})
+	c.Sleep = func(time.Duration) { watching = false; _ = os.Rename(lib, lib+" (not mounted)") }
+	c.RunGuarded("radarr-1", c.Finalize)
+	if it := c.DB.GetItem("radarr-1"); it.Status != "wanted" || !exists(stash) || !exists(lib+" (not mounted)/Film (2000).mkv") {
+		t.Fatalf("%s %q, download kept: %v", it.Status, it.Note, exists(stash))
+	}
+}

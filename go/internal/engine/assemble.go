@@ -90,7 +90,9 @@ func (c *Ctx) Finalize(key string) (err error) {
 		err = a.replaceFile()
 	}()
 	if err != nil {
-		a.failed(short(err.Error(), 200))
+		if !AsAway(err) { // (the library is away: what was downloaded is kept for when it is back)
+			a.failed(short(err.Error(), 200))
+		}
 		return err
 	}
 	return a.settle()
@@ -152,7 +154,7 @@ func (a *assembly) checkPlan() error {
 	a.target = LocalPath(a.cfg, a.item.Path, "arr")
 	var e error
 	if a.st, e = os.Stat(a.target); e != nil {
-		return skipf("file not found - check path mapping")
+		return c.vanished(a.item, e)
 	}
 	// stopped while it waited for its video check, when its downloads were already removed: nothing failed
 	var early bool
@@ -217,7 +219,7 @@ func (a *assembly) replaceFile() error {
 	}
 	// the last look: hours may have passed since the first line of this function
 	if now, e := os.Stat(a.target); e != nil {
-		return skipf("file not found - check path mapping")
+		return c.vanished(a.item, e)
 	} else if now.Size() != a.st.Size() || !now.ModTime().Equal(a.st.ModTime()) {
 		return skipf("the file changed while the new one was being built - search again")
 	}

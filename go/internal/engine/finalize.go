@@ -1253,6 +1253,18 @@ func (c *Ctx) HealMissing(item Item) string {
 	return "missing"
 }
 
+// vanished says why the file of the library is no longer where it was in the middle of the work: the whole library is away,
+// Radarr/Sonarr have put another one in its place, or nobody knows.
+func (c *Ctx) vanished(item Item, err error) error {
+	if c.libraryAway(c.Config(), item) {
+		return &Away{"the library folder", short(err.Error(), 160)}
+	}
+	if s := c.HealMissing(item); s == "moved" || s == "removed" {
+		return skipf("the file changed since the plan was made - search again")
+	}
+	return skipf("file not found - check path mapping")
+}
+
 // RunGuarded runs one step and turns every outcome into a readable status instead of crashing the worker. Whatever
 // happens, downloads that are no longer needed are removed.
 func (c *Ctx) RunGuarded(key string, fn func(string) error) {
