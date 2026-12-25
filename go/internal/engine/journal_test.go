@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/releases"
 )
 
 // What the journals of the owner's server showed on 23 and 24 December 2026.
@@ -92,6 +94,20 @@ func TestAnotherCutIsSeenBeforeTheDownload(t *testing.T) {
 			t.Errorf("your file lasts %.0f s, this one 600 s: left out %v", k.yours, failed[g])
 		}
 	}
+	// two versions of the very same length were downloaded, and their sound drifts: a third one from the same disc is not fetched
+	for i, l := range []float64{600.2, 599.9} {
+		g := fmt.Sprint("seen", i)
+		c.DB.SaveRelease(item.Key, Rel{GUID: g, Title: fmt.Sprint("Film.2020.1080p.BluRay-G", i), Protocol: "usenet", Size: 9e9})
+		c.DB.SetReleaseInfo(item.Key, g, releases.View{Probed: 2, Length: l}, 2)
+		c.DB.AddAttempt(item.Key, g, "x", "failed", "sound drifts by up to 268 ms: different cut or speed")
+		raw := Rel{GUID: "last" + g, Title: "Film.2020.1080p.BluRay-LAST", Protocol: "usenet", Size: 9e9, DownloadURL: srv.URL + "/nzb"}
+		c.DB.SaveRelease(item.Key, raw)
+		failed := map[string]bool{}
+		c.lookBefore(item.Key, item, []*Cand{{S: &planner.Source{ID: raw.GUID, Title: raw.Title}, Raw: raw}}, []string{raw.GUID}, map[string]bool{}, failed, 600.5)
+		if failed[raw.GUID] != (i == 1) {
+			t.Errorf("after %d refused ones: left out %v", i+1, failed[raw.GUID])
+		}
+	}
 }
 
 // Tdarr was switched off for good: each film was slowed down and got two or three warnings (34 films on 24 December).
@@ -112,5 +128,97 @@ func TestATdarrThatIsOffIsLeftAlone(t *testing.T) {
 	}
 	if asked > 3 || warned != 1 {
 		t.Fatalf("%d questions and %d warnings for ten films", asked, warned)
+	}
+}
+
+// Toy Story 4, 25 December 2026: the DTS-HD lent by one version was damaged. The picture of the other version was blamed for it
+// (a perfect 4K), and the same damaged sound came back in the next two assemblies.
+func TestTheVersionWithTheDamagedSoundIsTheOneSetAside(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	good, bad, base, tmp := filepath.Join(dir, "good.mkv"), filepath.Join(dir, "bad.mkv"), filepath.Join(dir, "base.mkv"), filepath.Join(dir, "new.mkv")
+	makeFilm(t, base, "120", "1")
+	makeFilm(t, good, "120", "1")
+	sh(t, "ffmpeg", "-v", "error", "-y", "-i", good, "-map", "0:a", "-c", "copy", bad)
+	b, _ := os.ReadFile(bad)
+	for k := 1; k < 6; k++ { // five places, a few packets each
+		for i := k * len(b) / 6; i < k*len(b)/6+1500; i += 9 {
+			b[i] ^= 0x5a
+		}
+	}
+	_ = os.WriteFile(bad, b, 0o644)
+	sh(t, "ffmpeg", "-v", "error", "-y", "-i", base, "-i", good, "-i", bad, "-map", "0", "-map", "1:a", "-map", "2:a", "-c", "copy", tmp)
+	nw, _ := media.Probe(tmp, media.DefaultOptions)
+	plan := StoredPlan{Donors: []PlanDonor{{ID: "good"}, {ID: "bad"}}}
+	seen := "3 damaged places, the first at 0:41:37: [dca @ 0x24c98300] Too many segments per XLL frame"
+	if !reSoundError.MatchString(seen) || reSoundError.MatchString("13 damaged places, the first at 0:14:07: [hevc @ 0x178cd140] CABAC_MAX_BIN : 7") {
+		t.Fatal("the sound, not the picture")
+	}
+	fault := map[string]bool{}
+	if l := c.damagedSound(plan, nw, tmp, [][]int{{1}, {2}}, fault, seen); len(l) != 1 || aboutThePicture(l[0]) || !fault["bad"] || fault["good"] {
+		t.Fatal(l, fault)
+	}
+	if l := c.damagedSound(plan, nw, tmp, [][]int{{0}, {1}}, map[string]bool{}, seen); len(l) != 0 {
+		t.Fatal("no lender is damaged: it is the sound that came with the picture", l)
+	}
+}
+
+// Of two versions that lend their sound, only the one out of step is set aside.
+func TestOnlyTheVersionOutOfStepIsSetAside(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	answeringRadarr(t, c, "radarr", nil)
+	base, good, late, tmp := filepath.Join(dir, "base.mkv"), filepath.Join(dir, "good.mkv"), filepath.Join(dir, "late.mkv"), filepath.Join(dir, "new.mkv")
+	makeFilm(t, base, "300", "1")
+	sh(t, "ffmpeg", "-v", "error", "-y", "-i", base, "-map", "0:a", "-c", "copy", "-metadata:s:a:0", "language=fra", good)
+	sh(t, "ffmpeg", "-v", "error", "-y", "-i", base, "-map", "0:a", "-af", "adelay=300", "-t", "300", "-c:a", "ac3", "-metadata:s:a:0", "language=ita", late)
+	sh(t, "ffmpeg", "-v", "error", "-y", "-i", base, "-i", good, "-i", late, "-map", "0", "-map", "1:a", "-map", "2:a", "-c", "copy", tmp)
+	sp := &StoredPlan{Keep: []int{0}}
+	sp.Base.ID, sp.Base.Path = "existing", base
+	for _, x := range [][3]string{{"good", good, "fra"}, {"late", late, "ita"}} {
+		sp.Donors = append(sp.Donors, PlanDonor{ID: x[0], Path: x[1], Tracks: []PlanTrack{{Lang: x[2], Cls: "ac3", Name: x[2]}}})
+	}
+	storePlan(t, c, "radarr-1", "radarr", base, sp)
+	bi, _ := media.Probe(base, media.DefaultOptions)
+	_, err := c.verify("radarr-1", *sp, bi, base, tmp, c.Config())
+	if got := c.DB.TriedGuids("radarr-1"); err == nil || !got["late"] || got["good"] {
+		t.Fatal(err, got)
+	}
+}
+
+// The journal of 24 December counted 98 names with the tag, the one of the 25th only 5: "Rename Files" in Radarr writes the names again.
+func TestATagWipedByARenameComesBack(t *testing.T) {
+	c, f := rating(t)
+	p := filepath.Join(f.dir, "Film (2020) [2160p][TrueHD]-GRP.mkv")
+	makeVideo(t, p)
+	st, _ := os.Stat(p)
+	size := st.Size()
+	c.DB.UpsertItem("radarr:1", F{"app": "radarr", "arr_id": 1, "title": "Film (2020)", "path": p, "profile_id": 1, "orig_lang": "eng", "status": "done", "size": size})
+	w := NewWorker(c, Hooks{})
+	if c.needsPoints(*c.DB.GetItem("radarr:1")) {
+		t.Fatal("not built here: its name is left alone")
+	}
+	c.DB.AddChange("radarr:1", "applied", Change{SizeAfter: &size})
+	if !c.needsPoints(*c.DB.GetItem("radarr:1")) || !w.retag("radarr:1") {
+		t.Fatal("the tag must come back")
+	}
+	it := *c.DB.GetItem("radarr:1")
+	if !pointed(c.Config(), it.Path) || !strings.HasSuffix(it.Path, "-GRP.mkv") || !exists(it.Path) || c.needsPoints(it) {
+		t.Fatal(it.Path)
+	}
+}
+
+// Everything had been analysed again on request: "5607 files wait; at the pace of the last week that is about 39249 days".
+func TestThePaceSurvivesANewAnalysis(t *testing.T) {
+	c, _ := newTestCtx(t)
+	for i := 0; i < 300; i++ {
+		k := fmt.Sprint("radarr-", i)
+		c.DB.UpsertItem(k, F{"app": "radarr", "title": k, "path": "/x/" + k, "status": "wanted"})
+		if i < 70 {
+			c.DB.AddChange(k, []string{"applied", "nothing"}[i%2], Change{})
+		}
+	}
+	if s := c.Architect().Text(); !strings.Contains(s, "about 30 days") {
+		t.Fatal(s)
 	}
 }

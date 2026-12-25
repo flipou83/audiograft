@@ -28,9 +28,10 @@ var SystemFFmpeg = "/usr/bin/ffmpeg"
 
 // IntegrityResult is what the check found. State: ok | slight (a glitch or two: the film is fine to watch) | damaged.
 type IntegrityResult struct {
-	State  string
-	Detail string
-	GPU    bool // the graphics chip did the work
+	State      string
+	Detail     string
+	GPU        bool // the graphics chip did the work
+	Complaints int  `json:"-"` // of the decoder, when only sound tracks were read (one place often gives several)
 }
 
 // GPUReads says whether most graphics chips can decode this picture, for one that could not be tried (see ChipFor). Not
@@ -208,6 +209,7 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		}
 		r := judge(p.times, p.end, mi.Duration, p.sample)
 		if o.Audio != nil {
+			r.Complaints = len(p.times)
 			return r, nil
 		}
 		return withHoles(path, r, p.times)

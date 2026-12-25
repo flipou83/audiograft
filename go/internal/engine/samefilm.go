@@ -72,6 +72,33 @@ func (c *Ctx) failCopies(key, guid, why string) {
 	}
 }
 
+var reCut = regexp.MustCompile(`durations too different|sound drifts by|the sound jumps by`)
+
+// refusedCut: versions of exactly this length were downloaded and refused for this file, because their film does not run
+// like yours. The others made from the same disc would be refused in the same way ("Taare Zameen Par": eight times 268 ms, on
+// 25 December 2026). One is enough when the length was the reason, two for the rest. "" = nothing known.
+func (c *Ctx) refusedCut(key string, length float64) string {
+	if length <= 0 {
+		return ""
+	}
+	rows := map[string]Release{}
+	for _, r := range c.DB.ListReleases(key) {
+		rows[r.Guid] = r
+	}
+	seen := map[string]bool{}
+	for _, a := range c.DB.q("SELECT guid,reason FROM attempts WHERE item_key=? AND result='failed'", key) {
+		r, why := rows[a.Str(0)], a.Str(1)
+		if r.Guid == "" || !reCut.MatchString(why) || math.Abs(viewOf(r).Length-length) > 0.5 {
+			continue
+		}
+		seen[releaseKey(r.Title)] = true
+		if len(seen) >= 2 || strings.Contains(why, "durations too different") {
+			return why
+		}
+	}
+	return ""
+}
+
 // wrongLength: neither a small gap nor a known speed explains the two lengths. It is another cut (or another film), and a
 // version whose length was read is not downloaded to find that out. Less than half: the start alone may not say it well.
 func wrongLength(yours, its float64) bool {

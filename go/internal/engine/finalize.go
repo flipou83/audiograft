@@ -230,6 +230,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		return nil, err
 	}
 	var problems []string
+	fault := map[string]bool{} // the versions a problem was traced to
 	if end, why := pictureEnd(nw, tmp); why != "" && !(plan.Base.ID == "existing" && sameEnd(basePath, base.Duration, end)) {
 		problems = append(problems, "video data: "+why)
 	} else if base.Duration-nw.Duration > c.lengthTolerance() {
@@ -269,6 +270,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 		for n, d := range plan.Donors {
 			for i, t := range d.Tracks {
 				if j := donorPos[n][i]; nw.Audio[j].Cls != t.Cls && !readsAsCore(t.Cls, nw.Audio[j].Cls) {
+					fault[d.ID] = true
 					problems = append(problems, fmt.Sprintf("added track '%s' became %s (Atmos/DTS:X lost?)", t.Name, nw.Audio[j].Cls))
 				}
 			}
@@ -350,6 +352,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 						msg += fmt.Sprintf(" (moved %d ms earlier)", -shift)
 					}
 					if mkvDonor {
+						fault[d.ID] = true
 						problems = append(problems, msg)
 					} else {
 						c.Warn(key, "%s (different container, usually harmless)", msg)
@@ -381,6 +384,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 					ok, msg = c.syncer().alignedLikeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
 				}
 				if !ok {
+					fault[d.ID] = true
 					problems = append(problems, msg)
 				}
 				c.part(key, al, 1+j, 100, "Verified")
@@ -389,7 +393,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	}
 	videoCheck := false // the downloads may have been removed on purpose before that check
 	if len(problems) == 0 {
-		problems = c.checkNew(key, plan, nw, tmp, donorPos)
+		problems = c.checkNew(key, plan, nw, tmp, donorPos, fault)
 		videoCheck = len(problems) > 0
 	}
 	if len(problems) > 0 {
@@ -425,16 +429,18 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				}
 			} else {
 				for _, d := range plan.Donors {
-					blame[d.ID] = true
+					blame[d.ID] = blame[d.ID] || len(fault) == 0 || fault[d.ID]
 				}
 			}
 		}
-		for g := range blame {
+		for g, his := range blame {
+			if !his {
+				continue
+			}
 			c.DB.MarkRelease(key, g, "failed")
 			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
-			if strings.Contains(problems[0], "out of sync") || strings.HasPrefix(problems[0], "could not align") || strings.HasPrefix(problems[0], "sound drifts") {
-				c.failCopies(key, g, short(problems[0], 120))
-			}
+			// (another copy of a damaged version has the same damage: SABnzbd and the torrents check what they receive)
+			c.failCopies(key, g, short(problems[0], 120))
 		}
 		c.verifyForensics(key, plan, basePath, tmp, problems)
 		return nil, skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))

@@ -37,6 +37,7 @@ type AuditFinding struct {
 	Proposal string    `json:"proposal,omitempty"`
 	Count    int       `json:"count,omitempty"`
 	Fix      *AuditFix `json:"fix,omitempty"`
+	Names    []string  `json:"names,omitempty"` // the films it is about
 }
 
 // AuditReport is the architect's whole answer.
@@ -239,14 +240,19 @@ func (c *Ctx) Architect() AuditReport {
 			Proposal: "Check the profile's 'Upgrade until' score and the Protect setting."})
 	}
 	loops := 0
-	for _, k := range pingpong {
+	var often []string
+	for key, k := range pingpong {
 		if k >= 3 {
 			loops++
+			if it := c.DB.GetItem(key); it != nil && len(often) < 10 {
+				often = append(often, fmt.Sprintf("%s (%d)", it.Title, k))
+			}
 		}
 	}
+	sort.Strings(often)
 	if loops > 0 {
 		add(AuditFinding{ID: "applied_often", Category: "risk", Severity: "high", Title: fmt.Sprintf("%d files were changed 3 times or more", loops),
-			Count: loops, Detail: "A file changed again and again may be a ping-pong: Radarr/Sonarr download an 'upgrade', Audiograft rebuilds it, and so on.",
+			Count: loops, Names: often, Detail: "A file changed again and again may be a ping-pong: Radarr/Sonarr download an 'upgrade', Audiograft rebuilds it, and so on.",
 			Proposal: "Set Protect to 'auto' and check 'Upgrades allowed' in the profile."})
 	}
 	chk()
@@ -319,7 +325,7 @@ func (c *Ctx) Architect() AuditReport {
 			week++
 		}
 	}
-	left := c.DB.CheckedSince(Now() - 7*86400) // every file that left the line, improved or found good
+	left := max(c.DB.CheckedSince(Now()-7*86400), c.DB.TreatedSince(Now()-7*86400)) // every file that left the line, improved or found good
 	if due > 200 && left > 0 {
 		days := float64(due) / (float64(left) / 7)
 		add(AuditFinding{ID: "backlog", Category: "speed", Severity: "low", Title: fmt.Sprintf("%d files wait; at the pace of the last week that is about %.0f days", due, days),
@@ -376,6 +382,9 @@ func (r AuditReport) Text() string {
 	fmt.Fprintf(&b, "ARCHITECT (%d checks, %d findings)\n", r.Checked, len(r.Findings))
 	for i, f := range r.Findings {
 		fmt.Fprintf(&b, "%d. [%s/%s] %s\n   %s\n", i+1, f.Severity, f.Category, f.Title, f.Detail)
+		if len(f.Names) > 0 {
+			fmt.Fprintf(&b, "   which: %s\n", strings.Join(f.Names, ", "))
+		}
 		if f.Proposal != "" {
 			fmt.Fprintf(&b, "   proposal: %s\n", f.Proposal)
 		}

@@ -449,8 +449,12 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		}
 		by := viewOf(row)
 		c.DB.SetReleaseInfo(key, g, v, 2)
+		why := c.refusedCut(key, v.Length)
 		if c.replaceAsked(item) != whyUnreadable && wrongLength(duration, v.Length) { // (an unreadable file has only a rough length)
-			c.Logf(key, "Not downloaded: '%s': %s", short(row.Title, 70), fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", duration, v.Length))
+			why = fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", duration, v.Length)
+		}
+		if why != "" {
+			c.Logf(key, "Not downloaded: '%s': %s", short(row.Title, 70), why)
 			c.noteLook(func(s *LookStat) { s.OtherCut++; s.SavedGB += float64(row.Size) / GB })
 			failed[g] = true
 			again = true
