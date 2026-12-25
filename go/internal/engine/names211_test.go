@@ -187,3 +187,25 @@ func TestTheFirstAnswersFromHomeAreKept(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// The question is written like the names of the versions, as Radarr and Sonarr do: no accent, no apostrophe, no sign.
+func TestTheQuestionIsWrittenLikeTheNames(t *testing.T) {
+	for title, want := range map[string]string{
+		"Mr. Holland's Opus (1995)":            "Mr Hollands Opus 1995",
+		"Fast & Furious (2009)":                "Fast and Furious 2009",
+		"OSS 117: Cairo, Nest of Spies (2006)": "OSS 117 Cairo Nest of Spies 2006",
+		"Les Évadés":                           "Les Evades",
+		"L'Arnacœur":                           "L Arnacoeur", // L.Arnacoeur.2010.FRENCH
+		"Jusqu’à toi":                          "Jusqua toi",
+		"I'm Not There (2007)":                 "Im Not There 2007",
+		"WALL·E (2008)":                        "WALL E 2008",
+		"50/50 (2011)":                         "50 50 2011",
+		"The Man from U.N.C.L.E. (2015)":       "The Man from U N C L E 2015",
+		"Show S02E05":                          "Show S02E05",
+		"千と千尋 (2001)":                          "千と千尋 2001",
+	} {
+		if got := SearchQuery(title); got != want {
+			t.Errorf("%s: %q, want %q", title, got, want)
+		}
+	}
+}

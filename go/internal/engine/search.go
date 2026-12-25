@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/clients"
@@ -399,14 +400,31 @@ func FrankensteinScoring(cfg config.Map) bool {
 }
 
 var (
-	reParens = regexp.MustCompile(`[()]`)
-	reSpaces = regexp.MustCompile(`\s+`)
-	reEpTail = regexp.MustCompile(`\s+S\d+E\d+\s*$`)
+	reEpTail   = regexp.MustCompile(`\s+S\d+E\d+\s*$`)
+	reElision  = regexp.MustCompile(`(?i)(^|[\s-])([cdjlmnost])['’]`)
+	asciiWords = strings.NewReplacer("'", "", "’", "", "‘", "", "`", "", "&", " and ", "œ", "oe", "Œ", "Oe", "æ", "ae", "Æ", "Ae", "ß", "ss", "ø", "o", "Ø", "O", "ł", "l", "Ł", "L")
 )
 
-// SearchQuery is the text sent to the indexers: the title without parentheses.
+// SearchQuery is the text sent to the indexers, written like the names of the versions: no accent, no apostrophe, no sign
+// ("Fast & Furious (2009)" = "Fast and Furious 2009"). Radarr/Sonarr say afterwards whether a version is the right one.
 func SearchQuery(title string) string {
-	return strings.TrimSpace(reSpaces.ReplaceAllString(reParens.ReplaceAllString(title, " "), " "))
+	t := reElision.ReplaceAllString(title, "$1$2 ") // "L'Arnacœur" is posted as "L.Arnacoeur", "Holland's" as "Hollands"
+	var b strings.Builder
+	for _, r := range asciiWords.Replace(t) {
+		low := unicode.ToLower(r)
+		plain := plainLetter(low)
+		switch {
+		case !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r):
+			b.WriteByte(' ')
+		case plain != low && low != r:
+			b.WriteRune(unicode.ToUpper(plain))
+		case plain != low:
+			b.WriteRune(plain)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
 }
 
 // SeasonQuery is 'Show S02' for an episode 'Show S02E05': one search for the whole season.
