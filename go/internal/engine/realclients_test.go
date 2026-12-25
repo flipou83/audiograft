@@ -1,0 +1,91 @@
+//go:build cgo
+
+package engine
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
+)
+
+// What the real programs answer (SABnzbd 4.5.5 and 5.2.0, qBittorrent 4.6.3, 5.1.2 and 5.3.1), seen by running them.
+
+// realSab is a SABnzbd whose queue and history the test chooses.
+func realSab(t *testing.T, answer func(q map[string]string) (int, any)) *Ctx {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := map[string]string{}
+		for k := range r.Form {
+			q[k] = r.Form.Get(k)
+		}
+		code, a := answer(q)
+		w.WriteHeader(code)
+		if s, ok := a.(string); ok {
+			_, _ = w.Write([]byte(s))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(a)
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := newTestCtx(t)
+	c.Sleep = func(time.Duration) { time.Sleep(time.Millisecond) }
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	return c
+}
+
+func sabQueue(speed string, slots ...map[string]any) (int, any) {
+	return 200, map[string]any{"queue": map[string]any{"status": "Downloading", "paused": false, "kbpersec": speed, "slots": slots}}
+}
+
+func sabHistory(slots ...map[string]any) (int, any) {
+	return 200, map[string]any{"history": map[string]any{"slots": slots}}
+}
+
+// SABnzbd says "Downloading" for every job of its queue. A film that waits behind another one is not a stalled download.
+func TestWaitingBehindAnotherJobIsNotAStall(t *testing.T) {
+	film := filepath.Join(t.TempDir(), "Film", "Film.mkv")
+	_ = os.MkdirAll(filepath.Dir(film), 0o755)
+	_ = os.WriteFile(film, []byte("x"), 0o644)
+	looks := 0
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["mode"] == "queue" {
+			if looks++; looks > 100 {
+				return sabQueue("0.00")
+			}
+			return sabQueue("90000.00",
+				map[string]any{"nzo_id": "other", "status": "Downloading", "percentage": "13", "mb": "60000.00", "mbleft": "50000.00"},
+				map[string]any{"nzo_id": "ours", "status": "Downloading", "percentage": "0", "mb": "9000.00", "mbleft": "9000.00"})
+		}
+		return sabHistory(map[string]any{"nzo_id": "ours", "status": "Completed", "storage": filepath.Dir(film)})
+	})
+	first := ""
+	p, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(_ float64, s string) {
+		if first == "" {
+			first = s
+		}
+	}, 30*time.Millisecond, time.Hour)
+	if err != nil || p != film {
+		t.Fatalf("%q %v", p, err)
+	}
+	if first != StepQueued {
+		t.Fatalf("the page said %q", first)
+	}
+}
+
+// ...but when nothing arrives any more, for anybody, the wait still ends.
+func TestAJobBehindASilentOneStillEnds(t *testing.T) {
+	c := realSab(t, func(q map[string]string) (int, any) {
+		return sabQueue("0.00",
+			map[string]any{"nzo_id": "other", "status": "Downloading", "percentage": "13", "mb": "60000.00", "mbleft": "50000.00"},
+			map[string]any{"nzo_id": "ours", "status": "Downloading", "percentage": "0", "mb": "9000.00", "mbleft": "9000.00"})
+	})
+	if _, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(float64, string) {}, 30*time.Millisecond, time.Hour); err == nil {
+		t.Fatal("no end")
+	}
+}

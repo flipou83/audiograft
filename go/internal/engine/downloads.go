@@ -647,7 +647,7 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 		} else {
 			lost = 0
 		}
-		if st.State == "queued" { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
+		if st.State == "queued" || st.Behind { // its turn has not come (or SABnzbd is paused): it is neither stalled nor slow
 			start, lastMove = time.Now(), time.Now()
 			c.TouchStep(item.Key)
 		}

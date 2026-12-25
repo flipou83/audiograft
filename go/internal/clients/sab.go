@@ -267,6 +267,7 @@ type JobStatus struct {
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
 	Held     bool    `json:"held,omitempty"`   // this job alone is paused, the queue runs
+	Behind   bool    `json:"behind,omitempty"` // SABnzbd is busy with a job placed before it: nothing can arrive for this one
 	Action   string  `json:"action,omitempty"` // what SABnzbd says it is doing after the download ("Unpacking 3/12 ... 45%")
 }
 
@@ -276,11 +277,15 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 	if err != nil {
 		return JobStatus{}, err
 	}
-	for _, sl := range slots(sub(q, "queue")) {
+	queue := sub(q, "queue")
+	ahead := false
+	for _, sl := range slots(queue) {
 		if str(sl["nzo_id"]) == nzo {
 			st := strings.ToLower(str(sl["status"]))
 			state := "queued"
-			if st == "downloading" {
+			// SABnzbd calls every job of its queue "downloading", also the ones that wait for those before them
+			behind := st == "downloading" && (str(queue["status"]) == "Paused" || ahead && toFloat(queue["kbpersec"]) > 0)
+			if st == "downloading" && !(behind && toFloat(sl["mbleft"]) >= toFloat(sl["mb"])) {
 				state = "downloading"
 			}
 			// SABnzbd has not got the NZB yet: it is still fetching it from the link (and waits when the site says "later")
@@ -288,8 +293,9 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 				state = "fetching"
 			}
 			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"]),
-				Held: st == "paused" && sub(q, "queue")["paused"] == false}, nil
+				Held: st == "paused" && queue["paused"] == false, Behind: behind}, nil
 		}
+		ahead = ahead || str(sl["status"]) == "Downloading"
 	}
 	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
 	if err != nil {
