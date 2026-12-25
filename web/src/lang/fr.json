@@ -2218,6 +2218,10 @@
   "Seerr, problem %d: %v": "Seerr, problème {1} : {2}",
   "The problems reported in Seerr could not be read: %v": "Les problèmes signalés dans Seerr n'ont pas pu être lus : {1}",
   "Seerr could not be answered about problem %d: %v": "La réponse n'a pas pu être envoyée à Seerr pour le problème {1} : {2}",
-  "This address is the one of %s.": "Cette adresse est celle de {1}."
+  "This address is the one of %s.": "Cette adresse est celle de {1}.",
+  "%d copies of the same release are set aside with it": "{1} copies de la même version sont écartées avec elle",
+  "%d versions are another cut than your file (their length was read before): left out": "{1} versions sont un autre montage que ton fichier (leur durée était déjà connue) : laissées de côté",
+  "Tdarr is not there (%v): it is asked again in a day. If you no longer use it, switch it off in the settings": "Tdarr n'est pas là ({1}) : nouvel essai dans un jour. Si tu ne l'utilises plus, éteins-le dans les réglages",
+  "the first volume was not found": "la première partie de l'archive n'a pas été trouvée"
  }
 }
