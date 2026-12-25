@@ -361,6 +361,7 @@
     {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else if f.kind === 'pass'}
     <label class="field"><span>{t(f.label)}</span><input type="password" autocomplete={f.k === 'auth.password' ? 'new-password' : 'off'} bind:value={vals[f.k]} /></label>
+    {#if f.hint}<p class="hint">{t(f.hint)}</p>{/if}
   {:else}
     <label class="field"><span>{t(f.label)}</span><input type="text" bind:value={vals[f.k]} /></label>
   {/if}
