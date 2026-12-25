@@ -3,9 +3,11 @@
 package engine
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,5 +165,56 @@ func TestTheNewJobKeepsItsMark(t *testing.T) {
 	}
 	if !marked || open != 1 {
 		t.Fatalf("the new job runs; marked as running: %v, jobs written down: %d", marked, open)
+	}
+}
+
+// Somebody pauses a film for the night: the assembly that waits for the end of the film must not hold an inventory, and with
+// it every search and every download.
+func TestAnInventoryDoesNotWaitForTheEndOfAFilm(t *testing.T) {
+	c, dir := newTestCtx(t)
+	p := filepath.Join(dir, "lib", "Film.mkv")
+	write(t, p, "x")
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": p, "status": "queued", "plan": "{}"})
+	var over atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if over.Load() {
+			_, _ = w.Write([]byte("[]"))
+			return
+		}
+		fmt.Fprintf(w, `[{"NowPlayingItem":{"Path":%q}}]`, p)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"jellyfin": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	scanned := make(chan bool, 1)
+	w := NewWorker(c, Hooks{Scan: func() error { scanned <- true; return nil }})
+	defer w.Stop()
+	c.setPreflight(Preflight{State: "ok"})
+	c.Sleep = func(time.Duration) { time.Sleep(20 * time.Millisecond) }
+	waiting := make(chan error, 1)
+	go func() { // what run does for an assembly
+		tg := tag{"finalize", "radarr-1"}
+		w.heavy.RLock()
+		w.mu.Lock()
+		w.running[tg] = true
+		w.mu.Unlock()
+		err := c.waitWatched(*c.DB.GetItem("radarr-1"), p)
+		w.mu.Lock()
+		delete(w.running, tg)
+		w.mu.Unlock()
+		w.heavy.RUnlock()
+		waiting <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	go w.run(tag{"scan", ""})
+	select {
+	case <-scanned:
+	case <-time.After(3 * time.Second):
+		t.Error("the inventory waits for the end of the film")
+	}
+	over.Store(true)
+	select {
+	case <-waiting:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the assembly never went on")
 	}
 }

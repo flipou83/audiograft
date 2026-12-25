@@ -471,6 +471,21 @@ func (w *Worker) loop(n int, q chan tag, limit func() int) {
 	}
 }
 
+// aside runs a long wait of an assembly (somebody watches the film, the drive is full) without holding the inventory back,
+// and with it every search and every download. Nothing of the library may be touched inside.
+func (c *Ctx) aside(key string, wait func()) {
+	if w := c.Worker; w != nil {
+		w.mu.Lock()
+		inJob := w.running[tag{"finalize", key}] // (the mark is only there while run holds the lock for it)
+		w.mu.Unlock()
+		if inJob {
+			w.heavy.RUnlock()
+			defer w.heavy.RLock()
+		}
+	}
+	wait()
+}
+
 func (w *Worker) run(t tag) {
 	c := w.c
 	journal := t.Key != "" && (t.Kind == "process" || t.Kind == "finalize")

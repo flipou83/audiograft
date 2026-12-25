@@ -59,7 +59,7 @@ func (c *Ctx) waitRoom(key string, need float64, dirs ...string) (full string) {
 		}
 		c.Step(key, stepRoom, 0)
 		c.TouchStep(key)
-		c.sleep(30 * time.Second)
+		c.aside(key, func() { c.sleep(30 * time.Second) })
 	}
 }
 
