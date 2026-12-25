@@ -105,7 +105,8 @@ export function translate(data, key = '') {
   if (Array.isArray(data)) return data.map((x) => translate(x, key));
   if (data && typeof data === 'object') {
     const out = {};
-    for (const [k, v] of Object.entries(data)) out[k] = SKIP.has(k) ? v : translate(v, k);
+    const film = 'arr_id' in data || 'item_key' in data || 'key' in data || 'guid' in data || 'gain' in data; // its title is a name, not a sentence
+    for (const [k, v] of Object.entries(data)) out[k] = SKIP.has(k) || (film && k === 'title') ? v : translate(v, k);
     // the journal is filtered on its original wording
     if (typeof data.msg === 'string') out.raw = data.msg;
     return out;

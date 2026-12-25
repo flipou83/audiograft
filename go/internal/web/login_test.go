@@ -129,12 +129,15 @@ func TestTheSavedKeyStaysWithItsAddress(t *testing.T) {
 func TestLimitsOfTheNumbers(t *testing.T) {
 	s := closedServer(t)
 	h := s.Handler()
-	ask(h, "POST", "/api/settings", `{"after":{"backup_days":0,"cleanup_dirs":["/data/photos/family"]},"download":{"max_hours":0,"stall_minutes":-5},"recheck_days":-1,"concurrency":99,"checks":{"sync_tolerance_ms":""}}`, nil)
+	ask(h, "POST", "/api/settings", `{"after":{"backup_days":0,"cleanup_dirs":["/data/photos/family"]},"download":{"max_hours":0,"stall_minutes":-5},"recheck_days":-1,"concurrency":99,"mode":"whatever","search":{"protocol_priority":"usnet","probe_top_n":-4},"checks":{"sync_tolerance_ms":""}}`, nil)
 	c := s.Cfg.Get()
 	for k, want := range map[string]float64{"after.backup_days": 7, "download.max_hours": 12, "download.stall_minutes": 10, "recheck_days": 7, "concurrency": 8, "checks.sync_tolerance_ms": 60} {
 		if got := config.Float(c, k); got != want {
 			t.Errorf("%s = %v, wanted %v", k, got, want)
 		}
+	}
+	if m, p, n := config.Str(c, "mode"), config.Str(c, "search.protocol_priority"), config.Float(c, "search.probe_top_n"); m != "semi" || p != "arr" || n != 0 {
+		t.Errorf("a word or a number that means nothing was accepted: %s %s %v", m, p, n)
 	}
 	if l, _ := config.At(c, "after.cleanup_dirs").([]any); len(l) != 0 {
 		t.Errorf("the folders to clean cannot be given by the page: %v", l)

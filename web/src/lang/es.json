@@ -1189,7 +1189,16 @@
   "movies without subtitles": "películas sin subtítulos",
   "episodes without subtitles": "episodios sin subtítulos",
   "Usenet, then torrents (only when Usenet has nothing better)": "Usenet, luego torrents (solo si Usenet no tiene nada mejor)",
-  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Con «Usenet, luego torrents», el número de torrents a la vez y el tiempo de espera de uno lento dependen del espacio libre del disco y de lo aprendido con tus torrents."
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Con «Usenet, luego torrents», el número de torrents a la vez y el tiempo de espera de uno lento dependen del espacio libre del disco y de lo aprendido con tus torrents.",
+  "This part could not be loaded: reload the page.": "Esta parte no se pudo cargar: recarga la página.",
+  "Sonarr score": "Puntuación de Sonarr",
+  "Only improve the sound: my picture is never replaced": "Mejorar solo el sonido: mi imagen nunca se sustituye",
+  "A damaged file is still replaced.": "Un archivo dañado se sustituye igualmente.",
+  "Refuse the pictures copied from a disc as they are (Remux)": "Rechazar las imágenes copiadas tal cual de un disco (Remux)",
+  "Codecs that are never accepted": "Códecs que nunca se aceptan",
+  "Resolutions that are never accepted": "Resoluciones que nunca se aceptan",
+  "French: only the voices of Québec (VFQ) when a version has them": "Francés: solo las voces de Quebec (VFQ) cuando una versión las tiene",
+  "Keep the other languages a version brings along": "Conservar los otros idiomas que trae una versión"
  },
  "server": {
   "%s: answers": "{1}: responde",

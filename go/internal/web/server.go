@@ -6,8 +6,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,7 +101,7 @@ func (s *Server) Handler() http.Handler {
 	s.setupRoutes(mux)
 	s.programRoutes(mux)
 	mux.Handle("GET /", pageFiles())
-	return limited(s.auth(sameSite(mux)))
+	return limited(s.ownName(s.auth(sameSite(smaller(mux)))))
 }
 
 // EndStreams closes the live connections, so that stopping the program does not wait for the pages that are open.
@@ -113,6 +115,34 @@ func limited(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ownName: without a password, a web site may give its own name the address of this server (DNS rebinding) and send
+// commands from the browser of the person. A change is then only taken under a name of the home network.
+func (s *Server) ownName(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && config.Str(s.Cfg.Get(), "auth.password") == "" && !homeName(r.Host) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "message": "Choose a password first (Settings, Folders and access): without one, changes are only taken from an address of your home network."})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func homeName(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]."))
+	if net.ParseIP(host) != nil || !strings.Contains(host, ".") {
+		return true
+	}
+	for _, x := range append([]string{"local", "lan", "home", "internal", "arpa", "localhost", "localdomain", "ts.net"}, strings.Fields(strings.ReplaceAll(os.Getenv("AUDIOGRAFT_HOSTS"), ",", " "))...) {
+		if x = strings.ToLower(x); host == x || strings.HasSuffix(host, "."+x) {
+			return true
+		}
+	}
+	return false
 }
 
 // sameSite stops another web site, open in the same browser, from sending commands to Audiograft (cross-site request
@@ -225,6 +255,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"ok": false, "message": msg})
 		return
 	}
+	if name := s.keyForAnother(body); name != "" {
+		writeJSON(w, 400, map[string]any{"ok": false, "message": fmt.Sprintf("The address of %s changed: type its key or its password again", name)})
+		return
+	}
 	if err := s.Cfg.Update(body); err != nil {
 		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
 		return
@@ -233,6 +267,41 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		s.openSession(w, r) // whoever has just chosen the password does not have to type it again
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// keyForAnother names the program whose address moves to another machine without its key being typed again ("" = none):
+// a saved key is never sent to an address it was not given for.
+func (s *Server) keyForAnother(body config.Map) string {
+	cfg := s.Cfg.Get()
+	for _, sk := range config.Secrets {
+		nw, _ := body[sk[0]].(config.Map)
+		old, _ := cfg[sk[0]].(config.Map)
+		to, moved := nw["url"].(string)
+		v, typed := nw[sk[1]]
+		if !moved || to == "" || str(old["url"]) == "" || str(old[sk[1]]) == "" || typed && v != nil && v != config.Mask || hostOf(to) == hostOf(str(old["url"])) {
+			continue
+		}
+		return capital(sk[0])
+	}
+	return ""
+}
+
+func hostOf(u string) string {
+	if !strings.Contains(u, "://") {
+		u = "http://" + u
+	}
+	p, err := url.Parse(strings.TrimSpace(u))
+	if err != nil {
+		return u
+	}
+	return strings.ToLower(p.Hostname())
+}
+
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // test checks a connection with the values typed in the form (merged over the saved ones). Radarr/Sonarr also start
@@ -252,7 +321,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// the saved key is only ever sent to the saved address: typing another address asks for the key again
-	if svc != "surveillance" && str(saved["url"]) != "" && !sameURL(str(sec["url"]), str(saved["url"])) {
+	if svc != "surveillance" && (str(saved["url"]) != "" || svc == "usenet") && !sameURL(str(sec["url"]), str(saved["url"])) {
 		for _, k := range []string{"api_key", "password"} {
 			if v, typed := body[k]; str(saved[k]) != "" && (!typed || v == config.Mask || v == nil) {
 				writeJSON(w, 200, map[string]any{"ok": false, "message": "The address changed: type the key or the password again to test it"})

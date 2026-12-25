@@ -8,7 +8,6 @@
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
   import Bilan from './lib/Bilan.svelte';
-  import Wizard from './lib/Wizard.svelte';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
   setAccent();
@@ -73,7 +72,7 @@
   });
 
   async function scan() {
-    await api('/api/scan', 'POST');
+    try { await api('/api/scan', 'POST'); } catch (e) { updMsg = String(e.message ?? e); }
     refresh();
   }
 
@@ -170,7 +169,7 @@
 
 <main>
   {#if wizard}
-    <Wizard fresh={wizard.fresh} onclose={() => { wizard = null; refresh(); }} />
+    {#await import('./lib/Wizard.svelte') then m}<m.default fresh={wizard.fresh} onclose={() => { wizard = null; refresh(); }} />{/await}
   {:else}
     <ServerBar />
     <Shell bind:this={shell} {snap} {upd} />

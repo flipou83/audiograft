@@ -44,6 +44,14 @@ html, body { overflow-x: hidden; max-width: 100vw; }
   h2 { font-size: 1.1em; }
 }
 
+/* fingers: nothing smaller than a fingertip, and no zoom of the iPhone when a box is touched (it zooms below 16 px) */
+@media (pointer: coarse) {
+  button, select, summary, label.check { min-height: 44px; }
+  input, select, textarea { font-size: 16px; min-height: 44px; }
+  input[type=checkbox], input[type=radio] { min-height: 0; width: 22px; height: 22px; flex: none; }
+}
+label.inline { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; min-width: 0; } label.inline select { width: auto; max-width: 100%; min-width: 0; }
+
 /* one colour per category of the unified page: the bright tone for figures and icons, the mid tone for outlines */
 [data-c=teal] { --cf: #5dcaa5; --c4: #1d9e75; }
 [data-c=purple] { --cf: #afa9ec; --c4: #7f77dd; }

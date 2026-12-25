@@ -25,9 +25,10 @@ export async function loadLast() {
   } catch { /* keep */ }
 }
 export async function loadSum() {
-  for (const p of PERIODS) {
-    try { live.sum[p] = await api('/api/summary?period=' + p + '&tz=' + new Date().getTimezoneOffset(), 'GET', undefined, 30000); } catch { /* keep */ }
-  }
+  try { // one answer holds the hour, the day and the week
+    const s = await api('/api/summary?period=day&tz=' + new Date().getTimezoneOffset(), 'GET', undefined, 30000);
+    for (const p of PERIODS) live.sum[p] = s;
+  } catch { /* keep */ }
 }
 export async function loadDoctor() {
   try { live.doctor = await api('/api/doctor', 'GET', undefined, 30000); } catch { /* keep */ }

@@ -1110,7 +1110,16 @@
   "movies without subtitles": "films sans sous-titres",
   "episodes without subtitles": "épisodes sans sous-titres",
   "Usenet, then torrents (only when Usenet has nothing better)": "Usenet, puis torrents (seulement quand Usenet n'a rien de mieux)",
-  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Avec « Usenet, puis torrents », le nombre de torrents à la fois et le temps d'attente d'un torrent lent suivent l'espace libre du disque et ce que tes torrents ont appris à Audiograft."
+  "With “Usenet, then torrents”, the number of torrents at once and how long a slow one is waited for follow the free space of the drive and what your torrents have taught.": "Avec « Usenet, puis torrents », le nombre de torrents à la fois et le temps d'attente d'un torrent lent suivent l'espace libre du disque et ce que tes torrents ont appris à Audiograft.",
+  "This part could not be loaded: reload the page.": "Cette partie n'a pas pu se charger : recharge la page.",
+  "Sonarr score": "Score Sonarr",
+  "Only improve the sound: my picture is never replaced": "Améliorer seulement le son : mon image n'est jamais remplacée",
+  "A damaged file is still replaced.": "Un fichier abîmé est quand même remplacé.",
+  "Refuse the pictures copied from a disc as they are (Remux)": "Refuser les images copiées telles quelles d'un disque (Remux)",
+  "Codecs that are never accepted": "Codecs jamais acceptés",
+  "Resolutions that are never accepted": "Résolutions jamais acceptées",
+  "French: only the voices of Québec (VFQ) when a version has them": "Français : seulement les voix du Québec (VFQ) quand une version les a",
+  "Keep the other languages a version brings along": "Garder les autres langues qu'une version apporte"
  },
  "server": {
   "%s: answers": "{1} : répond",
@@ -1492,7 +1501,7 @@
   "Verifying the cleaned file": "Vérification du fichier nettoyé",
   "Checking the integrity of the new file": "Vérification de l'intégrité du nouveau fichier",
   "Integrity: start and end checked for now (the processor is kept for the films to improve)": "Intégrité : début et fin vérifiés pour l'instant (le processeur est gardé pour les films à améliorer)",
-  "Integrity: %s files already checked by Tdarr are taken as good; only the AV1 ones and the new ones are checked": "Intégrité : %s fichiers déjà vérifiés par Tdarr sont considérés bons ; seuls les AV1 et les nouveaux sont vérifiés",
+  "Integrity: %s files already checked by Tdarr are taken as good; only the AV1 ones and the new ones are checked": "Intégrité : {1} fichiers déjà vérifiés par Tdarr sont considérés bons ; seuls les AV1 et les nouveaux sont vérifiés",
   "Integrity: quick check only for now (the processor is kept for the films to improve)": "Intégrité : vérification rapide seulement pour l'instant (le processeur est gardé pour les films à améliorer)",
   "The integrity check could not run: %s": "La vérification d'intégrité n'a pas pu se faire : {1}",
   "not the same film as your file (%s)": "pas le même film que ton fichier ({1})",
@@ -2118,6 +2127,20 @@
   "%s did not see '%s' although it is in its folder: imported by hand": "{1} ne voyait pas « {2} », pourtant dans son dossier : importé à la main",
   "Usenet has nothing better (%v): the torrents are looked at": "Usenet n'a rien de mieux ({1}) : recherche parmi les torrents",
   "The torrents may now be used when Usenet has nothing better: %d files are looked at again": "Les torrents peuvent maintenant servir quand Usenet n'a rien de mieux : {1} fichiers sont examinés de nouveau",
-  "torrent too slow: about %.0f h left, more than %.0f h is not worth it": "torrent trop lent : environ {1} h restantes, plus de {2} h n'en vaut pas la peine"
+  "torrent too slow: about %.0f h left, more than %.0f h is not worth it": "torrent trop lent : environ {1} h restantes, plus de {2} h n'en vaut pas la peine",
+  "Radarr believes that %d films left TheMovieDB: too many at once to be true, nothing is done": "Radarr croit que {1} films ont disparu de TheMovieDB : trop d'un coup pour être vrai, rien n'est fait",
+  "%s no longer exists on TheMovieDB, but its folder holds another film ('%s'): left alone": "{1} n'existe plus sur TheMovieDB, mais son dossier contient un autre film (« {2} ») : laissé tel quel",
+  "%s was in Radarr twice, for one and the same file: the entry removed from TheMovieDB is gone": "{1} était deux fois dans Radarr pour un seul et même fichier : la fiche retirée de TheMovieDB est enlevée",
+  "Waiting for room on the drive of the library": "En attente de place sur le disque de la bibliothèque",
+  "Checking that the dub is in step with the original": "Vérification que le doublage suit l'original",
+  "Track %d is out of step with the original inside its own file: corrected by %.0f ms": "La piste {1} est décalée de l'original dans son propre fichier : corrigée de {2} ms",
+  "Cleaning put off: not enough free disk space next to the file": "Nettoyage remis à plus tard : pas assez de place à côté du fichier",
+  "The address of %s changed: type its key or its password again": "L'adresse de {1} a changé : retape sa clé ou son mot de passe",
+  "Choose a password first (Settings, Folders and access): without one, changes are only taken from an address of your home network.": "Choisis d'abord un mot de passe (Réglages, Dossiers et accès) : sans lui, les changements ne sont acceptés que depuis une adresse de ton réseau.",
+  "neither Radarr/Sonarr nor Audiograft sees its folder: is the download drive mounted? (%s)": "ni Radarr/Sonarr ni Audiograft ne voit son dossier : le disque des téléchargements est-il branché ? ({1})",
+  "Radarr/Sonarr sees no film there, yet there is one: its folder or its rights need a look (%s)": "Radarr/Sonarr n'y voit pas de film, pourtant il y en a un : son dossier ou ses droits sont à vérifier ({1})",
+  "the download drive is nearly full: no new search for now": "le disque des téléchargements est presque plein : pas de nouvelle recherche pour l'instant",
+  "Bazarr did not give its list of sites": "Bazarr n'a pas donné sa liste de sites",
+  "Bazarr did not give its language profiles": "Bazarr n'a pas donné ses profils de langues"
  }
 }

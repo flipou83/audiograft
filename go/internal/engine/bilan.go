@@ -81,16 +81,15 @@ func (d *DB) Bilan(since float64) Bilan {
 
 // RepairRow is a file whose new version did not pass the checks and that Audiograft is repairing by itself.
 type RepairRow struct {
-	Key     string  `json:"key"`
-	Title   string  `json:"title"`
-	Cause   string  `json:"cause"`
-	Tries   int     `json:"tries"`
-	Max     int     `json:"max"`
-	Next    float64 `json:"next"` // when the next try happens (0 = right away)
-	Status  string  `json:"status"`
-	Note    string  `json:"note"`
-	GaveUp  bool    `json:"gave_up"`
-	Current string  `json:"current,omitempty"`
+	Key    string  `json:"key"`
+	Title  string  `json:"title"`
+	Cause  string  `json:"cause"`
+	Tries  int     `json:"tries"`
+	Max    int     `json:"max"`
+	Next   float64 `json:"next"` // when the next try happens (0 = right away)
+	Status string  `json:"status"`
+	Note   string  `json:"note"`
+	GaveUp bool    `json:"gave_up"`
 }
 
 // VerifyRepairs lists the files whose last attempt failed its verification, with the cause and the next try.
@@ -101,7 +100,7 @@ func (c *Ctx) VerifyRepairs() []RepairRow {
 			continue
 		}
 		r := RepairRow{Key: it.Key, Title: it.Title, Cause: VerifyCause(it.Note), Tries: it.FailCount, Max: MaxTries("verify"),
-			Status: it.Status, Note: it.Note, Current: it.Current}
+			Status: it.Status, Note: it.Note}
 		if it.Status == "failed" {
 			r.Next = NextTry(it, Now())
 			r.GaveUp = r.Next == 0

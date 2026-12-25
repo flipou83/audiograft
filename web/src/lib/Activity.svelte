@@ -381,7 +381,7 @@
     </div>
     <div class="row">
       <label class="inline">{t('Prepare first')}
-        <select value={act.priority ?? 'any'} onchange={(e) => setPriority(e.currentTarget.value)}>{#each Object.entries(PRIORITIES) as [k, l]}<option value={k}>{t(l)}</option>{/each}</select></label>
+        <select value={act.priority || 'any'} onchange={(e) => setPriority(e.currentTarget.value)}>{#each Object.entries(PRIORITIES) as [k, l]}<option value={k}>{t(l)}</option>{/each}</select></label>
       <label class="inline">{t('Order')}
         <select value={act.order} onchange={(e) => setOrder(e.currentTarget.value)}>{#each ORDERS as o}<option value={o}>{t(ORDER_NAMES[o])}</option>{/each}</select></label>
     </div>

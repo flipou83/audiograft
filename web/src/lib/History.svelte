@@ -71,6 +71,18 @@
       if (!append) { sel = rows[0] ?? null; selG = ''; }
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
+  // while the section is open, what has just been finished joins the list; the file being looked at stays
+  async function fresh() {
+    if (view === 'repair' || loading || rows.length > PAGE) return;
+    const mine = ticket;
+    try {
+      const r = await api('/api/changes?' + new URLSearchParams({ outcome: view, q: query, limit: String(PAGE), offset: '0' }), 'GET', undefined, 30000);
+      if (mine !== ticket || !r.rows?.length || r.rows[0].id === rows[0]?.id) return;
+      rows = r.rows; total = r.total ?? 0; counts = r.counts ?? {};
+      sel = rows.find((x) => x.id === sel?.id) ?? sel ?? rows[0];
+    } catch { /* keep what is shown */ }
+  }
+  $effect(() => every(fresh, 30000));
   $effect(() => { void [view, query, cause]; limit = STEP; sheet = false; });
   $effect(() => { void [view, query]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
 

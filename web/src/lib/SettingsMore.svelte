@@ -192,9 +192,13 @@
       { k: 'preferences.optimize_arr_score', kind: 'bool', label: 'Aim for the best Radarr/Sonarr score' },
       { k: 'preferences.video.never_downgrade', kind: 'bool', label: 'Never take a worse video than the current one' },
       { k: 'preferences.video.video_first', kind: 'bool', def: true, label: 'Video first: resolution, then codec, then HDR, then bit rate decide before the sound', hint: 'A 4K HEVC beats a 1080p AV1; at the same resolution AV1 beats HEVC, which beats H.264; then Dolby Vision / HDR10+. The sound only breaks ties and is added afterwards from the other versions.' },
+      { k: 'preferences.video.keep_mine', kind: 'bool', def: false, label: 'Only improve the sound: my picture is never replaced', hint: 'A damaged file is still replaced.' },
+      { k: 'preferences.video.no_remux', kind: 'bool', def: true, label: 'Refuse the pictures copied from a disc as they are (Remux)' },
       { k: 'preferences.video.codec_order', kind: 'list', label: 'Codec order' },
+      { k: 'preferences.video.codec_ban', kind: 'list', label: 'Codecs that are never accepted' },
       { k: 'preferences.video.codec_level', adv: true, kind: 'sel', label: 'Importance of the codec', opts: LEVELS },
       { k: 'preferences.video.resolution_order', kind: 'list', label: 'Resolution order' },
+      { k: 'preferences.video.resolution_ban', kind: 'list', label: 'Resolutions that are never accepted' },
       { k: 'preferences.video.resolution_level', adv: true, kind: 'sel', label: 'Importance of the resolution', opts: LEVELS },
       { k: 'preferences.video.hdr_order', adv: true, kind: 'list', label: 'HDR order' },
       { k: 'preferences.video.edition_order', adv: true, kind: 'list', label: 'Edition order (theatrical, special, ...)' },
@@ -215,6 +219,8 @@
     { title: 'Audio wishes', sum: (v) => (v['preferences.audio.languages'] || t('langues du profil')) + (v['preferences.audio.keep_original_language'] ? t(' + langue d\'origine') : ''), hint: 'Lists are typed with commas (for example: fr, en).', fields: [
       { k: 'preferences.audio.keep_original_language', kind: 'bool', label: 'Always keep the original language' },
       { k: 'preferences.audio.languages', kind: 'list', label: 'Languages wanted' },
+      { k: 'preferences.audio.prefer_vfq', kind: 'bool', def: true, label: 'French: only the voices of Québec (VFQ) when a version has them' },
+      { k: 'preferences.audio.keep_other_languages', kind: 'bool', def: false, label: 'Keep the other languages a version brings along' },
       { k: 'preferences.audio.remove_languages', adv: true, kind: 'list', label: 'Languages to remove' },
       { k: 'preferences.audio.remove_codecs', adv: true, kind: 'list', label: 'Audio codecs to remove' },
     ] },
@@ -299,7 +305,7 @@
   export async function save() {
     try {
       const body = changes();
-      if (!body) return '';
+      if (!body) { await read(); return ''; } // (an emptied box shows its value again)
       await api('/api/settings', 'POST', body);
       await read();
       dispatchEvent(new Event('ag-settings'));

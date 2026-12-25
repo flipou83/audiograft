@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -425,9 +426,17 @@ var ranges = map[string]limits{
 	"download.fetch_wait_minutes": {1, 1440}, "download.indexer_cooldown_minutes": {1, 10080}, "download.cache_max_gb": {0, 1e6},
 	"checks.sync_tolerance_ms": {20, 500}, "checks.max_shift_s": {1, 600}, "checks.sync_every_min": {1, 60}, "checks.duration_tolerance_s": {2, 600},
 	"search.indexer_timeout": {5, 300}, "search.news_minutes": {15, 1440}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},
+	"search.probe_top_n": {0, 50}, "search.probe_mb": {1, 500}, "search.full_scan_max": {1, 50}, "search.max_candidates": {1, 50}, "retry_days": {1, 3650}, "max_items_per_run": {0, 1e6}, "preferences.video.max_gb": {0, 10000},
 	"search.prowlarr_max_results": {0, 100000}, "backup.every_hours": {0, 720}, "update.check_minutes": {10, 100000}, "surveillance.every_hours": {1, 720},
 	"scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
 	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100},
+}
+
+// choices: what a setting written in words may be; another word would silently mean "none of them".
+var choices = map[string][]string{
+	"mode": {"semi", "auto"}, "search.protocol_priority": {"arr", "usenet", "torrent", "usenet_only", "torrent_only"},
+	"search.source": {"auto", "prowlarr", "arr"}, "search.grab_via": {"direct", "auto", "prowlarr"}, "search.probe_mode": {"none", "header", "full"},
+	"preferences.video.kbps_pick": {"highest", "lowest", "middle"},
 }
 
 func withinLimits(nw Map, at string, old Map) {
@@ -436,6 +445,10 @@ func withinLimits(nw Map, at string, old Map) {
 		if m, ok := v.(Map); ok {
 			o, _ := old[k].(Map)
 			withinLimits(m, p+".", o)
+			continue
+		}
+		if words := choices[p]; words != nil && !slices.Contains(words, str(v)) {
+			delete(nw, k)
 			continue
 		}
 		l, ok := ranges[p]

@@ -12,8 +12,6 @@
   import History from './History.svelte';
   import Bilan from './Bilan.svelte';
   import Atlas from './Atlas.svelte';
-  import Settings from './Settings.svelte';
-  import Tools from './Tools.svelte';
   import Programs from './Programs.svelte';
 
   let { snap = null, upd = null } = $props();
@@ -37,7 +35,7 @@
   $effect(() => {
     loadAct(); loadLast(); loadSum(); loadDoctor();
     const l = every(loadLast, 15000);
-    const a = every(loadAct, 4000);
+    const a = every(() => { if (!open.act) loadAct(); }, 8000); // (open, the section asks by itself)
     const b = every(loadSum, 60000);
     const c = every(loadDoctor, 300000);
     const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -162,7 +160,7 @@
         <Pill value={upd?.newer ? t('Update available') : !upd || upd.error ? t('Update not checked') : t('Up to date')} label="" tone={upd?.newer ? 'y' : !upd || upd.error ? '' : 'g'} />
         <Pill value={snap?.mode === 'auto' ? t('automatic') : t('with approval')} label="mode" />
       {/snippet}
-      {#if open.set}<Settings acc />{/if}
+      {#if open.set}{#await import('./Settings.svelte')}<p class="hint">…</p>{:then m}<m.default acc />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>
 
     <Node id="san" color="pink" icon="✚" title={t('Health and tools')} open={open.san} ontoggle={() => toggle('san')}>
@@ -170,7 +168,7 @@
         <Pill value={n(findings)} label="points to look at" tone={findings ? 'y' : 'g'} />
         <Pill value={n(failed)} label="failures" tone={failed ? 'r' : ''} />
       {/snippet}
-      {#if open.san}<Tools />{/if}
+      {#if open.san}{#await import('./Tools.svelte')}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/if}
     </Node>
   </div>
 </div>

@@ -353,12 +353,12 @@
     {@render head('indexers', 'Indexers', t('Which ones are really useful, and how fast they answer'))}
     {#if open.indexers && res.indexers}
       {#if res.indexers.used}
-        <p class="hint">{res.indexers.used} {t('versions really used were compared with what each indexer had.')} {t('The smallest useful group')} : <b>{res.indexers.best.join(' + ')}</b> ({res.indexers.best_pct} %)</p>
+        <p class="hint">{res.indexers.used} {t('versions really used were compared with what each indexer had.')} {t('The smallest useful group')} : <b>{(res.indexers.best ?? []).join(' + ')}</b> ({res.indexers.best_pct} %)</p>
       {:else}<p class="hint">{t('Nothing here yet.')}</p>{/if}
       {#each (res.indexers.rows ?? []).filter((x) => x.had || x.asked) as x}
         <div class="ln ix"><span><b>{x.name}</b> <span class="hint">{x.asked ? `${dec(x.secs, 1)} s · ${Math.round(x.results)} ${t('results')}${x.fails ? ` · ${x.fails} ${t('failures')}` : ''}` : ''}</span></span><b>{x.pct} %{x.only ? ` · ${x.only} ${t('only there')}` : ''}</b></div>
       {/each}
-      {#if res.indexers.looks.ok + res.indexers.looks.failed + res.indexers.looks.useless}
+      {#if res.indexers.looks && res.indexers.looks.ok + res.indexers.looks.failed + res.indexers.looks.useless}
         <p class="hint">{t('Start of the Usenet versions')} : {res.indexers.looks.ok} {t('read')} · {res.indexers.looks.useless} {t('unusable, avoided')} · {res.indexers.looks.failed} {t('not readable, downloaded as before')} · {Math.round(res.indexers.looks.saved_gb)} {t('GB not downloaded')}</p>
       {/if}
     {/if}

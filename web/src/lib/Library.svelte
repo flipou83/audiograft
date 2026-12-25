@@ -21,6 +21,7 @@
   // the file shown on the right: the one clicked, else the first of the list
   let sel = $derived(items.find((x) => x.key === selected?.key) ?? items[0] ?? null);
   let loading = $state(false);
+  let trouble = $state(''); // the server did not answer: an empty list would say something else
 
   const LOSSLESS = new Set(['truehd', 'truehd_atmos', 'dtshd_ma', 'dts_x', 'flac', 'pcm']);
   const filterNames = [
@@ -46,8 +47,9 @@
       items = append ? items.concat(page.items.filter((x) => !here.has(x.key))) : page.items;
       total = page.total;
       counts = page.counts;
-    } catch {
-      /* keep what is shown */
+      trouble = '';
+    } catch (e) {
+      if (mine === ticket) trouble = String(e.message ?? e);
     } finally {
       if (mine === ticket) loading = false;
     }
@@ -125,7 +127,7 @@
   </aside>
 
   <section class="cards">
-    {#if items.length === 0 && !loading}
+    {#if trouble}<p class="bad">{trouble}</p>{:else if items.length === 0 && !loading}
       <p class="hint">{t('Nothing here yet.')}</p>
     {/if}
     {#each items as e (e.key)}
