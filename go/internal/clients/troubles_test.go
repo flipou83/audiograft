@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// "Prowlarr: 400 Bad Request for url: ..." (220 times on 23 December) hid the reason that Prowlarr gives.
+// "Prowlarr: 400 Bad Request for url: ..." (226 times on 23 December) hid the reason that Prowlarr gives.
 func TestProwlarrSaysWhy(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
