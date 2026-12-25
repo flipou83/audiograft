@@ -24,11 +24,12 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 
 /* ---- fingers: small things keep their look and answer over 44 px ---- */
 @media (pointer: coarse) {
-  .sb .why, .shell .per[role=button], .shell .gh { position: relative; }
-  .sb .why::after { content: ''; position: absolute; inset: -12px 0; }
-  .shell .per[role=button]::after { content: ''; position: absolute; inset: -11px -3px; }
-  .shell .gh { min-height: 44px; }
-  .lang select { min-height: 44px; }
+  #app :is(.why, .per[role=button], .gh, .hd) { position: relative; }
+  #app .sb .why::after { content: ''; position: absolute; inset: -14px 0; }
+  #app .per[role=button]::after { content: ''; position: absolute; inset: 0 -3px -14px; } /* (downwards only: above is the title, which opens the part) */
+  #app .hd { isolation: isolate; }
+  #app :is(.gh, .n > .hd)::after { content: ''; position: absolute; inset: -3px 0; z-index: -1; } /* (behind the bubbles, which answer too) */
+  #app .gh { isolation: isolate; }
 }
 
 /* ---- tight: a third more on the same screen, for a mouse ---- */
