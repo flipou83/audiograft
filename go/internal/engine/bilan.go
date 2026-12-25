@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Bilan is what Audiograft did over a period: files changed, space before/after, codecs before/after, sound added.
@@ -22,13 +23,46 @@ type Bilan struct {
 	Languages  map[string]int `json:"languages_added"`
 	Failed     int            `json:"failed"`
 	Nothing    int            `json:"nothing"`
+	Pictures   map[string]int `json:"pictures"` // what the new pictures have that the old ones had not: 2160p, av1, dv...
+	Days       []BilanDay     `json:"days"`     // the period in equal parts, oldest first
+}
+
+// BilanDay is one part of the period: an hour, a day, three days or a month.
+type BilanDay struct {
+	From  float64 `json:"from"`
+	To    float64 `json:"to"`
+	Files int     `json:"files"`
+	Net   int64   `json:"net"` // what the files grew by (negative = space given back)
+}
+
+// Cut divides the applied changes between the moments given (n+1 moments make n parts).
+func (d *DB) Cut(at []time.Time) []BilanDay {
+	out := make([]BilanDay, 0, len(at))
+	for i := 1; i < len(at); i++ {
+		out = append(out, BilanDay{From: float64(at[i-1].Unix()), To: float64(at[i].Unix())})
+	}
+	if len(out) == 0 {
+		return out
+	}
+	for _, r := range d.q("SELECT ts, size_after-size_before FROM changes WHERE outcome='applied' AND ts>=?", out[0].From) {
+		for i := range out {
+			if ts := r.Float(0); ts >= out[i].From && ts < out[i].To {
+				out[i].Files++
+				if r[1] != nil {
+					out[i].Net += r.Int(1)
+				}
+				break
+			}
+		}
+	}
+	return out
 }
 
 var audioKinds = []string{"Atmos", "TrueHD", "DTS-HD", "DTS:X", "DD+", "DTS", "FLAC", "AAC", "AC3"}
 
 // Bilan totals the applied changes made since the given time (0 = since the beginning).
 func (d *DB) Bilan(since float64) Bilan {
-	b := Bilan{VideoFrom: map[string]int{}, VideoTo: map[string]int{}, AudioKinds: map[string]int{}, Languages: map[string]int{}}
+	b := Bilan{VideoFrom: map[string]int{}, VideoTo: map[string]int{}, AudioKinds: map[string]int{}, Languages: map[string]int{}, Pictures: map[string]int{}}
 	_, rows := d.Changes("applied", "", 1000000, 0)
 	first := func(s string) string {
 		if f := strings.Fields(s); len(f) > 0 {
@@ -54,6 +88,14 @@ func (d *DB) Bilan(since float64) Bilan {
 		if a, v := first(c.VideoBefore), first(c.VideoAfter); a != "" && v != "" {
 			b.VideoFrom[a]++
 			b.VideoTo[v]++
+		}
+		if c.VideoBefore != "" {
+			had := strings.Fields(strings.ToLower(c.VideoBefore))
+			for _, w := range strings.Fields(strings.ToLower(c.VideoAfter)) {
+				if !slices.Contains(had, w) && !strings.HasPrefix(w, "~") && w != "mbps" {
+					b.Pictures[w]++
+				}
+			}
 		}
 		for _, a := range c.Added {
 			u := strings.ToUpper(a)

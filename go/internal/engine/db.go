@@ -716,7 +716,20 @@ func nz1(s []string) []string {
 
 // Changes returns History lines of one outcome, newest first, optionally filtered by a part of the title.
 func (d *DB) Changes(outcome, query string, limit, offset int) (int, []Change) {
+	return d.ChangesBetween(outcome, query, 0, 0, limit, offset)
+}
+
+// ChangesBetween is the same for the lines written from a moment up to another (seconds since 1970; 0 = no limit).
+func (d *DB) ChangesBetween(outcome, query string, since, until float64, limit, offset int) (int, []Change) {
 	where, args := "outcome=?", []any{outcome}
+	if since > 0 {
+		where += " AND ts>=?"
+		args = append(args, since)
+	}
+	if until > 0 {
+		where += " AND ts<?"
+		args = append(args, until)
+	}
 	if query != "" {
 		where += ` AND plain(title) LIKE ? ESCAPE '\'`
 		args = append(args, sqlite.Like(query))
@@ -769,6 +782,15 @@ func (d *DB) changeRows(where string, args []any) []Change {
 func (d *DB) ChangeCounts() map[string]int {
 	out := map[string]int{}
 	for _, r := range d.q("SELECT outcome, COUNT(*) FROM changes GROUP BY outcome") {
+		out[r.Str(0)] = int(r.Int(1))
+	}
+	return out
+}
+
+// CountsSince is the same since a moment (seconds since 1970, 0 = the beginning).
+func (d *DB) CountsSince(since float64) map[string]int {
+	out := map[string]int{}
+	for _, r := range d.q("SELECT outcome, COUNT(*) FROM changes WHERE ts>=? GROUP BY outcome", since) {
 		out[r.Str(0)] = int(r.Int(1))
 	}
 	return out

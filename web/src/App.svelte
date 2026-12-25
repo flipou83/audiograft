@@ -7,6 +7,7 @@
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
   import { paint, wishes } from './lib/quality.js';
+  import { loadLogos } from './lib/logos.svelte.js';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
   paint();
@@ -52,7 +53,7 @@
     try {
       snap = await api('/api/state');
       offline = false;
-      if (!asked) { asked = true; api('/api/settings').then(wishes).catch(() => (asked = false)); }
+      if (!asked) { asked = true; loadLogos(); api('/api/settings').then(wishes).catch(() => (asked = false)); }
     } catch {
       offline = true;
     }

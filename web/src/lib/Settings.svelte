@@ -172,7 +172,7 @@
         {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}
-        {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
+        {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Logos.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
         {#if c.sections}<div class="rows">{#each c.sections as s, i}{@render section(s, c.id + i)}{/each}</div>{/if}
         {#if c.part === 'points'}<div class="after">{@render later(import('./PointsCalc.svelte'))}<div class="card">{@render later(import('./ScoringPanel.svelte'))}</div></div>{/if}
         {#if c.id === 'door'}<div class="after"><button class="small" onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button></div>{/if}
