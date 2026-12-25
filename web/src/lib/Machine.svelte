@@ -3,19 +3,17 @@
   import { api, every } from './api.js';
   import { t, dec, unit } from './i18n.svelte.js';
   import { mbps } from './names.js';
-  let { auto = false, onmeasured = () => {} } = $props(); // auto: measure at once when it was never done (first start)
+  let { onmeasured = () => {} } = $props();
 
   const PLACES = { downloads: 'Downloads', work: 'Work folder', library: 'Library' };
   const KINDS = [['h264', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']];
   let s = $state(null);
   let err = $state('');
-  let asked = false;
   const b = $derived(s?.bench);
   const running = $derived(!!b?.running);
   async function load() {
     try {
       s = await api('/api/bench'); err = '';
-      if (auto && !s.bench && !asked) { asked = true; await start(); }
       if (s.bench && !s.bench.running) onmeasured(s.bench);
     } catch (e) { err = e.message; }
   }
@@ -43,7 +41,9 @@
 {/if}
 {#if b?.at}
   <div class="l">
-    <div><span>{t('Processor')}<small>{b.cores} {t('cores')} · {t('a 1080p film read by it alone')}</small></span><em>{b.cpu ? dec(b.cpu, 1) + '×' : '–'}</em></div>
+    <div><span>{t('Processor')}<small>{b.model ? b.model + ' · ' : ''}{b.threads > b.cores ? t('{a} cores of {b} given to Audiograft').replace('{a}', b.cores).replace('{b}', b.threads) : b.cores + ' ' + t('cores')}</small>
+      <small>{t('a 1080p film read by it alone')}{b.cpu_one ? ' · ' + t('one core') + ' : ' + dec(b.cpu_one, 1) + '×' : ''}</small>
+      {#if b.load >= 20}<small>{t('{a} % was taken by other programs during the measure: {b}× then, {c}× estimated at rest').replace('{a}', b.load).replace('{b}', dec(b.cpu_now, 1)).replace('{c}', dec(b.cpu, 1))}</small>{/if}</span><em>{b.cpu ? dec(b.cpu, 1) + '×' : '–'}</em></div>
     <div><span>{t('Memory')}{#if s.pace?.cost?.n > 20}<small>{t('one film being assembled takes about')} {dec(s.pace.cost.mem_gb, 1)} {unit('GB')}</small>{/if}</span><em>{dec(b.mem_gb, 0)} {unit('GB')}</em></div>
     <div><span>{t('Internet')}</span><em>{b.internet ? mbps(b.internet) : t('not reached')}</em></div>
     {#each b.drives ?? [] as d}
@@ -62,7 +62,13 @@
   {#if b.busy}<p class="hint">{t('Files were being worked on during the measure: the real figures are higher.')}</p>{/if}
 {/if}
 {#if s && !running}<button class="again" onclick={() => start()}>{b?.at ? t('Measure again') : t('Measure my server')}</button>
-  {#if !b?.at}<p class="hint">{t('About one minute: a test file is written on each drive, then removed, and a few hundred MB are downloaded from a speed test.')}</p>{/if}{/if}
+{/if}
+{#if s && !running}<details open={!b?.at}><summary>{t('What is tested, and why')}</summary><ul>
+  <li>{t('Processor: a small film is read as fast as possible, once it is calm. It says how many films can be prepared and assembled together.')}</li>
+  <li>{t('Graphics chips: their model, and a tiny film of each kind. Each film then goes to a chip that reads it.')}</li>
+  <li>{t('Drives and network shares: up to 20 GB are written on each, then removed, with one, two and four files at once. It says whether to do several films together or one after the other.')}</li>
+  <li>{t('Internet: a public speed test (Cloudflare) for a few seconds, a few GB on a fast line. It gives the scale of the speeds shown.')}</li>
+  </ul><p class="hint">{t('One to three minutes, and the server works hard meanwhile. Nothing is sent about you or your films. You can skip it: Audiograft then learns little by little while it works.')}</p></details>{/if}
 {#if running && b.running === 'The drive, for a long time'}<button class="again" onclick={() => start({ stop: true })}>{t('Stop')}</button>
 {:else if ssd && !running}<details><summary>{t('Long test of the SSD')}</summary><p class="hint">{t('An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.')}</p><button onclick={() => start({ long: true })}>{t('Start the long test')}</button></details>{/if}
 {#if err}<p class="hint bad">{err}</p>{/if}
@@ -77,5 +83,6 @@
   .bot { border: 1px solid #2f5a54; color: var(--gold2); border-radius: 10px; padding: .55em .8em; margin-top: .7em; font-size: .92em; }
   .run { display: grid; grid-template-columns: 1fr auto; gap: .35em; margin-bottom: .8em; }
   .run i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #161616; overflow: hidden; } .run u { display: block; height: 100%; background: var(--gold); transition: width .8s ease; }
+  ul { margin: .4em 0; padding-left: 1.2em; color: var(--dim); font-size: .9em; line-height: 1.45; } li { margin: .3em 0; }
   .again { margin-top: .7em; } details { margin-top: .7em; } summary { cursor: pointer; color: var(--dim); } small.warn { color: var(--warn); }
 </style>

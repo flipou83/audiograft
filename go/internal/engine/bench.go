@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,12 @@ type Bench struct {
 	Pct      int          `json:"pct"`
 	Busy     bool         `json:"busy,omitempty"` // files were being worked on meanwhile: the machine can do better
 	Cores    int          `json:"cores"`
-	CPU      float64      `json:"cpu"` // a 1080p film, times its normal speed
+	Threads  int          `json:"threads"` // of the processor itself: Docker may give only some of them
+	Model    string       `json:"model"`
+	CPU      float64      `json:"cpu"`     // a 1080p film, times its normal speed, if nothing else ran
+	CPUOne   float64      `json:"cpu_one"` // ... with one core
+	CPUNow   float64      `json:"cpu_now"` // ... with what the other programs left at that moment
+	Load     float64      `json:"load"`    // percent of the processor the others were using
 	MemGB    float64      `json:"mem_gb"`
 	Drives   []DriveSpeed `json:"drives"`
 	Internet float64      `json:"internet"`
@@ -99,7 +105,7 @@ func (c *Ctx) StartBench(more ...DriveSpeed) bool {
 	if c.bench.now != nil {
 		return false
 	}
-	c.bench.now = &Bench{Running: "The graphics chips", Cores: runtime.NumCPU()}
+	c.bench.now = &Bench{Running: "The graphics chips", Cores: coresHere()}
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -127,12 +133,19 @@ func (c *Ctx) measureMachine(more []DriveSpeed) {
 	_, mem := memory()
 	busy := c.Worker != nil && !c.Worker.NothingRunning()
 	chips := media.Chips()
-	c.benchStep(10, "The processor", func(b *Bench) { b.Chips, b.MemGB, b.Busy = chips, mem, busy })
-	cpu, err := media.ProcessorSpeed()
-	if err != nil {
+	c.benchStep(8, "Waiting for the processor to be calm", func(b *Bench) { b.Chips, b.MemGB, b.Busy = chips, mem, busy })
+	taken := waitCalm()
+	c.benchStep(12, "The processor", nil)
+	one, err := media.ProcessorSpeed(1)
+	all, err2 := media.ProcessorSpeed(0)
+	if err = errors.Join(err, err2); err != nil {
 		c.Warn("", "The speed of the processor could not be measured: %v", err)
 	}
-	c.benchStep(25, "The Internet", func(b *Bench) { b.CPU = pyRound(cpu, 1) })
+	c.benchStep(25, "The Internet", func(b *Bench) {
+		b.Model, b.Threads = processorName()
+		b.Load, b.CPUNow, b.CPUOne = pyRound(taken, 0), pyRound(all, 1), pyRound(one, 1)
+		b.CPU = pyRound(all/max(0.2, 1-taken/100), 1) // what the others were using is given back
+	})
 	net := internetSpeed()
 	places := c.benchPlaces(more)
 	var before Bench
@@ -552,3 +565,56 @@ func internetSpeed() float64 {
 }
 
 func (b *Bench) String() string { return fmt.Sprintf("%+v", *b) }
+
+// ---- the processor
+
+// calmTime is how long the measure waits for the other programs to leave the processor alone.
+var calmTime = time.Minute
+
+// waitCalm waits until the processor is nearly free, and says what the other programs still use (percent).
+func waitCalm() float64 {
+	load := 100.0
+	for end := time.Now().Add(calmTime); ; {
+		var a, b rawSample
+		readCPU(&a)
+		time.Sleep(min(2*time.Second, max(calmTime/10, 50*time.Millisecond)))
+		readCPU(&b)
+		if all := b.busy + b.idle + b.wait - a.busy - a.idle - a.wait; all > 0 {
+			load = (b.busy - a.busy) / all * 100
+		}
+		if load < 20 || time.Now().After(end) {
+			return load
+		}
+	}
+}
+
+// coresHere is how much of the processor this program may use: Docker can give some of the cores only, or a share of them.
+func coresHere() int {
+	n := runtime.NumCPU()
+	b, _ := os.ReadFile(cpuShare)
+	if f := strings.Fields(string(b)); len(f) == 2 {
+		quota, e1 := strconv.ParseFloat(f[0], 64)
+		period, e2 := strconv.ParseFloat(f[1], 64)
+		if e1 == nil && e2 == nil && period > 0 {
+			n = min(n, max(1, int(quota/period+0.5)))
+		}
+	}
+	return n
+}
+
+var cpuShare, cpuInfo = "/sys/fs/cgroup/cpu.max", "/proc/cpuinfo"
+
+// processorName is its model, and how many threads it really has.
+func processorName() (model string, threads int) {
+	b, _ := os.ReadFile(cpuInfo)
+	for _, l := range strings.Split(string(b), "\n") {
+		k, v, _ := strings.Cut(l, ":")
+		switch strings.TrimSpace(k) {
+		case "processor":
+			threads++
+		case "model name":
+			model = strings.Join(strings.Fields(strings.NewReplacer("(R)", "", "(TM)", "", " CPU", "").Replace(v)), " ")
+		}
+	}
+	return model, threads
+}

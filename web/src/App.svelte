@@ -188,5 +188,6 @@
     background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: .6em; color: var(--gold2); }
   .right { display: flex; align-items: center; gap: .6em; margin-left: auto; flex-wrap: wrap; }
+  @media (max-width: 899px) { header { position: static; } } /* the bar at the bottom goes everywhere: the part you open has the whole screen */
   main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>

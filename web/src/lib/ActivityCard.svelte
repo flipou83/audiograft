@@ -2,6 +2,7 @@
   // One card of "Right now", the same frame for every step: closed it shows the title, the step, the five-part bar and
   // the work under way; touch it to see how long each step took, the file before and after, and the buttons.
   import { t, dec, unit } from './i18n.svelte.js';
+  import { moves } from './motion.js';
   import { SOUND as NAMES, soundName, videoName as video, fromMBs } from './names.js';
   import { slide } from 'svelte/transition';
 
@@ -10,7 +11,7 @@
 
   const STEPS = ['Preparation', 'Prepared', 'Download', 'Assembly', 'Video check', 'Done'];
   const KEYS = ['prepare', 'ready', 'download'];
-  const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = !moves();
 
   const audio = (a) => soundName(a.cls, a.ch, a.lang);
   const gb = (n) => (n ? dec((n / 1e9), 1) + ' ' + unit('GB') : '');

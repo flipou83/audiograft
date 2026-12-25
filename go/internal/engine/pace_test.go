@@ -78,6 +78,8 @@ func TestTheServerIsMeasured(t *testing.T) {
 	work := filepath.Join(dir, "work")
 	_ = os.MkdirAll(work, 0o755)
 	_ = c.Cfg.Update(config.Map{"after": config.Map{"work_dir": work}})
+	calmTime = 100 * time.Millisecond
+	defer func() { calmTime = time.Minute }()
 	if c.LastBench() != nil {
 		t.Fatal("never measured")
 	}
@@ -152,6 +154,26 @@ func TestTheLongTestLeavesNothingBehind(t *testing.T) {
 	c.forgetTests()
 	if exists(p) {
 		t.Error("the test file stayed")
+	}
+}
+
+func TestTheProcessorGivenByDocker(t *testing.T) {
+	dir := t.TempDir()
+	a, b := cpuShare, cpuInfo
+	defer func() { cpuShare, cpuInfo = a, b }()
+	cpuShare, cpuInfo = dir+"/max", dir+"/info"
+	_ = os.WriteFile(cpuInfo, []byte("processor\t: 0\nmodel name\t: Intel(R) Core(TM) i5-7500 CPU @ 3.40GHz\n\nprocessor\t: 1\nmodel name\t: Intel(R) Core(TM) i5-7500 CPU @ 3.40GHz\n"), 0o600)
+	if m, n := processorName(); m != "Intel Core i5-7500 @ 3.40GHz" || n != 2 {
+		t.Error(m, n)
+	}
+	all := coresHere()
+	_ = os.WriteFile(cpuShare, []byte("max 100000\n"), 0o600)
+	if coresHere() != all {
+		t.Error("no limit")
+	}
+	_ = os.WriteFile(cpuShare, []byte("100000 100000\n"), 0o600)
+	if coresHere() != 1 {
+		t.Error("one core only", coresHere())
 	}
 }
 

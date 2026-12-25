@@ -176,9 +176,9 @@ func chipArgs(device string) []string {
 	return []string{"-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"}
 }
 
-// ProcessorSpeed says how many times faster than normal the processor reads a 1080p film (HEVC, 10 bits), all its cores
-// together.
-func ProcessorSpeed() (float64, error) {
+// ProcessorSpeed says how many times faster than normal the processor reads a 1080p film (HEVC, 10 bits), with one core or
+// with all of them (threads = 0).
+func ProcessorSpeed(threads int) (float64, error) {
 	b, err := chipFilms.ReadFile("chips/hevc_10.mkv")
 	if err != nil {
 		return 0, err
@@ -195,13 +195,16 @@ func ProcessorSpeed() (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	const loops = 120 // two minutes of film
+	loops := 120 // two minutes of film
+	if threads == 1 {
+		loops = 40
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	t0 := time.Now()
-	out, err := exec.CommandContext(ctx, Exe("ffmpeg"), "-v", "error", "-nostdin", "-stream_loop", strconv.Itoa(loops-1), "-i", f.Name(), "-f", "null", "-").CombinedOutput()
+	out, err := exec.CommandContext(ctx, Exe("ffmpeg"), "-v", "error", "-nostdin", "-threads", strconv.Itoa(threads), "-stream_loop", strconv.Itoa(loops-1), "-i", f.Name(), "-f", "null", "-").CombinedOutput()
 	if err != nil {
 		return 0, fmt.Errorf("%w: %s", ErrMedia, trimTo(strings.TrimSpace(string(out)), 160))
 	}
-	return loops / time.Since(t0).Seconds() / 9, nil // (the film of the test has nine times fewer points)
+	return float64(loops) / time.Since(t0).Seconds() / 9, nil // (the film of the test has nine times fewer points)
 }

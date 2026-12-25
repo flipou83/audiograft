@@ -192,6 +192,9 @@ func (a *assembly) replaceFile() error {
 	}
 	c.part(a.key, "Replacing the file", -1, 95, "Putting in place")
 	newTarget := a.newName()
+	if err := c.waitWatched(a.item, a.target); err != nil {
+		return err
+	}
 	// the last look: hours may have passed since the first line of this function
 	if now, e := os.Stat(a.target); e != nil {
 		return skipf("file not found - check path mapping")

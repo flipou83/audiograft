@@ -59,6 +59,7 @@ type Subs struct {
 	Given   map[string]bool    `json:"given"` // films and series that have had a language profile
 	Lines   []TidyLine         `json:"lines"`
 	Problem string             `json:"problem"`
+	Whisper Whispers           `json:"whisper"` // see whisper.go
 }
 
 // SubSite is one site and its state.
@@ -343,6 +344,10 @@ func (w *Worker) subsRound(s *Subs) error {
 			s.Offers = append(s.Offers, a.Label)
 		}
 	}
+	place, _ := raw[whisperName]["endpoint"].(string)
+	if set.General.Providers, err = c.whisperSet(b, s, set.General.Providers, place); err != nil {
+		return err
+	}
 	if err := c.subSites(b, s, set.General.Providers, want); err != nil {
 		return err
 	}
@@ -425,6 +430,9 @@ func (w *Worker) subsLoop() {
 				}
 			}
 			w.subsAfter(&s)
+			if err := c.whisperRound(&s, !c.anyAssembly() && !w.Improving("")); err != nil {
+				c.Warn("", "Whisper: %v", err)
+			}
 			c.DB.KVSet(subsKey, s)
 		}()
 	}
@@ -447,6 +455,9 @@ func (c *Ctx) SubsText() string {
 	fmt.Fprintf(&b, "SUBTITLES (Bazarr %s): films without: %s; episodes without: %s. %s\n", s.Version, count(s.Movies), count(s.Shows), s.Problem)
 	for _, x := range s.Sites {
 		fmt.Fprintf(&b, "  site %s: %s\n", x.Name, x.Status)
+	}
+	if h := s.Whisper; h.On {
+		fmt.Fprintf(&b, "  Whisper (%s): %d written, now: %s, failures in a row: %d, files waiting: %d\n", h.URL, h.Made, or(h.Title, "nothing"), h.Fails, len(h.Since))
 	}
 	for _, l := range s.Lines[max(0, len(s.Lines)-12):] {
 		b.WriteString("  " + l.Text + "\n")

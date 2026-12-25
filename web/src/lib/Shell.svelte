@@ -5,6 +5,7 @@
   // A left bar (wide screens) jumps to a line and opens it.
   import { t, locale } from './i18n.svelte.js';
   import { live, per, PERIODS, loadAct, loadLast, loadSum, loadDoctor } from './live.svelte.js';
+  import { moves } from './motion.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';
   import Activity from './Activity.svelte';
@@ -28,7 +29,7 @@
   export function show(id) {
     open[id] = true;
     try { localStorage.setItem('ag-open', JSON.stringify(open)); } catch { /* ok */ }
-    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: moves() ? 'smooth' : 'instant', block: 'start' }), 60);
   }
 
   // live figures
@@ -68,7 +69,49 @@
     ['san', 'pink', '✚', 'Health and tools'],
   ];
   function go2(id) { current = id; show(id); }
+  // the small bar at the bottom of a phone. A first touch goes to a part and opens it; a touch on the part you are in
+  // closes it, and the page stays where it is
+  const SHORT = { act: 'Activity', med: 'Media', hist: 'History', res: 'Results', prog: 'Programs', mot: 'Engine', set: 'Settings', san: 'Health' };
+  let still = 0; // the page is on its way: what passes by is not where you are
+  let col;
+  let pad = $state(64); // room under the last part, so that any of them can come to the top of the screen
+  const roomNeeded = () => Math.ceil(scrollY + innerHeight - (col.getBoundingClientRect().bottom + scrollY));
+  function tap(id) {
+    if (id === current && open[id]) { // closed: the page does not move
+      pad = innerHeight;
+      toggle(id);
+      still = Date.now() + 700;
+      setTimeout(() => (pad = Math.max(64, roomNeeded())), 650);
+      return;
+    }
+    current = id;
+    if (!open[id]) toggle(id);
+    pad = innerHeight;
+    glide(id);
+  }
+  // glide brings a part to the top, following it while what it holds arrives. A finger on the page stops it.
+  function glide(id) {
+    const el = document.getElementById(id);
+    const from = scrollY, t0 = performance.now(), run = moves() ? 620 : 1;
+    let stop = false;
+    const quit = () => (stop = true);
+    addEventListener('touchmove', quit, { once: true, passive: true });
+    addEventListener('wheel', quit, { once: true, passive: true });
+    still = Date.now() + 1300;
+    const step = (now) => {
+      if (stop || !el.isConnected) return;
+      const k = Math.min(1, Math.max(0, (now - t0) / run));
+      const to = el.getBoundingClientRect().top + scrollY - 6;
+      scrollTo({ top: from + (to - from) * (1 - (1 - k) ** 3), behavior: 'instant' });
+      if (now - t0 < 1200) requestAnimationFrame(step);
+      else { pad = Math.max(64, roomNeeded()); removeEventListener('touchmove', quit); removeEventListener('wheel', quit); }
+    };
+    requestAnimationFrame(step);
+  }
+  const at = $derived(NODES.findIndex((x) => x[0] === current));
   function spy() {
+    if (Date.now() < still) return;
+    if (pad > 64 && col) pad = Math.max(64, Math.min(pad, roomNeeded())); // the empty room goes as you go back up
     let best = 'act';
     for (const [id] of NODES) {
       const el = document.getElementById(id);
@@ -80,7 +123,7 @@
 
 <svelte:window onscroll={spy} />
 
-<div class="shell">
+<div class="shell" style="--pad:{pad}px">
   <nav class="side" aria-label={t('Sections')}>
     {#each NODES as [id, c, ic, name]}
       <button data-c={c} class:on={current === id} onclick={() => go2(id)}>
@@ -91,7 +134,7 @@
     {/each}
   </nav>
 
-  <div class="col">
+  <div class="col" bind:this={col}>
     <Node id="act" color="teal" icon="↯" title={t('Activity')} open={open.act} ontoggle={() => toggle('act')}>
       {#snippet preview()}
         <Pill value={n(running)} label="now running" />
@@ -173,7 +216,31 @@
   </div>
 </div>
 
+<nav class="bar" aria-label={t('Sections')}>
+  <i class="line" data-c={NODES[at]?.[1]} style="transform:translateX({at * 100}%)"></i>
+  {#each NODES as [id, c, ic, name]}
+    <button data-c={c} class:on={current === id} class:up={open[id]} aria-label={t(name)} aria-expanded={!!open[id]} onclick={() => tap(id)}>
+      <span class="i">{ic}</span>
+      {#if (id === 'act' && running) || (id === 'san' && findings)}<b class="dot"></b>{/if}
+      <small>{current === id ? t(SHORT[id]) : ''}</small>
+    </button>
+  {/each}
+</nav>
+
 <style>
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(8, 1fr); background: #000; border-top: 1px solid #1f1f1f; padding-bottom: env(safe-area-inset-bottom); }
+  .bar button { all: unset; box-sizing: border-box; position: relative; cursor: pointer; height: 50px; text-align: center; color: var(--cf); opacity: .55; -webkit-tap-highlight-color: transparent; }
+  .bar .up { opacity: .85; } .bar .on { opacity: 1; }
+  .bar button:focus-visible { outline: 2px solid var(--cf); outline-offset: -3px; border-radius: 10px; }
+  .bar .i { display: block; font-size: 19px; line-height: 22px; padding-top: 8px; }
+  .bar small { display: block; font-size: 11px; line-height: 14px; white-space: nowrap; }
+  .bar .dot { position: absolute; top: 8px; right: 22%; width: 6px; height: 6px; border-radius: 99px; background: var(--cf); }
+  .bar .line { position: absolute; top: -1px; left: 0; width: 12.5%; height: 2px; background: var(--cf); }
+  :global(html.mv) .bar .line { transition: transform .42s cubic-bezier(.3, 1.4, .5, 1), background .4s; }
+  :global(html.mv) .bar .i { transition: transform .3s cubic-bezier(.3, 1.8, .5, 1); } :global(html.mv) .bar .on .i { transform: scale(1.18); }
+  :global(html.mv) .bar .dot { animation: beat 1.4s infinite; } @keyframes beat { 50% { transform: scale(1.8); opacity: .35; } }
+  .shell { padding-bottom: var(--pad); }
+  @media (min-width: 900px) { .bar { display: none; } .shell { padding-bottom: 0; } }
   .shell { display: block; }
   .side { display: none; }
   .col { min-width: 0; }

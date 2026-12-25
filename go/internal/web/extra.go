@@ -47,6 +47,18 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 			return no(friendly(err, u))
 		}
 		return ok(m)
+	case "player":
+		v, err := clients.NewPlayer(u, str(sec["api_key"])).Version()
+		if err != nil {
+			return no(friendly(err, u))
+		}
+		return ok(v)
+	case "seerr":
+		v, err := clients.NewSeerr(u, str(sec["api_key"])).Version()
+		if err != nil {
+			return no(friendly(err, u))
+		}
+		return ok("Seerr " + v)
 	case "bazarr":
 		v, err := clients.NewBazarr(u, str(sec["api_key"])).Version()
 		if err != nil {

@@ -1,5 +1,6 @@
 <script>
   import { still } from './still.js';
+  import { moves } from './motion.js';
   import { api, every } from './api.js';
   import { t, dec, locale, unit } from './i18n.svelte.js';
   import Bilan from './Bilan.svelte';
@@ -118,7 +119,7 @@
   }
 
   // ---- the single list -------------------------------------------------------------------------------------------
-  const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = !moves();
   const clock = (s) => {
     if (s == null) return '';
     s = Math.round(s);
@@ -486,5 +487,5 @@
   @keyframes pulse { 50% { opacity: .45; } }
   @keyframes dotpulse { 50% { opacity: .35; } }
   @media (max-width: 700px) { .hd { grid-template-columns: 14px minmax(0, 1fr) 3.6em; } .bar, .tm { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .dot.live, .bar.live i, .bar.pulse i { animation: none; } .bar i { transition: none; } }
+  :global(html:not(.mv)) :is(.dot.live, .bar.live i, .bar.pulse i) { animation: none; } :global(html:not(.mv)) .bar i { transition: none; }
 </style>

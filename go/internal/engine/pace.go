@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,7 +96,7 @@ func (p *pacer) films(c *Ctx) int {
 	defer p.mu.Unlock()
 	if p.n == 0 {
 		_, mem := memory()
-		p.n, _ = startPace(runtime.NumCPU(), mem, c.aloneDrive())
+		p.n, _ = startPace(coresHere(), mem, c.aloneDrive())
 	}
 	return p.n
 }
@@ -125,7 +124,7 @@ func (p *pacer) look(c *Ctx) {
 	}
 	l.busy, l.waiting = c.builds.count()
 	p.learn(c, l)
-	if msg := p.decide(l, runtime.NumCPU()); msg != "" {
+	if msg := p.decide(l, coresHere()); msg != "" {
 		c.Log("", msg)
 	}
 }

@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -18,6 +19,8 @@ const (
 	whyUpscale    = "upscale"
 )
 
+var errBusyFile = errors.New("this file is being worked on")
+
 type asked struct {
 	ID  string `json:"id"` // the exact file: once it is replaced, the wish is fulfilled
 	Why string `json:"why"`
@@ -30,7 +33,7 @@ func (c *Ctx) AskReplacement(key, why, note string) error {
 		return fmt.Errorf("this file is not known any more")
 	}
 	if busyStatus(it.Status) {
-		return fmt.Errorf("this file is being worked on")
+		return errBusyFile
 	}
 	fi, err := os.Stat(c.Local(it.Path))
 	if err != nil {

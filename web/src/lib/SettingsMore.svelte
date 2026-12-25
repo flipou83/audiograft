@@ -73,6 +73,18 @@
       { k: 'bazarr.api_key', kind: 'pass', label: 'API key' },
       { k: 'bazarr.free_sites', kind: 'bool', def: true, label: 'Switch on the free sites of subtitles that need no account' },
       { k: 'bazarr.sync', kind: 'bool', def: true, label: 'Set the subtitles in time with the sound' },
+      { k: 'bazarr.whisper', kind: 'bool', def: true, label: 'When no site has the English subtitles, have Whisper write them from the sound', hint: 'Whisper is a program that listens; Bazarr must know its address. Real subtitles are always looked for first, for three days. It works on one file at a time.' },
+      { k: 'bazarr.whisper_french', kind: 'bool', def: false, label: 'In French too, when the file has a French track', hint: 'It makes more mistakes in French, above all with the voices of Québec.' },
+    ] },
+    { title: 'Jellyfin, Emby or Plex', sum: (v) => onoff(v['player.enabled'], v['player.url']), test: 'player', hint: 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.', fields: [
+      { k: 'player.enabled', kind: 'bool', label: 'Enabled' },
+      { k: 'player.url', kind: 'text', label: 'Address (with the port)' },
+      { k: 'player.api_key', kind: 'pass', label: 'API key (Plex: its token)' },
+    ] },
+    { title: 'Seerr', sum: (v) => onoff(v['seerr.enabled'], v['seerr.url']), test: 'seerr', hint: 'Seerr, Jellyseerr or Overseerr. When somebody reports a problem with a picture or a sound, Audiograft looks for another version, answers under the problem, and closes it once the file is replaced. For subtitles, Bazarr looks again.', fields: [
+      { k: 'seerr.enabled', kind: 'bool', label: 'Enabled' },
+      { k: 'seerr.url', kind: 'text', label: 'Address (with the port)' },
+      { k: 'seerr.api_key', kind: 'pass', label: 'API key' },
     ] },
     { title: 'Tdarr', sum: (v) => onoff(v['tdarr.enabled'], v['tdarr.url']), test: 'tdarr', fields: [
       { k: 'tdarr.enabled', kind: 'bool', label: 'Enabled' },

@@ -2,6 +2,7 @@
   // One folding line of the unified page: a title, the figures that matter on the right (even when closed), and the
   // content underneath when opened. Lines can hold other lines.
   import { slide } from 'svelte/transition';
+  import { moves } from './motion.js';
 
   let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
   function key(e) {
@@ -15,12 +16,11 @@
     {#if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
     <span class="t">{title}{#if sub} <small>{sub}</small>{/if}</span>
     {#if preview}<div class="pv">{@render preview()}</div>{/if}
-    <span class="sp"></span>
     <span class="cv" aria-hidden="true">▾</span>
     {#if line}<div class="ln">{@render line()}</div>{/if}
   </div>
   {#if open}
-    <div class="bd" transition:slide={{ duration: 250 }}>{@render children?.()}</div>
+    <div class="bd" transition:slide={{ duration: moves() ? 380 : 0 }}>{@render children?.()}</div>
   {/if}
 </section>
 
@@ -29,16 +29,24 @@
   .n.nested { border-radius: 10px; border-color: #1a1a1a; margin: .5em 0 0; }
   .n.open { border-color: var(--c4); box-shadow: 0 0 12px -4px var(--c4); }
   .n.nested.open { box-shadow: none; }
-  .hd { display: flex; flex-wrap: wrap; align-items: center; gap: .4em .7em; padding: .6em .8em; cursor: pointer; }
+  .hd { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .4em .7em; padding: .6em .8em; cursor: pointer; }
   .hd:focus-visible { outline: 2px solid var(--cf); outline-offset: -2px; border-radius: 12px; }
   .ic { color: var(--cf); font-size: 1.25em; width: 1.2em; text-align: center; }
   .t { font-weight: 600; white-space: nowrap; }
   .t small { margin-left: .5em; font-weight: 400; color: var(--dim); font-size: .8em; }
-  .sp { flex: 1; }
-  .cv { color: #6b6b6b; transition: transform .25s; }
+  /* always in the same corner, whatever the line holds: the finger only goes up and down */
+  .cv { position: absolute; top: 0; right: 0; width: 48px; height: 46px; display: grid; place-items: center; color: #8a928f; font-size: 1.15em; }
+  .open > .hd .cv { color: var(--cf); }
+  :global(html.mv) .cv { transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), color .3s; }
+  .t { padding-right: 44px; }
   .open > .hd .cv { transform: rotate(180deg); }
   .pv, .ln { flex-basis: 100%; order: 3; display: flex; flex-wrap: wrap; gap: .4em; align-items: center; }
   .ln { color: var(--dim); font-size: .82em; gap: .5em; }
+  /* what opens comes in one block after the other */
+  :global(html.mv) .bd > :global(*) { animation: come .5s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: 420ms; }
+  :global(html.mv) .bd > :global(:nth-child(1)) { animation-delay: 60ms; } :global(html.mv) .bd > :global(:nth-child(2)) { animation-delay: 160ms; }
+  :global(html.mv) .bd > :global(:nth-child(3)) { animation-delay: 260ms; } :global(html.mv) .bd > :global(:nth-child(4)) { animation-delay: 340ms; }
+  @keyframes come { from { opacity: 0; transform: translateX(-42px); } }
   .bd { padding: 0 .8em .8em; border-top: 1px solid #141414; padding-top: .7em; }
-  @media (min-width: 900px) { .hd > .pv { flex: 1 1 0; flex-basis: 0; order: 0; flex-wrap: nowrap; min-width: 0; } .sp { display: none; } }
+  @media (min-width: 900px) { .hd > .pv { flex: 1 1 0; flex-basis: 0; order: 0; flex-wrap: nowrap; min-width: 0; } .hd { padding-right: 3.4em; } }
 </style>

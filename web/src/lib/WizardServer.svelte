@@ -2,13 +2,13 @@
   // What the assistant sees of the machine: the graphics chip is tried for real, not guessed.
   import { t, dec, unit } from './i18n.svelte.js';
   import Machine from './Machine.svelte';
-  let { m = null, fresh = false, onmeasured } = $props();
+  let { m = null, onmeasured } = $props();
   const gb = (x) => (x >= 1000 ? dec(x / 1024, 1) + ' ' + unit('TB') : Math.round(x) + ' ' + unit('GB'));
   const chip = $derived(m?.gpus?.find((g) => g.ok));
   const av1 = $derived(m?.gpus?.some((g) => g.reads?.av1_10));
 </script>
 
-<div class="mea"><Machine auto={fresh} {onmeasured} /></div>
+<div class="mea"><Machine {onmeasured} /></div>
 {#if !m}
   <p class="hint">{t('Looking at your server...')}</p>
 {:else}

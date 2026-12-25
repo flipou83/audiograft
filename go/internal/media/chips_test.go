@@ -99,7 +99,7 @@ func TestTheFilmsOfTheTestsAreWhatTheySay(t *testing.T) {
 			t.Errorf("%s: %v", k, err)
 		}
 	}
-	if v, err := ProcessorSpeed(); err != nil || v <= 0 {
+	if v, err := ProcessorSpeed(1); err != nil || v <= 0 {
 		t.Error(v, err)
 	}
 }
