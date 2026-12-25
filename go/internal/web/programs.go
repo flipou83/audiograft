@@ -142,7 +142,7 @@ func (s *Server) arrPage(app string, out map[string]any) {
 	out["profiles"] = profs
 	qs := s.Engine.QueueState()
 	slices.Reverse(qs.Lines)
-	out["queue"] = map[string]any{"last": qs.Last, "waiting": qs.Waiting, "imported": qs.Imported, "refused": qs.Refused, "stalled": qs.Stalled, "left": s.Engine.QueueLeft(), "lines": qs.Lines[:min(12, len(qs.Lines))]}
+	out["queue"] = map[string]any{"last": qs.Last, "waiting": qs.Waiting, "imported": qs.Imported, "refused": qs.Refused, "stalled": qs.Stalled, "left": s.Engine.QueueLeft(), "limits": s.Engine.QueueLimits(), "lines": qs.Lines[:min(12, len(qs.Lines))]}
 	sk := s.Engine.SeekState()
 	slices.Reverse(sk.Lines)
 	out["seek"] = map[string]any{"last": sk.Last, "missing": sk.Missing[app], "resting": sk.Resting[app], "asked": sk.Asked, "found": sk.Found}

@@ -54,6 +54,7 @@ type QueueCare struct {
 	Left     map[string]string    `json:"left"` // what needs the person: title -> why
 	Known    map[string]*queued   `json:"known"`
 	Searched map[string][]float64 `json:"searched"`
+	Learned  Learned              `json:"learned"`
 }
 
 type queued struct {
@@ -67,6 +68,8 @@ type queued struct {
 	Error int     `json:"error"` // looks in a row with the torrent stopped on an error
 	From  float64 `json:"from"`  // the speed is measured since then...
 	Then  float64 `json:"then"`  // ...when this much was still to come
+	First float64 `json:"first"` // first look, while it was not finished yet
+	Stage string  `json:"stage"` // where it was during its silence
 }
 
 // QueueState reads it.
@@ -260,6 +263,9 @@ func (w *Worker) queueRound() {
 			k := q.Known[id]
 			if k == nil {
 				k = &queued{Left: p.left, Moved: Now()}
+				if p.left > 0 {
+					k.First = Now()
+				}
 				q.Known[id] = k
 			}
 			tr, known := torrents[strings.ToLower(p.download)]
@@ -268,8 +274,26 @@ func (w *Worker) queueRound() {
 				k.Moved, k.Since, k.From = Now(), Now(), 0
 				continue
 			}
-			if k.Left-p.left >= queueProgress || k.Left < p.left || blind || !p.torrent || p.left <= 0 || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
+			meta := known && (tr.State == "metaDL" || tr.State == "forcedMetaDL") // no size yet: nothing "left" to see
+			advanced := k.Left-p.left >= queueProgress || k.Stage == "list" && known && !meta
+			if advanced && p.torrent && !blind {
+				q.Learned.silence(k.Stage, (Now()-k.Moved)/3600, true)
+			}
+			if advanced || k.Left < p.left || blind || !p.torrent || (p.left <= 0 && !meta) || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
 				k.Left, k.Moved = p.left, Now() // it advances, or it is not its turn
+			}
+			k.Stage = "start"
+			if meta {
+				k.Stage = "list"
+			} else if tr.Progress >= 0.9 {
+				k.Stage = "end"
+			}
+			if p.torrent && p.left <= 0 && !meta { // finished
+				if k.First > 0 {
+					q.Learned.Took = keepLast(append(q.Learned.Took, (Now()-k.First)/3600))
+					k.First = 0
+				}
+				q.arrived(app, p)
 			}
 			kind := p.problem()
 			if kind != k.Kind {
@@ -278,9 +302,11 @@ func (w *Worker) queueRound() {
 			if removed >= queueRemovals {
 				continue
 			}
-			if p.torrent && p.left > 0 {
-				if why := c.badTorrent(p, k, tr, known, blind); why != "" {
+			if p.torrent && (p.left > 0 || meta) {
+				if why := c.badTorrent(&q, app, p, k, tr, known, blind); why != "" {
 					if c.refuse(&q, app, p, why) {
+						q.Learned.silence(k.Stage, (Now()-k.Moved)/3600, false)
+						q.awaits(app, p)
 						q.Stalled++
 						removed++
 					}
@@ -352,8 +378,54 @@ func (w *Worker) queueRound() {
 			q.Searched[t] = l
 		}
 	}
+	for t, at := range q.Learned.Swaps {
+		if Now()-at > 7*86400 { // nothing came
+			delete(q.Learned.Swaps, t)
+			q.Learned.Swapped = keepLast(append(q.Learned.Swapped, false))
+		}
+	}
 	q.Last = Now()
 	c.DB.KVSet(queueKey, q)
+}
+
+// targets names the films or the episodes of a download.
+func (p pull) targets(app string) (out []string) {
+	if app == "radarr" && jint(p.owner, "id") != 0 {
+		return []string{fmt.Sprintf("radarr|%d", jint(p.owner, "id"))}
+	}
+	for _, e := range p.episodes {
+		out = append(out, fmt.Sprintf("sonarr|%d", jint(e, "id")))
+	}
+	return out
+}
+
+func (q *QueueCare) awaits(app string, p pull) {
+	if q.Learned.Swaps == nil {
+		q.Learned.Swaps = map[string]float64{}
+	}
+	if l := p.targets(app); len(l) > 0 {
+		q.Learned.Swaps[l[0]] = Now()
+	}
+}
+
+func (q *QueueCare) arrived(app string, p pull) {
+	for _, t := range p.targets(app) {
+		if _, ok := q.Learned.Swaps[t]; ok {
+			delete(q.Learned.Swaps, t)
+			q.Learned.Swapped = keepLast(append(q.Learned.Swapped, true))
+		}
+	}
+}
+
+// blockedBefore is how many versions of it were blocked this week.
+func (q *QueueCare) blockedBefore(app string, p pull) int {
+	if app == "radarr" {
+		return len(q.Searched[fmt.Sprintf("radarr|%d", jint(p.owner, "id"))])
+	}
+	if len(p.episodes) > 0 {
+		return len(q.Searched[fmt.Sprintf("sonarr|[%d]", jint(p.episodes[0], "id"))])
+	}
+	return 0
 }
 
 // arrMoving: Radarr/Sonarr is importing or scanning right now. No answer counts as busy.
@@ -444,20 +516,16 @@ func badFiles(l []clients.File) string {
 	return ""
 }
 
-const (
-	speedWindow = 4 * 3600 // the speed is judged over that long, never at one moment
-	metaHours   = 1.0      // to receive the list of the files
-	errorLooks  = 4        // looks in a row on an error, with a new start asked each time
-)
-
-// badTorrent says why a torrent that is not finished must go ("" = it stays).
-func (c *Ctx) badTorrent(p pull, k *queued, t torrentSeen, known, blind bool) string {
+// badTorrent says why a torrent that is not finished must go ("" = it stays). How long it may be silent or slow is
+// learned from the torrents of this server (see learn.go), or fixed when the person prefers.
+func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentSeen, known, blind bool) string {
 	cfg := c.Config()
 	if blind {
 		k.From, k.Error = 0, 0
 		return ""
 	}
-	if known && !k.Seen && t.State != "metaDL" && t.State != "forcedMetaDL" {
+	meta := t.State == "metaDL" || t.State == "forcedMetaDL"
+	if known && !k.Seen && !meta {
 		if l, err := c.qbitFor(torrentMain).Files(t.Hash); err == nil && len(l) > 0 {
 			k.Seen = true
 			if why := badFiles(l); why != "" {
@@ -465,48 +533,75 @@ func (c *Ctx) badTorrent(p pull, k *queued, t torrentSeen, known, blind bool) st
 			}
 		}
 	}
+	auto, more := adapts(cfg), 1.0
+	if auto {
+		more = suits(t, p, q.blockedBefore(app, p))
+	}
 	if known && (t.State == "error" || t.State == "missingFiles") {
-		if k.Error++; k.Error >= errorLooks {
+		limit := 3
+		if auto {
+			limit, _ = q.Learned.tries()
+			if curious(p.download) {
+				limit += 2
+			}
+		}
+		if k.Error >= limit {
 			return "qBittorrent stopped it on an error, and starting it again did not help"
 		}
+		k.Error++
+		q.Learned.askedAgain(k.Error, false)
 		_ = c.qbitFor(torrentMain).Resume(t.Hash) // often a disk or a network share that was away
 		return ""
 	}
-	k.Error = 0
+	if k.Error > 0 {
+		q.Learned.askedAgain(k.Error, true)
+		k.Error = 0
+	}
+	still := (Now() - k.Moved) / 3600
 	hours := config.Float(cfg, "queue.stalled_hours")
 	if hours == 0 {
 		hours = 2
 	}
-	still := (Now() - k.Moved) / 3600
 	switch {
-	case known && (t.State == "metaDL" || t.State == "forcedMetaDL"):
-		if limit := min(metaHours, hours); still >= limit {
-			return fmt.Sprintf("the torrent has not even received its list of files in %.0f h", max(1, still))
+	case auto:
+		hours, _ = q.Learned.patience(k.stage())
+		hours = min(72, max(0.5, hours*more))
+		if curious(p.download) {
+			hours = max(hours, learnHorizon) // to see whether it would have come back
 		}
-		return ""
-	case known && t.Progress >= 0.9:
+	case meta:
+		hours = min(1, hours)
+	case t.Progress >= 0.9:
 		hours *= 3 // almost there: more patience
 	}
 	if still >= hours {
-		return fmt.Sprintf("the torrent has received nothing for %.0f h", still)
+		if meta {
+			return fmt.Sprintf("the torrent has not even received its list of files in %.1f h", still)
+		}
+		return fmt.Sprintf("the torrent has received nothing for %.1f h", still)
 	}
-	// too slow: at the speed of the last hours, it would take days
+	// too slow: at the speed of the last hours, what is left would take longer than finding another version
 	limit := 72.0
-	if v, ok := config.At(cfg, "queue.slow_hours").(float64); ok {
-		limit = v
+	if auto {
+		limit, _ = q.Learned.slowLimit()
+		limit *= more
+	} else {
+		if v, ok := config.At(cfg, "queue.slow_hours").(float64); ok {
+			limit = v
+		}
+		if !p.replaces() {
+			limit *= 2 // there is nothing yet: a slow version is better than none
+		}
 	}
-	if limit <= 0 || !known || !t.turn {
+	if limit <= 0 || !known || !t.turn || meta {
 		k.From = 0
 		return ""
-	}
-	if !p.replaces() {
-		limit *= 2 // there is nothing yet: a slow version is better than none
 	}
 	if k.From == 0 {
 		k.From, k.Then = Now(), p.left
 		return ""
 	}
-	if Now()-k.From < speedWindow {
+	if Now()-k.From < min(6, max(1, limit/12))*3600 { // the speed is judged over hours, never at one moment
 		return ""
 	}
 	speed := (k.Then - p.left) / (Now() - k.From)
@@ -514,8 +609,10 @@ func (c *Ctx) badTorrent(p pull, k *queued, t torrentSeen, known, blind bool) st
 	if speed <= 0 || p.left/speed/3600 <= limit || c.qbitFor(torrentMain).Slowed() {
 		return ""
 	}
-	return fmt.Sprintf("too slow: %.0f more days at %.0f kB/s", p.left/speed/86400, speed/1000)
+	return fmt.Sprintf("too slow: %.0f more hours at %.0f kB/s", p.left/speed/3600, speed/1000)
 }
+
+func (k *queued) stage() string { return or(k.Stage, "start") }
 
 // replaces: every film or episode of the download already has a file.
 func (p pull) replaces() bool {
@@ -717,6 +814,15 @@ func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[str
 	return one, fmt.Sprintf("it is the right one, its score is %d", score), false
 }
 
+// QueueLimits are the limits in force, learned from the torrents of this server (nil = fixed by the person).
+func (c *Ctx) QueueLimits() []Limit {
+	if !adapts(c.Config()) {
+		return nil
+	}
+	q := c.QueueState()
+	return q.Learned.limits()
+}
+
 // QueueText is its part of the journal.
 func (c *Ctx) QueueText() string {
 	var q QueueCare
@@ -726,6 +832,7 @@ func (c *Ctx) QueueText() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "WAITING LINE of Radarr/Sonarr: %d downloads now; since the beginning: %d imported, %d refused, %d torrents that did not advance; %d need you\n", q.Waiting, q.Imported, q.Refused, q.Stalled, len(q.Left))
+	b.WriteString(q.Learned.text())
 	for t, why := range q.Left {
 		fmt.Fprintf(&b, "  needs you: %s: %s\n", t, why)
 	}

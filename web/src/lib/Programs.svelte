@@ -86,6 +86,10 @@
             <div><b>{n(d.queue.refused)}</b>{t('refused, another one searched')}</div>
             <div><b>{n(d.queue.stalled)}</b>{t('stopped torrents removed')}</div>
           </div>
+          {#if d.queue.limits?.length}
+            <h3>{t('Limits learned from your torrents')}</h3>
+            {#each d.queue.limits as l}<div class="r"><span>{t(l.name)}<small>{l.seen ? n(l.seen) + ' ' + t('cases seen') : t('nothing seen yet: first value')}</small></span><span class="nb">{dec(l.value, l.value % 1 ? 1 : 0)}{l.unit ? ' ' + l.unit : ''}</span></div>{/each}
+          {/if}
           {#each d.queue.left ?? [] as l}<p class="bad">{l.text}</p>{/each}
           {#each d.queue.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
         {/if}

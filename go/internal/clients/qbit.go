@@ -318,6 +318,9 @@ type Torrent struct {
 	CompletionOn float64 `json:"completion_on"`
 	ContentPath  string  `json:"content_path"`
 	Tracker      string  `json:"tracker"`
+	Seeds        int     `json:"num_seeds"`    // connected now
+	Swarm        int     `json:"num_complete"` // known by the tracker
+	Available    float64 `json:"availability"` // copies among the peers (below 1: it cannot be completed; -1: not known)
 }
 
 func (q *QBit) torrentList(params url.Values) ([]Torrent, error) {

@@ -1021,15 +1021,12 @@
   "Waiting line of Radarr and Sonarr": "File d'attente de Radarr et Sonarr",
   "Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.": "Toutes les cinq minutes : un torrent qui ne reçoit plus rien, une version qui n'est pas meilleure, un virus ou le mauvais film sont bloqués, et une autre version est cherchée. Ce qui attend une importation manuelle est importé quand son nom est le bon et que son score n'est pas négatif.",
   "Keep the waiting line moving by itself": "Faire avancer la file d'attente toute seule",
-  "Block a torrent that has received nothing for N hours": "Bloquer un torrent qui n'a rien reçu depuis N heures",
   "Waiting line": "File d'attente",
   "in the line now": "en attente maintenant",
   "imported by Audiograft": "importés par Audiograft",
   "refused, another one searched": "refusés, autre version cherchée",
   "stopped torrents removed": "torrents arrêtés enlevés",
   "Add": "Ajouter",
-  "Block a torrent so slow that more than N hours are left (0 = never)": "Bloquer un torrent si lent qu'il lui reste plus de N heures (0 = jamais)",
-  "Its speed is measured over four hours. The limit is doubled when there is no file yet.": "Sa vitesse est mesurée sur quatre heures. La limite est doublée quand il n'y a encore aucun fichier.",
   "Downloads to leave alone (a word of the name, a category, a tag, a tracker)": "Téléchargements à ne pas toucher (un mot du nom, une catégorie, une étiquette, un tracker)",
   "Search what is missing, one film and one episode every 15 minutes": "Chercher ce qui manque, un film et un épisode toutes les 15 minutes",
   "Only what Radarr/Sonarr watches and that is out already. What is not found rests for 3 days, then 7, 14 and 30.": "Seulement ce que Radarr/Sonarr surveille et qui est déjà sorti. Ce qui n'est pas trouvé se repose 3 jours, puis 7, 14 et 30.",
@@ -1055,7 +1052,19 @@
   "repaired": "réparés",
   "failing now": "en panne maintenant",
   "dead ones deleted": "morts supprimés",
-  "day(s)": "jour(s)"
+  "day(s)": "jour(s)",
+  "Learn the limits from my own torrents": "Apprendre les limites avec mes propres torrents",
+  "How long a torrent may be silent or slow, and how often it is started again, follow what really happened to yours. Without this box, the two numbers below are used.": "La durée de silence ou de lenteur permise, et le nombre de redémarrages, suivent ce qui est vraiment arrivé aux tiens. Sans cette case, les deux nombres plus bas sont utilisés.",
+  "Fixed limit: block a torrent that has received nothing for N hours": "Limite fixe : bloquer un torrent qui n'a rien reçu depuis N heures",
+  "Fixed limit: block a torrent so slow that more than N hours are left (0 = never)": "Limite fixe : bloquer un torrent si lent qu'il lui reste plus de N heures (0 = jamais)",
+  "Limits learned from your torrents": "Limites apprises avec tes torrents",
+  "cases seen": "cas observés",
+  "nothing seen yet: first value": "rien d'observé encore : valeur de départ",
+  "Waiting for the list of files": "Attente de la liste des fichiers",
+  "Silence of a torrent under way": "Silence d'un torrent en cours",
+  "Silence of a torrent nearly finished": "Silence d'un torrent presque fini",
+  "Time left accepted for a slow torrent": "Temps restant accepté pour un torrent lent",
+  "New starts after an error": "Redémarrages après une erreur"
  },
  "server": {
   "%s: answers": "{1} : répond",
@@ -2021,7 +2030,6 @@
   "%s: '%s' blocked, %s; %s": "{1} : « {2} » bloqué, {3} ; {4}",
   "%s: '%s' imported: %s": "{1} : « {2} » importé : {3}",
   "%s: '%s' was already imported: taken out of the line": "{1} : « {2} » était déjà importé : retiré de la file",
-  "the torrent has received nothing for %.0f h": "le torrent n'a rien reçu depuis {1} h",
   "it is no better than the file you have": "il n'est pas meilleur que ton fichier",
   "it holds no usable film (%s)": "il ne contient aucun film utilisable ({1})",
   "it holds no film": "il ne contient aucun film",
@@ -2050,7 +2058,8 @@
   "it holds a program, probably a virus (%s)": "il contient un programme, sans doute un virus ({1})",
   "all its files are refused by qBittorrent": "tous ses fichiers sont refusés par qBittorrent",
   "qBittorrent stopped it on an error, and starting it again did not help": "qBittorrent l'a arrêté sur une erreur, et le redémarrer n'a rien changé",
-  "the torrent has not even received its list of files in %.0f h": "le torrent n'a même pas reçu sa liste de fichiers en {1} h",
-  "too slow: %.0f more days at %.0f kB/s": "trop lent : encore {1} jours à {2} ko/s"
+  "the torrent has received nothing for %.1f h": "le torrent n'a rien reçu depuis {1} h",
+  "the torrent has not even received its list of files in %.1f h": "le torrent n'a même pas reçu sa liste de fichiers en {1} h",
+  "too slow: %.0f more hours at %.0f kB/s": "trop lent : encore {1} h à {2} ko/s"
  }
 }

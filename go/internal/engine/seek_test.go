@@ -140,15 +140,16 @@ func TestSlowAndBrokenTorrents(t *testing.T) {
 		}
 	}))
 	defer qb.Close()
-	_ = c.Cfg.Update(config.Map{"qbittorrent": config.Map{"url": qb.URL, "username": "u", "password": "p"}})
+	_ = c.Cfg.Update(config.Map{"qbittorrent": config.Map{"url": qb.URL, "username": "u", "password": "p"}, "queue": config.Map{"adapt": false}}) // limits fixed by the person
+	q := &QueueCare{}
 	at := func(state string, progress float64) torrentSeen {
 		return torrentSeen{clients.Torrent{Hash: "aa", State: state, Progress: progress}, state != "stoppedDL"}
 	}
 	have := pull{torrent: true, left: 9e9, owner: map[string]any{"hasFile": true}}
 	none := pull{torrent: true, left: 9e9, owner: map[string]any{"hasFile": false}}
-	// 9 GB left; 40 MB received in five hours: a month and a half
-	slow := func() *queued { return &queued{Seen: true, Moved: Now(), From: Now() - 5*3600, Then: 9e9 + 40e6} }
-	ok := func() *queued { return &queued{Seen: true, Moved: Now(), From: Now() - 5*3600, Then: 9e9 + 1e9} }
+	// 9 GB left; 40 MB received in six hours: a month and a half
+	slow := func() *queued { return &queued{Seen: true, Moved: Now(), From: Now() - 6.1*3600, Then: 9e9 + 40e6} }
+	ok := func() *queued { return &queued{Seen: true, Moved: Now(), From: Now() - 6.1*3600, Then: 9e9 + 1e9} }
 	long := &queued{Seen: true, Moved: Now() - 3*3600}
 	for _, x := range []struct {
 		say  string
@@ -159,32 +160,32 @@ func TestSlowAndBrokenTorrents(t *testing.T) {
 	}{
 		{"too slow", have, slow(), at("downloading", .1), "too slow: "},
 		{"fast enough", have, ok(), at("downloading", .1), ""},
-		{"a slow one is better than nothing, up to a point", none, &queued{Seen: true, Moved: Now(), From: Now() - 5*3600, Then: 9e9 + 450e6}, at("downloading", .1), ""},
-		{"the same for a film already there", have, &queued{Seen: true, Moved: Now(), From: Now() - 5*3600, Then: 9e9 + 450e6}, at("downloading", .1), "too slow"},
-		{"nothing for three hours", have, long, at("stalledDL", .1), "received nothing for 3 h"},
+		{"a slow one is better than nothing, up to a point", none, &queued{Seen: true, Moved: Now(), From: Now() - 6.1*3600, Then: 9e9 + 600e6}, at("downloading", .1), ""},
+		{"the same for a film already there", have, &queued{Seen: true, Moved: Now(), From: Now() - 6.1*3600, Then: 9e9 + 600e6}, at("downloading", .1), "too slow"},
+		{"nothing for three hours", have, long, at("stalledDL", .1), "received nothing for 3.0 h"},
 		{"almost finished: more patience", have, long, at("stalledDL", .95), ""},
 		{"no list of files", have, &queued{Moved: Now() - 1.2*3600}, at("metaDL", 0), "list of files"},
 		{"paused", have, slow(), at("stoppedDL", .1), ""},
 	} {
-		if got := c.badTorrent(x.p, x.k, x.t, true, false); (x.want == "") != (got == "") || !strings.Contains(got, x.want) {
+		if got := c.badTorrent(q, "radarr", x.p, x.k, x.t, true, false); (x.want == "") != (got == "") || !strings.Contains(got, x.want) {
 			t.Errorf("%s: %q", x.say, got)
 		}
 	}
 	slowed = "1"
-	if got := c.badTorrent(have, slow(), at("downloading", .1), true, false); got != "" {
+	if got := c.badTorrent(q, "radarr", have, slow(), at("downloading", .1), true, false); got != "" {
 		t.Error("slowed down on purpose:", got)
 	}
 	k := &queued{Seen: true, Moved: Now()}
-	for i := 1; i <= errorLooks; i++ {
-		if got := c.badTorrent(have, k, at("error", .1), true, false); (got != "") != (i == errorLooks) {
+	for i := 1; i <= 4; i++ {
+		if got := c.badTorrent(q, "radarr", have, k, at("error", .1), true, false); (got != "") != (i == 4) {
 			t.Error("started again first:", i, got)
 		}
 	}
-	if resumed != errorLooks-1 {
+	if resumed != 4-1 {
 		t.Error(resumed)
 	}
 	files = `[{"name":"A/A.mkv.lnk","priority":1}]`
-	if got := c.badTorrent(have, &queued{Moved: Now()}, at("downloading", .1), true, false); !strings.Contains(got, "virus") {
+	if got := c.badTorrent(q, "radarr", have, &queued{Moved: Now()}, at("downloading", .1), true, false); !strings.Contains(got, "virus") {
 		t.Error("read before it is downloaded:", got)
 	}
 	_ = c.Cfg.Update(config.Map{"queue": config.Map{"ignore": []any{"mytracker", "Keep"}}})

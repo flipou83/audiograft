@@ -145,8 +145,9 @@
     ] },
     { title: 'Waiting line of Radarr and Sonarr', sum: (v) => (v['queue.on'] === false ? t('désactivée') : t('activé')), hint: 'Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.', fields: [
       { k: 'queue.on', kind: 'bool', def: true, label: 'Keep the waiting line moving by itself' },
-      { k: 'queue.stalled_hours', kind: 'num', def: 2, label: 'Block a torrent that has received nothing for N hours' },
-      { k: 'queue.slow_hours', kind: 'int', def: 72, label: 'Block a torrent so slow that more than N hours are left (0 = never)', hint: 'Its speed is measured over four hours. The limit is doubled when there is no file yet.' },
+      { k: 'queue.adapt', kind: 'bool', def: true, label: 'Learn the limits from my own torrents', hint: 'How long a torrent may be silent or slow, and how often it is started again, follow what really happened to yours. Without this box, the two numbers below are used.' },
+      { k: 'queue.stalled_hours', kind: 'num', adv: true, def: 2, label: 'Fixed limit: block a torrent that has received nothing for N hours' },
+      { k: 'queue.slow_hours', kind: 'int', adv: true, def: 72, label: 'Fixed limit: block a torrent so slow that more than N hours are left (0 = never)' },
       { k: 'queue.ignore', kind: 'list', adv: true, label: 'Downloads to leave alone (a word of the name, a category, a tag, a tracker)' },
       { k: 'seek.on', kind: 'bool', def: true, label: 'Search what is missing, one film and one episode every 15 minutes', hint: 'Only what Radarr/Sonarr watches and that is out already. What is not found rests for 3 days, then 7, 14 and 30.' },
       { k: 'orphans.on', kind: 'bool', label: 'Put aside what no download claims any more', hint: 'In the download folders of Radarr/Sonarr only, after three days without a change. Without this box they are only counted.' },

@@ -220,7 +220,11 @@ func TestTorrentsAreNotBlamedForTheVPN(t *testing.T) {
 		if link == "" {
 			status = "downloadClientUnavailable" // what Radarr says then
 		}
-		f.log, f.queue = nil, []map[string]any{{"id": 1, "downloadId": "AABB", "title": "Film.2001", "status": status, "protocol": "torrent", "sizeleft": 5e9, "movie": map[string]any{"id": 7, "title": "Film", "year": 2001}}}
+		left := 5e9
+		if state == "metaDL" {
+			left = 0 // its size is not known yet
+		}
+		f.log, f.queue = nil, []map[string]any{{"id": 1, "downloadId": "AABB", "title": "Film.2001", "status": status, "protocol": "torrent", "sizeleft": left, "movie": map[string]any{"id": 7, "title": "Film", "year": 2001}}}
 		w.queueRound()
 		q := c.QueueState()
 		for _, k := range q.Known {
