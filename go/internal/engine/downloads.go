@@ -733,6 +733,10 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 		// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
 	}
 	c.noteRoot(h, root)
+	if fi, err := os.Stat(root); err == nil && !fi.IsDir() { // one single file, and it is not a video
+		_, err := PickFile([]clients.File{{Name: root, Size: fi.Size()}}, item)
+		return "", err
+	}
 	type file struct {
 		name string
 		size int64

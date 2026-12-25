@@ -134,3 +134,20 @@ func TestAPostWithAPasswordIsGivenUpAtOnce(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 }
+
+// A post of one single file that is no video: SABnzbd gives the path of that file. The folders are not to blame.
+func TestASingleFileThatIsNoVideoSaysSo(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "Film", "readme.pdf")
+	_ = os.MkdirAll(filepath.Dir(f), 0o755)
+	_ = os.WriteFile(f, []byte("x"), 0o644)
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["mode"] == "queue" {
+			return sabQueue("0.00")
+		}
+		return sabHistory(map[string]any{"nzo_id": "ours", "status": "Completed", "storage": f})
+	})
+	_, err := c.WaitDone(Handle{Client: "sab", ID: "ours"}, Item{}, func(float64, string) {}, time.Minute, time.Hour)
+	if err == nil || err.Error() != "no video file in the download (files seen: 1; types: .pdf)" {
+		t.Fatal(err)
+	}
+}
