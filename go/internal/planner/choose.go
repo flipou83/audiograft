@@ -731,7 +731,7 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 }
 
 // beats compares two combinations. The same result with less to download wins; then the picture when it comes first in
-// the settings; then the Québec voices; then the score.
+// the settings; then the Québec voices; then the score; then the size of the download.
 func (ch *chooser) beats(f, best *Combo) bool {
 	if ch.o.Lightest && f.vfq == best.vfq && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
 		return f.toFetch < 0.95*best.toFetch
@@ -743,6 +743,9 @@ func (ch *chooser) beats(f, best *Combo) bool {
 	}
 	if f.vfq != best.vfq {
 		return f.vfq
+	}
+	if ch.o.Lightest && f.ScoreNew == best.ScoreNew && f.toFetch != best.toFetch && dvRank(f.v.Video) == dvRank(best.v.Video) {
+		return f.toFetch < best.toFetch // the order of the answers of the indexers decides nothing
 	}
 	if ch.p.Video.VideoFirst || f.ScoreNew != best.ScoreNew {
 		return f.ScoreNew > best.ScoreNew

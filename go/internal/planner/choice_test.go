@@ -77,3 +77,31 @@ func TestThePlainDolbyIsNotCrowdedOut(t *testing.T) {
 		}
 	}
 }
+
+// Two versions lend a sound worth the same: the one already downloaded is taken, else the smaller one, whoever
+// answered first. The choice made while the work goes on stays the same one.
+func TestAtTheSameScoreTheLighterOneWins(t *testing.T) {
+	v, low := Vid{Codec: "hevc", Res: "1080p", HDR: "sdr", KBPS: 9000}, Vid{Codec: "h264", Res: "720p", HDR: "sdr"}
+	for _, here := range []bool{false, true} {
+		plans := map[string]bool{}
+		for _, turned := range []bool{false, true} {
+			cur := version("existing", "Film.2020.1080p.x265-ME", v, snd("eng", "ddp", 6))
+			small := version("small", "Film.2020.FRENCH.720p.x264-A", low, snd("fra", "ddp", 6))
+			big := version("big", "Film.2020.FRENCH.720p.x264-B", low, snd("fra", "ddp", 8))
+			big.SizeGB, big.Here = 20, here
+			l := []*Source{small, big}
+			if turned {
+				l = []*Source{big, small}
+			}
+			plan, why := Plan(serverPrefs("fra", "eng"), "eng", cur, l, Options{NoRemux: true, Lightest: true})
+			if plan == nil {
+				t.Fatal(why)
+			}
+			plans[plan.Donors[0].Source] = true
+		}
+		want := map[bool]string{false: "small", true: "big"}[here]
+		if len(plans) != 1 || !plans[want] {
+			t.Errorf("downloaded=%v: %v", here, plans)
+		}
+	}
+}
