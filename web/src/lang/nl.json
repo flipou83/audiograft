@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "Gelijktijdige opbouw (0 = de server beslist)",
   "What your server can do": "Wat je server kan",
   "Drives, network, Internet, processor and graphics chips, measured for real": "Schijven, netwerk, internet, processor en grafische chips, echt gemeten",
-  "Work folder": "Werkmap"
+  "Work folder": "Werkmap",
+  "One file": "Eén bestand",
+  "Reading and writing together": "Lezen en schrijven samen",
+  "Slower with several files at once: Audiograft does one after the other.": "Trager met meerdere bestanden tegelijk: Audiograft doet ze een voor een.",
+  "After {a} GB written, it falls to {b}": "Na {a} GB schrijven zakt hij naar {b}",
+  "Still {b} after {a} GB written": "Nog steeds {b} na {a} GB schrijven",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "Dit model zou ook {x} moeten lezen, maar de test mislukte: het stuurprogramma ontbreekt of is te oud.",
+  "Long test of the SSD": "Lange test van de SSD",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "Een SSD schrijft de eerste gigabytes heel snel en vertraagt zodra zijn cache vol is. Deze test schrijft tot de daling te zien is, hoogstens 150 GB, en verwijdert dan alles. Hij duurt enkele minuten, vertraagt intussen het werk en slijt de SSD nauwelijks.",
+  "Start the long test": "Lange test starten",
+  "The drive, for a long time": "De schijf, langdurig"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

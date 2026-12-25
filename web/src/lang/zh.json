@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "同时组装数量（0 = 由服务器决定）",
   "What your server can do": "你的服务器能做什么",
   "Drives, network, Internet, processor and graphics chips, measured for real": "磁盘、网络、互联网、处理器和显卡，真实测量",
-  "Work folder": "工作文件夹"
+  "Work folder": "工作文件夹",
+  "One file": "单个文件",
+  "Reading and writing together": "同时读写",
+  "Slower with several files at once: Audiograft does one after the other.": "同时处理多个文件会更慢：Audiograft 会逐个处理。",
+  "After {a} GB written, it falls to {b}": "写入 {a} GB 后降至 {b}",
+  "Still {b} after {a} GB written": "写入 {a} GB 后仍为 {b}",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "该型号本应也能读取 {x}，但测试失败：驱动缺失或过旧。",
+  "Long test of the SSD": "SSD 长时间测试",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "SSD 写入最初的若干 GB 非常快，缓存写满后就会变慢。此测试会一直写到出现下降为止，最多 150 GB，然后全部删除。需要几分钟，期间会拖慢工作，对 SSD 的磨损很小。",
+  "Start the long test": "开始长时间测试",
+  "The drive, for a long time": "磁盘（长时间）"
  },
  "server": {
   "%s: answers": "{1}：有响应",

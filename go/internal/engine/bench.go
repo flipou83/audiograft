@@ -41,13 +41,21 @@ type Bench struct {
 
 // DriveSpeed is what one folder can give.
 type DriveSpeed struct {
-	What    string  `json:"what"` // downloads | work | library
-	Path    string  `json:"path"`
-	Network bool    `json:"network"`
-	Write   float64 `json:"write"`
-	Read    float64 `json:"read"`     // one file at a time
-	ReadAll float64 `json:"read_all"` // several files at once, all together
-	Files   int     `json:"files"`    // how many files at once it takes to get the most out of it
+	What       string  `json:"what"` // downloads | work | library
+	Path       string  `json:"path"`
+	Network    bool    `json:"network"`
+	Write      float64 `json:"write"`       // one file at a time
+	WriteAll   float64 `json:"write_all"`   // several files at once, all together
+	WriteFiles int     `json:"write_files"` // how many files at once it takes to get the most out of it
+	Read       float64 `json:"read"`
+	ReadAll    float64 `json:"read_all"`
+	Files      int     `json:"files"`
+	Both       float64 `json:"both"`  // two files read while two are written, all together
+	Alone      bool    `json:"alone"` // several files at once are slower than one: a hard disk
+	// the long test
+	LongGB  int     `json:"long_gb,omitempty"`  // how much was written
+	CacheGB int     `json:"cache_gb,omitempty"` // after how much it slowed down (0 = it did not)
+	Steady  float64 `json:"steady,omitempty"`   // the speed at the end
 	Error   string  `json:"error,omitempty"`
 }
 
@@ -58,13 +66,14 @@ const (
 
 var (
 	benchTime = 4 * time.Second // for each measure
-	benchSize = int64(1 << 30)  // the test file, at most
+	benchSize = int64(4 << 30)  // what one measure writes, at most
 	benchURL  = "https://speed.cloudflare.com/__down?bytes=50000000"
 )
 
 type benchBoard struct {
-	mu  sync.Mutex
-	now *Bench
+	mu   sync.Mutex
+	now  *Bench
+	stop atomic.Bool // the long test
 }
 
 // LastBench is the measure under way, or the last one (nil = never measured).
@@ -126,9 +135,16 @@ func (c *Ctx) measureMachine(more []DriveSpeed) {
 	c.benchStep(25, "The Internet", func(b *Bench) { b.CPU = pyRound(cpu, 1) })
 	net := internetSpeed()
 	places := c.benchPlaces(more)
+	var before Bench
+	c.DB.KVGet("bench", &before)
 	for i, p := range places {
 		c.benchStep(40+55*i/len(places), "The drives and the network", func(b *Bench) { b.Internet = net })
 		c.speedOf(&p)
+		for _, o := range before.Drives { // the long test is not done again each time
+			if o.Path == p.Path {
+				p.LongGB, p.CacheGB, p.Steady = o.LongGB, o.CacheGB, o.Steady
+			}
+		}
 		c.benchStep(40+55*(i+1)/len(places), "The drives and the network", func(b *Bench) { b.Drives = append(b.Drives, p) })
 	}
 	c.benchStep(100, "", func(b *Bench) { b.At, b.Internet = Now(), net })
@@ -202,60 +218,225 @@ func networkFS(fs string) bool {
 	return strings.HasPrefix(fs, "nfs") || slices.Contains([]string{"cifs", "smb3", "fuse.sshfs", "fuse.rclone", "9p", "ceph", "fuse.glusterfs"}, fs)
 }
 
-// speedOf writes a test file, removes it, and reads what is there: real films when there are some (a file just written is
-// still in the memory of the other server), else the test file.
+// speedOf tries a folder the way the work uses it: one file, then two, then four at the same time, first written, then
+// read, then both together. A drive can be fast with one file and slow with four (a hard disk), or the other way round.
+// What is read are real films when there are some (a file just written is still in the memory of the other server).
 func (c *Ctx) speedOf(d *DriveSpeed) {
-	p := filepath.Join(d.Path, benchFile)
-	removeQuiet(p)
-	defer removeQuiet(p)
-	size := min(benchSize, int64(freeBytes(d.Path)/10))
+	defer c.testFiles(d.Path)()
+	size := min(benchSize, int64(freeBytes(d.Path)/20))
 	if size < benchChunk*4 {
 		d.Error = "not enough free space"
 		return
 	}
-	w, err := writeSpeed(p, size)
-	if err != nil {
-		d.Error = short(err.Error(), 160)
-		return
-	}
-	d.Write = w
-	files := c.bigFiles(d.Path, 4)
-	if len(files) == 0 {
-		media.DropCache(p)
-		files = []string{p}
-	}
 	for n := 1; n <= 4; n *= 2 {
-		v := readSpeed(files, n)
+		v, err := writeSpeed(d.Path, n, size)
+		if err != nil {
+			d.Error = short(err.Error(), 160)
+			return
+		}
 		if n == 1 {
-			d.Read, d.ReadAll, d.Files = v, v, 1
-		} else if v > d.ReadAll*1.1 { // really faster with more files at once
-			d.ReadAll, d.Files = v, n
+			d.Write, d.WriteAll, d.WriteFiles = v, v, 1
+		} else if v > d.WriteAll*1.1 { // really faster with more files at once
+			d.WriteAll, d.WriteFiles = v, n
+		}
+		d.Alone = d.Alone || v < d.Write*0.7
+	}
+	films := c.bigFiles(d.Path, 4)
+	if len(films) == 0 {
+		for i := 0; i < 4; i++ {
+			p := testFile(d.Path, i)
+			media.DropCache(p)
+			films = append(films, p)
 		}
 	}
+	for n := 1; n <= 4; n *= 2 {
+		v := readSpeed(films, n, 0)
+		if n == 1 {
+			d.Read, d.ReadAll, d.Files = v, v, 1
+		} else if v > d.ReadAll*1.1 {
+			d.ReadAll, d.Files = v, n
+		}
+		d.Alone = d.Alone || v < d.Read*0.7
+	}
+	read := make(chan float64, 1)
+	go func() { read <- readSpeed(films, 2, 2) }()
+	w, _ := writeSpeed(d.Path, 2, size*2) // (over the test files: the films read are not touched)
+	d.Both = w + <-read
 }
 
-func writeSpeed(path string, size int64) (float64, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+func testFile(dir string, i int) string {
+	return filepath.Join(dir, fmt.Sprintf("%s.%d", benchFile, i))
+}
+
+// testFiles notes where test files are about to be written, and returns what removes them. A program that is stopped
+// meanwhile removes them when it starts again (forgetTests).
+func (c *Ctx) testFiles(dir string) func() {
+	clear := func() {
+		for i := 0; i < 4; i++ {
+			removeQuiet(testFile(dir, i))
+		}
+		c.DB.KVDel("bench_dir")
+	}
+	clear()
+	c.DB.KVSet("bench_dir", dir)
+	return clear
+}
+
+func (c *Ctx) forgetTests() {
+	var dir string
+	if c.DB.KVGet("bench_dir", &dir) && dir != "" {
+		c.testFiles(dir)()
+	}
+}
+
+// writeSpeed writes n files at the same time, and counts the time it takes until all is really on the drive.
+func writeSpeed(dir string, n int, size int64) (float64, error) {
+	var total atomic.Int64
+	errs := make(chan error, n)
+	t0 := time.Now()
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			f, err := os.OpenFile(testFile(dir, i), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			if err != nil {
+				errs <- err
+				return
+			}
+			buf := randomChunk()
+			for done := int64(0); done < size/int64(n) && time.Since(t0) < benchTime && err == nil; done += benchChunk {
+				buf[done/benchChunk%benchChunk]++
+				_, err = f.Write(buf)
+				total.Add(benchChunk)
+			}
+			errs <- errors.Join(err, f.Sync(), f.Close())
+		}(i)
+	}
+	var err error
+	for i := 0; i < n; i++ {
+		err = errors.Join(err, <-errs)
+	}
 	if err != nil {
 		return 0, err
 	}
-	buf := make([]byte, benchChunk) // random: a drive that compresses would cheat
-	_, _ = rand.Read(buf)
-	done, t0 := int64(0), time.Now()
-	for done < size && time.Since(t0) < benchTime && err == nil {
-		buf[done/benchChunk%benchChunk]++
-		_, err = f.Write(buf)
-		done += benchChunk
-	}
-	err = errors.Join(err, f.Sync(), f.Close())
-	if err != nil {
-		return 0, err
-	}
-	return mbs(done, time.Since(t0)), nil
+	return mbs(total.Load(), time.Since(t0)), nil
 }
 
-// readSpeed reads n places at the same time, spread over the files.
-func readSpeed(files []string, n int) float64 {
+func randomChunk() []byte { // random: a drive that compresses would cheat
+	b := make([]byte, benchChunk)
+	_, _ = rand.Read(b)
+	return b
+}
+
+// ---- the long test
+
+// An SSD takes in the first gigabytes very fast (its cache), then slows down, sometimes a lot. Only a long writing shows
+// it, so this one is asked for: it stops as soon as the drop is seen, or after longMax.
+var (
+	longMax  = 150 // GB
+	longStep = int64(1e9)
+	longTime = 15 * time.Minute
+)
+
+// StartLongTest writes to the download drive for a long time, in the background (false = a measure is under way).
+func (c *Ctx) StartLongTest() bool {
+	b := c.LastBench()
+	if b == nil || b.Running != "" {
+		return false
+	}
+	at := slices.IndexFunc(b.Drives, func(d DriveSpeed) bool { return !d.Network && d.Error == "" && d.What != "library" })
+	if at < 0 {
+		return false
+	}
+	c.bench.mu.Lock()
+	defer c.bench.mu.Unlock()
+	if c.bench.now != nil {
+		return false
+	}
+	b.Drives = slices.Clone(b.Drives)
+	b.Pct, b.Running = 0, "The drive, for a long time"
+	c.bench.now = b
+	c.bench.stop.Store(false)
+	go func() {
+		d := b.Drives[at]
+		gb, err := c.writeLong(d.Path)
+		if err != nil {
+			c.Warn("", "The long test of the drive stopped: %v", err)
+		}
+		if len(gb) >= 5 {
+			d.LongGB = len(gb)
+			d.CacheGB, d.Steady = cacheEnd(gb)
+			c.Logf("", "Long test of the drive: %d GB written, %.0f MB/s at the end", d.LongGB, d.Steady)
+		}
+		c.bench.mu.Lock()
+		defer c.bench.mu.Unlock()
+		b.Drives = slices.Clone(b.Drives)
+		b.Drives[at], b.Running = d, ""
+		c.DB.KVSet("bench", *b)
+		c.bench.now = nil
+	}()
+	return true
+}
+
+// StopLongTest ends it early; what was seen is kept.
+func (c *Ctx) StopLongTest() { c.bench.stop.Store(true) }
+
+// writeLong returns the speed of each gigabyte. It leaves the room the downloads need.
+func (c *Ctx) writeLong(dir string) (speeds []float64, err error) {
+	defer c.testFiles(dir)()
+	keep := 30.0
+	if d := c.Disk(); d != nil {
+		keep += d.KeepGB
+	}
+	most := min(longMax, int((freeBytes(dir)/1e9-keep)/2))
+	if most < 5 {
+		return nil, errors.New("not enough free space")
+	}
+	f, err := os.OpenFile(testFile(dir, 0), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf, t0 := randomChunk(), time.Now()
+	for g := 0; g < most && time.Since(t0) < longTime && !c.bench.stop.Load(); g++ {
+		t := time.Now()
+		n := int64(0)
+		for ; n < longStep; n += benchChunk {
+			buf[(int64(g)*longStep+n)/benchChunk%benchChunk]++
+			if _, err := f.Write(buf); err != nil {
+				return speeds, err
+			}
+		}
+		if err := f.Sync(); err != nil {
+			return speeds, err
+		}
+		speeds = append(speeds, mbs(n, time.Since(t)))
+		if at, _ := cacheEnd(speeds); at > 0 && len(speeds) >= at+10 {
+			break // the drop is seen, and it lasts
+		}
+		c.benchStep(100*(g+1)/most, "The drive, for a long time", nil)
+	}
+	return speeds, nil
+}
+
+// cacheEnd finds after how many GB the speed falls for good (0 = it did not), and the speed at the end.
+func cacheEnd(gb []float64) (at int, steady float64) {
+	mid := func(l []float64) float64 {
+		s := slices.Sorted(slices.Values(l))
+		return s[len(s)/2]
+	}
+	if len(gb) == 0 {
+		return 0, 0
+	}
+	first := mid(gb[:min(5, len(gb))])
+	for i := 3; i+5 <= len(gb); i++ {
+		if gb[i] < 0.6*first && mid(gb[i:i+5]) < 0.6*first && mid(gb[i:]) < 0.6*first {
+			return i, mid(gb[i:])
+		}
+	}
+	return 0, mid(gb[max(0, len(gb)-10):])
+}
+
+// readSpeed reads n places at the same time, spread over the files (skip: the first ones are left out).
+func readSpeed(files []string, n, skip int) float64 {
 	var total atomic.Int64
 	var wg sync.WaitGroup
 	t0 := time.Now()
@@ -264,12 +445,12 @@ func readSpeed(files []string, n int) float64 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			f, err := os.Open(files[i%len(files)])
+			f, err := os.Open(files[(i+skip)%len(files)])
 			if err != nil {
 				return
 			}
 			defer f.Close()
-			defer media.DropCache(files[i%len(files)])
+			defer media.DropCache(files[(i+skip)%len(files)])
 			fi, err := f.Stat()
 			if err != nil || fi.Size() < benchChunk {
 				return

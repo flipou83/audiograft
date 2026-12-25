@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "同時に組み立てる数(0 = サーバーが決める)",
   "What your server can do": "このサーバーの実力",
   "Drives, network, Internet, processor and graphics chips, measured for real": "ドライブ、ネットワーク、インターネット、プロセッサ、グラフィックチップを実測",
-  "Work folder": "作業フォルダー"
+  "Work folder": "作業フォルダー",
+  "One file": "1 ファイル",
+  "Reading and writing together": "読み書き同時",
+  "Slower with several files at once: Audiograft does one after the other.": "複数ファイル同時では遅くなるため、1 つずつ処理します。",
+  "After {a} GB written, it falls to {b}": "{a} GB 書き込み後、{b} に低下",
+  "Still {b} after {a} GB written": "{a} GB 書き込み後も {b}",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "このモデルは {x} も読めるはずですが、テストに失敗しました。ドライバーがないか古すぎます。",
+  "Long test of the SSD": "SSD の長時間テスト",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "SSD は最初の数ギガバイトをとても速く書き込み、キャッシュがいっぱいになると遅くなります。このテストは低下が見えるまで(最大 150 GB)書き込み、その後すべて削除します。数分かかり、その間は作業が遅くなりますが、SSD の消耗はごくわずかです。",
+  "Start the long test": "長時間テストを開始",
+  "The drive, for a long time": "ドライブ(長時間)"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

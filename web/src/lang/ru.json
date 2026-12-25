@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "Одновременных сборок (0 = решает сервер)",
   "What your server can do": "Что может ваш сервер",
   "Drives, network, Internet, processor and graphics chips, measured for real": "Диски, сеть, Интернет, процессор и видеокарты, измерены на деле",
-  "Work folder": "Рабочая папка"
+  "Work folder": "Рабочая папка",
+  "One file": "Один файл",
+  "Reading and writing together": "Чтение и запись вместе",
+  "Slower with several files at once: Audiograft does one after the other.": "С несколькими файлами сразу медленнее: Audiograft делает их по одному.",
+  "After {a} GB written, it falls to {b}": "После записи {a} ГБ падает до {b}",
+  "Still {b} after {a} GB written": "Всё ещё {b} после записи {a} ГБ",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "Эта модель должна читать и {x}, но проба не удалась: драйвера нет или он слишком старый.",
+  "Long test of the SSD": "Долгий тест SSD",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "SSD очень быстро записывает первые гигабайты, затем замедляется, когда кэш заполнен. Этот тест пишет, пока не станет видно падение, не более 150 ГБ, затем всё удаляет. Он занимает несколько минут, замедляет в это время работу и почти не изнашивает SSD.",
+  "Start the long test": "Начать долгий тест",
+  "The drive, for a long time": "Диск, долго"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

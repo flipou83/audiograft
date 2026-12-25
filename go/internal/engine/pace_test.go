@@ -56,8 +56,13 @@ func TestTheNumberOfFilmsFollowsTheMachine(t *testing.T) {
 	if n := run(heavy, free, 4, 60); n != 2 {
 		t.Error("one more film would fill the processor", n)
 	}
+	disk := free
+	disk.alone = true
+	if n := run(&pacer{n: 2}, disk, 16, 60); n != 1 {
+		t.Error("a hard disk: one film after the other", n)
+	}
 	for _, x := range [][3]int{{2, 4, 1}, {4, 64, 2}, {16, 32, 3}, {8, 3, 1}} {
-		if s, _ := startPace(x[0], float64(x[1])); s != x[2] {
+		if s, _ := startPace(x[0], float64(x[1]), false); s != x[2] {
 			t.Error(x, s)
 		}
 	}
@@ -86,11 +91,11 @@ func TestTheServerIsMeasured(t *testing.T) {
 		t.Error(l)
 	}
 	b := c.LastBench()
-	if b.At == 0 || b.CPU <= 0 || b.Internet <= 0 || len(b.Drives) == 0 || b.Drives[0].Write <= 0 || b.Drives[0].Read <= 0 || b.MemGB <= 0 {
+	if b.At == 0 || b.CPU <= 0 || b.Internet <= 0 || len(b.Drives) == 0 || b.Drives[0].Write <= 0 || b.Drives[0].Read <= 0 || b.Drives[0].WriteAll < b.Drives[0].Write || b.Drives[0].Both <= 0 || b.MemGB <= 0 {
 		t.Fatalf("%+v", b)
 	}
 	_ = filepath.Walk(dir, func(p string, _ os.FileInfo, _ error) error {
-		if strings.HasSuffix(p, benchFile) {
+		if strings.Contains(p, benchFile) {
 			t.Error("the test file stayed:", p)
 		}
 		return nil
@@ -100,6 +105,53 @@ func TestTheServerIsMeasured(t *testing.T) {
 	}
 	for i := 0; i < 600 && c.LastBench().Running != ""; i++ {
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestTheEndOfTheCacheIsFound(t *testing.T) {
+	flat := func(n int, v float64) (l []float64) {
+		for i := 0; i < n; i++ {
+			l = append(l, v+float64(i%3)*20)
+		}
+		return
+	}
+	for name, x := range map[string]struct {
+		gb   []float64
+		at   int
+		slow bool
+	}{"drops": {append(flat(40, 2000), flat(12, 300)...), 40, true}, "never": {flat(100, 500), 0, false}, "one hiccup": {append(append(flat(20, 2000), 100, 100), flat(30, 2000)...), 0, false}, "too short": {flat(2, 500), 0, false}, "nothing": {nil, 0, false}} {
+		at, v := cacheEnd(x.gb)
+		if at != x.at || x.slow != (v < 400 && v > 0) && name != "nothing" {
+			t.Error(name, at, v)
+		}
+	}
+}
+
+func TestTheLongTestLeavesNothingBehind(t *testing.T) {
+	c, dir := newTestCtx(t)
+	m, s := longMax, longStep
+	defer func() { longMax, longStep = m, s }()
+	longMax, longStep = 8, 8<<20
+	if c.StartLongTest() {
+		t.Fatal("the ordinary measure comes first")
+	}
+	c.DB.KVSet("bench", Bench{At: 1, Drives: []DriveSpeed{{What: "library", Path: "/nowhere", Network: true}, {What: "downloads", Path: dir}}})
+	if !c.StartLongTest() {
+		t.Fatal("not started")
+	}
+	for i := 0; i < 300 && c.LastBench().Running != ""; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if d := c.LastBench().Drives[1]; d.LongGB != 8 || d.Steady <= 0 {
+		t.Fatalf("%+v", d)
+	}
+	// stopped in the middle: the files go at the next start
+	p := testFile(dir, 0)
+	_ = os.WriteFile(p, []byte("x"), 0o600)
+	c.DB.KVSet("bench_dir", dir)
+	c.forgetTests()
+	if exists(p) {
+		t.Error("the test file stayed")
 	}
 }
 

@@ -83,6 +83,15 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 			writeJSON(w, 200, map[string]any{"ok": false})
 			return
 		}
+		switch d := body(r); {
+		case d["stop"] == true:
+			s.Engine.StopLongTest()
+			writeJSON(w, 200, map[string]any{"ok": true})
+			return
+		case d["long"] == true:
+			writeJSON(w, 200, map[string]any{"ok": s.Engine.StartLongTest()})
+			return
+		}
 		var more []engine.DriveSpeed
 		for _, p := range s.pathsReport() {
 			if ok, _ := p["ok"].(bool); ok {

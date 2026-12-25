@@ -152,7 +152,7 @@ func (c *Ctx) assembliesAtOnce() int {
 	if n := config.Int(c.Config(), "finalize_workers"); n > 0 {
 		return n
 	}
-	return c.pace.films()
+	return c.pace.films(c)
 }
 
 // count says how many films are at work in this line, and how many wait.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,7 @@ type FilmCost struct {
 const paceEvery = 10 * time.Second
 
 func (w *Worker) paceLoop() {
+	w.c.forgetTests()
 	for {
 		select {
 		case <-w.stop:
@@ -61,7 +63,11 @@ func (c *Ctx) anyAssembly() bool {
 }
 
 // startPace is the number of films to begin with, and the most this machine may reach.
-func startPace(cores int, memGB float64) (start, most int) {
+// alone: one of its drives is slower with several files than with one.
+func startPace(cores int, memGB float64, alone bool) (start, most int) {
+	if alone {
+		return 1, 1
+	}
 	switch {
 	case cores <= 2:
 		start, most = 1, 2
@@ -80,12 +86,18 @@ func startPace(cores int, memGB float64) (start, most int) {
 	return
 }
 
-func (p *pacer) films() int {
+// aloneDrive: the measure found a drive that several files at once slow down (a hard disk, most often).
+func (c *Ctx) aloneDrive() bool {
+	b := c.LastBench()
+	return b != nil && slices.ContainsFunc(b.Drives, func(d DriveSpeed) bool { return d.Alone })
+}
+
+func (p *pacer) films(c *Ctx) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.n == 0 {
 		_, mem := memory()
-		p.n, _ = startPace(runtime.NumCPU(), mem)
+		p.n, _ = startPace(runtime.NumCPU(), mem, c.aloneDrive())
 	}
 	return p.n
 }
@@ -94,12 +106,13 @@ func (p *pacer) films() int {
 type load struct {
 	cpu, wait, net float64 // percent (net: of the best the library has ever given)
 	freeGB, memGB  float64
-	busy, waiting  int // films being assembled, films in line
+	busy, waiting  int  // films being assembled, films in line
+	alone          bool // a drive that wants one file at a time
 }
 
 func (p *pacer) look(c *Ctx) {
 	s := c.Server()
-	l := load{freeGB: s.MemTotal - s.MemUsed, memGB: s.MemTotal}
+	l := load{alone: c.aloneDrive(), freeGB: s.MemTotal - s.MemUsed, memGB: s.MemTotal}
 	if s.CPU == nil {
 		return // the first look only sets the clock
 	}
@@ -120,11 +133,14 @@ func (p *pacer) look(c *Ctx) {
 // decide moves by one film at a time: up after a minute with room everywhere and films waiting, down after a minute with
 // something full, at once when the memory runs out.
 func (p *pacer) decide(l load, cores int) string {
-	start, most := startPace(cores, l.memGB)
+	start, most := startPace(cores, l.memGB, l.alone)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.n == 0 {
 		p.n = start
+	}
+	if p.n > most {
+		p.n = most
 	}
 	need := max(p.Cost.MemGB, 0.3)
 	short := l.memGB > 0 && l.freeGB < max(0.5, l.memGB*0.06)

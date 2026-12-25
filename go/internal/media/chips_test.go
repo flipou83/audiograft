@@ -3,6 +3,7 @@ package media
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,48 @@ func TestEachFilmGoesToTheChipThatReadsIt(t *testing.T) {
 	}
 	if l := Chips(); len(l) != 2 || l[0].OK || !l[1].Reads["av1_10"] {
 		t.Error(l)
+	}
+}
+
+func TestTheModelSaysWhatToExpect(t *testing.T) {
+	for id, want := range map[string]string{
+		"8086 5912": "HD Graphics 630|hevc_10", "8086 46d1": "|av1_10", "8086 56a0": "|av1_10", "8086 1912": "|hevc_8", "8086 1616": "|h264_8",
+		"10de 2204": "|av1_10", "10de 2704": "|av1_10", "10de 1b80": "|hevc_10", "10de 1e87": "|hevc_10",
+		"1002 73bf": "|av1_10", "1002 743f": "|hevc_10", "1002 744c": "|av1_10", "1002 67df": "|hevc_10", "8086 9999": "|",
+	} {
+		v, d := id[:4], id[5:]
+		name, best, _ := strings.Cut(want, "|")
+		if name != "" && modelName(v, d) != name {
+			t.Error(id, modelName(v, d))
+		}
+		got, last := expected(v, d), ""
+		for _, k := range []string{"h264_8", "hevc_8", "hevc_10", "av1_10"} {
+			if got[k] {
+				last = k
+			}
+		}
+		if last != best {
+			t.Errorf("%s (%s): up to %q, wanted %q", id, models()[id], last, best)
+		}
+	}
+	// a card that should read AV1 and does not: said, and the test wins
+	dir := t.TempDir()
+	class, nodes, nv, try := drmClass, renderNodes, nvidiaNode, chipTry
+	defer func() { drmClass, renderNodes, nvidiaNode, chipTry = class, nodes, nv, try }()
+	node := filepath.Join(dir, "renderD200")
+	drmClass, renderNodes, nvidiaNode = dir+"/class", dir+"/renderD*", dir+"/none"
+	_ = os.WriteFile(node, nil, 0o600)
+	_ = os.MkdirAll(drmClass+"/renderD200/device", 0o755)
+	_ = os.WriteFile(drmClass+"/renderD200/device/vendor", []byte("0x8086\n"), 0o600)
+	_ = os.WriteFile(drmClass+"/renderD200/device/device", []byte("0x56a0\n"), 0o600)
+	gpuSeen[node], gpuAt[node] = "", time.Now()
+	chipTry = func(_, film string) bool { return !strings.Contains(film, "av1") }
+	l := Chips()
+	if len(l) != 1 || l[0].Name != "Intel" || l[0].Model == "" || strings.Join(l[0].Lacks, ",") != "av1_8,av1_10" {
+		t.Errorf("%+v", l)
+	}
+	if ChipFor(&Video{Codec: "av1", PixFmt: "yuv420p"}, node) != "" {
+		t.Error("the test wins over the model")
 	}
 }
 

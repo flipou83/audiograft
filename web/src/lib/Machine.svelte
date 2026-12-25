@@ -19,17 +19,19 @@
       if (s.bench && !s.bench.running) onmeasured(s.bench);
     } catch (e) { err = e.message; }
   }
-  async function start() {
-    try { await api('/api/bench', 'POST', {}); s = await api('/api/bench'); } catch (e) { err = e.message; }
+  async function start(body = {}) {
+    try { await api('/api/bench', 'POST', body); s = await api('/api/bench'); } catch (e) { err = e.message; }
   }
   $effect(() => { load(); return every(() => { if (running || !s) load(); }, 1500); });
 
   const speed = (v) => (v ? Math.round(v) + '\u00a0' + unit('MB') + '/s' : '–');
   const reads = (c) => KINDS.filter(([k]) => c.reads?.[k + '_8'] || c.reads?.[k + '_10']).map(([k, n]) => n + (c.reads[k + '_10'] ? '' : ' (8 bits)')).join(', ');
+  const lacks = (c) => [...new Set(c.lacks.map((k) => k.split('_')[0]))].map((k) => KINDS.find((x) => x[0] === k)?.[1] ?? k).join(', ');
+  const ssd = $derived((b?.drives ?? []).some((d) => !d.network && !d.error && d.what !== 'library'));
   // the narrow place of this machine, among what was measured
   const narrow = $derived.by(() => {
     if (!b?.at) return '';
-    const l = (b.drives ?? []).filter((d) => !d.error).flatMap((d) => [[d.write * 8, d.network ? 'The network to the library' : 'The drive'], [d.read_all * 8, d.network ? 'The network to the library' : 'The drive']]);
+    const l = (b.drives ?? []).filter((d) => !d.error).flatMap((d) => [[(d.steady || d.write_all) * 8, d.network ? 'The network to the library' : 'The drive'], [d.read_all * 8, d.network ? 'The network to the library' : 'The drive']]);
     if (b.internet) l.push([b.internet, 'The Internet']);
     if (b.cpu && !(b.chips ?? []).some((c) => c.ok)) l.push([b.cpu * 60, 'The processor']); // (it reads the pictures too)
     return l.filter((x) => x[0] > 0).sort((x, y) => x[0] - y[0])[0]?.[1] ?? '';
@@ -45,18 +47,24 @@
     <div><span>{t('Memory')}{#if s.pace?.cost?.n > 20}<small>{t('one film being assembled takes about')} {dec(s.pace.cost.mem_gb, 1)} {unit('GB')}</small>{/if}</span><em>{dec(b.mem_gb, 0)} {unit('GB')}</em></div>
     <div><span>{t('Internet')}</span><em>{b.internet ? mbps(b.internet) : t('not reached')}</em></div>
     {#each b.drives ?? [] as d}
-      <div><span>{t(PLACES[d.what] ?? d.what)}{d.network ? ' · ' + t('network share') : ''}<small>{d.path}</small>{#if d.error}<small class="bad">{d.error}</small>{:else if d.files > 1}<small>{t('faster with {n} files at once').replace('{n}', d.files)}</small>{/if}</span>
-        {#if !d.error}<em>↓ {speed(d.read_all)}<br />↑ {speed(d.write)}</em>{/if}</div>
+      <div><span>{t(PLACES[d.what] ?? d.what)}{d.network ? ' · ' + t('network share') : ''}<small>{d.path}</small>{#if d.error}<small class="bad">{d.error}</small>{:else}
+        <small>{t('One file')} : ↓ {speed(d.read)} · ↑ {speed(d.write)}</small>
+        <small>{t('Reading and writing together')} : {speed(d.both)}</small>
+        {#if d.alone}<small>{t('Slower with several files at once: Audiograft does one after the other.')}</small>{:else if Math.max(d.files, d.write_files) > 1}<small>{t('faster with {n} files at once').replace('{n}', Math.max(d.files, d.write_files))}</small>{/if}
+        {#if d.long_gb}<small>{(d.cache_gb ? t('After {a} GB written, it falls to {b}') : t('Still {b} after {a} GB written')).replace('{a}', d.cache_gb || d.long_gb).replace('{b}', speed(d.steady))}</small>{/if}{/if}</span>
+        {#if !d.error}<em>↓ {speed(d.read_all)}<br />↑ {speed(d.write_all)}</em>{/if}</div>
     {/each}
     {#each b.chips ?? [] as c}
-      <div><span>{t('Graphics chip')} {c.name}<small>{c.ok ? t('reads') + ' ' + (reads(c) || '–') : c.why}</small></span><em class={c.ok ? 'g' : 'r'}>{c.ok ? t('works') : t('does not work')}</em></div>
+      <div><span>{c.model ? c.name + ' ' + c.model : t('Graphics chip') + ' ' + c.name}<small>{c.ok ? t('reads') + ' ' + (reads(c) || '–') : c.why}</small>{#if c.lacks?.length}<small class="warn">{t('This model should also read {x}, but the test failed: its driver is missing or too old.').replace('{x}', lacks(c))}</small>{/if}</span><em class={c.ok ? 'g' : 'r'}>{c.ok ? t('works') : t('does not work')}</em></div>
     {/each}
   </div>
   {#if narrow}<div class="bot">{t('Slowest part of this server')} : <b>{t(narrow)}</b>. {#if s.pace?.auto}{t('Audiograft assembles {n} film(s) at once for now, and adapts by itself.').replace('{n}', s.pace.films)}{/if}</div>{/if}
   {#if b.busy}<p class="hint">{t('Files were being worked on during the measure: the real figures are higher.')}</p>{/if}
 {/if}
-{#if s && !running}<button class="again" onclick={start}>{b?.at ? t('Measure again') : t('Measure my server')}</button>
+{#if s && !running}<button class="again" onclick={() => start()}>{b?.at ? t('Measure again') : t('Measure my server')}</button>
   {#if !b?.at}<p class="hint">{t('About one minute: a test file is written on each drive, then removed, and a few hundred MB are downloaded from a speed test.')}</p>{/if}{/if}
+{#if running && b.running === 'The drive, for a long time'}<button class="again" onclick={() => start({ stop: true })}>{t('Stop')}</button>
+{:else if ssd && !running}<details><summary>{t('Long test of the SSD')}</summary><p class="hint">{t('An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.')}</p><button onclick={() => start({ long: true })}>{t('Start the long test')}</button></details>{/if}
 {#if err}<p class="hint bad">{err}</p>{/if}
 
 <style>
@@ -69,5 +77,5 @@
   .bot { border: 1px solid #2f5a54; color: var(--gold2); border-radius: 10px; padding: .55em .8em; margin-top: .7em; font-size: .92em; }
   .run { display: grid; grid-template-columns: 1fr auto; gap: .35em; margin-bottom: .8em; }
   .run i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #161616; overflow: hidden; } .run u { display: block; height: 100%; background: var(--gold); transition: width .8s ease; }
-  .again { margin-top: .7em; }
+  .again { margin-top: .7em; } details { margin-top: .7em; } summary { cursor: pointer; color: var(--dim); } small.warn { color: var(--warn); }
 </style>

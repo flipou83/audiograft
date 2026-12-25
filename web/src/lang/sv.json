@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "Samtidiga hopsättningar (0 = servern bestämmer)",
   "What your server can do": "Vad din server klarar",
   "Drives, network, Internet, processor and graphics chips, measured for real": "Diskar, nätverk, Internet, processor och grafikkretsar, mätta på riktigt",
-  "Work folder": "Arbetsmapp"
+  "Work folder": "Arbetsmapp",
+  "One file": "En enda fil",
+  "Reading and writing together": "Läsning och skrivning samtidigt",
+  "Slower with several files at once: Audiograft does one after the other.": "Långsammare med flera filer samtidigt: Audiograft tar en i taget.",
+  "After {a} GB written, it falls to {b}": "Efter {a} GB skrivna faller den till {b}",
+  "Still {b} after {a} GB written": "Fortfarande {b} efter {a} GB skrivna",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "Den här modellen borde också läsa {x}, men testet misslyckades: drivrutinen saknas eller är för gammal.",
+  "Long test of the SSD": "Långt test av SSD:n",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "En SSD skriver de första gigabyten mycket snabbt och saktar sedan ner när cachen är full. Testet skriver tills fallet syns, högst 150 GB, och tar sedan bort allt. Det tar några minuter, bromsar arbetet under tiden och sliter mycket lite på SSD:n.",
+  "Start the long test": "Starta det långa testet",
+  "The drive, for a long time": "Disken, under lång tid"
  },
  "server": {
   "%s: answers": "{1}: svarar",

@@ -1143,7 +1143,17 @@
   "Assemblies at the same time (0 = the server decides)": "Assemblages en même temps (0 = le serveur décide)",
   "What your server can do": "Ce que ton serveur peut faire",
   "Drives, network, Internet, processor and graphics chips, measured for real": "Disques, réseau, Internet, processeur et cartes vidéo, mesurés pour vrai",
-  "Work folder": "Dossier de travail"
+  "Work folder": "Dossier de travail",
+  "One file": "Un seul fichier",
+  "Reading and writing together": "Lecture et écriture ensemble",
+  "Slower with several files at once: Audiograft does one after the other.": "Plus lent avec plusieurs fichiers à la fois : Audiograft les fait un après l'autre.",
+  "After {a} GB written, it falls to {b}": "Après {a} Go écrits, il tombe à {b}",
+  "Still {b} after {a} GB written": "Encore {b} après {a} Go écrits",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "Ce modèle devrait aussi lire {x}, mais l'essai a échoué : son pilote est absent ou trop vieux.",
+  "Long test of the SSD": "Test long du SSD",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "Un SSD écrit les premiers gigaoctets très vite, puis ralentit quand son cache est plein. Ce test écrit jusqu'à voir la chute, 150 Go au maximum, puis enlève tout. Il prend quelques minutes, ralentit le travail pendant ce temps et use très peu le SSD.",
+  "Start the long test": "Lancer le test long",
+  "The drive, for a long time": "Le disque, longtemps"
  },
  "server": {
   "%s: answers": "{1} : répond",
@@ -2174,6 +2184,8 @@
   "the memory is nearly full: searches go down to %d at a time": "la mémoire est presque pleine : les recherches descendent à {1} à la fois",
   "the processor is full: searches go down to %d at a time": "le processeur est au maximum : les recherches descendent à {1} à la fois",
   "Server measured: %d cores, a 1080p film read %.1f times faster than normal, Internet %.0f Mbps, %d drive(s), %d graphics chip(s)": "Serveur mesuré : {1} cœurs, un film 1080p lu {2} fois plus vite que la normale, Internet {3} Mbps, {4} disque(s), {5} carte(s) vidéo",
-  "not enough free space": "pas assez d'espace libre"
+  "not enough free space": "pas assez d'espace libre",
+  "Long test of the drive: %d GB written, %.0f MB/s at the end": "Test long du disque : {1} Go écrits, {2} Mo/s à la fin",
+  "The long test of the drive stopped: %v": "Le test long du disque s'est arrêté : {1}"
  }
 }

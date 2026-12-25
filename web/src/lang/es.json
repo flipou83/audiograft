@@ -1222,7 +1222,17 @@
   "Assemblies at the same time (0 = the server decides)": "Montajes simultáneos (0 = decide el servidor)",
   "What your server can do": "Lo que puede hacer tu servidor",
   "Drives, network, Internet, processor and graphics chips, measured for real": "Discos, red, Internet, procesador y tarjetas gráficas, medidos de verdad",
-  "Work folder": "Carpeta de trabajo"
+  "Work folder": "Carpeta de trabajo",
+  "One file": "Un solo archivo",
+  "Reading and writing together": "Lectura y escritura a la vez",
+  "Slower with several files at once: Audiograft does one after the other.": "Más lento con varios archivos a la vez: Audiograft los hace uno tras otro.",
+  "After {a} GB written, it falls to {b}": "Tras escribir {a} GB, baja a {b}",
+  "Still {b} after {a} GB written": "Todavía {b} tras escribir {a} GB",
+  "This model should also read {x}, but the test failed: its driver is missing or too old.": "Este modelo también debería leer {x}, pero la prueba falló: su controlador falta o es demasiado antiguo.",
+  "Long test of the SSD": "Prueba larga del SSD",
+  "An SSD writes the first gigabytes very fast, then slows down once its cache is full. This test writes until the drop is seen, 150 GB at most, then removes everything. It takes a few minutes, slows the work down meanwhile and wears the SSD very little.": "Un SSD escribe muy rápido los primeros gigabytes y luego se frena cuando su caché está llena. Esta prueba escribe hasta ver la caída, 150 GB como máximo, y luego lo borra todo. Dura unos minutos, frena el trabajo mientras tanto y desgasta muy poco el SSD.",
+  "Start the long test": "Iniciar la prueba larga",
+  "The drive, for a long time": "El disco, durante mucho tiempo"
  },
  "server": {
   "%s: answers": "{1}: responde",

@@ -240,7 +240,7 @@ func (c *Ctx) peaks(p *serverProbe, st *ServerState) {
 		p.peak.Down = max(p.peak.Down, b.Internet)
 		for _, d := range b.Drives {
 			if d.Network {
-				p.peak.Lib = max(p.peak.Lib, 8*d.ReadAll, 8*d.Write)
+				p.peak.Lib = max(p.peak.Lib, 8*d.ReadAll, 8*d.WriteAll)
 			}
 		}
 	}

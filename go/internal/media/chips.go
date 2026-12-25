@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,6 +54,8 @@ type Chip struct {
 	OK     bool            `json:"ok"`
 	Why    string          `json:"why,omitempty"` // why it does not work
 	Reads  map[string]bool `json:"reads"`
+	Model  string          `json:"model,omitempty"`
+	Lacks  []string        `json:"lacks,omitempty"` // what its model should read, and the test could not
 }
 
 // Chips lists the graphics chips given to this program, and what each one reads.
@@ -63,6 +66,15 @@ func Chips() []Chip {
 		if c.OK = c.Why == ""; c.OK {
 			c.Reads = chipReads(d)
 		}
+		vendor, id := chipID(d)
+		c.Model = modelName(vendor, id)
+		if should := expected(vendor, id); c.OK {
+			for _, k := range Kinds {
+				if should[k] && !c.Reads[k] {
+					c.Lacks = append(c.Lacks, k)
+				}
+			}
+		}
 		out = append(out, c)
 	}
 	return out
@@ -72,6 +84,7 @@ func chipDevices() []string {
 	l, _ := filepath.Glob(renderNodes)
 	sort.Strings(l)
 	if _, err := os.Stat(nvidiaNode); err == nil {
+		l = slices.DeleteFunc(l, func(d string) bool { v, _ := chipID(d); return v == "10de" }) // the same card, twice
 		l = append(l, nvidia)
 	}
 	return l
@@ -81,8 +94,8 @@ func chipName(device string) string {
 	if device == nvidia {
 		return "NVIDIA"
 	}
-	v, _ := os.ReadFile(filepath.Join(drmClass, filepath.Base(device), "device", "vendor"))
-	return map[string]string{"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}[strings.TrimSpace(string(v))]
+	v, _ := chipID(device)
+	return map[string]string{"8086": "Intel", "1002": "AMD", "10de": "NVIDIA"}[v]
 }
 
 // ChipFor picks the chip that reads this picture ("" = none does): the preferred one if it can, else any other.
@@ -96,7 +109,12 @@ func ChipFor(v *Video, preferred string) string {
 			continue
 		}
 		r := chipReads(d)
-		if len(r) == 0 && d == preferred && GPUReads(v) || r[kind] { // (nothing learned: what most chips can do)
+		if len(r) == 0 && d == preferred { // nothing learned: what its maker says, or what most chips can do
+			if should := expected(chipID(d)); should[kind] || should == nil && GPUReads(v) {
+				return d
+			}
+		}
+		if r[kind] {
 			return d
 		}
 	}
