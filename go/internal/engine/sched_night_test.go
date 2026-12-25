@@ -3,8 +3,13 @@
 package engine
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/flipou83/audiograft/internal/config"
 )
 
 // dueNow says whether the preparation line would take this file by itself.
@@ -120,5 +125,43 @@ func TestFailedChecksAreTriedAgainAfterTheClockWentBack(t *testing.T) {
 	defer w.mu.Unlock()
 	if !w.queued[tag{"preflight", ""}] {
 		t.Fatal("nothing starts before the clock has caught up")
+	}
+}
+
+// "Start again from zero" from inside a job: the end of the old job must not erase the marks of the new one.
+func TestTheNewJobKeepsItsMark(t *testing.T) {
+	c, dir := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	tg := tag{"process", "radarr-1"}
+	asked := make(chan bool, 2)
+	end := make(chan bool)
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if n++; n == 1 { // the old job asks: it is told to start again, and an idle thread takes the new job at once
+			w.SubmitAgain("process", "radarr-1")
+			go w.run(<-w.q)
+			<-asked
+		} else if n == 2 { // the new job is at work
+			asked <- true
+			<-end
+		}
+		http.Error(rw, "no", 404)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "arr_id": 1, "title": "Film", "path": filepath.Join(dir, "gone", "x.mkv"), "status": "queued"})
+	c.DB.JobAdd("process", "radarr-1")
+	w.queued[tg] = true
+	w.run(tg)
+	w.mu.Lock()
+	marked := w.running[tg]
+	w.mu.Unlock()
+	open := len(c.DB.JobsOpen())
+	close(end)
+	for !w.NothingRunning() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !marked || open != 1 {
+		t.Fatalf("the new job runs; marked as running: %v, jobs written down: %d", marked, open)
 	}
 }

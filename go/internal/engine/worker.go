@@ -43,6 +43,8 @@ type Worker struct {
 	qP       chan tag // preparation (search + plan) has its own line; the assembly has none (one thread per file)
 	queued   map[tag]bool
 	running  map[tag]bool
+	turns    map[tag]int // which run of a job holds the mark in running: SubmitAgain can start the next one before the last has ended
+	turn     int
 	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
 	heavy    sync.RWMutex
 	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
@@ -487,6 +489,12 @@ func (w *Worker) run(t tag) {
 	w.mu.Lock()
 	delete(w.queued, t)
 	w.running[t] = true
+	if w.turns == nil {
+		w.turns = map[tag]int{}
+	}
+	w.turn++
+	mine := w.turn
+	w.turns[t] = mine
 	if lane {
 		if w.slots == nil {
 			w.slots = map[string]int{}
@@ -520,10 +528,13 @@ func (w *Worker) run(t tag) {
 			c.Err(t.Key, "%s failed: %v", t.Kind, r)
 		}
 		w.mu.Lock()
-		again := w.queued[t] // SubmitAgain: the next job of this file is already written down as open
-		delete(w.running, t)
-		if lane {
-			delete(w.slots, skey)
+		again := w.queued[t] || w.turns[t] != mine // SubmitAgain: the next job of this file is already written down as open
+		if w.turns[t] == mine {
+			delete(w.turns, t)
+			delete(w.running, t)
+			if lane {
+				delete(w.slots, skey)
+			}
 		}
 		w.mu.Unlock()
 		if lane {
