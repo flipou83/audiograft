@@ -62,7 +62,8 @@ export function dec(x, digits = 1) {
   const s = Number(x).toFixed(digits);
   return DOT.has(lang) ? s : s.replace('.', ',');
 }
-const UNITS = { fr: { GB: 'Go', TB: 'To', MB: 'Mo', 'MB/s': 'Mo/s' }, ru: { GB: 'ГБ', TB: 'ТБ', MB: 'МБ', 'MB/s': 'МБ/с' } };
+const UNITS = { fr: { GB: 'Go', TB: 'To', MB: 'Mo', 'MB/s': 'Mo/s', d: 'j' }, ru: { GB: 'ГБ', TB: 'ТБ', MB: 'МБ', 'MB/s': 'МБ/с', d: 'д', h: 'ч', min: 'мин' },
+  it: { d: 'g' }, de: { d: 'T' }, ja: { d: '日', h: '時間', min: '分' }, zh: { d: '天', h: '小时', min: '分' } };
 export const unit = (u) => UNITS[lang]?.[u] ?? u;
 export const locale = () => LANGS.find((l) => l[0] === lang)[2];
 
