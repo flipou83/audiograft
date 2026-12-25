@@ -160,7 +160,7 @@ func (w *Worker) seekLoop() {
 		case <-time.After(wait):
 		}
 		d := c.Disk()
-		if config.At(c.Config(), "seek.on") == false || w.Draining() || (d != nil && d.Low) {
+		if config.At(c.Config(), "seek.on") == false || w.Draining() || w.Paused() || (d != nil && d.Low) {
 			continue
 		}
 		func() {
@@ -198,6 +198,9 @@ func (w *Worker) seekRound() {
 			for _, e := range p.episodes {
 				coming[jint(e, "id")] = true
 			}
+		}
+		if busy >= seekBusy {
+			continue // the line is full: nothing would be asked
 		}
 		taken, err := c.takenSince(app, Now()-86400)
 		if err != nil {
@@ -242,7 +245,7 @@ func (w *Worker) seekRound() {
 			}
 		}
 		s.Missing[app] = len(list)
-		if busy >= seekBusy || len(can) == 0 {
+		if len(can) == 0 {
 			continue
 		}
 		sort.SliceStable(can, func(i, j int) bool { return can[i].last < can[j].last })

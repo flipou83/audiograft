@@ -211,7 +211,7 @@ func (r *compareRun) recognise(name string) (found map[string]any, sure bool) {
 	}
 	var fits []map[string]any
 	for _, x := range l {
-		if titlesOf(x)[newsName(title)] && (year == 0 || jint(x, "year") == year) && jint(x, field) != 0 {
+		if titlesOf(x)[nameKey(title)] && (year == 0 || jint(x, "year") == year) && jint(x, field) != 0 {
 			fits = append(fits, x)
 		}
 	}

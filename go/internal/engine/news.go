@@ -5,11 +5,8 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
@@ -54,91 +51,6 @@ func (c *Ctx) hasSeed(key string) bool {
 	c.news.mu.Lock()
 	defer c.news.mu.Unlock()
 	return len(c.news.seed[key]) > 0
-}
-
-var (
-	reItemYear  = regexp.MustCompile(`^(.*?)\s*\((\d{4})\)$`)
-	reItemEp    = regexp.MustCompile(`^(.*?)\s+(S\d+E\d+)$`)
-	reNewsYear  = regexp.MustCompile(`(?:19|20)\d{2}`)
-	reNewsEp    = regexp.MustCompile(`(?i)^(.+?)[ ._\-\[(]+(S\d{1,3}E\d{1,4})(?:[^0-9]|$)`)
-	reTrailYear = regexp.MustCompile(` (?:19|20)\d{2}$`)
-)
-
-// newsName keeps the letters and the digits, one space between the words: "Spider-Man: No Way Home" = "spider.man.no.way.home".
-func newsName(s string) string {
-	var b strings.Builder
-	gap := false
-	for _, r := range strings.ToLower(strings.NewReplacer("'", "", "’", "", "&", " and ").Replace(s)) {
-		if r = plainLetter(r); unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if gap && b.Len() > 0 {
-				b.WriteByte(' ')
-			}
-			b.WriteRune(r)
-			gap = false
-		} else {
-			gap = true
-		}
-	}
-	return b.String()
-}
-
-func plainLetter(r rune) rune {
-	const from, to = "àâäáãåçéèêëíìîïñóòôöõúùûüýÿ", "aaaaaaceeeeiiiinooooouuuuyy"
-	i := 0
-	for _, f := range from {
-		if f == r {
-			return rune(to[i])
-		}
-		i++
-	}
-	return r
-}
-
-func epKey(ep string) string {
-	var s, e int
-	_, _ = fmt.Sscanf(strings.ToUpper(ep), "S%dE%d", &s, &e)
-	return fmt.Sprintf("|s%de%d", s, e)
-}
-
-// newsKeysOf are the ways a file of the library may be announced; newsKeysIn those a name may be about.
-func newsKeysOf(it Item) []string {
-	if it.App == "sonarr" {
-		m := reItemEp.FindStringSubmatch(it.Title)
-		if m == nil {
-			return nil
-		}
-		n := newsName(m[1])
-		out := []string{n + epKey(m[2])}
-		if short := reTrailYear.ReplaceAllString(n, ""); short != n {
-			out = append(out, short+epKey(m[2]))
-		}
-		return out
-	}
-	if m := reItemYear.FindStringSubmatch(it.Title); m != nil {
-		return []string{newsName(m[1]) + "|" + m[2]}
-	}
-	return nil
-}
-
-func newsKeysIn(title string) (out []string) {
-	if m := reNewsEp.FindStringSubmatch(title); m != nil {
-		n := newsName(m[1])
-		out = append(out, n+epKey(m[2]))
-		if short := reTrailYear.ReplaceAllString(n, ""); short != n {
-			out = append(out, short+epKey(m[2]))
-		}
-		return out
-	}
-	digit := func(i int) bool { return i >= 0 && i < len(title) && title[i] >= '0' && title[i] <= '9' }
-	for _, m := range reNewsYear.FindAllStringIndex(title, -1) { // a title may hold a year of its own ("Blade Runner 2049")
-		if digit(m[0]-1) || digit(m[1]) || strings.HasPrefix(title[m[1]:], "p") {
-			continue
-		}
-		if n := newsName(title[:m[0]]); n != "" {
-			out = append(out, n+"|"+title[m[0]:m[1]])
-		}
-	}
-	return out
 }
 
 // newsFor says whether a file can be improved by a version just announced: it was already treated, and nothing holds it.
@@ -286,21 +198,36 @@ func (w *Worker) newsRound() {
 	st.Rounds, st.Read, st.Mine, st.Asked, st.Last = st.Rounds+1, st.Read+len(rels), st.Mine+len(mine), asked, Now()
 	for key, l := range mine {
 		if !w.newsAllowed() {
-			break
+			c.newsForget(l) // stopped on the way: they are read again at the next round
+			continue
 		}
-		if w.newsOne(key, l) {
+		better, judged := w.newsOne(key, l)
+		if better {
 			st.Good++
+		}
+		if !judged {
+			c.newsForget(l)
 		}
 	}
 	c.DB.KVSet(newsStatKey, st)
 }
 
-// newsOne judges the versions just announced for one file; true = it will be improved.
-func (w *Worker) newsOne(key string, found []Rel) bool {
+// newsForget: these announcements could not be judged now.
+func (c *Ctx) newsForget(l []Rel) {
+	c.news.mu.Lock()
+	defer c.news.mu.Unlock()
+	for _, r := range l {
+		delete(c.news.seen, r.Indexer+"|"+r.GUID)
+	}
+}
+
+// newsOne judges the versions just announced for one file. better = it will be improved; judged = false when nothing
+// could be said now (the file is busy, a program is away).
+func (w *Worker) newsOne(key string, found []Rel) (better, judged bool) {
 	c := w.c
 	it := c.DB.GetItem(key)
 	if it == nil || !newsFor(*it) {
-		return false
+		return false, true
 	}
 	known := map[string]bool{}
 	var old []Rel
@@ -319,11 +246,11 @@ func (w *Worker) newsOne(key string, found []Rel) bool {
 		}
 	}
 	if len(fresh) == 0 {
-		return false
+		return false, true
 	}
 	free := w.hold(key)
 	if free == nil {
-		return false
+		return false, false
 	}
 	defer free()
 
@@ -332,9 +259,9 @@ func (w *Worker) newsOne(key string, found []Rel) bool {
 			"decision": it.Decision, "last_names": it.LastNames})
 	}
 	fresh = c.matchResults(key, *it, fresh, true) // Radarr/Sonarr say whether it is really this film, and what it is worth
-	c.takeStopped(key)
+	stopped := c.takeStopped(key)
 	if len(fresh) == 0 {
-		return false
+		return false, stopped == nil
 	}
 	c.news.mu.Lock()
 	if c.news.seed == nil {
@@ -342,26 +269,26 @@ func (w *Worker) newsOne(key string, found []Rel) bool {
 	}
 	c.news.seed[key] = append(fresh, old...)
 	c.news.mu.Unlock()
-	var better *Prepared
+	var ready *Prepared
 	func() {
 		defer func() {
 			if r := recover(); r != nil && !IsCancelled(r) {
 				c.Warn(key, "news of the indexers: %v", r)
 			}
 		}()
-		better, _ = c.PrepareItem(key).(*Prepared)
+		ready, _ = c.PrepareItem(key).(*Prepared)
 	}()
 	c.takeSeed(key)
 	c.clearCancel(key)
-	if better == nil {
+	if ready == nil {
 		put()
-		return false
+		return false, true
 	}
 	c.Logf(key, "A version just announced improves this file: '%s' (%s)", short(fresh[0].Title, 90), fresh[0].Indexer)
 	c.DB.AddHistory(key, "announced", short(fresh[0].Title, 200))
-	c.RunGuarded(key, func(string) error { return better })
+	c.RunGuarded(key, func(string) error { return ready })
 	w.SetPinned(append([]string{key}, w.Pinned()...))
-	return true
+	return true, true
 }
 
 // NewsText is the line of the journal.

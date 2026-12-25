@@ -807,7 +807,7 @@ func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text stri
 			added = time.Unix(int64(t.AddedOn), 0)
 			began = added // (it may have been under way before a restart)
 		}
-		waiting := notItsTurn(t.State) || c.usenetBusy()
+		waiting := notItsTurn(t.State) || c.usenetBusy() || !c.torrentsConnected(h.Client)
 		if time.Since(ruled) > time.Minute { // they follow the drive
 			ruled = time.Now()
 			rules, slow = c.torrentRules(fi.Progress)

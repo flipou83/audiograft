@@ -615,7 +615,7 @@ func (c *Ctx) seasonResults(key string, item Item) []Rel {
 	if item.Season != nil {
 		sid = *item.Season
 	}
-	sk := fmt.Sprintf("%d:%d", item.SeriesID, sid)
+	sk := fmt.Sprintf("%d:%d:%s", item.SeriesID, sid, c.protoKey(item)) // (the torrents and Usenet do not have the same answer)
 	c.mu.Lock()
 	lk := c.seasonLock[sk]
 	if lk == nil {

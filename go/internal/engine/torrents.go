@@ -122,6 +122,7 @@ func (c *Ctx) findTorrentByName(same func(string) bool, since float64, timeout t
 type torrentLine struct {
 	mu   sync.Mutex
 	used int
+	link map[string]torrentLink // the way out of each qBittorrent, a moment ago
 }
 
 // torrentSlots is how many torrents are downloaded at the same time (0 = as many as wanted).
@@ -211,6 +212,30 @@ type usenetPulse struct {
 	mu   sync.Mutex
 	at   time.Time
 	busy bool
+}
+
+// torrentsConnected: this qBittorrent has a way out to the other peers. While its VPN is down nothing can arrive, and
+// that is no torrent's fault. (Many torrents ask the same thing: the answer is kept for half a minute.)
+func (c *Ctx) torrentsConnected(client string) bool {
+	c.torrents.mu.Lock()
+	seen := c.torrents.link[client]
+	c.torrents.mu.Unlock()
+	if time.Since(seen.at) <= 30*time.Second {
+		return !seen.down
+	}
+	seen = torrentLink{time.Now(), !c.qbitFor(client).Connected()}
+	c.torrents.mu.Lock()
+	defer c.torrents.mu.Unlock()
+	if c.torrents.link == nil {
+		c.torrents.link = map[string]torrentLink{}
+	}
+	c.torrents.link[client] = seen
+	return !seen.down
+}
+
+type torrentLink struct {
+	at   time.Time
+	down bool
 }
 
 // usenetBusy: SABnzbd is receiving data right now, so a silent torrent is probably only being left behind.

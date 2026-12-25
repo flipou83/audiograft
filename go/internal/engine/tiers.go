@@ -237,7 +237,7 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 	}
 	var asks []*ask
 	for _, q := range t.queries {
-		ck := tierKey(item, q)
+		ck := tierKey(item, q) + c.protoKey(item)
 		if tv {
 			if h, ok := c.tierC.Get(ck); ok && Now()-h.t < seasonTTL {
 				found = append(found, h.r...)

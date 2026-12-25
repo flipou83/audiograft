@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -368,35 +369,56 @@ type Job struct {
 	Where string   `json:"where"`
 	Done  *float64 `json:"done"`
 	Path  *string  `json:"path"`
+	Cat   string   `json:"cat"`
 }
 
 // Jobs lists every job of the category: still in the queue, or finished.
 func (s *SAB) Jobs(category string) ([]Job, error) {
+	l, err := s.AllJobs(category)
+	return slices.DeleteFunc(l, func(j Job) bool { return j.Cat != category }), err
+}
+
+// Categories are the names of its categories (each may have a folder of its own).
+func (s *SAB) Categories() ([]string, error) {
+	j, err := s.get(map[string]string{"mode": "get_cats"})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	l, _ := j["categories"].([]any)
+	for _, x := range l {
+		out = append(out, str(x))
+	}
+	return out, nil
+}
+
+// AllJobs lists every job, whatever its category; the history may be asked for one of them only.
+func (s *SAB) AllJobs(only string) ([]Job, error) {
 	var out []Job
 	q, err := s.get(map[string]string{"mode": "queue"})
 	if err != nil {
 		return nil, err
 	}
 	for _, sl := range slots(sub(q, "queue")) {
-		if str(sl["cat"]) == category {
-			out = append(out, Job{ID: str(sl["nzo_id"]), Name: str(sl["filename"]), Where: "queue"})
-		}
+		out = append(out, Job{ID: str(sl["nzo_id"]), Name: str(sl["filename"]), Where: "queue", Cat: str(sl["cat"])})
 	}
-	h, err := s.get(map[string]string{"mode": "history", "limit": "1000", "category": category})
+	ask := map[string]string{"mode": "history", "limit": "1000"}
+	if only != "" {
+		ask["category"] = only
+	}
+	h, err := s.get(ask)
 	if err != nil {
 		return nil, err
 	}
 	for _, sl := range slots(sub(h, "history")) {
-		if str(sl["category"]) == category {
-			j := Job{ID: str(sl["nzo_id"]), Name: str(sl["name"]), Where: "history"}
-			if d := toFloat(sl["completed"]); d != 0 {
-				j.Done = &d
-			}
-			if v, ok := sl["storage"].(string); ok {
-				j.Path = &v
-			}
-			out = append(out, j)
+		j := Job{ID: str(sl["nzo_id"]), Name: str(sl["name"]), Where: "history", Cat: str(sl["category"])}
+		if d := toFloat(sl["completed"]); d != 0 {
+			j.Done = &d
 		}
+		if v, ok := sl["storage"].(string); ok {
+			j.Path = &v
+		}
+		out = append(out, j)
 	}
 	return out, nil
 }

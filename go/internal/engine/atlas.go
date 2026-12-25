@@ -60,7 +60,6 @@ func (c *Ctx) homeIndexers() (*clients.Indexers, []clients.Indexer, error) {
 func (c *Ctx) atHomeFor(x *clients.Indexers, l []clients.Indexer, it Item) (out []Rel, err error) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	failed := 0
 	tv := it.App == "sonarr"
 	for _, i := range l {
 		if tv && !i.TV || !tv && !i.Movies {
@@ -73,7 +72,6 @@ func (c *Ctx) atHomeFor(x *clients.Indexers, l []clients.Indexer, it Item) (out 
 			mu.Lock()
 			defer mu.Unlock()
 			if e != nil {
-				failed++
 				err = e
 				return
 			}
@@ -83,9 +81,6 @@ func (c *Ctx) atHomeFor(x *clients.Indexers, l []clients.Indexer, it Item) (out 
 		}()
 	}
 	wg.Wait()
-	if failed < len(l) {
-		err = nil
-	}
 	a := c.Arr(it.App)
 	kept := out[:0]
 	for _, r := range out {
@@ -98,6 +93,9 @@ func (c *Ctx) atHomeFor(x *clients.Indexers, l []clients.Indexer, it Item) (out 
 		}
 		r.CFScore, r.CustomFormats, r.Languages = p.score, p.formats, p.languages
 		kept = append(kept, r)
+	}
+	if len(kept) > 0 {
+		err = nil // one of them is away, the others know this film
 	}
 	return kept, err
 }

@@ -165,6 +165,13 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 		if err != nil {
 			return nil, err
 		}
+		more, err := c.qbitFor(section).Categories()
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range more {
+			names[x] = true // the folder of a category
+		}
 		for _, t := range l {
 			p := t.ContentPath
 			if p == "" {
@@ -178,26 +185,34 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 	}
 	if config.Bool(cfg, "sabnzbd.enabled") {
 		s := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
-		for cat := range cats {
-			l, err := s.Jobs(cat)
-			if err != nil {
-				return nil, err
+		more, err := s.Categories()
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range more {
+			names[x] = true
+		}
+		l, err := s.AllJobs("")
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range l {
+			if j.Where == "queue" {
+				names[j.Name] = true
 			}
-			for _, j := range l {
-				if j.Where == "queue" {
-					names[j.Name] = true
-				}
-				if j.Path == nil || *j.Path == "" {
-					continue
-				}
-				p := local(*j.Path)
-				if filepath.Ext(p) != "" && slices.Contains(MuxExt, strings.ToLower(filepath.Ext(p))) {
-					p = filepath.Dir(p)
-				}
+			if j.Path == nil || *j.Path == "" {
+				continue
+			}
+			p := local(*j.Path)
+			if filepath.Ext(p) != "" && slices.Contains(MuxExt, strings.ToLower(filepath.Ext(p))) {
+				p = filepath.Dir(p)
+			}
+			mine := cats[j.Cat]
+			if mine {
 				dirs[filepath.Dir(p)] = true
-				if j.Done == nil || Now()-*j.Done < orphanAge {
-					claimed = append(claimed, p)
-				}
+			}
+			if !mine || j.Done == nil || Now()-*j.Done < orphanAge { // the download of somebody else is never an orphan
+				claimed = append(claimed, p)
 			}
 		}
 	}
@@ -206,8 +221,10 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 			claimed = append(claimed, filepath.Clean(p))
 		}
 	}
-	if d := c.Disk(); d != nil && d.Path != "" {
-		claimed = append(claimed, filepath.Clean(d.Path))
+	if d := c.Disk(); d != nil && d.Path != "" { // Audiograft's own folder (unless only the one above it is known)
+		if own := filepath.Clean(d.Path); !anyInside(dirs, own) {
+			claimed = append(claimed, own)
+		}
 	}
 	for _, own := range c.ownCategories() {
 		names[own] = true

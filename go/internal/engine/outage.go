@@ -354,6 +354,9 @@ func (c *Ctx) protocols(item Item) []string {
 	return slices.DeleteFunc(all, func(p string) bool { return p == "torrent" })
 }
 
+// protoKey tells the answers kept for the torrents from those kept for Usenet.
+func (c *Ctx) protoKey(item Item) string { return "|" + strings.Join(c.protocols(item), "+") }
+
 // withoutTorrentWaits leaves out the files whose torrent is in the qBittorrent that is away: they go on when it is back.
 func (c *Ctx) withoutTorrentWaits(l []Item) []Item {
 	if len(l) == 0 || !c.TorrentsAway() {

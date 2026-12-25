@@ -541,6 +541,23 @@ func (q *QBit) DefaultSavePath() (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// Categories are the names of its categories (each may have a folder of its own).
+func (q *QBit) Categories() ([]string, error) {
+	b, err := q.get("torrents/categories", nil)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out, nil
+}
+
 // Connected says whether qBittorrent has a working way out to the other peers ("connected" or "firewalled"). A client
 // whose VPN is down answers normally and downloads nothing. An answer that cannot be read counts as connected.
 func (q *QBit) Connected() bool {

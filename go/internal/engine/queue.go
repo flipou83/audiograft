@@ -4,7 +4,9 @@ package engine
 
 import (
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -40,12 +42,13 @@ const (
 	queueImportTry = 3
 	queuePatience  = 3 * 86400
 	queueProgress  = 5 << 20 // less than that between two looks is not "advancing"
-	queueAway      = 15 * 60 // no look for longer than that: the program was off, that time does not count
+	queueAway      = 15 * 60 // no look for longer than that: the program or Radarr/Sonarr was off, that time does not count
 )
 
 // QueueCare is what is known of the waiting line, for the page and the journal.
 type QueueCare struct {
 	Last     float64              `json:"last"`
+	Seen     map[string]float64   `json:"seen"` // when each application last answered
 	Imported int                  `json:"imported"`
 	Refused  int                  `json:"refused"` // not an upgrade, wrong film, virus...
 	Stalled  int                  `json:"stalled"`
@@ -69,6 +72,7 @@ type queued struct {
 	From  float64 `json:"from"`  // the speed is measured since then...
 	Then  float64 `json:"then"`  // ...when this much was still to come
 	First float64 `json:"first"` // first look, while it was not finished yet
+	Told  bool    `json:"told"`  // it needs the person
 	Stage string  `json:"stage"` // where it was during its silence
 }
 
@@ -80,6 +84,9 @@ func (c *Ctx) QueueState() (q QueueCare) {
 	}
 	if q.Searched == nil {
 		q.Searched = map[string][]float64{}
+	}
+	if q.Seen == nil {
+		q.Seen = map[string]float64{"radarr": q.Last, "sonarr": q.Last}
 	}
 	q.Left = map[string]string{}
 	return q
@@ -218,7 +225,7 @@ func (w *Worker) queueLoop() {
 			return
 		case <-time.After(wait):
 		}
-		if config.At(c.Config(), "queue.on") == false || w.Draining() {
+		if config.At(c.Config(), "queue.on") == false || w.Draining() || w.Paused() {
 			continue
 		}
 		func() {
@@ -238,11 +245,6 @@ func (w *Worker) queueRound() {
 	q := c.QueueState()
 	seen := map[string]bool{}
 	q.Waiting = 0
-	if away := Now() - q.Last; q.Last > 0 && away > queueAway {
-		for _, k := range q.Known {
-			k.Moved, k.Since = k.Moved+away, k.Since+away
-		}
-	}
 	torrents, blind := c.torrentStates()
 	removed := 0
 	all := true
@@ -256,6 +258,7 @@ func (w *Worker) queueRound() {
 			all = false
 			continue // not answering: the next round
 		}
+		q.skipAway(app)
 		q.Waiting += len(l)
 		for _, p := range l {
 			id := app + "|" + p.download
@@ -293,11 +296,13 @@ func (w *Worker) queueRound() {
 					q.Learned.Took = keepLast(append(q.Learned.Took, (Now()-k.First)/3600))
 					k.First = 0
 				}
+			}
+			if p.left <= 0 && !meta { // (from Usenet too: another version did arrive)
 				q.arrived(app, p)
 			}
 			kind := p.problem()
 			if kind != k.Kind {
-				k.Kind, k.Since = kind, Now()
+				k.Kind, k.Since, k.Tries = kind, Now(), 0
 			}
 			if removed >= queueRemovals {
 				continue
@@ -306,7 +311,6 @@ func (w *Worker) queueRound() {
 				if why := c.badTorrent(&q, app, p, k, tr, known, blind); why != "" {
 					if c.refuse(&q, app, p, why) {
 						q.Learned.silence(k.Stage, (Now()-k.Moved)/3600, false)
-						q.awaits(app, p)
 						q.Stalled++
 						removed++
 					}
@@ -333,6 +337,10 @@ func (w *Worker) queueRound() {
 					removed++
 				}
 			case "not better", "useless":
+				if hidden := c.hiddenDownload(p); kind == "useless" && hidden != "" {
+					q.Left[short(p.title, 120)] = hidden
+					continue
+				}
 				why := "it is no better than the file you have"
 				if kind == "useless" {
 					why = "it holds no usable film (" + short(or(p.says, "failed download"), 160) + ")"
@@ -343,23 +351,28 @@ func (w *Worker) queueRound() {
 				}
 			case "by hand":
 				if busy || Now()-k.Asked < 15*60 { // it is moving files: they are left alone
+					if k.Told {
+						q.Left[short(p.title, 120)] = short(p.says, 300)
+					}
 					continue
 				}
+				k.Told = false
 				k.Asked = Now()
-				k.Tries++
-				ok, why := c.importByHand(app, p)
+				ok, why := false, ""
+				if k.Tries < queueImportTry { // after that, only the person can tell: it is never thrown away for that
+					k.Tries++
+					ok, why = c.importByHand(app, p)
+				}
 				switch {
 				case ok:
 					q.Imported++
 					c.queueSay(&q, "%s: '%s' imported: %s", capital(app), short(p.title, 110), why)
 				case why == "":
+					k.Told = true
 					q.Left[short(p.title, 120)] = short(p.says, 300)
-				}
-				if !ok && why != "" || k.Tries > queueImportTry {
-					if c.refuse(&q, app, p, or(why, "it cannot be imported")) {
-						q.Refused++
-						removed++
-					}
+				case c.refuse(&q, app, p, why):
+					q.Refused++
+					removed++
 				}
 			}
 		}
@@ -386,6 +399,52 @@ func (w *Worker) queueRound() {
 	}
 	q.Last = Now()
 	c.DB.KVSet(queueKey, q)
+}
+
+// skipAway: the time during which the program or this application was off is held against nobody.
+func (q *QueueCare) skipAway(app string) {
+	last := q.Seen[app]
+	q.Seen[app] = Now()
+	away := Now() - last
+	if last == 0 || away <= queueAway {
+		return
+	}
+	for id, k := range q.Known {
+		if !strings.HasPrefix(id, app+"|") {
+			continue
+		}
+		for _, t := range []*float64{&k.Moved, &k.Since, &k.From, &k.First} {
+			if *t > 0 {
+				*t += away
+			}
+		}
+	}
+}
+
+// hiddenDownload: Radarr says "nothing to import" as well when it cannot see the folder. Before a finished download is
+// thrown away for that, Audiograft looks for itself: a folder that is away, or that does hold a film, needs the person.
+func (c *Ctx) hiddenDownload(p pull) string {
+	if p.status == "failed" || !saysAny(p.says, "no files found are eligible") {
+		return ""
+	}
+	dir := c.DownloadLocal(p.output)
+	if _, err := os.Stat(dir); p.output == "" || err != nil {
+		return "neither Radarr/Sonarr nor Audiograft sees its folder: is the download drive mounted? (" + short(p.output, 160) + ")"
+	}
+	film := ""
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && reVideo.MatchString(d.Name()) && !reExtraName.MatchString(strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))) {
+			if fi, err := d.Info(); err == nil && fi.Size() > 15<<20 {
+				film = d.Name()
+				return fs.SkipAll
+			}
+		}
+		return nil
+	})
+	if film != "" {
+		return "Radarr/Sonarr sees no film there, yet there is one: its folder or its rights need a look (" + short(film, 160) + ")"
+	}
+	return ""
 }
 
 // targets names the films or the episodes of a download.
@@ -417,15 +476,12 @@ func (q *QueueCare) arrived(app string, p pull) {
 	}
 }
 
-// blockedBefore is how many versions of it were blocked this week.
-func (q *QueueCare) blockedBefore(app string, p pull) int {
-	if app == "radarr" {
-		return len(q.Searched[fmt.Sprintf("radarr|%d", jint(p.owner, "id"))])
+// blockedBefore is how many versions of it were blocked this week, and followed by a search.
+func (q *QueueCare) blockedBefore(app string, p pull) (n int) {
+	for _, t := range p.targets(app) {
+		n = max(n, len(q.Searched[t]))
 	}
-	if len(p.episodes) > 0 {
-		return len(q.Searched[fmt.Sprintf("sonarr|[%d]", jint(p.episodes[0], "id"))])
-	}
-	return 0
+	return n
 }
 
 // arrMoving: Radarr/Sonarr is importing or scanning right now. No answer counts as busy.
@@ -632,72 +688,38 @@ func (c *Ctx) refuse(q *QueueCare, app string, p pull, why string) bool {
 		q.Left[short(p.title, 120)] = short(fmt.Sprintf("%s could not take it out: %v", capital(app), err), 300)
 		return false
 	}
-	var target string
+	var asked []string
 	body := map[string]any{}
 	if app == "radarr" && jint(p.owner, "id") != 0 {
-		target = fmt.Sprintf("radarr|%d", jint(p.owner, "id"))
+		asked = p.targets(app)
 		body = map[string]any{"name": "MoviesSearch", "movieIds": []int{jint(p.owner, "id")}}
 	} else if app == "sonarr" && len(p.episodes) > 0 {
 		var ids []int
 		for _, e := range p.episodes {
 			if len(p.episodes) == 1 || e["hasFile"] != true { // a whole season: only what is missing is searched again
 				ids = append(ids, jint(e, "id"))
+				asked = append(asked, fmt.Sprintf("sonarr|%d", jint(e, "id")))
 			}
 		}
-		slices.Sort(ids)
-		target = fmt.Sprintf("sonarr|%v", ids)
 		body = map[string]any{"name": "EpisodeSearch", "episodeIds": ids}
 	}
 	next := "nothing else is searched"
-	if target != "" && target != "sonarr|[]" {
-		if len(q.Searched[target]) >= queueSearches {
+	if len(asked) > 0 {
+		switch {
+		case q.blockedBefore(app, p) >= queueSearches:
 			next = "blocked ten times this week: no new search"
-		} else if c.Arr(app).Req("POST", "command", nil, body, 0, nil) == nil {
-			q.Searched[target] = append(q.Searched[target], Now())
+		case c.diskLow():
+			next = "the download drive is nearly full: no new search for now"
+		case c.Arr(app).Req("POST", "command", nil, body, 0, nil) == nil:
+			for _, t := range asked {
+				q.Searched[t] = append(q.Searched[t], Now())
+			}
+			q.awaits(app, p)
 			next = "another version is searched"
 		}
 	}
 	c.queueSay(q, "%s: '%s' blocked, %s; %s", capital(app), short(p.title, 110), why, next)
 	return true
-}
-
-// titlesOf are all the names a film or a series is known by.
-func titlesOf(owner map[string]any) map[string]bool {
-	out := map[string]bool{newsName(jstr(owner, "title")): true, newsName(jstr(owner, "originalTitle")): true}
-	l, _ := owner["alternateTitles"].([]any)
-	for _, x := range l {
-		if m, ok := x.(map[string]any); ok {
-			out[newsName(jstr(m, "title"))] = true
-		}
-	}
-	for n := range out {
-		out[reTrailYear.ReplaceAllString(n, "")] = true
-	}
-	delete(out, "")
-	return out
-}
-
-// nameSays compares a name with a film: 1 = it is this one, -1 = it is another one, 0 = it does not say.
-func nameSays(app string, owner map[string]any, name string) int {
-	titles := titlesOf(owner)
-	keys := newsKeysIn(name)
-	if len(titles) == 0 || len(keys) == 0 {
-		return 0
-	}
-	for _, k := range keys {
-		n, rest, _ := strings.Cut(k, "|")
-		if !titles[n] {
-			continue
-		}
-		if app == "sonarr" {
-			return 1 // the episode itself is compared apart
-		}
-		y, _ := strconv.Atoi(rest)
-		if d := y - jint(owner, "year"); d >= -1 && d <= 1 {
-			return 1
-		}
-	}
-	return -1
 }
 
 // importByHand does what one does in "manual import": look whether the file is the right film, whether its score is not

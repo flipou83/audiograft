@@ -56,7 +56,7 @@ func (c *Ctx) searchFile(key string, prepareOnly bool) error {
 		c.DB.KVDel(rescueKey + key) // that was long ago: Usenet first, again
 	}
 	err := c.processItem(key, prepareOnly)
-	if !usenetHasNothing(err) {
+	if !usenetHasNothing(err) || c.onlyForNow(key) { // (a version of Usenet that only has to wait an hour is still one)
 		return err
 	}
 	if c.TorrentsAway() {
@@ -67,6 +67,13 @@ func (c *Ctx) searchFile(key string, prepareOnly bool) error {
 	c.DB.KVSet(rescueKey+key, Now())
 	c.DB.UpdateItem(key, F{"last_names": 0}) // what is written down comes from the Usenet search
 	return c.afterRescue(key, c.processItem(key, prepareOnly))
+}
+
+// onlyForNow: versions were left out of this search for a moment only.
+func (c *Ctx) onlyForNow(key string) bool {
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	return c.out.again[key] > 0
 }
 
 // afterRescue: the file stays among the torrents while there is something to wait for there.
@@ -145,12 +152,18 @@ func (c *Ctx) withoutFullLine(l []Item) []Item {
 	if len(on) == 0 {
 		return l
 	}
+	held := map[string]bool{}
+	for _, d := range c.DB.DlRows() {
+		if !d.IsReleased && isTorrent(d.Client) {
+			held[d.ItemKey] = true
+		}
+	}
 	n := c.torrentPlaces()
 	c.torrents.mu.Lock()
 	free := n - c.torrents.used
 	c.torrents.mu.Unlock()
 	return slices.DeleteFunc(l, func(i Item) bool {
-		if _, ok := on[rescueKey+i.Key]; !ok || c.torrentHeld(i.Key) {
+		if _, ok := on[rescueKey+i.Key]; !ok || held[i.Key] {
 			return false
 		}
 		free--

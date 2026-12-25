@@ -366,7 +366,7 @@ func (c *Ctx) newNumber(m map[string]any) (found map[string]any, sure bool) {
 		return l, err
 	}
 	old, year, imdb := jint(m, "tmdbId"), jint(m, "year"), jstr(m, "imdbId")
-	names := map[string]bool{newsName(jstr(m, "title")): true, newsName(jstr(m, "originalTitle")): true}
+	names := map[string]bool{nameKey(jstr(m, "title")): true, nameKey(jstr(m, "originalTitle")): true}
 	delete(names, "")
 	fits := func(x map[string]any) bool {
 		if jint(x, "tmdbId") == 0 || jint(x, "tmdbId") == old || jstr(x, "status") == "deleted" {
@@ -375,7 +375,7 @@ func (c *Ctx) newNumber(m map[string]any) (found map[string]any, sure bool) {
 		if imdb != "" && jstr(x, "imdbId") == imdb {
 			return true
 		}
-		if imdb != "" && jstr(x, "imdbId") != "" || !(names[newsName(jstr(x, "title"))] || names[newsName(jstr(x, "originalTitle"))]) {
+		if imdb != "" && jstr(x, "imdbId") != "" || !(names[nameKey(jstr(x, "title"))] || names[nameKey(jstr(x, "originalTitle"))]) {
 			return false
 		}
 		d, r1, r2 := jint(x, "year")-year, jint(m, "runtime"), jint(x, "runtime")

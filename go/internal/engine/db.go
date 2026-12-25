@@ -253,6 +253,9 @@ func (d *DB) SetStep(key, step string, pct float64) {
 // DeleteItem removes an item (its releases and history stay until Prune).
 func (d *DB) DeleteItem(key string) { _ = d.x("DELETE FROM items WHERE key=?", key) }
 
+// perFile are the notes of the kv table that belong to one file: they follow its key, and go with it.
+var perFile = []string{atlasPrefix, rescueKey}
+
 // Rekey gives a file its new key, with everything known about it (the new key must be free).
 func (d *DB) Rekey(old, nw string) {
 	_ = d.x("UPDATE items SET key=? WHERE key=?", nw, old)
@@ -260,6 +263,9 @@ func (d *DB) Rekey(old, nw string) {
 		_ = d.x("UPDATE OR REPLACE "+t+" SET item_key=? WHERE item_key=?", nw, old)
 	}
 	_ = d.x("UPDATE OR REPLACE stagetimes SET key=? WHERE key=?", nw, old)
+	for _, p := range perFile {
+		_ = d.x("UPDATE OR REPLACE kv SET k=? WHERE k=?", p+nw, p+old)
+	}
 }
 
 // GetItem returns one item, or nil.
@@ -449,6 +455,9 @@ func (d *DB) Prune(logDays, keepLogs int) {
 	_ = d.x("DELETE FROM releases WHERE item_key NOT IN (SELECT key FROM items)")
 	_ = d.x("DELETE FROM releases WHERE last_seen < ? AND status<>'failed' AND COALESCE(probed,0)<=0", Now()-200*86400) // not offered any more, and never read
 	_ = d.x("DELETE FROM care WHERE item_key NOT IN (SELECT key FROM items)")
+	for _, p := range perFile {
+		_ = d.x("DELETE FROM kv WHERE substr(k,1,?)=? AND substr(k,?) NOT IN (SELECT key FROM items)", len(p), p, len(p)+1)
+	}
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")
 }
 

@@ -166,8 +166,9 @@ func TestTheWaitingLineEmptiesItself(t *testing.T) {
 	add(13, "AM", "Amelie.2001.1080p", "warning", 5e9, "")
 	w.queueRound()
 	q0 := c.QueueState()
-	q0.Last -= 5 * 3600 // the program was off for five hours
+	q0.Seen["radarr"] -= 5 * 3600 // the program was off for five hours
 	q0.Known["radarr|AM"].Moved -= 5 * 3600
+	q0.Known["radarr|AM"].From = Now() - 5*3600
 	c.DB.KVSet(queueKey, q0)
 	w.queueRound()
 	if len(f.log) != 0 {
