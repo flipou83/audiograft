@@ -24,7 +24,7 @@
       { k: 'auto_search', kind: 'bool', label: 'Search automatically' },
       { k: 'concurrency', kind: 'int', label: 'Download workers (1 to 8)' },
       { k: 'prepare_workers', def: 4, kind: 'int', label: 'Preparation workers (1 to 6)', hint: 'They search and plan ahead, so downloads can start at once.' },
-      { k: 'finalize_workers', def: 0, adv: true, kind: 'int', label: 'Assemblies at the same time (0 = automatic: 2)' },
+      { k: 'finalize_workers', def: 0, adv: true, kind: 'int', label: 'Assemblies at the same time (0 = the server decides)' },
       { k: 'search_priority', def: 'any', kind: 'sel', label: 'Prepare first', opts: ['any', 'movies', 'series'] },
       { k: 'search.ready_ahead', def: 24, adv: true, kind: 'int', label: 'Prepared files kept ready in advance' },
       { k: 'search.reuse_hours', def: 48, adv: true, kind: 'int', label: 'Reuse a search made less than N hours ago' },

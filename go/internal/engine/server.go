@@ -26,6 +26,8 @@ type ServerState struct {
 	Down     *float64   `json:"down"`      // Mbps received by the download programs
 	LibRead  *float64   `json:"lib_read"`  // Mbps read from the library over the network (NFS)
 	LibWrite *float64   `json:"lib_write"` // Mbps written to it
+	LibMax   float64    `json:"lib_max"`   // Mbps, the best seen or measured in one direction
+	DownMax  float64    `json:"down_max"`  // Mbps, the best the Internet has given
 	GPU      *float64   `json:"gpu"`       // percent of the time the graphics chip is awake, or its video part for our checks
 	GPUOn    bool       `json:"gpu_on"`    // the chip is used for the checks
 	Disk     *DiskState `json:"disk"`      //
@@ -63,6 +65,7 @@ type serverProbe struct {
 	mu   sync.Mutex
 	prev rawSample
 	last ServerState
+	peak speedPeaks
 	down *float64
 	dAt  time.Time
 }
@@ -218,10 +221,41 @@ func (c *Ctx) Server() ServerState {
 		p.down = c.downSpeed()
 	}
 	st.Down = p.down
+	c.peaks(p, &st)
 	st.Steps = c.assemblySteps()
 	st.Blocks = c.blocks(st)
 	p.last = st
 	return st
+}
+
+// speedPeaks are the best speeds this server has shown, at work or in the test: the full scale of the bars.
+type speedPeaks struct{ Lib, Down, saved float64 }
+
+func (c *Ctx) peaks(p *serverProbe, st *ServerState) {
+	if p.peak.saved == 0 {
+		c.DB.KVGet("speed_peaks", &p.peak)
+		p.peak.saved = Now()
+	}
+	if b := c.LastBench(); b != nil && b.At > 0 {
+		p.peak.Down = max(p.peak.Down, b.Internet)
+		for _, d := range b.Drives {
+			if d.Network {
+				p.peak.Lib = max(p.peak.Lib, 8*d.ReadAll, 8*d.Write)
+			}
+		}
+	}
+	was := p.peak
+	if st.LibRead != nil {
+		p.peak.Lib = max(p.peak.Lib, *st.LibRead, *st.LibWrite)
+	}
+	if st.Down != nil {
+		p.peak.Down = max(p.peak.Down, *st.Down)
+	}
+	if p.peak != was && Now()-p.peak.saved > 600 {
+		p.peak.saved = Now()
+		c.DB.KVSet("speed_peaks", p.peak)
+	}
+	st.LibMax, st.DownMax = p.peak.Lib, p.peak.Down
 }
 
 // downSpeed is what the download programs receive now, from the lines of the page (nothing more is asked of them).

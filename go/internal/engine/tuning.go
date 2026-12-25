@@ -85,6 +85,7 @@ func (w *Worker) tuned(msg string) {
 //   - downloads starve (free download slot, nothing prepared) and files are waiting to be searched → more searches at
 //     once, and a longer "prepared" buffer;
 //   - the prepared buffer is more than two rounds ahead of the downloads → fewer searches (they would go stale and load the indexers);
+//   - the processor or the memory is full → fewer searches;
 //   - several downloads failed within a few minutes with no success → one download less; one more after 10 calm minutes.
 func (w *Worker) tuneQueues(cfg config.Map) {
 	if !w.QueuesAuto() || w.Paused() {
@@ -134,9 +135,20 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	if ahead == 0 {
 		ahead = max(target, 8)
 	}
+	// the machine itself: a full processor, or a memory nearly used up, is no time to search more
+	hot, tight := false, false
+	if s := w.c.Server(); s.MemTotal > 0 {
+		hot, tight = s.CPU != nil && *s.CPU >= 95, s.MemTotal-s.MemUsed < max(0.5, s.MemTotal*0.06)
+	}
 	msg := ""
 	starving := nDown < limit && ready == 0 // a free download place and nothing prepared for it
 	switch {
+	case tight && prep > 1:
+		prep--
+		msg = fmt.Sprintf("the memory is nearly full: searches go down to %d at a time", prep)
+	case hot && !starving && prep > 2:
+		prep--
+		msg = fmt.Sprintf("the processor is full: searches go down to %d at a time", prep)
 	case starving && due > 0 && prep < 6:
 		prep++
 		ahead = min(48, ahead+2)
@@ -147,7 +159,7 @@ func (w *Worker) tuneQueues(cfg config.Map) {
 	case ready > 2*target && ahead > target:
 		ahead = max(target, ahead-2)
 		msg = fmt.Sprintf("prepared files pile up: buffer reduced to %d", ahead)
-	case !starving && ready > 0 && ready < target/2 && prep < basePrep:
+	case !starving && !hot && !tight && ready > 0 && ready < target/2 && prep < basePrep:
 		prep++
 		msg = fmt.Sprintf("buffer is low (%d): searches go up to %d at a time", ready, prep)
 	}

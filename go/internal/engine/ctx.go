@@ -90,6 +90,8 @@ type Ctx struct {
 	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
 	server   serverProbe
 	space    spaceBook
+	bench    benchBoard // the measure of the machine
+	pace     pacer      // how many films at once
 	building buildBook
 	interest map[string]float64 // file -> how much people watch it (guarded by mu)
 	Cfg      *config.Settings

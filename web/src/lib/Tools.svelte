@@ -3,6 +3,7 @@
   import { api } from './api.js';
   import { t, dec } from './i18n.svelte.js';
 
+  import Machine from './Machine.svelte';
   let open = $state({});
   let res = $state({});
   let busy = $state({});
@@ -220,6 +221,10 @@
     {/if}
   </div>
 
+  <div class="card sc">
+    {@render head('machine', 'What your server can do', 'Drives, network, Internet, processor and graphics chips, measured for real')}
+    {#if open.machine}<Machine />{/if}
+  </div>
   <div class="card sc">
     {@render head('care', 'Intégrité et nettoyage', 'Films vérifiés, films abîmés, fichiers nettoyés')}
     {#if open.care}

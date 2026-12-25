@@ -26,8 +26,8 @@
   <section class="sb" aria-label={t('State of the server')}>
     <button class="row" aria-expanded={open} onclick={() => (open = !open)}>
       <span class="m" style="--c:{tone(s.cpu)}"><small>{t('Processor')}</small><b>{pct(s.cpu)}</b><i><u style="width:{s.cpu ?? 0}%"></u></i></span>
-      <span class="m" style="--c:var(--c-dl)" title={t('What SABnzbd receives from the Internet')}><small>{t('Internet')}</small><b>{s.down == null ? '–' : mbps(s.down)}</b><i><u style="width:{Math.min(100, (s.down ?? 0) / 30)}%"></u></i></span>
-      {#if lib != null}<span class="m" style="--c:var(--c-prep)" title={t('Films read and written on your other servers, without the Internet')}><small>{t('Home network')}</small><b>{mbps(lib)}</b><i><u style="width:{Math.min(100, lib / 100)}%"></u></i></span>{/if}
+      <span class="m" style="--c:var(--c-dl)" title={t('What SABnzbd receives from the Internet')}><small>{t('Internet')}</small><b>{s.down == null ? '–' : mbps(s.down)}</b><i><u style="width:{Math.min(100, (s.down ?? 0) / (s.down_max || 3000) * 100)}%"></u></i></span>
+      {#if lib != null}<span class="m" style="--c:var(--c-prep)" title={t('Films read and written on your other servers, without the Internet')}><small>{t('Home network')}</small><b>{mbps(lib)}</b><i><u style="width:{Math.min(100, lib / (s.lib_max || 10000) * 100)}%"></u></i></span>{/if}
       <span class="m" style="--c:{disk?.low ? 'var(--c-err)' : tone(used)}"><small>{t('Free space')}</small><b>{disk ? size(disk.free_gb * 1.073741824e9) : '–'}</b><i><u style="width:{used ?? 0}%"></u></i></span>
       <span class="m" style="--c:var(--c-asm)"><small>{t('Graphics chip')}</small><b>{s.gpu_on ? pct(s.gpu) : t('not used')}</b><i><u style="width:{s.gpu ?? 0}%"></u></i></span>
     </button>

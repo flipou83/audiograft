@@ -122,6 +122,7 @@ func (w *Worker) Start() {
 	go w.compareLoop()
 	go w.atlasLoop()
 	go w.subsLoop()
+	go w.paceLoop()
 }
 
 // BackupDone tells when the last copy of the database was made (before Start).

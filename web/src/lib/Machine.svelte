@@ -1,0 +1,73 @@
+<script>
+  // What this server can do, measured for real, and what Audiograft decides from it.
+  import { api, every } from './api.js';
+  import { t, dec, unit } from './i18n.svelte.js';
+  import { mbps } from './names.js';
+  let { auto = false, onmeasured = () => {} } = $props(); // auto: measure at once when it was never done (first start)
+
+  const PLACES = { downloads: 'Downloads', work: 'Work folder', library: 'Library' };
+  const KINDS = [['h264', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']];
+  let s = $state(null);
+  let err = $state('');
+  let asked = false;
+  const b = $derived(s?.bench);
+  const running = $derived(!!b?.running);
+  async function load() {
+    try {
+      s = await api('/api/bench'); err = '';
+      if (auto && !s.bench && !asked) { asked = true; await start(); }
+      if (s.bench && !s.bench.running) onmeasured(s.bench);
+    } catch (e) { err = e.message; }
+  }
+  async function start() {
+    try { await api('/api/bench', 'POST', {}); s = await api('/api/bench'); } catch (e) { err = e.message; }
+  }
+  $effect(() => { load(); return every(() => { if (running || !s) load(); }, 1500); });
+
+  const speed = (v) => (v ? Math.round(v) + '\u00a0' + unit('MB') + '/s' : '–');
+  const reads = (c) => KINDS.filter(([k]) => c.reads?.[k + '_8'] || c.reads?.[k + '_10']).map(([k, n]) => n + (c.reads[k + '_10'] ? '' : ' (8 bits)')).join(', ');
+  // the narrow place of this machine, among what was measured
+  const narrow = $derived.by(() => {
+    if (!b?.at) return '';
+    const l = (b.drives ?? []).filter((d) => !d.error).flatMap((d) => [[d.write * 8, d.network ? 'The network to the library' : 'The drive'], [d.read_all * 8, d.network ? 'The network to the library' : 'The drive']]);
+    if (b.internet) l.push([b.internet, 'The Internet']);
+    if (b.cpu && !(b.chips ?? []).some((c) => c.ok)) l.push([b.cpu * 60, 'The processor']); // (it reads the pictures too)
+    return l.filter((x) => x[0] > 0).sort((x, y) => x[0] - y[0])[0]?.[1] ?? '';
+  });
+</script>
+
+{#if running}
+  <div class="run"><span>{t('Measuring')} : {t(b.running)}</span><b>{b.pct} %</b><i><u style="width:{b.pct}%"></u></i></div>
+{/if}
+{#if b?.at}
+  <div class="l">
+    <div><span>{t('Processor')}<small>{b.cores} {t('cores')} · {t('a 1080p film read by it alone')}</small></span><em>{b.cpu ? dec(b.cpu, 1) + '×' : '–'}</em></div>
+    <div><span>{t('Memory')}{#if s.pace?.cost?.n > 20}<small>{t('one film being assembled takes about')} {dec(s.pace.cost.mem_gb, 1)} {unit('GB')}</small>{/if}</span><em>{dec(b.mem_gb, 0)} {unit('GB')}</em></div>
+    <div><span>{t('Internet')}</span><em>{b.internet ? mbps(b.internet) : t('not reached')}</em></div>
+    {#each b.drives ?? [] as d}
+      <div><span>{t(PLACES[d.what] ?? d.what)}{d.network ? ' · ' + t('network share') : ''}<small>{d.path}</small>{#if d.error}<small class="bad">{d.error}</small>{:else if d.files > 1}<small>{t('faster with {n} files at once').replace('{n}', d.files)}</small>{/if}</span>
+        {#if !d.error}<em>↓ {speed(d.read_all)}<br />↑ {speed(d.write)}</em>{/if}</div>
+    {/each}
+    {#each b.chips ?? [] as c}
+      <div><span>{t('Graphics chip')} {c.name}<small>{c.ok ? t('reads') + ' ' + (reads(c) || '–') : c.why}</small></span><em class={c.ok ? 'g' : 'r'}>{c.ok ? t('works') : t('does not work')}</em></div>
+    {/each}
+  </div>
+  {#if narrow}<div class="bot">{t('Slowest part of this server')} : <b>{t(narrow)}</b>. {#if s.pace?.auto}{t('Audiograft assembles {n} film(s) at once for now, and adapts by itself.').replace('{n}', s.pace.films)}{/if}</div>{/if}
+  {#if b.busy}<p class="hint">{t('Files were being worked on during the measure: the real figures are higher.')}</p>{/if}
+{/if}
+{#if s && !running}<button class="again" onclick={start}>{b?.at ? t('Measure again') : t('Measure my server')}</button>
+  {#if !b?.at}<p class="hint">{t('About one minute: a test file is written on each drive, then removed, and a few hundred MB are downloaded from a speed test.')}</p>{/if}{/if}
+{#if err}<p class="hint bad">{err}</p>{/if}
+
+<style>
+  .l { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: .5em; }
+  .l > div { display: flex; justify-content: space-between; align-items: center; gap: .7em; border: 1px solid #2b3338; border-radius: 10px; padding: .6em .8em; min-width: 0; }
+  .l span { min-width: 0; }
+  small { display: block; color: var(--dim); font-size: .82em; overflow-wrap: anywhere; } small.bad { color: var(--bad); }
+  em { font-style: normal; font-size: .85em; border-radius: 12px; padding: .15em .7em; background: #7dd3fc; color: #000; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  .g { background: #86efac; } .r { background: #fca5a5; }
+  .bot { border: 1px solid #2f5a54; color: var(--gold2); border-radius: 10px; padding: .55em .8em; margin-top: .7em; font-size: .92em; }
+  .run { display: grid; grid-template-columns: 1fr auto; gap: .35em; margin-bottom: .8em; }
+  .run i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #161616; overflow: hidden; } .run u { display: block; height: 100%; background: var(--gold); transition: width .8s ease; }
+  .again { margin-top: .7em; }
+</style>

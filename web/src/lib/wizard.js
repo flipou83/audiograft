@@ -63,8 +63,20 @@ const KINDS = { both: ['lossless_spatial', 'lossless', 'lossy_spatial'], best: [
 const LOSSLESS = ['truehd_atmos', 'truehd', 'dts_x', 'dtshd_ma', 'flac', 'pcm'];
 const TWO = { eng: 'en', fra: 'fr', spa: 'es', deu: 'de', ita: 'it', por: 'pt', nld: 'nl', pol: 'pl', swe: 'sv', rus: 'ru', jpn: 'ja', zho: 'zh', kor: 'ko', ara: 'ar', hin: 'hi' };
 
+// bestChip is the graphics chip that reads the most kinds of films; a film it cannot read still goes to the others.
+const bestChip = (l) => [...(l ?? [])].filter((g) => g.ok).sort((x, y) => Object.keys(y.reads ?? {}).length - Object.keys(x.reads ?? {}).length)[0]?.device ?? '';
+
+// startFrom: how many searches and downloads at once to begin with; the server then moves by itself below these numbers.
+// A search costs the processor little; a finished download is unpacked, read and compared: that takes cores and a drive.
+export function startFrom(b) {
+  const drive = Math.min(...(b.drives ?? []).filter((d) => !d.error).map((d) => Math.min(d.write, d.read_all)), Infinity);
+  let down = b.cores <= 2 ? 1 : b.cores <= 4 ? 2 : b.cores <= 8 ? 3 : 4;
+  if (drive < 60 || (b.mem_gb && b.mem_gb < 4)) down = 1; // a slow share or little memory: one film after the other
+  return { concurrency: down, prepare_workers: b.cores <= 2 || (b.mem_gb && b.mem_gb < 4) ? 2 : 4 };
+}
+
 // patchFrom turns the answers into settings. fresh: a new installation, where what was not found is also written down.
-export function patchFrom(a, machine = null, fresh = false) {
+export function patchFrom(a, machine = null, fresh = false, bench = null) {
   const p = { setup: { done: true } };
   const set = (path, v) => {
     const ks = path.split('.');
@@ -104,8 +116,9 @@ export function patchFrom(a, machine = null, fresh = false) {
   if (a.check) { set('integrity.new', a.check !== 'none'); set('integrity.library', a.check === 'all'); }
   if (a.goal === 'check') set('auto_search', false);
   if (fresh) {
+    if (bench?.at) for (const [k, v] of Object.entries(startFrom(bench))) set(k, v);
     if (machine) {
-      set('integrity.gpu_device', machine.gpus?.find((g) => g.ok)?.device ?? '');
+      set('integrity.gpu_device', bestChip(machine.gpus));
       if (machine.keep_gb) set('download.keep_free_gb', machine.keep_gb);
     }
     if (a.start === 'try') { set('mode', 'semi'); set('auto_search', false); }

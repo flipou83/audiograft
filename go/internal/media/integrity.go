@@ -33,8 +33,8 @@ type IntegrityResult struct {
 	GPU    bool // the graphics chip did the work
 }
 
-// GPUReads says whether the graphics chip can decode this picture. AV1 is left to the processor (chips before 2021
-// cannot read it), as are the rare 10-bit H.264 and 4:2:2 / 4:4:4 pictures.
+// GPUReads says whether most graphics chips can decode this picture, for one that could not be tried (see ChipFor). Not
+// AV1 (chips before 2021 cannot read it), nor the rare 10-bit H.264 and 4:2:2 / 4:4:4 pictures.
 func GPUReads(v *Video) bool {
 	if v == nil {
 		return false
@@ -65,16 +65,20 @@ func GPUWorks(device string) string {
 		return gpuSeen[device]
 	}
 	why := ""
-	if _, err := os.Stat(device); err == nil && InstallGPUDriver != nil {
+	node, start := device, []string{"-init_hw_device", "vaapi=v:" + device}
+	if device == nvidia {
+		node, start = nvidiaNode, []string{"-init_hw_device", "cuda=v"}
+	}
+	if _, err := os.Stat(node); err == nil && InstallGPUDriver != nil && device != nvidia {
 		InstallGPUDriver()
 	}
-	if _, err := os.Stat(device); err != nil {
+	if _, err := os.Stat(node); err != nil {
 		why = "the graphics chip is not passed to the container (" + device + ")"
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, SystemFFmpeg, "-v", "error", "-nostdin", "-init_hw_device", "vaapi=v:"+device, "-f", "lavfi",
-			"-i", "color=s=640x360:d=0.1", "-vf", "format=nv12,hwupload", "-filter_hw_device", "v", "-f", "null", "-").CombinedOutput()
+		out, err := exec.CommandContext(ctx, SystemFFmpeg, append(append([]string{"-v", "error", "-nostdin"}, start...), "-f", "lavfi",
+			"-i", "color=s=640x360:d=0.1", "-vf", "format=nv12,hwupload", "-filter_hw_device", "v", "-f", "null", "-")...).CombinedOutput()
 		if err != nil {
 			why = "the graphics chip does not answer: " + trimTo(strings.TrimSpace(string(out)), 160)
 		}
@@ -504,7 +508,8 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	var args []string
 	switch {
 	case chip: // it needs very little of the processor, but at once: when it had to give way, the chip slept
-		args = []string{"-n", "0", SystemFFmpeg, "-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"}
+		args = []string{"-n", "0", SystemFFmpeg}
+		args = append(args, chipArgs(device)...)
 	case o.Front:
 		args = []string{"-n", "5", Exe("ffmpeg"), "-threads", strconv.Itoa(max(2, runtime.NumCPU()-1))}
 	default: // it gives way to everything else on the machine

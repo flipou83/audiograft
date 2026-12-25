@@ -92,12 +92,25 @@ func (c *Ctx) noChip() bool {
 
 // gpuDevice is the graphics chip to use ("" = none, or it does not work).
 func (c *Ctx) gpuDevice() string {
-	d := strings.TrimSpace(config.Str(c.Config(), "integrity.gpu_device"))
-	if d == "" || media.GPUWorks(d) != "" {
-		return ""
+	d := c.gpuWished()
+	if d == "" || media.GPUWorks(d) == "" {
+		return d
 	}
-	return d
+	for _, x := range media.Chips() { // the one chosen does not answer: another may
+		if x.OK {
+			return x.Device
+		}
+	}
+	return ""
 }
+
+func (c *Ctx) gpuWished() string {
+	return strings.TrimSpace(config.Str(c.Config(), "integrity.gpu_device"))
+}
+
+// gpuFor is the graphics chip that reads this picture ("" = the processor does). With two chips, a film goes to the one
+// that knows its codec.
+func (c *Ctx) gpuFor(v *media.Video) string { return media.ChipFor(v, c.gpuWished()) }
 
 // ---- cleaning
 
@@ -327,15 +340,12 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		c.part(key, step, partCheck, p*100, "Checking")
 	}
 	if plan.Base.ID != "existing" {
-		dev := ""
-		if media.GPUReads(nw.Video) {
-			dev = c.gpuDevice()
-		}
+		dev := c.gpuFor(nw.Video)
 		title := key
 		if it := c.DB.GetItem(key); it != nil {
 			title = it.Title
 		}
-		// always the whole film, however long the line is. Only AV1 (that this graphics chip cannot read) has its start and
+		// always the whole film, however long the line is. Only AV1 (when no graphics chip reads it) has its start and
 		// its end read while other films wait (or any film, when no graphics chip is set up; one that is set up but does not answer is replaced by the processor); the rest is read later.
 		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
@@ -525,11 +535,7 @@ func (w *Worker) careOnce() bool {
 		check = false // a new film is being checked: looking for another one would only read the drives for nothing
 	}
 	known := c.DB.CareAll()
-	dev, improving := "", true
-	if check {
-		dev = c.gpuDevice()
-	}
-	improving = w.Improving("")
+	improving := w.Improving("")
 	for _, it := range c.DB.ListItems() {
 		if w.Paused() {
 			return false
@@ -539,10 +545,7 @@ func (w *Worker) careOnce() bool {
 		}
 		k := known[careID(it.Size, it.MTime)]
 		if check && (k.State == "" || (k.State == "light" && !improving)) {
-			use := ""
-			if media.GPUReads(currentVideo(it)) {
-				use = dev
-			}
+			use := c.gpuFor(currentVideo(it))
 			if use == "" && improving && k.State == "" { // short enough for the processor: the start and the end
 				if w.quickOne(it) {
 					return true
@@ -648,9 +651,8 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 	if err != nil {
 		return false // "Unreadable files" already lists these
 	}
-	if dev != "" && !media.GPUReads(mi.Video) {
-		dev = ""
-		if w.Improving("") {
+	if dev != "" { // (its description in the list may be old)
+		if dev = c.gpuFor(mi.Video); dev == "" && w.Improving("") {
 			return false
 		}
 	}
@@ -760,7 +762,7 @@ func (c *Ctx) CareReport() map[string]any {
 			light++
 			waiting++
 		default:
-			if !media.GPUReads(currentVideo(it)) {
+			if c.gpuFor(currentVideo(it)) == "" {
 				waiting++
 			}
 		}

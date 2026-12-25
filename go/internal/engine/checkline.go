@@ -147,12 +147,19 @@ func one() int { return 1 }
 
 func two() int { return 2 }
 
-// assembliesAtOnce is how many films are put together at the same time (0 = automatic: 2).
+// assembliesAtOnce is how many films are put together at the same time (0 = the server decides: see pace.go).
 func (c *Ctx) assembliesAtOnce() int {
 	if n := config.Int(c.Config(), "finalize_workers"); n > 0 {
 		return n
 	}
-	return 2
+	return c.pace.films()
+}
+
+// count says how many films are at work in this line, and how many wait.
+func (l *workLine) count() (at, waiting int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.holders), len(l.waiting)
 }
 
 // LineNow is where a film stands: which line, waiting (its place) or at work (how far, how long is left).

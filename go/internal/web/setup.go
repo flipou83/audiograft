@@ -70,6 +70,16 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"needed": setupNeeded(cfg), "programs": on, "indexers": len(own)})
 	})
 	mux.HandleFunc("GET /api/setup/machine", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.machine()) })
+	mux.HandleFunc("GET /api/bench", func(w http.ResponseWriter, r *http.Request) {
+		if s.Engine == nil {
+			writeJSON(w, 200, map[string]any{})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"bench": s.Engine.LastBench(), "pace": s.Engine.PaceNow()})
+	})
+	mux.HandleFunc("POST /api/bench", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": s.Engine != nil && s.Engine.StartBench()})
+	})
 	mux.HandleFunc("POST /api/setup/find", func(w http.ResponseWriter, r *http.Request) {
 		wide := body(r)["wide"] == true
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -95,36 +105,10 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 
 // ---- the machine
 
-type gpuInfo struct {
-	Device string `json:"device"`
-	Name   string `json:"name"`
-	OK     bool   `json:"ok"`
-	Why    string `json:"why,omitempty"`
-}
-
-var (
-	drmGlob  = "/dev/dri/renderD*"
-	drmClass = "/sys/class/drm"
-)
-
-func gpus() []gpuInfo {
-	out := []gpuInfo{}
-	l, _ := filepath.Glob(drmGlob)
-	sort.Strings(l)
-	for _, dev := range l {
-		v, _ := os.ReadFile(filepath.Join(drmClass, filepath.Base(dev), "device", "vendor"))
-		g := gpuInfo{Device: dev, Name: map[string]string{"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}[strings.TrimSpace(string(v))]}
-		g.Why = media.GPUWorks(dev)
-		g.OK = g.Why == ""
-		out = append(out, g)
-	}
-	return out
-}
-
 // machine is what the assistant shows of the server, and what it chooses from it.
 func (s *Server) machine() map[string]any {
 	cfg := s.Cfg.Get()
-	out := map[string]any{"cores": runtime.NumCPU(), "gpus": gpus()}
+	out := map[string]any{"cores": runtime.NumCPU(), "gpus": media.Chips()}
 	if s.Engine != nil {
 		st := s.Engine.Server()
 		out["mem_gb"] = st.MemTotal

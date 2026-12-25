@@ -26,6 +26,7 @@
 
   let info = $state(null);
   let machine = $state(null);
+  let bench = null; // what the server can do, once measured
   let err = $state('');
   let saving = $state(false);
   let tried = $state(null); // after "try one film": the film to choose
@@ -98,7 +99,7 @@
     saving = true;
     try {
       if (fresh && !machine) machine = await api('/api/setup/machine', 'GET', undefined, 60000).catch(() => null);
-      const p = patchFrom($state.snapshot(a), machine, fresh);
+      const p = patchFrom($state.snapshot(a), machine, fresh, bench);
       if (fresh && info && !info.programs.qbittorrent.on) p.qbittorrent = { url: '' }; // the address every new installation begins with
       await api('/api/settings', 'POST', p);
       if (fresh && hasArr) {
@@ -149,7 +150,7 @@
     {#if fresh && !hasArr}<div class="bot">{t('Radarr or Sonarr is needed: they hold the list of your files. For the best results: Prowlarr for the searches and SABnzbd for the downloads.')}</div>
     {:else if hasArr}<div class="bot">{t('For more results: two or three good Usenet indexers, one of them made for your language. Twenty slow ones add nothing.')}</div>{/if}
   {:else if x.part === 'server'}
-    <WizardServer m={machine} />
+    <WizardServer m={machine} {fresh} onmeasured={(b) => (bench = b)} />
   {:else}
     {#if !(x.fresh && !fresh)}<Question q={x} value={a[x.id]} onpick={(v) => { if (x.id === 'way') wayTouched = true; answer(x, v); }} />{/if}
   {/if}
