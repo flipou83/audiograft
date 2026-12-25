@@ -391,3 +391,21 @@ func TestThePasswordGivenByTheSiteIsNotLost(t *testing.T) {
 		}
 	}
 }
+
+// Prowlarr forgets a release half an hour after the search (SearchController: 404, "not in cache"). Its link still works.
+func TestAReleaseProwlarrForgotIsTakenByItsLink(t *testing.T) {
+	asked := ""
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["mode"] == "addurl" {
+			asked = q["name"]
+			return 200, map[string]any{"status": true, "nzo_ids": []string{"n1"}}
+		}
+		return 404, `{"message":"Couldn't find requested release in cache, try searching again"}` // (Prowlarr is at the same address here)
+	})
+	_ = c.Cfg.Update(config.Map{"search": config.Map{"grab_via": "auto"}, "prowlarr": config.Map{"enabled": true, "url": config.Str(c.Config(), "sabnzbd.url"), "api_key": "k"}})
+	id := 3
+	h, err := c.StartDownload(Rel{GUID: "x", IndexerID: &id, Prowlarr: true, Protocol: "usenet", DownloadURL: "http://prowlarr/3/download?x"}, Item{Key: "radarr-1"}, "Film", "t", "g")
+	if err != nil || h.ID != "n1" || asked != "http://prowlarr/3/download?x" {
+		t.Fatalf("%+v %v %q", h, err, asked)
+	}
+}

@@ -407,11 +407,13 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	}
 	if raw.Prowlarr && c.grabViaProwlarr(cfg) {
 		h, err := c.startViaProwlarr(raw, item, title)
-		if err != nil {
+		if err == nil {
+			c.note(h, &item, title, raw, guid)
+			return h, nil
+		}
+		if !errors.Is(err, clients.ErrForgotten) { // (forgotten: the link of the release still works)
 			return Handle{}, err
 		}
-		c.note(h, &item, title, raw, guid)
-		return h, nil
 	}
 	url := raw.DownloadURL
 	if url == "" {
