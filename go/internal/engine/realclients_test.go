@@ -208,6 +208,7 @@ type realQbit struct {
 	mu    sync.Mutex
 	down  bool
 	files string // the answer about its files
+	free  string // bytes free
 	added int    // the answer when a torrent is added (0: it is there already)
 	info  map[string]any
 	asked []string
@@ -237,7 +238,7 @@ func (q *realQbit) start(t *testing.T) *Ctx {
 		case "torrents/add": // it is there already
 			w.WriteHeader(cmp.Or(q.added, 409))
 		case "sync/maindata":
-			_, _ = w.Write([]byte(`{"server_state":{"free_space_on_disk":900000000000}}`))
+			_, _ = w.Write([]byte(`{"server_state":{"free_space_on_disk":` + cmp.Or(q.free, "900000000000") + `}}`))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -303,6 +304,34 @@ func TestAnUnfinishedTorrentIsFoundWhereItIs(t *testing.T) {
 		}
 		if p := c.qbitPath(c.qbitFor(torrentMain), "aa", "Film.mkv", false); p != "/nowhere/Film.mkv" {
 			t.Errorf("%s: a finished film is taken where it is about to leave: %q", name, p)
+		}
+	}
+}
+
+// A torrent stops on an error when its drive or its network share is away for a moment, or full: neither is the fault of
+// the version.
+func TestATorrentStoppedOnAnErrorIsStartedAgain(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "Film.mkv"), []byte("x"), 0o644)
+	it := Item{Key: "radarr-1", App: "radarr"}
+	h := Handle{Client: torrentMain, ID: "aa", File: &DlFile{0, "Film.mkv", 1000}}
+	for _, x := range []struct {
+		name  string
+		free  string
+		heals bool
+	}{{"the share comes back", "900000000000", true}, {"it never works", "900000000000", false}, {"full", "1000000", false}} {
+		q := &realQbit{free: x.free, files: strings.Replace(oneFilm, `"progress":1`, `"progress":0.5`, 1), info: map[string]any{"hash": "aa", "state": "missingFiles", "save_path": dir}}
+		started := 0
+		q.seen = func(p string) {
+			if p == "torrents/start" {
+				if started++; x.heals {
+					q.files, q.info["state"] = oneFilm, "stalledUP"
+				}
+			}
+		}
+		_, err := q.start(t).WaitDone(h, it, func(float64, string) {}, time.Minute, time.Hour)
+		if (err == nil) != x.heals || AsNoSpace(err) != (x.name == "full") || (x.name == "it never works") != (started == 3) {
+			t.Errorf("%s: %v, started %d times", x.name, err, started)
 		}
 	}
 }

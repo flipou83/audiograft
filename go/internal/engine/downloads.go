@@ -803,6 +803,15 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 	return filepath.Join(root, pf.Name), nil
 }
 
+// torrentRoom is the free space (GB) where a torrent is written, or nil when nobody can tell.
+func (c *Ctx) torrentRoom(q *clients.QBit, t *clients.Torrent) *float64 {
+	free := q.FreeGB() // (of its usual folder)
+	if here, _, ok := statDrive(c.DownloadLocal(t.SavePath)); ok && (free == nil || here < *free) {
+		free = &here
+	}
+	return free
+}
+
 // waitTorrent waits until the wanted file of a torrent is complete. Torrents are slow, often for days: torrentWatch says
 // when one is given up.
 func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
@@ -811,6 +820,10 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 	watch, speed := torrentWatch{}, torrentPace{}
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
+	var stopped struct {
+		at    float64
+		times int
+	}
 	for {
 		t, err := q.One(h.ID)
 		var files []clients.File
@@ -858,8 +871,20 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		if fi.Progress >= 1 && t.State != "checkingDL" && t.State != "checkingResumeData" && t.State != "moving" {
 			break
 		}
-		if t.State == "error" || t.State == "missingFiles" {
-			return "", dlErr("qBittorrent error (%s)", t.State)
+		if t.State == "error" || t.State == "missingFiles" { // its drive is full, or a disk or a network share was away
+			if free := c.torrentRoom(q, t); free != nil && *free < 2 {
+				return "", &NoSpace{DownloadError{fmt.Sprintf("not enough disk space on the download drive (%.0f GB free, %.0f GB needed)", *free, float64(fi.Size)*(1-fi.Progress)/GB)}}
+			}
+			if fi.Progress > stopped.at {
+				stopped.at, stopped.times = fi.Progress, 0
+			}
+			if stopped.times++; stopped.times > 3 {
+				return "", dlErr("qBittorrent error (%s)", t.State)
+			}
+			_ = q.Resume(h.ID)
+			c.TouchStep(item.Key)
+			c.sleep(time.Minute)
+			continue
 		}
 		added := start
 		if t.AddedOn > 0 {
