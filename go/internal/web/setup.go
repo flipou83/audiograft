@@ -30,6 +30,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/sqlite"
 )
@@ -78,7 +79,21 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"bench": s.Engine.LastBench(), "pace": s.Engine.PaceNow()})
 	})
 	mux.HandleFunc("POST /api/bench", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": s.Engine != nil && s.Engine.StartBench()})
+		if s.Engine == nil {
+			writeJSON(w, 200, map[string]any{"ok": false})
+			return
+		}
+		var more []engine.DriveSpeed
+		for _, p := range s.pathsReport() {
+			if ok, _ := p["ok"].(bool); ok {
+				what := "downloads"
+				if strings.HasSuffix(str(p["what"]), "root folder") {
+					what = "library"
+				}
+				more = append(more, engine.DriveSpeed{What: what, Path: str(p["seen_as"])})
+			}
+		}
+		writeJSON(w, 200, map[string]any{"ok": s.Engine.StartBench(more...)})
 	})
 	mux.HandleFunc("POST /api/setup/find", func(w http.ResponseWriter, r *http.Request) {
 		wide := body(r)["wide"] == true

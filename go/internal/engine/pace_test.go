@@ -82,6 +82,9 @@ func TestTheServerIsMeasured(t *testing.T) {
 	for i := 0; i < 600 && (c.LastBench() == nil || c.LastBench().Running != "" || c.LastBench().At == 0); i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
+	if l := c.benchPlaces([]DriveSpeed{{What: "library", Path: dir}, {What: "library", Path: "/"}}); len(l) == 0 || l[0].Path == "/" {
+		t.Error(l)
+	}
 	b := c.LastBench()
 	if b.At == 0 || b.CPU <= 0 || b.Internet <= 0 || len(b.Drives) == 0 || b.Drives[0].Write <= 0 || b.Drives[0].Read <= 0 || b.MemGB <= 0 {
 		t.Fatalf("%+v", b)

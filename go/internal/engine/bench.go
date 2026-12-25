@@ -82,8 +82,9 @@ func (c *Ctx) LastBench() *Bench {
 	return &b
 }
 
-// StartBench measures the machine in the background (false = it already is).
-func (c *Ctx) StartBench() bool {
+// StartBench measures the machine in the background (false = it already is). more: folders named by Radarr, Sonarr and the
+// download programs, for a new installation whose library was not read yet.
+func (c *Ctx) StartBench(more ...DriveSpeed) bool {
 	c.bench.mu.Lock()
 	defer c.bench.mu.Unlock()
 	if c.bench.now != nil {
@@ -99,7 +100,7 @@ func (c *Ctx) StartBench() bool {
 			c.bench.now = nil
 			c.bench.mu.Unlock()
 		}()
-		c.measureMachine()
+		c.measureMachine(more)
 	}()
 	return true
 }
@@ -113,7 +114,7 @@ func (c *Ctx) benchStep(pct int, step string, note func(*Bench)) {
 	c.bench.now.Pct, c.bench.now.Running = pct, step
 }
 
-func (c *Ctx) measureMachine() {
+func (c *Ctx) measureMachine(more []DriveSpeed) {
 	_, mem := memory()
 	busy := c.Worker != nil && !c.Worker.NothingRunning()
 	chips := media.Chips()
@@ -124,7 +125,7 @@ func (c *Ctx) measureMachine() {
 	}
 	c.benchStep(25, "The Internet", func(b *Bench) { b.CPU = pyRound(cpu, 1) })
 	net := internetSpeed()
-	places := c.benchPlaces()
+	places := c.benchPlaces(more)
 	for i, p := range places {
 		c.benchStep(40+55*i/len(places), "The drives and the network", func(b *Bench) { b.Internet = net })
 		c.speedOf(&p)
@@ -137,7 +138,7 @@ func (c *Ctx) measureMachine() {
 }
 
 // benchPlaces are the folders that matter: the downloads, the work folder, and one library folder per drive.
-func (c *Ctx) benchPlaces() []DriveSpeed {
+func (c *Ctx) benchPlaces(more []DriveSpeed) []DriveSpeed {
 	cfg := c.Config()
 	var out []DriveSpeed
 	seen := map[string]bool{}
@@ -170,6 +171,9 @@ func (c *Ctx) benchPlaces() []DriveSpeed {
 	slices.SortFunc(l, func(a, b string) int { return dirs[b] - dirs[a] })
 	for _, d := range l[:min(len(l), 50)] {
 		add("library", d)
+	}
+	for _, d := range more {
+		add(d.What, d.Path)
 	}
 	return out
 }
@@ -304,6 +308,25 @@ func (c *Ctx) bigFiles(dir string, n int) []string {
 			}
 		}
 	}
+	if len(out) > 0 {
+		return out
+	}
+	seen := 0 // the library was not read yet: a look at its first folders
+	_ = filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
+		if seen++; seen > 3000 || len(out) >= n {
+			return filepath.SkipAll
+		}
+		if err != nil { // a folder this program may not open
+			return nil
+		}
+		if !e.IsDir() && isVideo(p) {
+			if fi, err := e.Info(); err == nil && fi.Size() > 2<<30 {
+				out = append(out, p)
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	})
 	return out
 }
 
