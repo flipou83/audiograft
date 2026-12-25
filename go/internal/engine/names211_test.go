@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -84,6 +85,47 @@ func TestTwoFrenchVoicesHoldTheVFQ(t *testing.T) {
 			if a.IsVFQ() {
 				t.Errorf("%s was read: it has no French", name)
 			}
+		}
+	}
+}
+
+// The numbers of the episodes, as Sonarr reads them.
+func TestTheEpisodesOfAName(t *testing.T) {
+	for name, want := range map[string]string{
+		"Show.S02E05.1080p":                           "2:5,",
+		"Show.S02E05E06.1080p":                        "2:5,6,",
+		"Show.S02E05-E06.1080p":                       "2:5,6,",
+		"Show.S02E05-06.1080p":                        "2:5,6,",
+		"Show - S07E22 - S07E23 - Title [HDTV-720p]":  "7:22,23,",
+		"Show.S03E01.S03E02.720p.HDTV.X264-DIMENSION": "3:1,2,",
+		"S02E03-04-05.720p.BluRay-FUTV":               "2:3,4,5,",
+		"Show - S41 E10478 - 2014-08-15":              "41:10478,",
+		"Show.S2024E05.1080p":                         "2024:5,",
+		"Show.S01E05-1080p.WEB":                       "1:5,",
+		"Show.S01E05-2160p.WEB":                       "1:5,",
+		"Film.2020.1080p":                             "",
+	} {
+		if got := episodesIn(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A series counted by years is announced like the others.
+func TestTheNewsOfASeriesCountedByYears(t *testing.T) {
+	for title, name := range map[string]string{"Show S2024E05": "Show.S2024E05.1080p.WEB.H264-GRP", "Soap S41E10478": "Soap.S41E10478.1080p.WEB.H264-GRP"} {
+		of := newsKeysOf(Item{App: "sonarr", Title: title})
+		if in := newsKeysIn(name); len(in) == 0 || !slices.Contains(of, in[0]) {
+			t.Errorf("%s: %v, the file is %v", name, in, of)
+		}
+	}
+}
+
+func TestARangeOfEpisodesHoldsThemAll(t *testing.T) {
+	for name, want := range map[string]string{"Show.S01E01-E03": "1:1,2,3,", "Show (S15E06-08) City": "15:6,7,8,", "Show-S12E13-3_Acts_of_God": "12:13,",
+		"Show.S01E00.S01E01": "1:0,1,", "Show.S01E05.S02E06": "1:5,", "Show.S01E05.720": "1:5,", "Show.S01E05-1080": "1:5,"} {
+		if got := episodesIn(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
 }
