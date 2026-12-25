@@ -1229,7 +1229,7 @@ func (w *Worker) schedule() {
 			w.Submit("preflight", "")
 		}
 	case "failed":
-		if now.Sub(time.Unix(int64(pre.Finished), 0)) > time.Minute {
+		if d := Now() - pre.Finished; d > 60 || d < 0 { // (< 0: the clock was set back meanwhile)
 			w.Submit("preflight", "") // try again every minute until all is well
 		}
 	}

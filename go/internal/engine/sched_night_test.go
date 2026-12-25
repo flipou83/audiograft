@@ -107,3 +107,18 @@ func TestTheChecksDoNotWaitForTheAssemblies(t *testing.T) {
 		t.Fatal("the checks wait for the assembly, and all the searches wait for the checks")
 	}
 }
+
+// The clock of a server without a battery is set back a few hours once the network is there: the failed checks are tried
+// again all the same.
+func TestFailedChecksAreTriedAgainAfterTheClockWentBack(t *testing.T) {
+	c, _ := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	w.lastScan, w.lastJanitor, w.lastHouse, w.lastDoctor, w.janitored = time.Now(), time.Now(), time.Now(), time.Now(), true
+	c.setPreflight(Preflight{State: "failed", Finished: Now() + 5*3600})
+	w.schedule()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.queued[tag{"preflight", ""}] {
+		t.Fatal("nothing starts before the clock has caught up")
+	}
+}
