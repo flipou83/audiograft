@@ -4,6 +4,7 @@
   import { t, dec, unit } from './i18n.svelte.js';
   import { moves } from './motion.js';
   import { SOUND as NAMES, soundName, videoName as video, fromMBs } from './names.js';
+  import Comet from './Comet.svelte';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -58,9 +59,12 @@
     if (j.job?.parts?.length) return j.job.parts;
     if (r.kind !== 'dl' || !items.length) return [];
     const out = items.flatMap((it) => (it.gives ?? []).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
-      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' ? 'Waiting' : it.state === 'fail' ? 'Failed' : 'Downloading' })));
+      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : 'Downloading' })));
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
+  // a piece that waits, or whose turn is over, does not shine
+  const STILL = ['Waiting', 'Downloaded', 'Kept', 'Synced', 'Verified', 'Done', 'Failed'];
+  const moving = (p) => p.pct < 100 && !STILL.includes(p.note);
   const short = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t(r.kind === 'check' ? 'Assembly' : 'Final') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Sound check' : 'Video check') : NAMES[p.cls] ?? p.cls ?? '');
   const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : soundName(p.cls, p.ch, p.lang));
   // a film at the video check is already assembled: two pieces say it all, the others come back when the card is open
@@ -95,7 +99,7 @@
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
     {#if parts.length}
       <span class="pseg" style="grid-template-columns: repeat({shown.length}, minmax(0, 1fr))">
-        {#each shown as p}<span><i><b class:ok={p.pct >= 100} style="width:{p.pct}%"></b></i><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
+        {#each shown as p}<span><Comet pct={moving(p) && r.live && !p.pct ? null : p.pct} live={r.live && moving(p)} color={p.pct >= 100 ? 'var(--c-done)' : 'var(--c)'} height={7} /><small>{short(p)}</small><em>{Math.round(p.pct)} %</em></span>{/each}
       </span>
       {#each r.kind === 'check' && !open ? [] : shown as p}
         <span class="pl"><span class="wn"><u class:ok={p.pct >= 100}></u>{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{Math.round(p.pct)} %</span></span>
@@ -103,7 +107,7 @@
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement') + ' ' + fmt(j.idle) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
       <span class="seg" aria-hidden="true">
-        {#each STEPS as _, i}<i class:done={i < step} class:cur={i === step} class:live={i === step && r.live}></i>{/each}
+        {#each STEPS as _, i}{#if i === step && r.live}<span class="on"><Comet live height={5} /></span>{:else}<i class:done={i < step} class:cur={i === step}></i>{/if}{/each}
       </span>
       {#each work as w}
         <span class="wl" class:bad={w.bad}><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>
@@ -142,13 +146,11 @@
   .seg i { flex: 1; height: 5px; border-radius: 99px; background: #151515; }
   .seg i.done { background: var(--c-done); }
   .seg i.cur { background: var(--c); }
-  .seg i.live { animation: pulse 1.6s ease-in-out infinite; }
-  .pseg { display: grid; gap: 4px; margin: .6em 0 .5em; }
+  .seg .on { flex: 1; }
+  .pseg { display: grid; gap: 7px; margin: .6em 0 .5em; }
   .pseg > span { min-width: 0; display: flex; flex-direction: column; }
-  .pseg i { display: block; height: 9px; border-radius: 4px; background: #151515; overflow: hidden; }
-  .pseg b { display: block; height: 100%; background: var(--c); }
-  .pseg b.ok, .pl u.ok { background: var(--c-done); }
-  .pseg small { font-size: .74em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .25em; }
+  .pl u.ok { background: var(--c-done); }
+  .pseg small { font-size: .74em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .45em; }
   .pseg em { font-style: normal; font-size: .82em; font-weight: 600; font-variant-numeric: tabular-nums; }
   .pl { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 3.4em; gap: .6em; align-items: center; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .88em; }
   .pl u { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: .5em; text-decoration: none; }
@@ -169,7 +171,5 @@
   .ba > div { background: #0d0d0d; border-radius: 10px; padding: .5em .7em; font-size: .88em; overflow-wrap: anywhere; }
   .more :global(.hint) { overflow-wrap: anywhere; min-width: 0; }
   .ba small { display: block; color: var(--dim); margin-bottom: .15em; }
-  @keyframes pulse { 50% { opacity: .45; } }
-  :global(html:not(.mv)) .seg i.live { animation: none; }
   @media (max-width: 500px) { .ba { grid-template-columns: 1fr; } .tl div { font-size: .66em; } }
 </style>

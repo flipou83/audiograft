@@ -178,7 +178,6 @@
               <div><b>{n(d.subs.shows?.[k])}</b>{t('episodes without subtitles')} · {langName(k)}</div>
             {:else}<div><b>0</b>{t('without subtitles')}</div>{/each}
           </div>
-          {#if d.subs.whisper?.on}<div class="r"><span>Whisper<small>{d.subs.whisper.now ? t('writing now') + ' : ' + d.subs.whisper.now : t('writes the subtitles no site has')}</small></span><span>{n(d.subs.whisper.made)} {t('written')}</span></div>{/if}
           <h3>{t('Sites of subtitles')}</h3>
           {#each d.subs.sites ?? [] as x (x.key)}<div class="r"><span>{x.key}{#if x.mine}<small>{t('added by Audiograft, free')}</small>{/if}</span><span class:ok={x.status === 'Good'} class:bad={x.status !== 'Good'}>{x.status === 'Good' ? '✓' : x.status}</span></div>{/each}
           {#if d.subs.offers?.length}<p class="hint">{t('These sites need a free account, to be typed in Bazarr:')} {d.subs.offers.join(', ')}</p>{/if}

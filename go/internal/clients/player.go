@@ -78,6 +78,16 @@ func (p *Player) Version() (string, error) {
 	return "", err
 }
 
+// PlayerKind is the program behind the answer of Version.
+func PlayerKind(version string) string {
+	for _, k := range []string{"Plex", "Jellyfin"} {
+		if strings.HasPrefix(version, k) {
+			return strings.ToLower(k)
+		}
+	}
+	return "emby"
+}
+
 func or(a, b string) string {
 	if a != "" {
 		return a

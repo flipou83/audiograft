@@ -174,6 +174,7 @@ func (w *Worker) reportsLoop() {
 		if w.Draining() {
 			continue
 		}
+		c.movePlayer()
 		if err := c.reportsRound(); err == nil {
 			bad = 0
 		} else if bad++; bad == 3 {

@@ -134,10 +134,10 @@
   // which stage the downloads of one file are in, for the colour and the name of its row
   function dlStage(dl) {
     const live = (dl?.items ?? []).filter((i) => i.state === 'run');
-    if (live.some((i) => i.phase !== 'queued' && i.phase !== 'post')) return { name: t('Download'), color: 'var(--c-dl)', bar: 'sweep' };
+    if (live.some((i) => i.phase !== 'queued' && i.phase !== 'post')) return { name: t('Download'), color: 'var(--c-dl)' };
     const post = live.find((i) => i.phase === 'post');
-    if (post) return post.sub === 'repair' || post.sub === 'verify' ? { name: t('Repair'), color: REPAIR, bar: 'pulse' } : { name: t('Unpacking'), color: UNPACK, bar: 'pulse' };
-    return { name: t('Queue'), color: '#8a8a8a', bar: 'pulse' };
+    if (post) return post.sub === 'repair' || post.sub === 'verify' ? { name: t('Repair'), color: REPAIR } : { name: t('Unpacking'), color: UNPACK };
+    return { name: t('Queue'), color: '#8a8a8a' };
   }
   function dlMean(dl) {
     const it = dl?.items ?? [];
@@ -157,7 +157,7 @@
       const left = (line?.fps ? ' · ' + Math.round(line.fps) + ' ' + t('frames/s') : '') + (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
       out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t(line.line === 'sound' ? 'Sound check' : 'Video check') : t('Assembly'),
         sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
-        wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, bar: 'sweep', approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
+        wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     out.sort((a, b) => a.order - b.order); // those at work, then the ones that wait, then the video check in its order
     remember(jobs);
@@ -166,16 +166,16 @@
       if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
       const j = b.job;
       const dl = j.job?.downloads;
-      const st = dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)', bar: 'sweep' };
+      const st = dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
       const run = running(j);
       const p = dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
       out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
-        live: true, bar: st.bar, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
+        live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const j of [...preps].sort(steady)) {
       out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
-        live: true, bar: 'sweep', warn: warnOf(j), job: j });
+        live: true, warn: warnOf(j), job: j });
     }
     const rd = act.ready ?? [];
     rd.slice(0, 8).forEach((n) => out.push({ id: 'r' + n.key, kind: 'ready', key: n.key, title: n.title, color: 'var(--c-ready)', stage: t('Prepared'), sub: t('waiting for a download worker'), pct: 100,
@@ -468,10 +468,6 @@
   .who b { font-size: 1.02em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
   .sub { color: var(--dim); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub .warn { color: var(--bad); }
-  .bar { display: block; height: 5px; border-radius: 99px; background: #151515; overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 99px; background: var(--c); transition: width .9s ease; }
-  .bar.live i { background-image: linear-gradient(110deg, transparent 30%, #ffffff66 50%, transparent 70%); background-size: 200% 100%; background-color: var(--c); animation: sweep 1.5s linear infinite; }
-  .bar.pulse i { animation: pulse 1.3s ease-in-out infinite; }
   .pc { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tm { text-align: right; color: var(--dim); font-size: .85em; font-variant-numeric: tabular-nums; }
   .item.bad .who b { color: var(--c-err); }
@@ -484,9 +480,7 @@
   .inline { display: inline-flex; align-items: center; gap: .5em; }
   select { width: auto; }
   .line { font-size: .85em; padding: .15em 0; } .line.error { color: var(--bad); } .line.warning { color: var(--warn); }
-  @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @keyframes pulse { 50% { opacity: .45; } }
   @keyframes dotpulse { 50% { opacity: .35; } }
-  @media (max-width: 700px) { .hd { grid-template-columns: 14px minmax(0, 1fr) 3.6em; } .bar, .tm { display: none; } }
-  :global(html:not(.mv)) :is(.dot.live, .bar.live i, .bar.pulse i) { animation: none; } :global(html:not(.mv)) .bar i { transition: none; }
+  @media (max-width: 700px) { .hd { grid-template-columns: 14px minmax(0, 1fr) 3.6em; } .tm { display: none; } }
+  :global(html:not(.mv)) .dot.live { animation: none; }
 </style>

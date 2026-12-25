@@ -1,4 +1,5 @@
 <script>
+  import Comet from './Comet.svelte';
   import { t } from './i18n.svelte.js';
   import { soundName, videoName, fromMBs } from './names.js';
 
@@ -21,6 +22,7 @@
   );
   // the stages a download goes through, each with its own colour
   const STAGES = [['queue', 'Queue'], ['download', 'Download'], ['repair', 'Repair'], ['unpack', 'Unpacking']];
+  const TONE = { queue: '#666', download: 'var(--c-dl)', repair: '#e0a030', unpack: '#9b6be0' };
   function stageOf(it) {
     if (it.state === 'done') return 4;
     if (it.state === 'wait') return 0;
@@ -57,9 +59,9 @@
           <em class="s {k}" class:now={n === st && it.state === 'run'} class:past={n < st} class:fut={n > st}>{t(name)}</em>
         {/each}
       </span>
-      <span class="bar {STAGES[Math.min(st, 3)][0]}" class:live={it.state === 'run' && it.phase === 'download'} class:pulse={it.state === 'run' && it.phase !== 'download' && !(it.pct > 0 && it.pct < 100)}>
-        <i style="width:{it.state === 'done' || it.state === 'fail' ? 100 : Math.max(0, Math.min(100, it.pct ?? 0))}%"></i>
-      </span>
+      <Comet pct={it.state === 'done' || it.state === 'fail' ? 100 : it.state === 'run' && it.phase !== 'download' && !(it.pct > 0 && it.pct < 100) ? null : it.pct ?? 0}
+        live={it.state === 'run' && it.phase !== 'queued'} height={8}
+        color={it.state === 'done' ? 'var(--ok, #4c4)' : it.state === 'fail' ? 'var(--c-err)' : TONE[STAGES[Math.min(st, 3)][0]]} />
       <span class="st">{status(it, r.label)}</span>
     </div>
   {/each}
@@ -80,20 +82,9 @@
   .s.now.download { color: #fff; background: var(--c-dl); border-color: var(--c-dl); }
   .s.now.repair { color: #000; background: #e0a030; border-color: #e0a030; }
   .s.now.unpack { color: #fff; background: #9b6be0; border-color: #9b6be0; }
-  .bar { display: block; height: .6em; border-radius: 99px; background: #151515; overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 99px; background: var(--c-dl); transition: width .8s ease; }
-  .bar.queue i { background: #666; }
-  .bar.repair i { background: #e0a030; }
-  .bar.unpack i { background: #9b6be0; }
-  .done .bar i { background: var(--ok, #4c4); }
-  .fail .bar i { background: var(--c-err); }
-  .bar.live i { background-image: linear-gradient(110deg, transparent 30%, #ffffff55 50%, transparent 70%); background-size: 200% 100%; animation: sweep 1.4s linear infinite; }
-  .bar.pulse i { animation: pulse 1.2s ease-in-out infinite; }
-  @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @keyframes pulse { 50% { opacity: .45; } }
   @media (max-width: 700px) {
     .g { grid-template-columns: 1.4em minmax(0, 1fr); }
-    .steps, .bar, .st { grid-column: 2; min-width: 0; }
+    .steps, .g > :global(.comet), .st { grid-column: 2; min-width: 0; }
     .steps { display: flex; flex-wrap: wrap; }
     .lab, .st { overflow-wrap: anywhere; }
     /* always two lines tall: speed and time left change length every few seconds */

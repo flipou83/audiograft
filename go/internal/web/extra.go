@@ -47,10 +47,13 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 			return no(friendly(err, u))
 		}
 		return ok(m)
-	case "player":
+	case "jellyfin", "emby", "plex":
 		v, err := clients.NewPlayer(u, str(sec["api_key"])).Version()
 		if err != nil {
 			return no(friendly(err, u))
+		}
+		if is := clients.PlayerKind(v); is != svc && (is != "emby" || svc == "plex") { // (Emby does not always say its name)
+			return no("This address is the one of " + v + ".")
 		}
 		return ok(v)
 	case "seerr":

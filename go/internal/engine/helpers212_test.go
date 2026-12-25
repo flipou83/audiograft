@@ -45,7 +45,13 @@ func TestNothingIsReplacedWhileItIsWatched(t *testing.T) {
 				w.WriteHeader(404)
 			}
 		}))
-		_ = c.Cfg.Update(config.Map{"player": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+		// three players at the same time: one says yes, one never answers, one shows something else
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = fmt.Fprint(w, `[{"NowPlayingItem":{"Path":"/films/Another.mkv","Name":"Another"}}]`)
+		}))
+		defer other.Close()
+		sec := func(u string) config.Map { return config.Map{"enabled": true, "url": u, "api_key": "k"} }
+		_ = c.Cfg.Update(config.Map{"jellyfin": sec(other.URL), "emby": sec(srv.URL)})
 		sp := &StoredPlan{Keep: []int{0}, Downloads: []PlanDownload{{GUID: "g", Handle: Handle{Client: "stash", ID: rel}}}}
 		sp.Base.ID, sp.Base.Path = "g", rel
 		storePlan(t, c, "radarr-1", "radarr", target, sp)
@@ -73,6 +79,45 @@ func TestNothingIsReplacedWhileItIsWatched(t *testing.T) {
 		if err := c.waitWatched(*c.DB.GetItem("radarr-1"), target); err != nil {
 			t.Error(kind, err)
 		}
+	}
+}
+
+// One player that is switched off for good costs ten minutes once, not at every film; the others are still listened to.
+func TestASilentPlayerDoesNotHoldEveryFilm(t *testing.T) {
+	c, _ := newTestCtx(t)
+	on := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, "["+on+"]") }))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"jellyfin": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "plex": config.Map{"enabled": true, "url": "http://127.0.0.1:1", "api_key": "k"}})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film (2000)", "path": "/films/Film (2000).mkv"})
+	it, waits := *c.DB.GetItem("radarr-1"), 0
+	c.Sleep = func(time.Duration) { waits++; on = "" }
+	for _, want := range []int{10, 0} {
+		if waits = 0; c.waitWatched(it, it.Path) != nil || waits != want {
+			t.Error(waits, want)
+		}
+	}
+	on, waits = `{"NowPlayingItem":{"Path":"/x/Film (2000).mkv"}}`, 0
+	if c.waitWatched(it, it.Path) != nil || waits != 1 {
+		t.Error("somebody watches on the one that answers", waits)
+	}
+}
+
+func TestThePlayerOfThe215FindsItsPlace(t *testing.T) {
+	c, _ := newTestCtx(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"MediaContainer":{"version":"1.41"}}`)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"player": config.Map{"enabled": true, "url": srv.URL, "api_key": "secret"}})
+	c.movePlayer()
+	cfg := c.Config()
+	if config.Str(cfg, "plex.url") != srv.URL || config.Str(cfg, "plex.api_key") != "secret" || !config.Bool(cfg, "plex.enabled") || config.Str(cfg, "player.url") != "" || len(c.players()) != 1 {
+		t.Fatal(cfg["plex"], cfg["player"])
 	}
 }
 
@@ -120,70 +165,25 @@ func TestAProblemReportedIsRepaired(t *testing.T) {
 	}
 }
 
-func TestWhisperWritesWhatNoSiteHas(t *testing.T) {
+func TestWhisperIsTakenOutAgain(t *testing.T) {
 	c, _ := newTestCtx(t)
-	missing := `{"title":"Film","radarrId":5,"missing_subtitles":[{"code2":"en"},{"code2":"fr"}]}`
 	var posts []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		switch p := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/"); p {
-		case "GET movies/wanted":
-			_, _ = fmt.Fprint(w, `{"data":[`+missing+`]}`)
-		case "GET episodes/wanted":
-			_, _ = fmt.Fprint(w, `{"data":[]}`)
-		case "GET providers/movies":
-			_, _ = fmt.Fprint(w, `{"data":[{"provider":"yifysubtitles","language":"en","subtitle":"no"},{"provider":"whisperai","language":"en","subtitle":"tok","forced":"False","hearing_impaired":"False"}]}`)
-		case "POST providers/movies":
-			posts = append(posts, r.Form.Get("radarrid")+r.Form.Get("provider")+r.Form.Get("subtitle"))
-			w.WriteHeader(204)
-		case "POST system/settings":
-			posts = append(posts, fmt.Sprint(r.Form["settings-general-enabled_providers"], r.Form.Get("settings-whisperai-endpoint")))
-		default:
-			t.Error(p)
-		}
+		posts = append(posts, fmt.Sprint(r.URL.Path, r.Form["settings-general-enabled_providers"]))
 	}))
 	defer srv.Close()
-	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "clean": config.Map{"subtitle_languages": []any{"fr", "en"}}})
+	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
 	s := c.SubsState()
-	find := findWhisper
-	defer func() { findWhisper = find }()
-	findWhisper = func(string) string { return "http://10.0.0.5:9000" }
-	on, err := c.whisperSet(c.bazarr(), &s, []string{"yifysubtitles"}, whisperPlain)
-	if err != nil || len(on) != 2 || !s.Whisper.On || posts[0] != "[yifysubtitles whisperai]http://10.0.0.5:9000" {
+	mine := []string{"yifysubtitles", "whisperai"}
+	if on, err := c.noWhisper(c.bazarr(), &s, mine); err != nil || len(on) != 2 || len(posts) != 0 {
+		t.Fatal("the person's own is left alone", on, err, posts)
+	}
+	s.Gone["whisperai"] = Now()
+	if on, err := c.noWhisper(c.bazarr(), &s, mine); err != nil || len(on) != 1 || len(posts) != 1 || posts[0] != "/api/system/settings[yifysubtitles]" {
 		t.Fatal(on, err, posts)
 	}
-	if on, _ = c.whisperSet(c.bazarr(), &s, []string{"yifysubtitles"}, whisperPlain); len(on) != 1 || s.Whisper.On {
-		t.Fatal("taken out by the person: not switched on again")
-	}
-	posts = nil
-	if _, _ = c.whisperSet(c.bazarr(), &s, []string{"whisperai"}, "http://mine:9100"); !s.Whisper.On || s.Whisper.URL != "http://mine:9100" || len(posts) > 0 {
-		t.Fatal("the one already set up is used as it is", s.Whisper)
-	}
-	round := func(calm bool) {
-		if err := c.whisperRound(&s, calm); err != nil {
-			t.Fatal(err)
-		}
-	}
-	round(true)
-	if len(posts) != 0 {
-		t.Fatal("the sites first, for three days")
-	}
-	s.Whisper.Since["movies5en"] -= 4 * 86400
-	round(true)
-	round(true)
-	if len(posts) != 1 || posts[0] != "5whisperaitok" || s.Whisper.Title != "Film (en)" {
-		t.Fatal(posts, s.Whisper)
-	}
-	missing = `{"title":"Film","radarrId":5,"missing_subtitles":[{"code2":"fr"}]}`
-	round(false)
-	if s.Whisper.Made != 1 || s.Whisper.Now != "" || len(posts) != 1 {
-		t.Fatalf("written, and French only when asked: %+v", s.Whisper)
-	}
-	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"whisper": false}})
-	missing = `{"title":"B","radarrId":6,"missing_subtitles":[{"code2":"en"}]}`
-	s.Whisper.Since["movies6en"] = 1
-	round(true)
-	if len(posts) != 1 {
-		t.Fatal("switched off")
+	if on, _ := c.noWhisper(c.bazarr(), &s, mine); len(on) != 2 || len(posts) != 1 {
+		t.Fatal("once only", on, posts)
 	}
 }

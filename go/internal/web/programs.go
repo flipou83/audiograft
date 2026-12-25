@@ -47,7 +47,7 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 			case "bazarr":
 				sb := s.Engine.SubsState()
 				slices.Reverse(sb.Lines)
-				out["subs"] = map[string]any{"last": sb.Last, "version": sb.Version, "sites": sb.Sites, "offers": sb.Offers, "movies": sb.Movies, "shows": sb.Shows, "problem": sb.Problem, "whisper": map[string]any{"on": sb.Whisper.On, "made": sb.Whisper.Made, "now": sb.Whisper.Title, "waiting": len(sb.Whisper.Since)}, "lines": sb.Lines[:min(12, len(sb.Lines))]}
+				out["subs"] = map[string]any{"last": sb.Last, "version": sb.Version, "sites": sb.Sites, "offers": sb.Offers, "movies": sb.Movies, "shows": sb.Shows, "problem": sb.Problem, "lines": sb.Lines[:min(12, len(sb.Lines))]}
 				fallthrough
 			case "tdarr":
 				sec, _ := cfg[svc].(config.Map)

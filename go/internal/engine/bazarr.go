@@ -59,7 +59,6 @@ type Subs struct {
 	Given   map[string]bool    `json:"given"` // films and series that have had a language profile
 	Lines   []TidyLine         `json:"lines"`
 	Problem string             `json:"problem"`
-	Whisper Whispers           `json:"whisper"` // see whisper.go
 }
 
 // SubSite is one site and its state.
@@ -344,8 +343,7 @@ func (w *Worker) subsRound(s *Subs) error {
 			s.Offers = append(s.Offers, a.Label)
 		}
 	}
-	place, _ := raw[whisperName]["endpoint"].(string)
-	if set.General.Providers, err = c.whisperSet(b, s, set.General.Providers, place); err != nil {
+	if set.General.Providers, err = c.noWhisper(b, s, set.General.Providers); err != nil {
 		return err
 	}
 	if err := c.subSites(b, s, set.General.Providers, want); err != nil {
@@ -430,12 +428,30 @@ func (w *Worker) subsLoop() {
 				}
 			}
 			w.subsAfter(&s)
-			if err := c.whisperRound(&s, !c.anyAssembly() && !w.Improving("")); err != nil {
-				c.Warn("", "Whisper: %v", err)
-			}
 			c.DB.KVSet(subsKey, s)
 		}()
 	}
+}
+
+// noWhisper takes Whisper out of Bazarr if it is Audiograft that switched it on there (the 2.15 could): writing subtitles
+// from the sound is too heavy for a server that already works on films. One the person set up stays.
+func (c *Ctx) noWhisper(b *clients.Bazarr, s *Subs, on []string) ([]string, error) {
+	const name = "whisperai"
+	if s.Gone[name] == 0 {
+		return on, nil
+	}
+	if slices.Contains(on, name) {
+		on = slices.DeleteFunc(slices.Clone(on), func(x string) bool { return x == name })
+		if len(on) == 0 {
+			on = []string{""} // (how Bazarr is told "none")
+		}
+		if err := b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": on}, 0, nil); err != nil {
+			return nil, err
+		}
+		on = slices.DeleteFunc(on, func(x string) bool { return x == "" })
+	}
+	delete(s.Gone, name)
+	return on, nil
 }
 
 // SubsText is its part of the journal.
@@ -455,9 +471,6 @@ func (c *Ctx) SubsText() string {
 	fmt.Fprintf(&b, "SUBTITLES (Bazarr %s): films without: %s; episodes without: %s. %s\n", s.Version, count(s.Movies), count(s.Shows), s.Problem)
 	for _, x := range s.Sites {
 		fmt.Fprintf(&b, "  site %s: %s\n", x.Name, x.Status)
-	}
-	if h := s.Whisper; h.On {
-		fmt.Fprintf(&b, "  Whisper (%s): %d written, now: %s, failures in a row: %d, files waiting: %d\n", h.URL, h.Made, or(h.Title, "nothing"), h.Fails, len(h.Since))
 	}
 	for _, l := range s.Lines[max(0, len(s.Lines)-12):] {
 		b.WriteString("  " + l.Text + "\n")

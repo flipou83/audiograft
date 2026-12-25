@@ -131,7 +131,7 @@
             </div>
           {/each}
         </div>
-        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'Care of the indexers', 'SABnzbd', 'Usenet account', 'qBittorrent', 'qBittorrent (backup)', 'Bazarr', 'Jellyfin, Emby or Plex', 'Seerr', 'Tdarr']} />
+        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'Care of the indexers', 'SABnzbd', 'Usenet account', 'qBittorrent', 'qBittorrent (backup)', 'Bazarr', 'Jellyfin', 'Emby', 'Plex', 'Seerr', 'Tdarr']} />
       </div>
 
       {@render hd('engine')}

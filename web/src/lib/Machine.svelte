@@ -1,5 +1,6 @@
 <script>
   // What this server can do, measured for real, and what Audiograft decides from it.
+  import Comet from './Comet.svelte';
   import { api, every } from './api.js';
   import { t, dec, unit } from './i18n.svelte.js';
   import { mbps } from './names.js';
@@ -37,7 +38,7 @@
 </script>
 
 {#if running}
-  <div class="run"><span>{t('Measuring')} : {t(b.running)}</span><b>{b.pct} %</b><i><u style="width:{b.pct}%"></u></i></div>
+  <div class="run"><span>{t('Measuring')} : {t(b.running)}</span><b>{b.pct} %</b><div class="cm"><Comet pct={b.pct} live color="var(--gold)" height={7} /></div></div>
 {/if}
 {#if b?.at}
   <div class="l">
@@ -82,7 +83,7 @@
   .g { background: #86efac; } .r { background: #fca5a5; }
   .bot { border: 1px solid #2f5a54; color: var(--gold2); border-radius: 10px; padding: .55em .8em; margin-top: .7em; font-size: .92em; }
   .run { display: grid; grid-template-columns: 1fr auto; gap: .35em; margin-bottom: .8em; }
-  .run i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #161616; overflow: hidden; } .run u { display: block; height: 100%; background: var(--gold); transition: width .8s ease; }
+  .cm { grid-column: 1 / -1; margin: .2em 0; }
   ul { margin: .4em 0; padding-left: 1.2em; color: var(--dim); font-size: .9em; line-height: 1.45; } li { margin: .3em 0; }
   .again { margin-top: .7em; } details { margin-top: .7em; } summary { cursor: pointer; color: var(--dim); } small.warn { color: var(--warn); }
 </style>

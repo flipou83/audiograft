@@ -24,7 +24,7 @@ const Mask = "********"
 
 // Secrets are the (section, key) pairs that are masked.
 var Secrets = [][2]string{{"prowlarr", "api_key"}, {"sabnzbd", "api_key"}, {"radarr", "api_key"}, {"sonarr", "api_key"},
-	{"qbittorrent", "password"}, {"qbittorrent2", "password"}, {"auth", "password"}, {"usenet", "password"}, {"bazarr", "api_key"}, {"player", "api_key"}, {"seerr", "api_key"},
+	{"qbittorrent", "password"}, {"qbittorrent2", "password"}, {"auth", "password"}, {"usenet", "password"}, {"bazarr", "api_key"}, {"player", "api_key"}, {"jellyfin", "api_key"}, {"emby", "api_key"}, {"plex", "api_key"}, {"seerr", "api_key"},
 	{"surveillance", "token"}}
 
 // Dir is the folder holding settings, database and tools (/config in Docker).

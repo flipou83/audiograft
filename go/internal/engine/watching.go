@@ -12,8 +12,8 @@ import (
 	"github.com/flipou83/audiograft/internal/config"
 )
 
-// A film being watched is never replaced: the new file waits, ready, until Jellyfin, Emby or Plex says that nobody
-// watches the old one any more.
+// A film being watched is never replaced: the new file waits, ready, until Jellyfin, Emby and Plex (those in the
+// settings) all say that nobody watches the old one any more.
 
 const (
 	stepWatched  = "Somebody is watching it: the new file waits"
@@ -21,34 +21,69 @@ const (
 	silentPlayer = 10 * time.Minute
 )
 
-func (c *Ctx) player() *clients.Player {
+// players are those switched on in the settings: there can be all three. ("player" is the only one the 2.15 knew.)
+func (c *Ctx) players() (out []*clients.Player) {
 	cfg := c.Config()
-	if !config.Bool(cfg, "player.enabled") || config.Str(cfg, "player.url") == "" {
-		return nil
+	for _, k := range []string{"jellyfin", "emby", "plex", "player"} {
+		if u := config.Str(cfg, k+".url"); u != "" && config.Bool(cfg, k+".enabled") {
+			out = append(out, clients.NewPlayer(u, config.Str(cfg, k+".api_key")))
+		}
 	}
-	return clients.NewPlayer(config.Str(cfg, "player.url"), config.Str(cfg, "player.api_key"))
+	return out
 }
 
-// watched says whether somebody is watching this file.
-func (c *Ctx) watched(p *clients.Player, it Item, path string) (bool, error) {
-	files, titles, err := p.Playing()
-	if err != nil {
-		return false, err
+// movePlayer gives the one typed in the 2.15 its own place, once it has said which program it is.
+func (c *Ctx) movePlayer() {
+	old, _ := c.Config()["player"].(config.Map)
+	u, _ := old["url"].(string)
+	if u == "" {
+		return
 	}
+	key, _ := old["api_key"].(string)
+	v, err := clients.NewPlayer(u, key).Version()
+	if err != nil {
+		return
+	}
+	k := clients.PlayerKind(v)
+	nw := config.Map{"player": config.Map{"enabled": false, "url": "", "api_key": ""}}
+	if config.Str(c.Config(), k+".url") == "" {
+		nw[k] = config.Map{"enabled": old["enabled"] == true, "url": u, "api_key": key}
+	}
+	if err := c.Cfg.Update(nw); err != nil {
+		c.Warn("", "The settings could not be saved: %v", err)
+	}
+}
+
+// watched says whether somebody is watching this file on one of the players. err: one of them did not answer (and the
+// others say no). A player that has been silent for long is not waited for again before some hours.
+func (c *Ctx) watched(it Item, path string, giveUp bool) (on bool, err error) {
 	same := func(name string) func(string) bool { return func(x string) bool { return strings.EqualFold(x, name) } }
-	return slices.ContainsFunc(files, same(filepath.Base(path))) || slices.ContainsFunc(files, same(filepath.Base(it.Path))) ||
-		slices.ContainsFunc(titles, func(t string) bool { return nameKey(t) == nameKey(it.Title) }), nil
+	for _, p := range c.players() {
+		files, titles, e := p.Playing()
+		if e != nil {
+			if t, ok := c.mute.Load(p.Base); ok && time.Since(t.(time.Time)) < 6*time.Hour {
+				continue
+			}
+			if giveUp {
+				c.mute.Store(p.Base, time.Now())
+			}
+			err = e
+			continue
+		}
+		c.mute.Delete(p.Base)
+		if slices.ContainsFunc(files, same(filepath.Base(path))) || slices.ContainsFunc(files, same(filepath.Base(it.Path))) ||
+			slices.ContainsFunc(titles, func(t string) bool { return nameKey(t) == nameKey(it.Title) }) {
+			return true, nil
+		}
+	}
+	return false, err
 }
 
 // waitWatched returns once nobody watches the file. A player that does not answer holds nothing back for long.
 func (c *Ctx) waitWatched(it Item, path string) error {
-	p := c.player()
-	if p == nil {
-		return nil
-	}
 	start, told := time.Now(), false
 	for waited := time.Duration(0); ; waited += time.Minute {
-		on, err := c.watched(p, it, path)
+		on, err := c.watched(it, path, waited >= silentPlayer)
 		switch {
 		case err != nil && waited >= silentPlayer:
 			c.Warn(it.Key, "Nobody can say whether this file is being watched (%v): it is replaced", err)
