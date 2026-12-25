@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
@@ -76,5 +77,29 @@ func TestCleaningAFilmWithALongName(t *testing.T) {
 	if n := subsIn(t, target); n != 1 {
 		id, _ := fileCareID(target)
 		t.Fatalf("not cleaned: %d subtitles, %+v", n, c.DB.CareGet(id))
+	}
+}
+
+func TestAFilmBeingWatchedIsNotCleaned(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := filepath.Join(dir, "lib", "Film (2000).mkv")
+	readyToClean(t, c, target)
+	watching, waits := true, 0
+	watchedWhen(t, c, func() bool { return watching })
+	c.Sleep = func(d time.Duration) {
+		if d != time.Minute {
+			return
+		}
+		if n := subsIn(t, target); n != 2 {
+			t.Error("replaced while somebody was watching")
+		}
+		waits++
+		watching = waits < 3
+	}
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := subsIn(t, target); waits != 3 || n != 1 {
+		t.Fatalf("%d waits, %d subtitles", waits, n)
 	}
 }
