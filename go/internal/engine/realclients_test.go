@@ -287,3 +287,22 @@ func TestAMagnetWithoutItsListIsWaitedFor(t *testing.T) {
 		t.Fatalf("%+v %v", h, err)
 	}
 }
+
+// qBittorrent may keep what is not finished in another folder: save_path is then where the file will be, content_path
+// where it is.
+func TestAnUnfinishedTorrentIsFoundWhereItIs(t *testing.T) {
+	tmp := t.TempDir()
+	for name, x := range map[string][2]string{"single file": {"Film.mkv", "Film.mkv.!qB"}, "folder": {"Film", "Film/a.mkv"}} {
+		f := filepath.Join(tmp, x[1])
+		_ = os.MkdirAll(filepath.Dir(f), 0o755)
+		_ = os.WriteFile(f, []byte("x"), 0o644)
+		q := &realQbit{info: map[string]any{"hash": "aa", "save_path": "/nowhere", "content_path": filepath.Join(tmp, x[0])}}
+		c := q.start(t)
+		if p := c.qbitPath(c.qbitFor(torrentMain), "aa", strings.TrimSuffix(x[1], ".!qB"), true); p != f {
+			t.Errorf("%s: %q, not %q", name, p, f)
+		}
+		if p := c.qbitPath(c.qbitFor(torrentMain), "aa", "Film.mkv", false); p != "/nowhere/Film.mkv" {
+			t.Errorf("%s: a finished film is taken where it is about to leave: %q", name, p)
+		}
+	}
+}

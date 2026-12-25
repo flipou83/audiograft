@@ -332,14 +332,21 @@ func episodeIn(name string, s, e int) bool {
 	return false
 }
 
-func (c *Ctx) qbitPath(q *clients.QBit, h, fname string) string {
+// qbitPath is where a file of a torrent is. unfinished: it is looked for where it is written now, too; a finished one is
+// about to be moved from there.
+func (c *Ctx) qbitPath(q *clients.QBit, h, fname string, unfinished bool) string {
 	t, _ := q.One(h)
-	save := ""
+	save, content := "", ""
 	if t != nil {
-		save = t.SavePath
+		save, content = t.SavePath, t.ContentPath
 	}
 	p := filepath.Join(c.DownloadLocal(save), fname)
-	for _, cand := range []string{p, p + ".!qB"} {
+	list := []string{p, p + ".!qB"}
+	if unfinished && content != "" { // qBittorrent may keep it in another folder until it is complete
+		now := filepath.Join(filepath.Dir(c.DownloadLocal(content)), fname)
+		list = append(list, now, now+".!qB")
+	}
+	for _, cand := range list {
 		if _, err := os.Stat(cand); err == nil {
 			return cand
 		}
@@ -887,7 +894,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 	if t, _ := q.One(h.ID); t != nil && t.ContentPath != "" {
 		c.noteRoot(h, c.DownloadLocal(t.ContentPath))
 	}
-	return c.qbitPath(q, h.ID, h.File.Name), nil
+	return c.qbitPath(q, h.ID, h.File.Name, false), nil
 }
 
 // ProbeTorrentHeader fetches just the first bytes of a torrent's video file so ffprobe can read its header. The caller
@@ -911,7 +918,7 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 		if err == nil {
 			for _, f := range files {
 				if f.Index == h.File.Index && int64(f.Progress*float64(f.Size)) >= needBytes {
-					return c.qbitPath(q, h.ID, h.File.Name), h, nil
+					return c.qbitPath(q, h.ID, h.File.Name, true), h, nil
 				}
 			}
 		}
