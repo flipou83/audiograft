@@ -308,3 +308,42 @@ func TestABadMomentDoesNotCostTheSubtitles(t *testing.T) {
 		t.Fatal(n, "subtitles")
 	}
 }
+
+// The same episode is twice in the list (Sonarr gave it a new number meanwhile). The second assembly wrote in the working file
+// of the first one, which had just been checked: half a film took the place of the original.
+func TestTwoAssembliesNeverShareAFile(t *testing.T) {
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "gpu_device": ""}})
+	other := filepath.Join(dir, "dl", "other.mkv")
+	makeFilm(t, other, "10", "1")
+	sp := &StoredPlan{Keep: []int{0}}
+	sp.Base.ID, sp.Base.Path = "g", other
+	storePlan(t, c, "radarr-2", "radarr", target, sp)
+	real, _ := exec.LookPath("mkvmerge")
+	tools := filepath.Join(dir, "tools")
+	write(t, filepath.Join(tools, "mkvmerge"), "#!/bin/sh\ncase \"$*\" in *--gui-mode*other.mkv*) head -c 100000 "+other+" > \"$3\"; touch "+tools+"/half; sleep 3; exit 2;; esac\nexec "+real+" \"$@\"\n")
+	_ = os.Chmod(filepath.Join(tools, "mkvmerge"), 0o755)
+	old := media.ToolDir
+	media.ToolDir = tools
+	defer func() { media.ToolDir = old }()
+	watching, second := true, make(chan error, 1)
+	watchedWhen(t, c, func() bool { return watching })
+	c.Sleep = func(d time.Duration) {
+		time.Sleep(10 * time.Millisecond)
+		if d == time.Minute { // the first one is built and checked, and waits
+			watching = false
+			go func() { second <- c.Finalize("radarr-2") }()
+			for i := 0; i < 40 && !exists(tools+"/half"); i++ {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+	}
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	<-second
+	if fi, err := os.Stat(target); err != nil || fi.Size() <= 100000 {
+		t.Fatal("half a film in the library", fi, err)
+	}
+}

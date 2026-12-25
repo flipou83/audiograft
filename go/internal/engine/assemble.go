@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/config"
@@ -62,6 +63,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	if e := json.Unmarshal([]byte(it.Plan), &plan); e != nil {
 		return skipf("the stored plan is unreadable: %v", e)
 	}
+	defer c.takeFilm(key, LocalPath(c.Config(), it.Path, "arr"))()
 	if plan.CleanOnly {
 		return c.cleanItem(key, *it, plan)
 	}
@@ -92,6 +94,21 @@ func (c *Ctx) Finalize(key string) (err error) {
 		return err
 	}
 	return a.settle()
+}
+
+// takeFilm waits until nobody else is replacing this file. Sonarr may give an episode a new number while it is being worked
+// on: the same file is then in the list twice, and two assemblies would write in the same working file.
+func (c *Ctx) takeFilm(key, target string) (free func()) {
+	for {
+		if _, taken := c.films.LoadOrStore(target, key); !taken {
+			return func() { c.films.Delete(target) }
+		}
+		if c.IsCancelled(key) {
+			panic(Cancelled{})
+		}
+		c.TouchStep(key)
+		c.sleep(5 * time.Second)
+	}
 }
 
 func (a *assembly) handles() []Handle {
