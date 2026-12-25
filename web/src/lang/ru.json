@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "потерялось бы то, что уже есть в вашем файле",
   "no combination satisfies your required criteria": "ни одно сочетание не отвечает вашим обязательным условиям",
   "+ sound from %d other version(s)": "+ звук из других версий: {1}",
-  "no improvement (best possible %s vs current %s)": "улучшения нет (лучшее возможное {1}, сейчас {2})",
+  "no improvement (best possible %v vs current %v)": "улучшения нет (лучшее возможное {1}, сейчас {2})",
   "Bit rate window": "Диапазон битрейта",
   "video codec": "видеокодек",
   "Checking that the subtitles line up": "Проверка совпадения субтитров",

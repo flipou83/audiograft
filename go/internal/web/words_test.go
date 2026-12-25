@@ -595,6 +595,25 @@ func TestServerSentences(t *testing.T) {
 	}
 }
 
+// A component that uses a word of i18n.svelte.js without importing it only fails once it is shown.
+func TestWordsAreImported(t *testing.T) {
+	use := regexp.MustCompile(`\{colon\}|\+ colon\b|\bcolon \+|[{( ]code\([a-z]+\.|[^.\w]dec\(|[^.\w]unit\('`)
+	from := regexp.MustCompile(`import \{([^}]*)\} from '\.(?:/lib)?/i18n\.svelte\.js'`)
+	list, _ := filepath.Glob(pageDir + "/lib/*.svelte")
+	for _, f := range list {
+		b, _ := os.ReadFile(f)
+		has := ""
+		if m := from.FindSubmatch(b); m != nil {
+			has = string(m[1]) + " "
+		}
+		for _, u := range use.FindAllString(string(b), -1) {
+			if name := regexp.MustCompile(`[a-z]+`).FindString(u); !regexp.MustCompile(`\b` + name + `\b`).MatchString(has) {
+				t.Errorf("%s uses %s without importing it", filepath.Base(f), name)
+			}
+		}
+	}
+}
+
 // Every state, event and kind of work that the server names by a code has its words in the page.
 func TestCodes(t *testing.T) {
 	read := func(p string) string {

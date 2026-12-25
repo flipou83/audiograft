@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "perderia algo que o seu arquivo já tem",
   "no combination satisfies your required criteria": "nenhuma combinação cumpre os seus critérios obrigatórios",
   "+ sound from %d other version(s)": "+ som de mais {1} versão(ões)",
-  "no improvement (best possible %s vs current %s)": "nenhuma melhoria (melhor possível {1}, atual {2})",
+  "no improvement (best possible %v vs current %v)": "nenhuma melhoria (melhor possível {1}, atual {2})",
   "Bit rate window": "Intervalo de taxa de bits",
   "video codec": "codec de vídeo",
   "Checking that the subtitles line up": "Verificando se as legendas encaixam",

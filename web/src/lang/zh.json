@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "会丢失你文件中已有的内容",
   "no combination satisfies your required criteria": "没有组合满足你的必需条件",
   "+ sound from %d other version(s)": "+ 来自另外 {1} 个版本的声音",
-  "no improvement (best possible %s vs current %s)": "没有提升（最佳可能 {1}，当前 {2}）",
+  "no improvement (best possible %v vs current %v)": "没有提升（最佳可能 {1}，当前 {2}）",
   "Bit rate window": "码率范围",
   "video codec": "视频编解码器",
   "Checking that the subtitles line up": "正在检查字幕是否对齐",

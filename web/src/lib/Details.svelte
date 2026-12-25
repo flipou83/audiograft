@@ -1,5 +1,5 @@
 <script>
-  import { t } from './i18n.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
   import ScoreExplain from './ScoreExplain.svelte';
   import FileTools from './FileTools.svelte';
   import SyncView from './SyncView.svelte';

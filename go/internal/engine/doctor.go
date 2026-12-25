@@ -115,8 +115,11 @@ func genericKey(note string) string {
 	n := quoteRe.ReplaceAllString(note, "'…'")
 	n = pathRe.ReplaceAllString(n, "<path>")
 	n = numRe.ReplaceAllString(n, "N")
-	if len(n) > 70 {
-		n = n[:70]
+	if len(n) > 70 { // cut between two parts of the sentence, so that the page can still say it in its language
+		n = strings.ToValidUTF8(n[:70], "")
+		if i := max(strings.LastIndex(n, ", "), strings.LastIndex(n, ": "), strings.LastIndex(n, " | ")); i > 25 {
+			n = n[:i]
+		}
 	}
 	return strings.TrimSpace(n)
 }

@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "ファイルにすでにあるものが失われます",
   "no combination satisfies your required criteria": "必須条件を満たす組み合わせがありません",
   "+ sound from %d other version(s)": "+ ほかの {1} 件のバージョンの音声",
-  "no improvement (best possible %s vs current %s)": "改善なし（可能な最高 {1}、現在 {2}）",
+  "no improvement (best possible %v vs current %v)": "改善なし（可能な最高 {1}、現在 {2}）",
   "Bit rate window": "ビットレートの範囲",
   "video codec": "映像コーデック",
   "Checking that the subtitles line up": "字幕が合っているか確認中",

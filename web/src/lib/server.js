@@ -87,7 +87,7 @@ function said(s) {
 
 function translated(s) {
   // a journal line starts with its date: the sentence comes after
-  const dated = /^(\d{4}-\d\d-\d\d \d\d:\d\d )([\s\S]*)$/.exec(s);
+  const dated = /^((?:\d{4}-\d\d-\d\d )?\d\d:\d\d(?::\d\d)? )([\s\S]*)$/.exec(s);
   if (dated) return dated[1] + said(dated[2]);
   // a note may hold several lines: each one is a sentence of its own
   return units(s.split('\n').map((l) => sentence(l, 0) === l && l.endsWith('.') ? sentence(l.slice(0, -1), 0) + '.' : sentence(l, 0)).join('\n'));

@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "något som din fil redan har skulle gå förlorat",
   "no combination satisfies your required criteria": "ingen kombination uppfyller dina krav",
   "+ sound from %d other version(s)": "+ ljud från {1} andra version(er)",
-  "no improvement (best possible %s vs current %s)": "ingen förbättring (bästa möjliga {1}, nuvarande {2})",
+  "no improvement (best possible %v vs current %v)": "ingen förbättring (bästa möjliga {1}, nuvarande {2})",
   "Bit rate window": "Intervall för bithastighet",
   "video codec": "videokodek",
   "Checking that the subtitles line up": "Kontrollerar att undertexterna stämmer",

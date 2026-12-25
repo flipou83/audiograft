@@ -1247,7 +1247,7 @@
   "would lose something your file already has": "iets wat je bestand al heeft zou verloren gaan",
   "no combination satisfies your required criteria": "geen enkele combinatie voldoet aan je verplichte criteria",
   "+ sound from %d other version(s)": "+ geluid van {1} andere versie(s)",
-  "no improvement (best possible %s vs current %s)": "geen verbetering (best mogelijk {1}, nu {2})",
+  "no improvement (best possible %v vs current %v)": "geen verbetering (best mogelijk {1}, nu {2})",
   "Bit rate window": "Bitratebereik",
   "video codec": "videocodec",
   "Checking that the subtitles line up": "Controleert of de ondertitels gelijklopen",
