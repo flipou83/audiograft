@@ -165,33 +165,55 @@ func scrub(text string, cfg config.Map, extra ...string) string {
 	return clients.Redact(longKey.ReplaceAllString(text, "***"))
 }
 
-// journal is the text that is sent, the most useful first (the end is what gets cut when it is too long).
-func (s *Server) journal(extra ...string) string {
+// journalGap: two looks at the machine are needed to say how busy it is.
+var journalGap = 3 * time.Second
+
+// journal is the text that is sent, the most useful first (the end is what gets cut when it is too long). since: the last
+// time it left; what follows covers everything that happened after.
+func (s *Server) journal(since float64, extra ...string) string {
 	e := s.Engine
+	from := time.Unix(int64(max(since, engine.Now()-3*86400)), 0)
+	cfg := s.Cfg.Get()
+	clean := func(text string) string { return scrub(text, cfg, extra...) }
 	var b strings.Builder
+	part := func(text func() string) { // one part that breaks must not take the others, nor the program, with it
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Fprintf(&b, "[a part of the journal could not be written: %v]\n", r)
+			}
+		}()
+		b.WriteString(text())
+	}
 	fmt.Fprintf(&b, "AUDIOGRAFT JOURNAL %s\nversion %s (%s)\n\n", time.Now().Format("2006-01-02 15:04 MST"), Release, Version)
 	if e.Worker != nil {
 		st := e.Worker.Status()
 		wait, _ := st["torrent_wait"].([]string)
 		fmt.Fprintf(&b, "paused: %v · running: %v · waiting for a torrent: %d · prepared: %v · next: %v\n", st["paused"], st["running"], len(wait), st["ready"], st["next_total"])
 	}
+	e.Server()
+	time.Sleep(journalGap)
 	sv := e.Server()
-	fmt.Fprintf(&b, "server: cpu %s · disks %s · gpu %s · download drive %+v · check %+v · steps %v · blocks %v\n", pctText(sv.CPU), pctText(sv.IOWait), pctText(sv.GPU), sv.Disk, sv.Check, sv.Steps, sv.Blocks)
-	b.WriteString(e.Indexers().Text())
-	b.WriteString(e.DownloadsText(7))
-	b.WriteString(e.PointsText())
-	b.WriteString(e.NewsText())
-	b.WriteString(e.TidyText())
-	b.WriteString(e.QueueText())
-	b.WriteString(e.SeekText())
-	b.WriteString(e.OrphanText())
-	b.WriteString(e.IndexerCareText())
-	b.WriteString(e.CompareText())
-	b.WriteString(e.AtlasText())
-	b.WriteString(e.RescueText())
-	b.WriteString(e.SubsText())
+	fmt.Fprintf(&b, "server: cpu %s · disks %s · gpu %s · memory %.1f of %.1f GB · download drive %+v · check %+v · steps %v · blocks %v\n", pctText(sv.CPU), pctText(sv.IOWait), pctText(sv.GPU),
+		sv.MemUsed, sv.MemTotal, or(sv.Disk, engine.DiskState{}), sv.Check, sv.Steps, sv.Blocks)
+	part(e.TimesText)
+	part(func() string { return e.ProgramsText(from, clean) })
+	part(func() string { return e.Indexers().Text() })
+	part(func() string { return e.DownloadsText(7) })
+	part(e.PointsText)
+	part(e.NewsText)
+	part(e.TidyText)
+	part(e.QueueText)
+	part(e.SeekText)
+	part(e.OrphanText)
+	part(e.IndexerCareText)
+	part(e.CompareText)
+	part(e.AtlasText)
+	part(e.RescueText)
+	part(e.SubsText)
 	fmt.Fprintf(&b, "BUILT FILES REPLACED BY RADARR/SONARR: %d in 7 days, %d in all\n", e.DB.Undone(engine.Now()-7*86400), e.DB.Undone(0))
-	b.WriteString(e.Diagnose().Text(Version))
+	part(func() string { return e.AgainText(7) })
+	part(func() string { return e.Diagnose().Text(Version) })
+	part(func() string { return e.TroublesText(from, clean) })
 	logs := e.DB.Logs("", 0, 3000)
 	var bad []engine.LogLine
 	for _, l := range logs {
@@ -199,18 +221,17 @@ func (s *Server) journal(extra ...string) string {
 			bad = append(bad, l)
 		}
 	}
-	cfg := s.Cfg.Get()
 	write := func(title string, list []engine.LogLine, n int) {
 		fmt.Fprintf(&b, "\n%s:\n", title)
 		for _, l := range list[max(0, len(list)-n):] {
 			fmt.Fprintf(&b, "%s [%s] %s %.400s\n", time.Unix(int64(l.TS), 0).Format("01-02 15:04:05"), l.Level, l.Key,
-				scrub(strings.ReplaceAll(l.Msg, "\n", " "), cfg, extra...)) // before the cut: half a key would not be recognised
+				clean(strings.ReplaceAll(l.Msg, "\n", " "))) // before the cut: half a key would not be recognised
 		}
 	}
-	write("LATEST WARNINGS AND ERRORS", bad, 250)
-	b.WriteString("\n" + e.Architect().Text())
+	write("LATEST WARNINGS AND ERRORS", bad, 120)
+	part(func() string { return "\n" + e.Architect().Text() })
 	write("LATEST LINES OF THE LOG", logs, 200)
-	out := scrub(b.String(), s.Cfg.Get(), extra...)
+	out := clean(b.String())
 	if len(out) > watchLimit {
 		out = out[:watchLimit] + "\n[cut]\n"
 	}
@@ -224,12 +245,13 @@ func (s *Server) sendWatch(repo, token string) watchStatus {
 	var st watchStatus
 	s.Engine.DB.KVGet(kvWatch, &st)
 	st.Tried = engine.Now()
-	msg, err := publish(repo, token, func() string { return s.journal(token) })
+	msg, err := publish(repo, token, func() string { return s.journal(st.Sent, token) })
 	st.OK, st.Message = err == nil, msg
 	if err != nil {
 		st.Message = err.Error()
 	} else if strings.HasPrefix(msg, "Journal sent") {
 		st.Sent = st.Tried
+		s.Engine.MarkTimes()
 	}
 	s.Engine.DB.KVSet(kvWatch, st)
 	return st
@@ -267,6 +289,13 @@ func (s *Server) StartWatch() {
 			time.Sleep(5 * time.Minute)
 		}
 	}()
+}
+
+func or[T any](p *T, none T) T {
+	if p == nil {
+		return none
+	}
+	return *p
 }
 
 func pctText(p *float64) string {

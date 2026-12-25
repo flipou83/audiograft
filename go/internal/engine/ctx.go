@@ -106,6 +106,7 @@ type Ctx struct {
 	steps      map[string]*stepInfo
 	seasonC    *BoundedMap[string, seasonHit]
 	syncMemo   *BoundedMap[string, SyncResult] // sounds already compared
+	told       *BoundedMap[string, toldLine]   // see logOnce
 	tierC      *BoundedMap[string, seasonHit]
 	metaC      *BoundedMap[string, metaHit]
 	seasonLock map[string]*sync.Mutex
@@ -147,6 +148,7 @@ func NewCtx(cfg *config.Settings, db *DB, sc *scoring.Store) *Ctx {
 	c.RelCache = NewBounded[string, []Rel](6)
 	c.seasonC = NewBounded[string, seasonHit](8)
 	c.syncMemo = NewBounded[string, SyncResult](64)
+	c.told = NewBounded[string, toldLine](64)
 	c.tierC = NewBounded[string, seasonHit](400)
 	c.metaC = NewBounded[string, metaHit](200)
 	c.story = NewBounded[string, []StoryLine](400)
@@ -464,9 +466,14 @@ func LocalPath(cfg config.Map, p, kind string) string {
 func (c *Ctx) Local(p string) string { return LocalPath(c.Config(), p, "arr") }
 
 // Cleanup removes downloads from the clients (and their files). Failures are retried by the janitor.
-func (c *Ctx) Cleanup(handles []Handle) {
-	c.DeleteDownloads(handles, "files of this item no longer needed")
-}
+func (c *Ctx) Cleanup(handles []Handle, why string) { c.DeleteDownloads(handles, why) }
+
+// Why the downloads of a file go (the journal adds them up, to see what is downloaded for nothing).
+const (
+	wasUsed    = "used in the new file"
+	wasRefused = "for nothing: the version does not match the film"
+	wasStopped = "for nothing: the work on the file stopped"
+)
 
 // ArrItem converts an engine item into the Radarr/Sonarr item the clients use.
 func (it Item) Arr() arr.Item {

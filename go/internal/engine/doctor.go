@@ -315,7 +315,7 @@ func (r DoctorReport) Text(version string) string {
 	} else if r.FailRate > 0.5 {
 		b.WriteString("The all-time figure is high, but it keeps failures of older versions: look at the 'last 24h' and 'last hour' columns below, a cause that shows 0 there is already fixed; just retry the failures.\n")
 	}
-	b.WriteString("\nFINDINGS, most urgent first (count = all time / last 24h / last hour):\n")
+	b.WriteString("\nFINDINGS, most urgent first (count = last 7 days / last 24h / last hour):\n")
 	if len(r.Findings) == 0 {
 		b.WriteString("none\n")
 	}

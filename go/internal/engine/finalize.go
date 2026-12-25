@@ -1055,7 +1055,7 @@ func (c *Ctx) Reject(key string) {
 				c.DB.AddAttempt(key, d.GUID, "", "rejected", "rejected by user")
 				hs = append(hs, d.Handle)
 			}
-			c.Cleanup(hs)
+			c.Cleanup(hs, wasStopped)
 			c.DB.AddChange(key, "failed", Change{Note: "You refused this proposal", Sources: plan.Sources})
 		}
 	}
@@ -1189,7 +1189,7 @@ func (c *Ctx) discardPlan(key string) {
 		for _, d := range plan.Downloads {
 			hs = append(hs, d.Handle)
 		}
-		c.Cleanup(hs)
+		c.Cleanup(hs, wasStopped)
 	}
 	c.DB.UpdateItem(key, F{"plan": nil})
 }

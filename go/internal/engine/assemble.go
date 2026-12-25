@@ -105,7 +105,7 @@ func (a *assembly) handles() []Handle {
 // failed forgets the downloads of a plan that could not be applied.
 func (a *assembly) failed(why string) {
 	a.c.rememberSources(a.key, &a.plan, "failed", why)
-	a.c.Cleanup(a.handles())
+	a.c.Cleanup(a.handles(), wasStopped)
 	a.c.PurgeCache(a.key, nil)
 }
 
@@ -122,7 +122,7 @@ func (a *assembly) letGoEarly() func() {
 		if hs := a.handles(); len(hs) > 0 {
 			c.DB.KVSet("early:"+a.key, true)
 			c.Log(a.key, "The new file is identical to its sources: the downloads are removed now, before the video check")
-			c.Cleanup(hs)
+			c.Cleanup(hs, wasUsed)
 		}
 	}
 	c.mu.Unlock()
@@ -457,7 +457,7 @@ func (a *assembly) newName() string {
 // settle: the new file is in place. Radarr/Sonarr are told, and the old one comes back if they rate the new one lower.
 func (a *assembly) settle() error {
 	c := a.c
-	c.Cleanup(a.handles()) // the work is done: nothing downloaded is kept
+	c.Cleanup(a.handles(), wasUsed) // the work is done: nothing downloaded is kept
 	c.PurgeCache(a.key, nil)
 	arrPath := a.item.Path
 	renamed := ""

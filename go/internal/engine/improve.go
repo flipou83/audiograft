@@ -86,7 +86,7 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			for _, rl := range w.real {
 				hs = append(hs, rl.Handle)
 			}
-			c.Cleanup(hs)
+			c.Cleanup(hs, wasStopped)
 			c.PurgeCache(key, nil)
 		}
 		c.RelCache.Delete(key)

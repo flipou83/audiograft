@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/flipou83/audiograft/internal/clients"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -593,6 +594,15 @@ func (d *DB) Logs(key string, after, limit int) []LogLine {
 		r := rows[i]
 		out = append(out, LogLine{int(r.Int(0)), r.Float(1), r.Str(2), r.Str(3), r.Str(4)})
 	}
+	return out
+}
+
+// Troubles are the warnings and errors written since a moment, the oldest first.
+func (d *DB) Troubles(since float64, most int) (out []LogLine) {
+	for _, r := range d.q("SELECT id,ts,item_key,level,msg FROM logs WHERE ts>=? AND level IN ('warning','warn','error') ORDER BY id DESC LIMIT ?", since, most) {
+		out = append(out, LogLine{int(r.Int(0)), r.Float(1), r.Str(2), r.Str(3), r.Str(4)})
+	}
+	slices.Reverse(out)
 	return out
 }
 

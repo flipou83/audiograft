@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
@@ -220,5 +221,80 @@ func TestThePaceSurvivesANewAnalysis(t *testing.T) {
 	}
 	if s := c.Architect().Text(); !strings.Contains(s, "about 30 days") {
 		t.Fatal(s)
+	}
+}
+
+// Nothing in the journals said what Radarr, Sonarr, Prowlarr, SABnzbd, qBittorrent or Bazarr complained about.
+func TestTheJournalSaysWhatTheProgramsSay(t *testing.T) {
+	c, _ := newTestCtx(t)
+	now, day := time.Now(), time.Now().Add(-26*time.Hour)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		say := func(f string, a ...any) { _, _ = fmt.Fprintf(w, f, a...) }
+		switch p := r.URL.Path; {
+		case strings.HasPrefix(p, "/bz") && strings.HasSuffix(p, "system/logs"):
+			say(`{"data":[{"timestamp":"%s,000","type":"ERROR   ","message":"no provider"},{"timestamp":"%s,000","type":"INFO","message":"hello"}]}`, now.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
+		case strings.HasPrefix(p, "/bz") && strings.HasSuffix(p, "system/health"):
+			say(`{"data":[{"object":"/tv","issue":"not accessible"}]}`)
+		case strings.HasPrefix(p, "/bz"):
+			say(`{"data":{"bazarr_version":"1.5"}}`)
+		case strings.HasSuffix(p, "system/status"):
+			say(`{"appName":"Radarr","version":"6.0"}`)
+		case strings.HasSuffix(p, "/health"):
+			say(`[{"type":"warning","message":"Indexers unavailable due to failures: NZBFinder"}]`)
+		case strings.HasSuffix(p, "/log") && r.URL.Query().Get("level") == "warn":
+			l := func(at time.Time, n int) string {
+				return fmt.Sprintf(`{"time":"%s","level":"error","logger":"DownloadService","message":"Import failed, path does not exist: 'Film %d' from 203.0.113.9 or 192.168.1.19","exceptionType":"IOException"}`, at.UTC().Format(time.RFC3339), n)
+			}
+			say(`{"records":[%s,%s,%s]}`, l(now, 1), l(now, 2), l(day, 3))
+		case r.URL.Query().Get("mode") == "version":
+			say(`{"version":"4.5"}`)
+		case r.URL.Query().Get("mode") == "warnings":
+			say(`{"warnings":[{"type":"WARNING","text":"Too many connections to server news https://x/api?apikey=0123456789abcdef","time":%d}]}`, now.Unix())
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	sec := func(u string) config.Map { return config.Map{"enabled": true, "url": u, "api_key": "k"} }
+	_ = c.Cfg.Update(config.Map{"radarr": sec(srv.URL), "sonarr": sec("http://127.0.0.1:1"), "sabnzbd": sec(srv.URL), "bazarr": sec(srv.URL + "/bz")})
+	out := c.ProgramsText(now.Add(-6*time.Hour), clients.Redact)
+	for _, s := range []string{"  Radarr 6.0", "[warning] Indexers unavailable due to failures: NZBFinder", "2 times, ", "[error] DownloadService: Import failed", "IOException",
+		"(an address) or 192.168.1.19", "Sonarr  · cannot be asked", "SABnzbd 4.5", "Too many connections", "Bazarr 1.5", "/tv: not accessible", "[error] no provider"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q in\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, "hello") || strings.Contains(out, "0123456789") || strings.Contains(out, "203.0.113.9") || strings.Contains(out, "3 times") {
+		t.Error(out)
+	}
+}
+
+// Only the last 3000 lines were read: the warnings of 14:38 to 18:21 on 24 December were in no journal. They are counted now.
+func TestTheJournalKeepsEveryWarning(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.Warn("radarr-1", "Skipping 'A.2020-X': SABnzbd: Repair failed, not enough repair blocks (12 short)")
+	c.Warn("radarr-2", "Skipping 'B.2021-Y': SABnzbd: Repair failed, not enough repair blocks (3400 short)")
+	for i := 0; i < 3500; i++ {
+		c.Log("radarr-3", "a line")
+	}
+	c.DB.AddTiming("job:process", 100)
+	c.MarkTimes()
+	c.DB.AddTiming("job:process", 30)
+	c.DB.AddChange("radarr-1", "failed", Change{Note: "x"})
+	c.DB.AddChange("radarr-1", "failed", Change{Note: "x"})
+	if s := c.TroublesText(time.Now().Add(-time.Hour), clients.Redact); !strings.Contains(s, "2 times, 2 files") || !strings.Contains(s, "(2)") {
+		t.Error(s)
+	}
+	if s := c.TimesText(); !strings.Contains(s, "job:process 1 times, 30 s each") || !strings.Contains(s, "2 failed") {
+		t.Error(s)
+	}
+	if s := c.AgainText(7); !strings.Contains(s, "radarr-1): 2 times") {
+		t.Error(s)
+	}
+	for i := 0; i < 5; i++ {
+		c.logOnce("radarr-9", "aside", "17 indexers")
+	}
+	if n := len(c.DB.Logs("radarr-9", 0, 100)); n != 1 {
+		t.Error("said once", n)
 	}
 }

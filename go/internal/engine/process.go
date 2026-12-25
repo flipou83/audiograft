@@ -727,7 +727,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	for g, rl := range real {
 		if _, e := os.Stat(rl.Path); e != nil {
 			c.Log(key, fmt.Sprintf("'%s' is no longer on the disk: it is fetched again", nameOf(g, cands)))
-			c.Cleanup([]Handle{rl.Handle})
+			c.Cleanup([]Handle{rl.Handle}, wasStopped)
 			delete(real, g)
 			if cd := findCand(cands, g); cd != nil {
 				cd.Cache = nil
@@ -742,7 +742,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		c.Warn(key, "'%s' does not match: %s -> trying another version", nameOf(victim, cands), why)
 		c.failSrc(key, victim, cands, why)
 		if rl := real[victim]; rl != nil {
-			c.Cleanup([]Handle{rl.Handle})
+			c.Cleanup([]Handle{rl.Handle}, wasRefused)
 			delete(real, victim)
 		}
 	}
@@ -780,7 +780,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 			}
 			c.failSrc(key, victim, cands, res.Reason)
 			if rl := real[victim]; rl != nil {
-				c.Cleanup([]Handle{rl.Handle})
+				c.Cleanup([]Handle{rl.Handle}, wasRefused)
 				delete(real, victim)
 			}
 			return nil, true, nil

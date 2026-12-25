@@ -6,10 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
 )
 
 // fakeGitHub is one repository: private or not, with or without a STOP file; it keeps what is written in it.
@@ -85,5 +89,32 @@ func TestWatchRetriesSoonAfterAFailure(t *testing.T) {
 	}
 	if !watchDue(watchStatus{Tried: now - 3601}, 6, now) || watchDue(watchStatus{Tried: now - 600}, 6, now) {
 		t.Fatal("one hour after a failure")
+	}
+}
+
+// "server: cpu ? · disks ? · gpu ?" in each of the six first journals: one look at the machine says nothing.
+func TestTheJournalMeasuresTheServer(t *testing.T) {
+	dir := t.TempDir()
+	db, err := engine.OpenDB(filepath.Join(dir, "e.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg := config.Open(filepath.Join(dir, "s.json"))
+	s := &Server{Cfg: cfg, Engine: engine.NewCtx(cfg, db, nil)}
+	old := journalGap
+	journalGap = 2100 * time.Millisecond
+	defer func() { journalGap = old }()
+	out := s.journal(0)
+	if strings.Contains(out, "cpu ?") || strings.Contains(out, "disks ?") {
+		t.Fatal(out[:300])
+	}
+	for _, part := range []string{"TIMES SINCE", "WHAT THE PROGRAMS SAY", "FILES THAT FAILED SEVERAL TIMES", "ALL THE WARNINGS", "LATEST LINES"} {
+		if !strings.Contains(out, part) {
+			t.Error("missing", part)
+		}
+	}
+	if d := os.Getenv("JOURNAL_OUT"); d != "" {
+		_ = os.WriteFile(d, []byte(out), 0o644)
 	}
 }
