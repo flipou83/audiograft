@@ -265,6 +265,11 @@ func TestEpisodesAreImportedByHandToo(t *testing.T) {
 	if ok, why := c.importByHand("sonarr", p2); !ok || f.log[0] != "ManualImport /d/The.Office.S02E06.mkv movie=<nil> episodes=[56]" {
 		t.Fatal(ok, why, f.log)
 	}
+	// two episodes in one file
+	f.files["S2"], f.log = []map[string]any{{"id": 1, "path": "/d/The.Office.S02E05E06.mkv", "size": 1e9}}, nil
+	if ok, why := c.importByHand("sonarr", p2); !ok || f.log[0] != "ManualImport /d/The.Office.S02E05E06.mkv movie=<nil> episodes=[55 56]" {
+		t.Fatal(ok, why, f.log)
+	}
 	f.says["S1"] = map[string]any{"customFormatScore": 0, "rejections": []any{map[string]any{"reason": "Sample"}}}
 	if ok, why := c.importByHand("sonarr", p); ok || why != "it is only a sample" {
 		t.Fatal(ok, why)

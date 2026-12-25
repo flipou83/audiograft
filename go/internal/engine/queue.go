@@ -821,11 +821,16 @@ func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[str
 		if eps == "" {
 			eps = episodesIn(p.title)
 		}
-		ep, known := expected[eps]
-		if !known {
-			return nil, fmt.Sprintf("'%s' is not the episode that was asked for", short(stem, 90)), false
+		season, l, _ := strings.Cut(eps, ":")
+		var ids []int
+		for _, e := range strings.Split(strings.TrimSuffix(l, ","), ",") { // (there can be two in one file)
+			ep, known := expected[season+":"+e+","]
+			if !known {
+				return nil, fmt.Sprintf("'%s' is not the episode that was asked for", short(stem, 90)), false
+			}
+			ids = append(ids, ep)
 		}
-		one["seriesId"], one["episodeIds"], one["releaseType"] = id, []int{ep}, f["releaseType"]
+		one["seriesId"], one["episodeIds"], one["releaseType"] = id, ids, f["releaseType"]
 	}
 	back := c.secondLook(app, one, f)
 	if back == nil {
