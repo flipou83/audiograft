@@ -24,7 +24,7 @@ import (
 // English TrueHD, a French DTS-HD MA and an English DD+ Atmos earns the points of one sound at best (and with many
 // profiles none at all, or a penalty, because the formats exclude one another). Audiograft counts each track, in each
 // language you want, and adds what they do not see: a number in the name (…AudioGraft2500…), and a few custom formats
-// that together are worth that number (250 + 750 = 250 + 500 + 250…: seven formats, each worth twice the one before).
+// that together are worth that number (1750 = 250 + 500 + 1000: eight formats, each worth twice the one before).
 //
 //	total = the picture, the group and the rest, as Radarr/Sonarr rate them + every track
 //	number in the name = total - what Radarr/Sonarr give for the name alone
@@ -33,7 +33,7 @@ import (
 
 const (
 	bonusStep  = 250
-	bonusBits  = 7
+	bonusBits  = 8
 	bonusMax   = bonusStep * (1<<bonusBits - 1)
 	bonusName  = "Audiograft +%d"
 	bonusAbove = 250 // above the best version seen online, which Audiograft has judged and found no better
@@ -44,24 +44,19 @@ func TrackPointsOn(cfg config.Map) bool {
 	return MarkManaged(cfg) && config.At(cfg, "after.track_points") != false
 }
 
-var kindPoints = []struct {
-	Kind string
-	Pts  int
-	Cls  []string
-}{
-	{"lossless_spatial", 1500, []string{"truehd_atmos", "dts_x"}},
-	{"lossless", 1000, []string{"truehd", "dtshd_ma", "flac", "pcm"}},
-	{"lossy_spatial", 500, []string{"ddp_atmos"}},
-	{"lossy", 250, []string{"dtshd_hra", "ddp", "dts", "ac3", "aac", "opus", "mp3"}},
+// The points of the TRaSH Guides, the reference for Radarr and Sonarr. Each can be changed in the settings.
+var formatPoints = map[string]int{
+	"truehd_atmos": 5000, "dts_x": 4500, "ddp_atmos": 3000, "truehd": 2750, "dtshd_ma": 2500, "flac": 2250, "pcm": 2250,
+	"dtshd_hra": 2000, "ddp": 1750, "dts": 1250, "aac": 1000, "ac3": 750, "mp3": 500, "opus": 250,
 }
 
-// PointsOfKinds are the points of each kind of sound in force.
-func PointsOfKinds(cfg config.Map) map[string]int {
+// PointsOfFormats are the points of each sound format in force.
+func PointsOfFormats(cfg config.Map) map[string]int {
 	out := map[string]int{}
-	for _, k := range kindPoints {
-		out[k.Kind] = k.Pts
-		if v, ok := config.At(cfg, "after.points_"+k.Kind).(float64); ok {
-			out[k.Kind] = max(0, int(v))
+	for f, n := range formatPoints {
+		out[f] = n
+		if v, ok := config.At(cfg, "after.points_"+f).(float64); ok {
+			out[f] = max(0, int(v))
 		}
 	}
 	return out
@@ -71,7 +66,7 @@ func PointsOfKinds(cfg config.Map) map[string]int {
 // count for the share given in the settings (nothing by default).
 func (c *Ctx) trackPoints(item Item, tracks []media.AudioTrack) (total int, detail []string) {
 	cfg := c.Config()
-	pts := PointsOfKinds(cfg)
+	pts := PointsOfFormats(cfg)
 	wanted := planner.PlainLanguages(c.EffectivePrefs(item), item.OrigLang)
 	seen := map[string]bool{}
 	for _, t := range tracks {
@@ -79,12 +74,7 @@ func (c *Ctx) trackPoints(item Item, tracks []media.AudioTrack) (total int, deta
 			continue
 		}
 		seen[t.Lang+"|"+t.Cls] = true
-		n := 0
-		for _, k := range kindPoints {
-			if slices.Contains(k.Cls, t.Cls) {
-				n = pts[k.Kind]
-			}
-		}
+		n := pts[t.Cls]
 		if !slices.Contains(wanted, t.Lang) {
 			n = n * config.Int(cfg, "after.points_other_languages") / 100
 		}
@@ -381,7 +371,7 @@ func (w *Worker) pointsLoop() {
 				}
 				ready[app] = !unmonitorsMissing(c, app)
 			}
-			if p := fmt.Sprint(PointsOfKinds(cfg), config.Int(cfg, "after.points_other_languages")); p != book.Points {
+			if p := fmt.Sprint(PointsOfFormats(cfg), config.Int(cfg, "after.points_other_languages")); p != book.Points {
 				book.Points, book.Since = p, Now()
 			}
 			defer func() { c.DB.KVSet("points_book", book) }()

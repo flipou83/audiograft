@@ -139,28 +139,28 @@ func TestEveryTrackCounts(t *testing.T) {
 	tr := func(cls, lang, title string) media.AudioTrack {
 		return media.AudioTrack{Cls: cls, Lang: lang, Title: title, Channels: 6}
 	}
-	// your example: TrueHD 1000 + DTS-HD MA 1000 + DD+ Atmos 500, then the same DTS-HD MA in French
+	// TrueHD 2750 + DTS-HD MA 2500 + DD+ Atmos 3000, then the same DTS-HD MA in French
 	four := []media.AudioTrack{tr("truehd", "eng", ""), tr("dtshd_ma", "eng", ""), tr("ddp_atmos", "eng", ""), tr("dtshd_ma", "fra", ""),
 		tr("dtshd_ma", "fra", "again"), tr("ac3", "eng", "Commentary"), tr("ac3", "jpn", "")}
-	if n, d := c.trackPoints(it, four); n != 3500 || len(d) != 4 {
+	if n, d := c.trackPoints(it, four); n != 10750 || len(d) != 4 {
 		t.Fatal(n, d)
 	}
 	name, score, why := c.pointedName(it, "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft-GRP", four)
-	if name != "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft13500-GRP" || score != 5500 { // 2000 for the picture + 3500; the -10000 of the name is made up for
+	if name != "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft20750-GRP" || score != 12750 { // 2000 for the picture + 10750; the -10000 of the name is made up for
 		t.Fatal(name, score, why)
 	}
 	// AV1 is what you want: the profile that punishes it does not count
-	if _, s, w := c.pointedName(it, "Film.2020.2160p.AV1.DDP.5.1.AudioGraft-GRP", four[2:3]); s < 2500 || s >= 2750 {
+	if _, s, w := c.pointedName(it, "Film.2020.2160p.AV1.DDP.5.1.AudioGraft-GRP", four[2:3]); s < 5000 || s >= 5250 {
 		t.Fatal(s, w)
 	}
 	// a version seen online is rated higher and was judged no better: the file stays above it
-	c.DB.SaveRelease(it.Key, Rel{GUID: "g", Title: "Film.2020.2160p.BIG", CFScore: 9000})
-	if _, s, w := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four); s < 9250 || s >= 9500 || !strings.Contains(w, "BIG") {
+	c.DB.SaveRelease(it.Key, Rel{GUID: "g", Title: "Film.2020.2160p.BIG", CFScore: 19000})
+	if _, s, w := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four); s < 19250 || s >= 19500 || !strings.Contains(w, "BIG") {
 		t.Fatal(s, w)
 	}
 	// never a year in the name
 	it.Key = "radarr:2"
-	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", []media.AudioTrack{tr("truehd", "eng", ""), tr("truehd", "fra", "")}); !strings.Contains(n, "AudioGraft2250") {
+	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", []media.AudioTrack{tr("aac", "eng", ""), tr("aac", "fra", "")}); !strings.Contains(n, "AudioGraft2250") {
 		t.Fatal(n)
 	}
 	_ = c.Cfg.Update(config.Map{"after": config.Map{"track_points": false}})
@@ -181,8 +181,8 @@ func TestOldFilesGetTheirPoints(t *testing.T) {
 		t.Fatal("renamed")
 	}
 	it := *c.DB.GetItem("radarr:1")
-	want := filepath.Join(f.dir, "Film.2020.2160p.TrueHD.AudioGraft10250-GRP.mkv") // DD 5.1 in English: 250; the -10000 is made up for
-	if it.Path != want || !exists(want) || exists(old) || it.Status != "done" || it.ArrScore == nil || *it.ArrScore != 2250 || f.rescans != 1 {
+	want := filepath.Join(f.dir, "Film.2020.2160p.TrueHD.AudioGraft10750-GRP.mkv") // DD 5.1 in English: 750; the -10000 is made up for
+	if it.Path != want || !exists(want) || exists(old) || it.Status != "done" || it.ArrScore == nil || *it.ArrScore != 2750 || f.rescans != 1 {
 		t.Fatalf("%+v %d", it, f.rescans)
 	}
 	if !exists(strings.TrimSuffix(want, ".mkv")+".fr.srt") || len(w.running) != 0 {
@@ -191,8 +191,8 @@ func TestOldFilesGetTheirPoints(t *testing.T) {
 	if c.needsPoints(it) || w.retag("radarr:1") {
 		t.Fatal("only once")
 	}
-	c.DB.SaveRelease("radarr:1", Rel{GUID: "g", Title: "Film.2020.2160p.NEW", CFScore: 2300})
-	if !c.needsPoints(it) || !w.retag("radarr:1") || !strings.Contains(c.DB.GetItem("radarr:1").Path, "AudioGraft10750-") {
+	c.DB.SaveRelease("radarr:1", Rel{GUID: "g", Title: "Film.2020.2160p.NEW", CFScore: 2800})
+	if !c.needsPoints(it) || !w.retag("radarr:1") || !strings.Contains(c.DB.GetItem("radarr:1").Path, "AudioGraft11250-") {
 		t.Fatal("above a new version that was judged no better", c.DB.GetItem("radarr:1").Path)
 	}
 	f.unmon = true

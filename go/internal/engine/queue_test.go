@@ -21,6 +21,7 @@ type lineArr struct {
 	files map[string][]map[string]any // download -> files of the manual import
 	says  map[string]any              // download -> what the second look answers
 	log   []string
+	busy  bool
 }
 
 func (f *lineArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +32,12 @@ func (f *lineArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/api/v3/")
 	q := r.URL.Query()
 	switch {
+	case p == "command" && r.Method == "GET":
+		if f.busy {
+			send([]any{map[string]any{"name": "ManualImport", "status": "started"}})
+		} else {
+			send([]any{})
+		}
 	case p == "queue":
 		send(map[string]any{"records": f.queue})
 	case strings.HasPrefix(p, "queue/") && r.Method == "DELETE":
@@ -89,6 +96,7 @@ func TestTheWaitingLineEmptiesItself(t *testing.T) {
 		for _, k := range q.Known {
 			k.Since -= hours * 3600
 			k.Moved -= hours * 3600
+			k.Asked = 0
 		}
 		c.DB.KVSet(queueKey, q)
 		w.queueRound()
@@ -145,6 +153,28 @@ func TestTheWaitingLineEmptiesItself(t *testing.T) {
 	if got := twice(1); got != "drop 9 block=true | MoviesSearch" {
 		t.Fatal("the right film, but no better:", got)
 	}
+	add(11, "AK", "Amelie.2001.1080p", "completed", 0, byID)
+	f.busy = true
+	if got := twice(1); got != "" {
+		t.Fatal("Radarr is moving files: left alone:", got)
+	}
+	f.busy = false
+	add(12, "AL", "Amelie.2001.1080p", "completed", 0, "Episode has a TBA title and recently aired")
+	if got := twice(1); got != "" {
+		t.Fatal("it solves itself:", got)
+	}
+	add(13, "AM", "Amelie.2001.1080p", "warning", 5e9, "")
+	w.queueRound()
+	q0 := c.QueueState()
+	q0.Last -= 5 * 3600 // the program was off for five hours
+	q0.Known["radarr|AM"].Moved -= 5 * 3600
+	c.DB.KVSet(queueKey, q0)
+	w.queueRound()
+	if len(f.log) != 0 {
+		t.Fatal("the time it was off does not count", f.log)
+	}
+	f.queue = nil
+	w.queueRound()
 	q := c.QueueState()
 	if q.Imported != 1 || q.Stalled != 1 || q.Refused != 4 || len(q.Searched["radarr|7"]) != 5 || !strings.Contains(c.QueueText(), "1 imported, 4 refused") {
 		t.Fatalf("%+v\n%s", q, c.QueueText())
@@ -172,6 +202,18 @@ func TestEpisodesAreImportedByHandToo(t *testing.T) {
 	series["id"], series["year"] = 3.0, 2005.0
 	if ok, why := c.importByHand("sonarr", p); !ok || f.log[0] != "ManualImport /d/The.Office.S02E05.1080p.mkv movie=<nil> episodes=[55]" {
 		t.Fatal(ok, why, f.log)
+	}
+	// a season: the good file goes in, the bad one does not stop it
+	p2 := p
+	p2.download, p2.episodes = "S2", append(p.episodes, map[string]any{"id": 56.0, "seasonNumber": 2.0, "episodeNumber": 6.0})
+	f.files["S2"] = []map[string]any{{"id": 1, "path": "/d/Other.Show.S02E05.mkv", "size": 1e9}, {"id": 2, "path": "/d/The.Office.S02E06.mkv", "size": 1e9}}
+	f.says["S2"], f.log = map[string]any{"customFormatScore": 0, "rejections": []any{}}, nil
+	if ok, why := c.importByHand("sonarr", p2); !ok || f.log[0] != "ManualImport /d/The.Office.S02E06.mkv movie=<nil> episodes=[56]" {
+		t.Fatal(ok, why, f.log)
+	}
+	f.says["S1"] = map[string]any{"customFormatScore": 0, "rejections": []any{map[string]any{"reason": "Sample"}}}
+	if ok, why := c.importByHand("sonarr", p); ok || why != "it is only a sample" {
+		t.Fatal(ok, why)
 	}
 	f.files["S1"][0]["path"] = "/d/The.Office.S02E06.1080p.mkv"
 	if ok, why := c.importByHand("sonarr", p); ok || !strings.Contains(why, "not the episode") {

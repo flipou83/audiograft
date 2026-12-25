@@ -2004,6 +2004,7 @@
   "it is the right one, its score is %d": "c'est le bon, son score est {1}",
   "another version is searched": "une autre version est cherchée",
   "nothing else is searched": "rien d'autre n'est cherché",
-  "blocked ten times this week: no new search": "bloqué dix fois cette semaine : pas de nouvelle recherche"
+  "blocked ten times this week: no new search": "bloqué dix fois cette semaine : pas de nouvelle recherche",
+  "it is only a sample": "ce n'est qu'un extrait"
  }
 }
