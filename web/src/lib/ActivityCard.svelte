@@ -59,12 +59,12 @@
     if (j.job?.parts?.length) return j.job.parts;
     if (r.kind !== 'dl' || !items.length) return [];
     const out = items.flatMap((it) => (it.gives ?? []).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
-      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : it.phase && it.phase !== 'download' ? (it.sub === 'repair' ? 'Repairing' : 'Unpacking') : 'Downloading' })));
+      pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : it.phase && it.phase !== 'download' ? (it.sub === 'repair' ? 'Repair' : 'Unpacking') : 'Downloading' })));
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
   // a piece that waits, or whose turn is over, does not shine
   const OVER = ['Downloaded', 'Kept', 'Synced', 'Verified', 'Done'];
-  const ARRIVING = ['Downloading', 'Unpacking', 'Repairing', 'Waiting'];
+  const ARRIVING = ['Downloading', 'Unpacking', 'Repair', 'Waiting'];
   const STILL = [...OVER, 'Waiting', 'Failed'];
   const moving = (p) => p.pct < 100 && !STILL.includes(p.note);
   // what is shown of a piece is the step it is in, from 0 to 100, then a tick: not its share of the whole work, where a
