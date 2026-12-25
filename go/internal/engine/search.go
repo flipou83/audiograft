@@ -670,7 +670,37 @@ func (c *Ctx) ProwlarrReleases(key string, item Item) []Rel {
 		c.Log(key, "Nothing for this episode in the season search: searching this episode alone")
 		out = c.matchResults(key, item, nil, false)
 	}
+	if item.App == "sonarr" && len(out) == 0 && !c.isStopped(key) {
+		if q := c.otherNumber(item); q != "" {
+			out = c.matchResults(key, item, c.searchFound(key, item, q, true), true)
+		}
+	}
 	return out
+}
+
+// otherNumber asks for an episode as it is posted when the seasons do not count: the anime by the number since the
+// beginning ("Show 27"), the daily shows by their date ("Show 2024 01 15"). "" for the other series.
+func (c *Ctx) otherNumber(item Item) string {
+	a := c.Arr("sonarr")
+	var series struct {
+		Type string `json:"seriesType"`
+	}
+	var ep struct {
+		Date     string `json:"airDate"`
+		Absolute int    `json:"absoluteEpisodeNumber"`
+	}
+	if a.Req("GET", fmt.Sprintf("series/%d", item.SeriesID), nil, nil, 0, &series) != nil || (series.Type != "anime" && series.Type != "daily") ||
+		a.Req("GET", fmt.Sprintf("episode/%d", item.SearchID), nil, nil, 0, &ep) != nil {
+		return ""
+	}
+	show := SearchQuery(reEpTail.ReplaceAllString(item.Title, ""))
+	switch {
+	case series.Type == "anime" && ep.Absolute > 0:
+		return fmt.Sprintf("%s %02d", show, ep.Absolute)
+	case series.Type == "daily" && ep.Date != "":
+		return show + " " + strings.ReplaceAll(ep.Date, "-", " ")
+	}
+	return ""
 }
 
 func (c *Ctx) matchResults(key string, item Item, found []Rel, have bool) []Rel {

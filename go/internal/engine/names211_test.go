@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -206,6 +207,64 @@ func TestTheQuestionIsWrittenLikeTheNames(t *testing.T) {
 	} {
 		if got := SearchQuery(title); got != want {
 			t.Errorf("%s: %q, want %q", title, got, want)
+		}
+	}
+}
+
+// tvServer is Sonarr and Prowlarr at once: an indexer that only answers when all the words asked for are in the name.
+func tvServer(t *testing.T, seriesType string, names []string, episodes string) (*Ctx, *[]string) {
+	c, _ := newTestCtx(t)
+	asked := &[]string{}
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, q := r.URL.Path, r.URL.Query()
+		switch {
+		case strings.HasSuffix(p, "/indexer"):
+			fmt.Fprint(w, `[{"id":1,"name":"Geek","enable":true,"protocol":"usenet","fields":[{"name":"baseUrl","value":"https://geek.info"}]}]`)
+		case strings.HasSuffix(p, "/search"):
+			mu.Lock()
+			*asked = append(*asked, q.Get("query"))
+			mu.Unlock()
+			var l []string
+			for i, n := range names {
+				all := true
+				for _, x := range strings.Fields(strings.ToLower(q.Get("query"))) {
+					all = all && slices.ContainsFunc(strings.Fields(newsName(n)), func(y string) bool { return strings.HasPrefix(y, x) })
+				}
+				if all {
+					l = append(l, fmt.Sprintf(`{"guid":"g%d","title":%q,"size":9000,"protocol":"usenet","indexerId":1,"downloadUrl":"http://x/%d"}`, i, n, i))
+				}
+			}
+			fmt.Fprintf(w, "[%s]", strings.Join(l, ","))
+		case strings.HasSuffix(p, "/parse"):
+			fmt.Fprintf(w, `{"series":{"id":3},"episodes":[%s],"languages":[{"name":"English"}]}`, episodes)
+		case strings.HasSuffix(p, "/series/3"):
+			fmt.Fprintf(w, `{"id":3,"title":"Show","seriesType":%q}`, seriesType)
+		case strings.HasSuffix(p, "/episode/41"):
+			fmt.Fprint(w, `{"id":41,"airDate":"2024-01-15","absoluteEpisodeNumber":27}`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	_ = c.Cfg.Update(config.Map{"prowlarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"},
+		"sonarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	return c, asked
+}
+
+// Anime are posted by the number of the episode since the beginning, daily shows by their date.
+func TestAnimeAndDailyShowsAreAskedByTheirNumber(t *testing.T) {
+	two := 2
+	for _, x := range []struct {
+		kind, name string
+		found      int
+	}{{"anime", "[Grp] Show - 27 (1080p HEVC FLAC)", 1}, {"daily", "Show.2024.01.15.1080p.WEB.H264-GRP", 1}, {"standard", "Show.2024.01.15.1080p.WEB.H264-GRP", 0},
+		{"anime", "Show.S02E03.1080p.WEB.H264-GRP", 1}} {
+		c, asked := tvServer(t, x.kind, []string{x.name}, `{"id":41}`)
+		it := Item{Key: "sonarr-9", App: "sonarr", ArrID: 9, SearchID: 41, SeriesID: 3, Season: &two, Title: "Show S02E03"}
+		c.DB.UpsertItem(it.Key, F{"app": "sonarr", "title": it.Title})
+		if got := c.ProwlarrReleases(it.Key, it); len(got) != x.found {
+			t.Errorf("%s, %s: %d found, asked %q", x.kind, x.name, len(got), *asked)
 		}
 	}
 }
