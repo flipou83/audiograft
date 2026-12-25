@@ -113,7 +113,7 @@ func TestBazarrIsDriven(t *testing.T) {
 	c.DB.UpsertItem("radarr-9", F{"app": "radarr", "arr_id": 9, "title": "F (2000)", "path": "/x", "status": "done", "last_modified": Now() - 3600})
 	w.subsAfter(&s)
 	w.subsAfter(&s)
-	if strings.Join(log, " | ") != "scan-disk 9 | search-missing 9" {
+	if strings.Join(log, " | ") != "sync 9 | scan-disk 9 | search-missing 9" {
 		t.Fatal(log)
 	}
 	profiles = []map[string]any{{"profileId": 1, "groups": []any{}, "items": []any{}}}
@@ -155,5 +155,30 @@ func TestAFilmBazarrTookBackHasItsProfileAgain(t *testing.T) {
 	round()
 	if profile["1"] != nil || profile["2"] != "4" {
 		t.Fatal(profile)
+	}
+}
+
+func TestOneFileBazarrCannotReadDoesNotHoldTheOthers(t *testing.T) {
+	c, _ := newTestCtx(t)
+	var log []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a, id := r.FormValue("action"), r.FormValue("radarrid")
+		log = append(log, a+" "+id)
+		if a == "sync" { // Bazarr before 1.5
+			w.WriteHeader(400)
+		} else if a == "search-missing" && id == "1" {
+			w.WriteHeader(500) // "Movie file not found. Path mapping issue?"
+		}
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"bazarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	for i := 1; i < 3; i++ {
+		c.DB.UpsertItem(fmt.Sprintf("radarr-%d", i), F{"app": "radarr", "arr_id": i, "title": fmt.Sprint("Film ", i), "path": "/x", "status": "done", "last_modified": Now() - 3600})
+	}
+	w, s := NewWorker(c, Hooks{}), c.SubsState()
+	w.subsAfter(&s)
+	w.subsAfter(&s)
+	if got := strings.Join(log, ", "); got != "sync 1, scan-disk 1, search-missing 1, sync 2, scan-disk 2, search-missing 2" {
+		t.Fatal(got)
 	}
 }

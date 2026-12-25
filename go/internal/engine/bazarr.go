@@ -386,13 +386,12 @@ func (w *Worker) subsAfter(s *Subs) {
 		if it.App == "sonarr" {
 			kind, field, id = "series", "seriesid", it.SeriesID
 		}
-		q := url.Values{field: {strconv.Itoa(id)}, "action": {"scan-disk"}}
-		if b.Do("PATCH", kind, q, nil, 300*time.Second, nil) != nil {
-			return
-		}
-		q.Set("action", "search-missing")
-		if b.Do("PATCH", kind, q, nil, 600*time.Second, nil) != nil {
-			return
+		// first the new name of the file, which Bazarr reads by itself every hour only (before the 1.5 it refuses: too bad)
+		for _, action := range []string{"sync", "scan-disk", "search-missing"} {
+			q := url.Values{field: {strconv.Itoa(id)}, "action": {action}}
+			if err := b.Do("PATCH", kind, q, nil, 600*time.Second, nil); errors.Is(err, clients.ErrAway) && action != "search-missing" { // (a long search goes on over there)
+				return
+			}
 		}
 		s.Asked[it.Key] = Now()
 		n++
