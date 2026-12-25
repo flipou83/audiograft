@@ -1741,7 +1741,7 @@
   "Nothing answers at %s: wrong port, or the program is stopped.": "Rien ne répond à {1} : mauvais port, ou le logiciel est arrêté.",
   "The address %s cannot be found (check the name or IP address).": "L'adresse {1} est introuvable (vérifie le nom ou l'adresse IP).",
   "No answer from %s in time.": "{1} ne répond pas à temps.",
-  "The address answers but this is not Radarr/Sonarr (wrong port or URL base?).": "L'adresse répond mais ce n'est pas Radarr/Sonarr (mauvais port ou chemin ?).",
+  "The address answers, but it is not this program (wrong port or URL base?).": "L'adresse répond, mais ce n'est pas ce logiciel (mauvais port, ou il manque un bout de l'adresse ?).",
   "Prowlarr searches all indexers (limit 45 s)": "Prowlarr cherche sur tous les indexeurs (limite 45 s)",
   "%d results from %s": "{1} {1|résultat|résultats} de {2}",
   "Radarr reads one result name": "Radarr lit un nom de résultat",

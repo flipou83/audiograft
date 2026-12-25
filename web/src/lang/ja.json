@@ -1368,7 +1368,7 @@
   "Nothing answers at %s: wrong port, or the program is stopped.": "{1} では何も応答しません：ポートが違うか、プログラムが停止しています。",
   "The address %s cannot be found (check the name or IP address).": "アドレス {1} が見つかりません（名前または IP アドレスを確認してください）。",
   "No answer from %s in time.": "{1} が時間内に応答しませんでした。",
-  "The address answers but this is not Radarr/Sonarr (wrong port or URL base?).": "アドレスは応答しますが、Radarr/Sonarr ではありません（ポートまたは URL ベースの間違い？）。",
+  "The address answers, but it is not this program (wrong port or URL base?).": "アドレスは応答しますが、Radarr/Sonarr ではありません（ポートまたは URL ベースの間違い？）。",
   "Prowlarr is not set up.": "Prowlarr が設定されていません。",
   "not reachable at %s: %v": "{1} に接続できません：{2}",
   "qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)": "ログイン失敗が多すぎたため、qBittorrent が Audiograft のアドレスを遮断しました（qBittorrent を再起動して解除するか、約 1 時間待ってからもう一度テストしてください）",

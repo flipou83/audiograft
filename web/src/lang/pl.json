@@ -1368,7 +1368,7 @@
   "Nothing answers at %s: wrong port, or the program is stopped.": "Pod adresem {1} nic nie odpowiada: zły port albo program nie działa.",
   "The address %s cannot be found (check the name or IP address).": "Nie można znaleźć adresu {1} (sprawdź nazwę lub adres IP).",
   "No answer from %s in time.": "{1} nie odpowiedział na czas.",
-  "The address answers but this is not Radarr/Sonarr (wrong port or URL base?).": "Adres odpowiada, ale to nie jest Radarr/Sonarr (zły port lub bazowy URL?).",
+  "The address answers, but it is not this program (wrong port or URL base?).": "Adres odpowiada, ale to nie jest Radarr/Sonarr (zły port lub bazowy URL?).",
   "Prowlarr is not set up.": "Prowlarr nie jest skonfigurowany.",
   "not reachable at %s: %v": "nieosiągalny pod adresem {1}: {2}",
   "qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)": "qBittorrent ZABLOKOWAŁ adres Audiografta po zbyt wielu nieudanych logowaniach (uruchom qBittorrent ponownie, aby zdjąć blokadę, albo poczekaj około godziny, potem przetestuj ponownie)",

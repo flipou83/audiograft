@@ -1368,7 +1368,7 @@
   "Nothing answers at %s: wrong port, or the program is stopped.": "{1} 没有响应：端口错误，或程序已停止。",
   "The address %s cannot be found (check the name or IP address).": "找不到地址 {1}（请检查名称或 IP 地址）。",
   "No answer from %s in time.": "{1} 没有及时响应。",
-  "The address answers but this is not Radarr/Sonarr (wrong port or URL base?).": "地址有响应，但不是 Radarr/Sonarr（端口或 URL 前缀错误？）。",
+  "The address answers, but it is not this program (wrong port or URL base?).": "地址有响应，但不是 Radarr/Sonarr（端口或 URL 前缀错误？）。",
   "Prowlarr is not set up.": "Prowlarr 尚未设置。",
   "not reachable at %s: %v": "无法通过 {1} 访问：{2}",
   "qBittorrent has BANNED Audiograft's address after too many failed logins (restart qBittorrent to lift the ban, or wait about an hour, then test again)": "登录失败次数过多，qBittorrent 已封禁 Audiograft 的地址（重新启动 qBittorrent 以解除封禁，或等待约一小时后再测试）",
