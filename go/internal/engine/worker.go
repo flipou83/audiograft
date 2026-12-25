@@ -649,7 +649,7 @@ func (w *Worker) resume() {
 		if j.Kind == "process" && j.State != "running" && nP >= 2*w.concurrency() {
 			// a file that was only waiting in line goes back to the pool: the feeder fills the line again, in the chosen order
 			c.DB.JobDone(j.Kind, j.Key)
-			c.DB.UpdateItem(j.Key, F{"status": "wanted", "step": "", "progress": 0})
+			c.DB.UpdateItem(j.Key, F{"status": "wanted", "step": "", "progress": 0, "checked": stillDue(it.Checked)})
 			continue
 		}
 		if w.Submit(j.Kind, j.Key) {
