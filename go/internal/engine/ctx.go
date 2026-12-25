@@ -94,6 +94,7 @@ type Ctx struct {
 	bench    benchBoard // the measure of the machine
 	pace     pacer      // how many films at once
 	building buildBook
+	films    sync.Map           // library file -> key of the assembly that is about to replace it
 	interest map[string]float64 // file -> how much people watch it (guarded by mu)
 	Cfg      *config.Settings
 	DB       *DB

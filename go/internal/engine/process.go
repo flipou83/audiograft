@@ -811,7 +811,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	st, err := os.Stat(curPath)
 	if err != nil {
-		return nil, false, err
+		return nil, false, c.vanished(item, err)
 	}
 	// the plan was made for the file read at the start, hours ago perhaps: Radarr or Tdarr may have replaced it since
 	if (cur.Size > 0 && st.Size() != cur.Size) || (cur.ModTime > 0 && absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
