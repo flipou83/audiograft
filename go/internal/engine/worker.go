@@ -265,13 +265,6 @@ func (w *Worker) Submit(kind, key string) bool {
 	return true
 }
 
-// Assembling says whether the file is in the assembly line (waiting or being built).
-func (w *Worker) Assembling(key string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.queued[tag{"finalize", key}] || w.running[tag{"finalize", key}]
-}
-
 // SubmitAgain puts a file back in line from inside its own job, which is about to end: the job is counted as over now.
 func (w *Worker) SubmitAgain(kind, key string) bool {
 	w.mu.Lock()
@@ -742,7 +735,7 @@ func (w *Worker) strays() {
 	}
 	lone := map[string]bool{}
 	for _, it := range c.DB.ItemsWithStatus("queued", "running") {
-		if w.busy(it.Key) {
+		if w.Busy(it.Key) {
 			continue
 		}
 		if !was[it.Key] { // it may just be changing hands: judged at the next look
@@ -758,8 +751,8 @@ func (w *Worker) strays() {
 	w.mu.Unlock()
 }
 
-// busy says whether a job of any kind works on the file, or waits to.
-func (w *Worker) busy(key string) bool {
+// Busy says whether a job of any kind works on the file, or waits to.
+func (w *Worker) Busy(key string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, k := range []string{"prepare", "process", "finalize"} {
