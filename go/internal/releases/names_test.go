@@ -70,3 +70,31 @@ func TestCustomFormatsAreReadOneByOne(t *testing.T) {
 		}
 	}
 }
+
+// The words of the title of the film say nothing of the release.
+func TestTheTitleOfTheFilmSaysNothing(t *testing.T) {
+	if cls, _ := soundOf("Mr.Hollands.Opus.1995.1080p.BluRay.DTS.x264-GRP"); cls != "dts" {
+		t.Error("Opus is the title:", cls)
+	}
+	if ParseTitle("Dual.2022.1080p.WEB.H264-GRP", nil, "eng", nil).Multi {
+		t.Error("Dual is the title")
+	}
+	for _, n := range []string{"Ludovic.2020.1080p.WEB.H264-GRP", "Show.S01E02.Ludovic.1080p.WEB.H264-GRP"} {
+		if v := ParseTitle(n, nil, "eng", nil).Video; v.HDR != "sdr" {
+			t.Error("no Dolby Vision in", n, v.HDR)
+		}
+	}
+	for name, want := range map[string]string{
+		"The.French.Dispatch.2021.1080p.WEB":       "2021.1080p.WEB",
+		"Show.of.French.S02E03.720p":               "S02E03.720p",
+		"Dual S01 1080p MULTi":                     "S01 1080p MULTi",
+		"Valana la Movie TRUEFRENCH BluRay 2016 x": "Valana la Movie TRUEFRENCH BluRay 2016 x", // the words come before the year
+		"Film.MULTi.1080p.BluRay.x264":             "Film.MULTi.1080p.BluRay.x264",
+		"1917.2019.MULTi.1080p":                    "1917.2019.MULTi.1080p",
+		"Film.FRENCH.DVDRip.2006":                  "Film.FRENCH.DVDRip.2006",
+	} {
+		if got := AfterTitle(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

@@ -914,7 +914,7 @@ func curiosityClass(r Rel, view releases.View, orig string, need []string) int {
 	case planner.IsDiscName(r.Title):
 		return -1 // the folders of a disc: refused by SABnzbd or impossible to read as one film
 	case HasNeededLanguage(r, orig, need):
-		if reMultiWord.MatchString(r.Title) {
+		if reMultiWord.MatchString(releases.AfterTitle(r.Title)) {
 			return 1
 		}
 		return 0

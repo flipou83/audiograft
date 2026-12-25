@@ -22,7 +22,7 @@ var (
 	re4K     = rx(`\b4k\b|\buhd\b`) // only a hint: a name can say "1080p.UHD.BluRay" for a downscaled disc
 	re1080   = rx(`1080[pi]`)
 	re720    = rx(`720p`)
-	reDV     = rx(`\bdv\b|dovi|dolby[ .]?vision`)
+	reDV     = rx(`\bdv\b|(?:^|[^a-z])dovi|dolby[ .]?vision`) // not "Ludovic"
 	reHDR10P = rx(`hdr10\+|hdr10plus`)
 	// the enhancement layer of the disc merged into the picture, as the name announces it
 	reFELBaked = rx(`\bfel[ ._-]{0,3}bak(?:ed|e)\b|\bbak(?:ed|e)[ ._-]{0,3}fel\b|\bfelbaked\b|\bbakedfel\b`)
@@ -43,6 +43,22 @@ var (
 	reChan   = rx(`(?:truehd|ddpa?|dd\+|dd|dts(?:[ .-]?(?:x|es))?(?:[ .-]?hd)?(?:[ .-]?(?:ma|hra?))?|atmos|flac|opus|aac|ac-?3)[ .]?(\d)[ .](\d)`)
 	reMulti  = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
 )
+
+var (
+	reTitleEnd = rx(`(?:^|[^a-z0-9])((?:19|20)\d\d|s\d{1,4}(?:[ ._-]?e\d{1,5})*)(?:$|[^a-z0-9])`)
+	reTold     = rx(`\d{3,4}[pi](?:[^a-z0-9]|$)|blu-?ray|(?:^|[^a-z0-9])web|hdtv|dvd|bdrip|brrip|remux|[xh][ .]?26[45]|hevc|xvid`)
+)
+
+// AfterTitle is the part of a release name that describes the release: what follows the year or the episode. The words
+// of the title say nothing ("The French Dispatch", "Dual", "Mr. Holland's Opus"). The whole name when they are not in
+// that order.
+func AfterTitle(name string) string {
+	m := reTitleEnd.FindStringSubmatchIndex(name)
+	if m == nil || reTold.MatchString(name[:m[2]]) {
+		return name
+	}
+	return name[m[2]:]
+}
 
 // IsRemux is true for a release named REMUX (untouched disc video).
 func IsRemux(title string) bool { return reRemux.MatchString(strings.ReplaceAll(title, "_", ".")) }
@@ -84,7 +100,7 @@ type View struct {
 // ParseTitle makes a best-effort guess of video and main audio from a release name. Audio is marked unconfirmed.
 // languages: the language names Radarr/Sonarr read; original: the film's original language; customFormats: their names.
 func ParseTitle(title string, languages []string, original string, customFormats []string) View {
-	t := strings.ReplaceAll(strings.Join(append([]string{title}, customFormats...), " | "), "_", ".")
+	t := strings.ReplaceAll(strings.Join(append([]string{AfterTitle(title)}, customFormats...), " | "), "_", ".")
 	codec := "unknown"
 	switch {
 	case reAV1.MatchString(t):

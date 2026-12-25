@@ -87,10 +87,11 @@ func HasNeededLanguage(r Rel, orig string, need []string) bool {
 			return true
 		}
 	}
-	if want["fra"] && reFrenchWords.MatchString(r.Title) {
+	told := releases.AfterTitle(r.Title)
+	if want["fra"] && reFrenchWords.MatchString(told) {
 		return true
 	}
-	if m := reMultiWord.FindString(r.Title); m != "" {
+	if m := reMultiWord.FindString(told); m != "" {
 		// several languages, not said which: possible, unless Radarr/Sonarr read some and none of them is wanted. DUAL is
 		// written in every country (Polish, Turkish, Brazilian...): there, one language read is enough to know
 		read := map[string]bool{}
