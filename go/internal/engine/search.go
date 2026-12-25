@@ -774,7 +774,8 @@ wait:
 		r.CustomFormats = p.formats
 		r.Languages = p.languages
 		r.Rejections = nil
-		r.FullSeason = item.App == "sonarr" && len(p.raw.EpisodeIDs) > 1
+		// more than this episode; a file that holds the same two is no season
+		r.FullSeason = item.App == "sonarr" && len(p.raw.EpisodeIDs) > 1 && !keepsEpisode(item, r.Title, item.Path)
 		out = append(out, r)
 	}
 	what := "episode"

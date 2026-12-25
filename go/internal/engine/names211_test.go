@@ -268,3 +268,16 @@ func TestAnimeAndDailyShowsAreAskedByTheirNumber(t *testing.T) {
 		}
 	}
 }
+
+// A file that holds two episodes is improved by a version that holds the same two: that is no season.
+func TestAVersionWithTheSameTwoEpisodesIsNoSeason(t *testing.T) {
+	two := 2
+	for path, season := range map[string]bool{"/tv/Show - S02E03-E04.mkv": false, "/tv/Show - S02E03.mkv": true, "/tv/Show - S02E03E04E05.mkv": true} {
+		c, _ := tvServer(t, "standard", []string{"Show.S02E03E04.1080p.WEB.H264-GRP"}, `{"id":41},{"id":42}`)
+		it := Item{Key: "sonarr-9", App: "sonarr", ArrID: 9, SearchID: 41, SeriesID: 3, Season: &two, Title: "Show S02E03", Path: path}
+		c.DB.UpsertItem(it.Key, F{"app": "sonarr", "title": it.Title})
+		if got := c.ProwlarrReleases(it.Key, it); len(got) != 1 || got[0].FullSeason != season {
+			t.Errorf("%s: %+v", path, got)
+		}
+	}
+}
