@@ -36,8 +36,8 @@ function look() {
   s.room = Math.round((s.w * (s.tv ? 0.9 : 1) * 15) / s.font);
   s.wide = s.room >= WIDE && (s.h * 15) / s.font >= 480;
   // upright shutters: closed ones take 48 each, open ones 430 (390 when that makes two)
-  const doors = (each) => Math.floor((s.room - 8 * 48 - 24) / each);
-  s.cols = Math.max(Math.min(2, doors(390)), Math.min(5, doors(430)), 1);
+  const doors = (each) => Math.floor((s.room - 3 * 48 - 24) / each);
+  s.cols = Math.max(Math.min(2, doors(390)), Math.min(3, doors(430)), 1);
   root.toggleAttribute('data-wide', s.wide);
 }
 

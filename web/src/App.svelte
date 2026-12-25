@@ -1,5 +1,4 @@
 <script>
-  import ServerBar from './lib/ServerBar.svelte';
   import { unsaved } from './lib/live.svelte.js';
   import { api, localize, every } from './lib/api.js';
   import { live } from './lib/live.svelte.js';
@@ -173,7 +172,6 @@
   {#if wizard}
     {#await import('./lib/Wizard.svelte') then m}<m.default fresh={wizard.fresh} onclose={() => { wizard = null; refresh(); }} />{/await}
   {:else}
-    <ServerBar />
     <Shell bind:this={shell} {snap} {upd} />
   {/if}
 </main>
