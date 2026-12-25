@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/tls"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -203,7 +206,32 @@ func fetchNZB(url string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New(clients.Redact(err.Error()))
 	}
-	return b, nil
+	return withPassword(b, resp.Header), nil
+}
+
+var (
+	reNamePW = regexp.MustCompile(`\{\{(.+?)\}\}`)
+	reNZBTag = regexp.MustCompile(`<nzb[^>]*>`)
+)
+
+// withPassword writes in the NZB the password that the site gives beside it (a header, or the name of the file).
+// SABnzbd reads it there; the headers do not reach it when the NZB is handed over.
+func withPassword(b []byte, h http.Header) []byte {
+	pw := h.Get("X-DNZB-Password")
+	if m := reNamePW.FindStringSubmatch(h.Get("Content-Disposition")); pw == "" && m != nil {
+		pw = m[1]
+	}
+	at := reNZBTag.FindIndex(b)
+	if pw == "" || at == nil {
+		return b
+	}
+	var x bytes.Buffer
+	x.Write(b[:at[1]])
+	x.WriteString(`<head><meta type="password">`)
+	_ = xml.EscapeText(&x, []byte(pw))
+	x.WriteString(`</meta></head>`)
+	x.Write(b[at[1]:])
+	return x.Bytes()
 }
 
 // uselessVersion: it cannot be used, no need to download it.

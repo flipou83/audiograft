@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/usenet"
 )
 
 // What the real programs answer (SABnzbd 4.5.5 and 5.2.0, qBittorrent 4.6.3, 5.1.2 and 5.3.1), seen by running them.
@@ -370,5 +371,23 @@ func TestATorrentLinkNobodyReachesIsAskedAgainLater(t *testing.T) {
 	_, err := c.StartDownload(Rel{Protocol: "torrent", DownloadURL: "http://127.0.0.1:1/1.torrent"}, Item{Key: "radarr-1"}, "Film", "t", "g")
 	if !AsFetchWait(err) {
 		t.Fatal(err)
+	}
+}
+
+// The password of a post may only be given by the site: SABnzbd reads it in the headers when it fetches the NZB itself.
+func TestThePasswordGivenByTheSiteIsNotLost(t *testing.T) {
+	for name, head := range map[string][2]string{"header": {"X-DNZB-Password", "s&cret"}, "file name": {"Content-Disposition", `attachment; filename="Film {{s&cret}}.nzb"`}} {
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(head[0], head[1])
+			_, _ = w.Write([]byte(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file subject="a"><segments><segment number="1" bytes="1">a@b</segment></segments></file></nzb>`))
+		}))
+		b, err := fetchNZB(site.URL + "/1")
+		site.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if z, err := usenet.ParseNZB(b); err != nil || !z.Password() || z.Meta[0].Value != "s&cret" {
+			t.Errorf("%s: %v %s", name, err, b)
+		}
 	}
 }
