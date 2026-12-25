@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 )
 
@@ -21,7 +23,10 @@ import (
 //   - "automatic import is not possible": the name of the file is compared with the film (its title, its other titles,
 //     its year) or with the episode; when it is the right one and its score is not negative, it is imported; when it is
 //     another one, it is blocked and another version is searched;
-//   - a virus, a sample, an empty download: blocked, and another version is searched.
+//   - a torrent that would take days at the speed of the last hours, that never receives its list of files, or that stops
+//     on an error although it is started again: the same;
+//   - a virus, a sample, an empty download: blocked, and another version is searched. The list of files of a torrent is
+//     read as soon as it is known, before it is downloaded.
 //
 // What only the person can solve (a folder that cannot be found, a full disk) is left as it is and written down.
 // Nothing of the library is ever deleted here: only downloads.
@@ -58,6 +63,10 @@ type queued struct {
 	Since float64 `json:"since"`
 	Tries int     `json:"tries"`
 	Asked float64 `json:"asked"` // when the import was last asked
+	Seen  bool    `json:"seen"`  // its list of files was looked at
+	Error int     `json:"error"` // looks in a row with the torrent stopped on an error
+	From  float64 `json:"from"`  // the speed is measured since then...
+	Then  float64 `json:"then"`  // ...when this much was still to come
 }
 
 // QueueState reads it.
@@ -101,6 +110,7 @@ type pull struct {
 	torrent  bool
 	status   string // downloading, warning, completed, paused, queued, failed...
 	left     float64
+	output   string // where its files are
 	says     string // everything Radarr/Sonarr says about it
 	owner    map[string]any
 	episodes []map[string]any
@@ -128,7 +138,7 @@ func (c *Ctx) arrQueue(app string) ([]pull, error) {
 		if !ok {
 			i = len(out)
 			at[id] = i
-			x := pull{id: jint(r, "id"), download: id, title: jstr(r, "title"), torrent: jstr(r, "protocol") == "torrent", status: strings.ToLower(jstr(r, "status")), left: toF(r["sizeleft"])}
+			x := pull{id: jint(r, "id"), download: id, title: jstr(r, "title"), torrent: jstr(r, "protocol") == "torrent", status: strings.ToLower(jstr(r, "status")), left: toF(r["sizeleft"]), output: jstr(r, "outputPath")}
 			x.owner, _ = r["movie"].(map[string]any)
 			if app == "sonarr" {
 				x.owner, _ = r["series"].(map[string]any)
@@ -252,7 +262,12 @@ func (w *Worker) queueRound() {
 				k = &queued{Left: p.left, Moved: Now()}
 				q.Known[id] = k
 			}
-			moving, known := torrents[strings.ToLower(p.download)]
+			tr, known := torrents[strings.ToLower(p.download)]
+			moving := known && tr.turn
+			if ignoredPull(cfg, p, tr.Torrent) {
+				k.Moved, k.Since, k.From = Now(), Now(), 0
+				continue
+			}
 			if k.Left-p.left >= queueProgress || k.Left < p.left || blind || !p.torrent || p.left <= 0 || (known && !moving) || (!known && p.status != "downloading" && p.status != "warning") {
 				k.Left, k.Moved = p.left, Now() // it advances, or it is not its turn
 			}
@@ -263,14 +278,12 @@ func (w *Worker) queueRound() {
 			if removed >= queueRemovals {
 				continue
 			}
-			hours := config.Float(cfg, "queue.stalled_hours")
-			if hours == 0 {
-				hours = 2
-			}
-			if p.torrent && p.left > 0 && Now()-k.Moved >= hours*3600 {
-				if c.refuse(&q, app, p, fmt.Sprintf("the torrent has received nothing for %.0f h", (Now()-k.Moved)/3600)) {
-					q.Stalled++
-					removed++
+			if p.torrent && p.left > 0 {
+				if why := c.badTorrent(p, k, tr, known, blind); why != "" {
+					if c.refuse(&q, app, p, why) {
+						q.Stalled++
+						removed++
+					}
 				}
 				continue
 			}
@@ -360,10 +373,14 @@ func (c *Ctx) arrMoving(app string) bool {
 	return false
 }
 
-// torrentStates says, for each torrent of qBittorrent, whether it should be advancing (paused, waiting for its turn or
-// being checked: no). blind = it has
-// no way out to the other peers: nothing can be said of any torrent.
-func (c *Ctx) torrentStates() (states map[string]bool, blind bool) {
+type torrentSeen struct {
+	clients.Torrent
+	turn bool // it should be advancing: not paused, not waiting for its turn, not being checked
+}
+
+// torrentStates reads the torrents of qBittorrent. blind = it has no way out to the other peers: nothing can be said of
+// any torrent.
+func (c *Ctx) torrentStates() (states map[string]torrentSeen, blind bool) {
 	if config.Str(c.Config(), "qbittorrent.url") == "" {
 		return nil, false
 	}
@@ -372,15 +389,140 @@ func (c *Ctx) torrentStates() (states map[string]bool, blind bool) {
 	if err != nil {
 		return nil, false // Radarr/Sonarr says itself when its client is away
 	}
-	up := q.Connected()
-	if !up {
+	if !q.Connected() {
 		return nil, true // its VPN is down: no torrent can advance
 	}
-	out := map[string]bool{}
+	out := map[string]torrentSeen{}
 	for _, t := range l {
-		out[strings.ToLower(t.Hash)] = slices.Contains([]string{"downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL", "error", "missingFiles"}, t.State)
+		out[strings.ToLower(t.Hash)] = torrentSeen{t, slices.Contains([]string{"downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL", "error", "missingFiles"}, t.State)}
 	}
 	return out, false
+}
+
+// ignoredPull: the person asked to leave it alone (a word of its name, its category, its tags, its tracker, its number).
+func ignoredPull(cfg config.Map, p pull, t clients.Torrent) bool {
+	l, _ := config.At(cfg, "queue.ignore").([]any)
+	for _, x := range l {
+		w := strings.ToLower(strings.TrimSpace(fmt.Sprint(x)))
+		if w == "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(p.title), w) || strings.EqualFold(p.download, w) || strings.EqualFold(t.Category, w) || strings.Contains(strings.ToLower(t.Tracker), w) {
+			return true
+		}
+		for _, g := range strings.Split(t.Tags, ",") {
+			if strings.EqualFold(strings.TrimSpace(g), w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	virusExt = []string{".exe", ".scr", ".bat", ".cmd", ".pif", ".lnk", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".msi", ".msp", ".ps1", ".psm1", ".reg", ".jar", ".apk", ".dll", ".cpl", ".zipx", ".arj", ".ace", ".cab", ".chm", ".sct", ".gadget", ".application", ".appx"}
+	reVideo  = regexp.MustCompile(`(?i)\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv|mpg|mpeg|webm|vob|iso|flv|ogm|divx)$`)
+	rePacked = regexp.MustCompile(`(?i)\.(rar|r\d\d|zip|7z|\d{3})$`)
+)
+
+// badFiles reads the list of files of a torrent as soon as it is known, before the download is over.
+func badFiles(l []clients.File) string {
+	video, wanted := false, false
+	for _, f := range l {
+		if slices.Contains(virusExt, strings.ToLower(filepath.Ext(f.Name))) {
+			return "it holds a program, probably a virus (" + short(filepath.Base(f.Name), 80) + ")"
+		}
+		wanted = wanted || f.Priority != 0
+		video = video || rePacked.MatchString(f.Name) || reVideo.MatchString(f.Name)
+	}
+	switch {
+	case !video:
+		return "it holds no film"
+	case !wanted:
+		return "all its files are refused by qBittorrent"
+	}
+	return ""
+}
+
+const (
+	speedWindow = 4 * 3600 // the speed is judged over that long, never at one moment
+	metaHours   = 1.0      // to receive the list of the files
+	errorLooks  = 4        // looks in a row on an error, with a new start asked each time
+)
+
+// badTorrent says why a torrent that is not finished must go ("" = it stays).
+func (c *Ctx) badTorrent(p pull, k *queued, t torrentSeen, known, blind bool) string {
+	cfg := c.Config()
+	if blind {
+		k.From, k.Error = 0, 0
+		return ""
+	}
+	if known && !k.Seen && t.State != "metaDL" && t.State != "forcedMetaDL" {
+		if l, err := c.qbitFor(torrentMain).Files(t.Hash); err == nil && len(l) > 0 {
+			k.Seen = true
+			if why := badFiles(l); why != "" {
+				return why
+			}
+		}
+	}
+	if known && (t.State == "error" || t.State == "missingFiles") {
+		if k.Error++; k.Error >= errorLooks {
+			return "qBittorrent stopped it on an error, and starting it again did not help"
+		}
+		_ = c.qbitFor(torrentMain).Resume(t.Hash) // often a disk or a network share that was away
+		return ""
+	}
+	k.Error = 0
+	hours := config.Float(cfg, "queue.stalled_hours")
+	if hours == 0 {
+		hours = 2
+	}
+	still := (Now() - k.Moved) / 3600
+	switch {
+	case known && (t.State == "metaDL" || t.State == "forcedMetaDL"):
+		if limit := min(metaHours, hours); still >= limit {
+			return fmt.Sprintf("the torrent has not even received its list of files in %.0f h", max(1, still))
+		}
+		return ""
+	case known && t.Progress >= 0.9:
+		hours *= 3 // almost there: more patience
+	}
+	if still >= hours {
+		return fmt.Sprintf("the torrent has received nothing for %.0f h", still)
+	}
+	// too slow: at the speed of the last hours, it would take days
+	limit := 72.0
+	if v, ok := config.At(cfg, "queue.slow_hours").(float64); ok {
+		limit = v
+	}
+	if limit <= 0 || !known || !t.turn {
+		k.From = 0
+		return ""
+	}
+	if !p.replaces() {
+		limit *= 2 // there is nothing yet: a slow version is better than none
+	}
+	if k.From == 0 {
+		k.From, k.Then = Now(), p.left
+		return ""
+	}
+	if Now()-k.From < speedWindow {
+		return ""
+	}
+	speed := (k.Then - p.left) / (Now() - k.From)
+	k.From, k.Then = Now(), p.left
+	if speed <= 0 || p.left/speed/3600 <= limit || c.qbitFor(torrentMain).Slowed() {
+		return ""
+	}
+	return fmt.Sprintf("too slow: %.0f more days at %.0f kB/s", p.left/speed/86400, speed/1000)
+}
+
+// replaces: every film or episode of the download already has a file.
+func (p pull) replaces() bool {
+	if len(p.episodes) == 0 {
+		return p.owner["hasFile"] == true
+	}
+	return !slices.ContainsFunc(p.episodes, func(e map[string]any) bool { return e["hasFile"] != true })
 }
 
 func (c *Ctx) dropPull(app string, p pull, block bool) error {

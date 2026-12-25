@@ -317,6 +317,7 @@ type Torrent struct {
 	// CompletionOn is when the torrent finished (seconds since 1970; 0 or -1 = not finished).
 	CompletionOn float64 `json:"completion_on"`
 	ContentPath  string  `json:"content_path"`
+	Tracker      string  `json:"tracker"`
 }
 
 func (q *QBit) torrentList(params url.Values) ([]Torrent, error) {
@@ -464,6 +465,24 @@ func (q *QBit) OnlyFile(h string, files []File, keep int) error {
 	}
 	_, err := q.postForm("torrents/filePrio", url.Values{"hash": {h}, "id": {strconv.Itoa(keep)}, "priority": {"7"}})
 	return err
+}
+
+// Resume starts again a torrent that stopped on an error (a disk or a network share that was away).
+func (q *QBit) Resume(h string) error {
+	if h == "" || h == "all" {
+		return nil
+	}
+	_, err := q.postForm("torrents/start", url.Values{"hashes": {h}}) // qBittorrent 5
+	if err != nil {
+		_, err = q.postForm("torrents/resume", url.Values{"hashes": {h}}) // 4
+	}
+	return err
+}
+
+// Slowed says whether the alternative speed limits are on: the torrents are slow on purpose.
+func (q *QBit) Slowed() bool {
+	b, err := q.get("transfer/speedLimitsMode", nil)
+	return err == nil && strings.TrimSpace(string(b)) == "1"
 }
 
 // All lists every torrent, whatever its category (an empty category would mean "those without one").

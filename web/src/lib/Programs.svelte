@@ -47,6 +47,12 @@
     msg = '';
     try { await api('/api/programs/indexer', 'POST', { key: x.key, on: x.on }); } catch (e) { x.on = !x.on; msg = '✗ ' + e.message; }
   }
+  let adding = $state('');
+  async function add(o) {
+    adding = o.name; msg = '';
+    try { await api('/api/programs/indexer/add', 'POST', { key: o.name }, 200000); msg = '✓ ' + o.name; await load(); } catch (e) { msg = '✗ ' + e.message; }
+    adding = '';
+  }
   const until = (s) => new Date(s * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 </script>
 
@@ -81,7 +87,25 @@
             <div><b>{n(d.queue.stalled)}</b>{t('stopped torrents removed')}</div>
           </div>
           {#each d.queue.left ?? [] as l}<p class="bad">{l.text}</p>{/each}
-          {#each d.queue.lines as l}<div class="r"><span>{l.text}</span><span>{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+          {#each d.queue.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+        {/if}
+        {#if d.seek?.last}
+          <h3>{t('Missing')}</h3>
+          <div class="m">
+            <div><b>{n(d.seek.missing)}</b>{t('missing and out already')}</div>
+            <div><b>{n(d.seek.resting)}</b>{t('resting before the next search')}</div>
+            <div><b>{n(d.seek.asked)}</b>{t('searches made')}</div>
+            <div><b>{n(d.seek.found)}</b>{t('that brought something')}</div>
+          </div>
+        {/if}
+        {#if d.orphans?.last && (d.orphans.n || d.orphans.aside)}
+          <h3>{t('Orphans of the download folders')}</h3>
+          <div class="m">
+            <div><b>{n(d.orphans.n)}</b>{t('belong to no download')}</div>
+            <div><b>{gb(d.orphans.gb)}</b>{t('taken for nothing')}</div>
+            <div><b>{n(d.orphans.aside)}</b>{t('put aside')}</div>
+          </div>
+          {#each d.orphans.list ?? [] as x}<div class="r"><span class="path">{x.path}</span><span class="nb">{gb(x.gb)}</span></div>{/each}
         {/if}
         {#if d.tidy?.last}
           <h3>{t('Tidying of the library')}</h3>
@@ -91,7 +115,7 @@
             <div><b>{n(d.tidy.relinked)}</b>{t('films linked to their new number')}</div>
             <div><b>{n(d.tidy.gone)}</b>{t('films gone from TheMovieDB, deleted')}</div>
           </div>
-          {#each d.tidy.lines as l}<div class="r"><span>{l.text}</span><span>{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+          {#each d.tidy.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
         {/if}
         <div class="cols">
           <div>
@@ -121,6 +145,20 @@
           {#if d.used}<div><b>{d.best_pct} %</b>{t('of the versions used come from')} {d.best.join(' + ')}</div>{/if}
           {#if d.news?.rounds}<div><b>{n(d.news.read)}</b>{t('announcements read (RSS)')}</div><div><b>{n(d.news.good)}</b>{t('improvements found in them')}</div>{/if}
         </div>
+        {#if d.care?.last}
+          <h3>{t('Care of the indexers')}</h3>
+          <div class="m">
+            <div><b>{n(d.care.repaired)}</b>{t('repaired')}</div>
+            <div><b>{n(d.care.failing.length)}</b>{t('failing now')}</div>
+            <div><b>{n(d.care.deleted)}</b>{t('dead ones deleted')}</div>
+          </div>
+          {#each d.care.failing as x (x.key)}<div class="r"><span>{x.key}<small>{x.why}</small></span><span class="nb">{n(x.days)} {t('day(s)')}</span></div>{/each}
+          {#each d.care.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
+          {#if d.care.offers?.length}
+            <h3>{t('Public indexers that answer and that you do not have')}</h3>
+            {#each d.care.offers as o (o.name)}<div class="r"><span>{o.name}<small>{o.language}{o.solver ? ' · FlareSolverr / Byparr' : ''}</small></span><button disabled={adding === o.name} onclick={() => add(o)}>{t('Add')}</button></div>{/each}
+          {/if}
+        {/if}
         <h3>{t('Indexers, the most useful first')}</h3>
         <p class="hint">{t('Off: Audiograft no longer asks it. Nothing changes in Prowlarr.')}</p>
         {#each d.indexers as x (x.key)}
@@ -168,4 +206,5 @@
   small { display: block; color: var(--dim); font-size: .8em; text-decoration: none; }
   i { font-style: normal; }
   .path { overflow-wrap: anywhere; }
+  .nb { white-space: nowrap; flex: none; }
 </style>

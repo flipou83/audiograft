@@ -146,6 +146,16 @@
     { title: 'Waiting line of Radarr and Sonarr', sum: (v) => (v['queue.on'] === false ? t('désactivée') : t('activé')), hint: 'Every five minutes: a torrent that receives nothing, a version that is no better, a virus or the wrong film are blocked and another version is searched. What waits for a manual import is imported when its name is the right one and its score is not negative.', fields: [
       { k: 'queue.on', kind: 'bool', def: true, label: 'Keep the waiting line moving by itself' },
       { k: 'queue.stalled_hours', kind: 'num', def: 2, label: 'Block a torrent that has received nothing for N hours' },
+      { k: 'queue.slow_hours', kind: 'int', def: 72, label: 'Block a torrent so slow that more than N hours are left (0 = never)', hint: 'Its speed is measured over four hours. The limit is doubled when there is no file yet.' },
+      { k: 'queue.ignore', kind: 'list', adv: true, label: 'Downloads to leave alone (a word of the name, a category, a tag, a tracker)' },
+      { k: 'seek.on', kind: 'bool', def: true, label: 'Search what is missing, one film and one episode every 15 minutes', hint: 'Only what Radarr/Sonarr watches and that is out already. What is not found rests for 3 days, then 7, 14 and 30.' },
+      { k: 'orphans.on', kind: 'bool', label: 'Put aside what no download claims any more', hint: 'In the download folders of Radarr/Sonarr only, after three days without a change. Without this box they are only counted.' },
+      { k: 'orphans.delete_days', kind: 'int', def: 0, label: 'Delete what was put aside after N days (0 = never)' },
+    ] },
+    { title: 'Care of the indexers', sum: (v) => (v['indexers.care'] === false ? t('désactivée') : t('activé')), hint: 'Once a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses.', fields: [
+      { k: 'indexers.care', kind: 'bool', def: true, label: 'Test and repair the indexers of Prowlarr' },
+      { k: 'indexers.delete_dead', kind: 'bool', def: true, label: 'Delete a public indexer that has not worked for two weeks', hint: 'One with an account is never deleted.' },
+      { k: 'indexers.offers', kind: 'bool', def: true, label: 'Look for public indexers that answer, and propose them' },
     ] },
     { title: 'Points of the sound tracks', sum: (v) => (v['after.track_points'] === false ? t('désactivée') : t('activé')), hint: 'Radarr and Sonarr only see one sound track per file. Audiograft counts each format once per language you want, and writes the points they miss in the file name.', fields: [
       { k: 'after.track_points', kind: 'bool', def: true, label: 'Count every sound track' },

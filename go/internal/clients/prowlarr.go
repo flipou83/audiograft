@@ -68,6 +68,12 @@ func (p *Prowlarr) req(method, path string, q url.Values, body any, timeout time
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
 		err := fmt.Errorf("%w: %d %s for url: %s", ErrProwlarr, resp.StatusCode, http.StatusText(resp.StatusCode), u)
+		var said []struct {
+			Message string `json:"errorMessage"`
+		}
+		if json.Unmarshal(b, &said) == nil && len(said) > 0 && said[0].Message != "" { // what is wrong with an indexer
+			err = fmt.Errorf("%w: %s", ErrProwlarr, said[0].Message)
+		}
 		if awayStatus(resp.StatusCode) {
 			err = away(err)
 		}
@@ -155,6 +161,15 @@ func (p *Prowlarr) Search(query string, tv bool, limit int) ([]Release, error) {
 // SearchOne asks one indexer (so one slow indexer never blocks the others).
 func (p *Prowlarr) SearchOne(indexerID int, query string, tv bool, limit int, timeout time.Duration) ([]Release, error) {
 	return p.search(indexerID, query, tv, limit, timeout)
+}
+
+// Raw is any other request (the care of the indexers): the answer is read into out.
+func (p *Prowlarr) Raw(method, path string, q url.Values, body any, timeout time.Duration, out any) error {
+	b, err := p.req(method, path, q, body, timeout)
+	if err != nil || out == nil || len(b) == 0 {
+		return err
+	}
+	return json.Unmarshal(b, out)
 }
 
 // Latest is what an indexer has just announced (its RSS), films and series together, in one single request.

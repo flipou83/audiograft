@@ -3,6 +3,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -56,6 +57,13 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 			out["error"] = friendly(err, config.Str(cfg, svc+".url"))
 		}
 		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("POST /api/programs/indexer/add", func(w http.ResponseWriter, r *http.Request) { // one of those proposed
+		if err := s.Engine.AddIndexer(str(body(r)["key"])); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "message": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/programs/indexer", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
@@ -135,6 +143,13 @@ func (s *Server) arrPage(app string, out map[string]any) {
 	qs := s.Engine.QueueState()
 	slices.Reverse(qs.Lines)
 	out["queue"] = map[string]any{"last": qs.Last, "waiting": qs.Waiting, "imported": qs.Imported, "refused": qs.Refused, "stalled": qs.Stalled, "left": s.Engine.QueueLeft(), "lines": qs.Lines[:min(12, len(qs.Lines))]}
+	sk := s.Engine.SeekState()
+	slices.Reverse(sk.Lines)
+	out["seek"] = map[string]any{"last": sk.Last, "missing": sk.Missing[app], "resting": sk.Resting[app], "asked": sk.Asked, "found": sk.Found}
+	if app == "radarr" {
+		or := s.Engine.OrphanState()
+		out["orphans"] = map[string]any{"last": or.Last, "n": len(or.Now), "gb": or.GB, "aside": or.Aside, "list": or.Now[:min(8, len(or.Now))]}
+	}
 	if app == "radarr" {
 		td := s.Engine.TidyState()
 		slices.Reverse(td.Lines)
@@ -196,6 +211,14 @@ func (s *Server) prowlarrPage(cfg config.Map, out map[string]any) error {
 		return a.Results > b.Results
 	})
 	out["news"] = s.Engine.NewsState()
+	ic := s.Engine.IndexerCareState()
+	slices.Reverse(ic.Lines)
+	failing := []map[string]any{}
+	for _, n := range slices.Sorted(maps.Keys(ic.Failing)) {
+		f := ic.Failing[n]
+		failing = append(failing, map[string]any{"key": n, "days": f.Days, "why": f.Why, "own": f.Own})
+	}
+	out["care"] = map[string]any{"last": ic.Last, "repaired": ic.Repaired, "deleted": ic.Deleted, "failing": failing, "offers": ic.Offers, "lines": ic.Lines[:min(12, len(ic.Lines))]}
 	out["indexers"], out["best"], out["best_pct"], out["used"] = rows, rep.Best, rep.BestPct, rep.Used
 	return err
 }
