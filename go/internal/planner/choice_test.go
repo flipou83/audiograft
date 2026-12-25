@@ -73,7 +73,7 @@ func TestThePlainDolbyIsNotCrowdedOut(t *testing.T) {
 		}
 		plan, why := Plan(serverPrefs("fra", "eng"), "eng", cur, l, Options{NoRemux: true, Lightest: true})
 		if plan == nil || len(plan.Donors) != 2 {
-			t.Errorf("%d versions in TrueHD: %s %s", others, why, zzSay(plan))
+			t.Errorf("%d versions in TrueHD: %+v %s", others, plan, why)
 		}
 	}
 }
