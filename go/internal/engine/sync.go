@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/media"
@@ -97,7 +99,11 @@ func FFDecode(path string, ordinal int, start, dur float64) []float32 {
 	if start < 0 {
 		start = 0
 	}
-	cmd := exec.Command(media.Exe("ffmpeg"), "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-t",
+	clock := "0" // from the first thing in the file: mkvmerge starts these files at zero
+	if e := strings.ToLower(filepath.Ext(path)); e == ".mkv" || e == ".mka" || e == ".webm" {
+		clock = "1" // the times written in the file: mkvmerge keeps them, even when nothing begins at zero
+	}
+	cmd := exec.Command(media.Exe("ffmpeg"), "-v", "error", "-nostdin", "-seek_timestamp", clock, "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-t",
 		strconv.FormatFloat(dur, 'f', 3, 64), "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-ac", "1",
 		// TrueHD can only be read from certain points: the missing start is filled with silence, so positions stay right
 		"-af", fmt.Sprintf("aresample=%d:async=1:first_pts=0", SR), "-f", "f32le", "-")
