@@ -253,6 +253,11 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		fail(e)
 		return nil
 	}
+	if e := c.waitWatched(item, target); e != nil {
+		c.Warn(key, "%v", e)
+		back("")
+		return nil
+	}
 	if now, e := os.Stat(target); e != nil || now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
 		back("")
 		return nil
