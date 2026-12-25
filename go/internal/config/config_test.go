@@ -158,3 +158,42 @@ func TestStepTenAndFirstChoices(t *testing.T) {
 		t.Errorf("step 10: %v %v", c["integrity"], c["clean"])
 	}
 }
+
+// A value of the wrong kind never takes the place of a setting: {"radarr":{"url":{}}} made the address impossible to
+// save ever again, since a group of settings is not replaced by a text.
+func TestAValueOfTheWrongKindChangesNothing(t *testing.T) {
+	s := Open(filepath.Join(t.TempDir(), "settings.json"))
+	send := func(js string) {
+		t.Helper()
+		var m Map
+		if err := json.Unmarshal([]byte(js), &m); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Update(m); err != nil {
+			t.Fatal(js, err)
+		}
+	}
+	send(`{"radarr":{"url":"http://a:1","api_key":"K","enabled":true},"auth":{"password":"P"},"path_maps":{"arr":[{"from":"/a","to":"/b"}]},"search":{"probe_mb":9}}`)
+	want, _ := json.Marshal(s.Get())
+	for _, js := range []string{`{"radarr":{"url":{},"api_key":null,"enabled":"yes"}}`, `{"auth":{"password":null}}`, `{"auth":{"password":12345678}}`, `{"path_maps":{"arr":"x"}}`,
+		`{"search":{"probe_mb":{"a":1}}}`, `{"search":{"probe_mb":"NaN"}}`, `{"search":{"probe_mb":true}}`, `{"after":{"points_aac":{"a":1}}}`, `{"concurrency":[2]}`, `{"mode":["auto"]}`} {
+		send(js)
+		if got, _ := json.Marshal(s.Get()); string(got) != string(want) {
+			t.Errorf("%s changed the settings", js)
+		}
+	}
+	send(`{"search":{"probe_mb":"12,5"},"path_maps":{"arr":[]},"radarr":{"url":"http://c:1","enabled":false},"preferences":{"audio":{"kinds":{"fr":["lossless"]}}}}`)
+	if c := s.Get(); Float(c, "search.probe_mb") != 12.5 || Str(c, "radarr.url") != "http://c:1" || Bool(c, "radarr.enabled") || At(c, "preferences.audio.kinds.fr") == nil {
+		t.Fatal(c)
+	}
+}
+
+// What an older version let through is repaired by typing the value again.
+func TestABrokenValueCanBeTypedAgain(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	_ = os.WriteFile(p, []byte(`{"radarr":{"url":{}},"search":{"_defaults_v":12}}`), 0o600)
+	s := Open(p)
+	if _ = s.Update(Map{"radarr": Map{"url": "http://a:1"}}); Str(s.Get(), "radarr.url") != "http://a:1" {
+		t.Fatal(At(s.Get(), "radarr"))
+	}
+}

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -299,7 +301,7 @@ func (s *Settings) Update(nw Map) error {
 	if s.unreadable != nil {
 		return fmt.Errorf("the settings file cannot be read (%v): repair it, then restart Audiograft", s.unreadable)
 	}
-	nw = sameShape(s.data, nw)
+	nw = sameShape(Defaults(), s.data, nw)
 	withinLimits(nw, "", s.data)
 	merged := merge(s.data, nw)
 	for _, sk := range Secrets {
@@ -396,22 +398,49 @@ func MapPath(path string, maps []any) string {
 
 func str(v any) string { s, _ := v.(string); return s }
 
-// sameShape drops the values that would turn a whole group of settings (a map) into something else: a wrong request
-// must never erase a section, for example the Radarr connection.
-func sameShape(base, over Map) Map {
+// sameShape drops the values that are not of the kind of the setting they would replace (a text for a list, nothing for a
+// switch), or that would turn a whole group of settings into something else: a wrong request must never erase the Radarr
+// connection. known are the defaults: they say of what kind each setting is.
+func sameShape(known, base, over Map) Map {
 	out := Map{}
 	for k, v := range over {
-		if bv, isMap := base[k].(Map); isMap {
-			ov, ok := v.(Map)
-			if !ok {
-				continue
+		def, listed := known[k]
+		if listed && !sameKind(def, v) {
+			continue
+		}
+		bv, isMap := base[k].(Map)
+		if dv, ok := def.(Map); ok || (!listed && isMap) {
+			if ov, ok := v.(Map); ok {
+				out[k] = sameShape(dv, bv, ov)
 			}
-			out[k] = sameShape(bv, ov)
 			continue
 		}
 		out[k] = v
 	}
 	return out
+}
+
+func sameKind(def, v any) bool {
+	switch def.(type) {
+	case Map:
+		_, ok := v.(Map)
+		return ok
+	case string:
+		_, ok := v.(string)
+		return ok
+	case bool:
+		_, ok := v.(bool)
+		return ok
+	case float64: // (a number may be typed as a text, "12,5": see withinLimits)
+		switch v.(type) {
+		case string, float64, float32, int, int32, int64, json.Number:
+			return true
+		}
+		return false
+	case []any:
+		return v != nil && reflect.TypeOf(v).Kind() == reflect.Slice
+	}
+	return true
 }
 
 type limits struct{ min, max float64 }
@@ -442,7 +471,8 @@ var choices = map[string][]string{
 func withinLimits(nw Map, at string, old Map) {
 	for k, v := range nw {
 		p := at + k
-		if m, ok := v.(Map); ok {
+		l, ok := ranges[p]
+		if m, isMap := v.(Map); isMap && !ok {
 			o, _ := old[k].(Map)
 			withinLimits(m, p+".", o)
 			continue
@@ -451,19 +481,18 @@ func withinLimits(nw Map, at string, old Map) {
 			delete(nw, k)
 			continue
 		}
-		l, ok := ranges[p]
 		if !ok {
 			continue
 		}
 		if str, isText := v.(string); isText {
 			f, err := strconv.ParseFloat(strings.Replace(strings.TrimSpace(str), ",", ".", 1), 64)
-			if err != nil {
+			if err != nil || math.IsNaN(f) {
 				delete(nw, k)
 				continue
 			}
 			v = f
 		}
-		if v == nil {
+		if !sameKind(0.0, v) {
 			delete(nw, k)
 			continue
 		}
