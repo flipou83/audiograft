@@ -1550,6 +1550,8 @@
   "the graphics chip does not answer: %s": "la puce graphique ne répond pas : {1}",
   "no graphics chip chosen": "aucune puce graphique choisie",
   "the film stops at %s instead of %s": "le film s'arrête à {1} au lieu de {2}",
+  "there is no sound any more at %s": "il n'y a plus de son à {1}",
+  "the sound gives %d errors: %s": "le son donne {1} erreurs : {2}",
   "%d small glitch(es), the first at %s: %s": "{1} {1|petit défaut|petits défauts}, le premier à {2} : {3}",
   "%d damaged places, the first at %s: %s": "{1} {1|endroit abîmé|endroits abîmés}, le premier à {2} : {3}",
   "Damaged file: %s. Another version is looked for; this one stays until the new one is ready": "Fichier abîmé : {1}. Une autre version est cherchée ; ce fichier reste jusqu'à ce que la nouvelle soit prête",
