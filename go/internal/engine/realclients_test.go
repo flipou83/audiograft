@@ -437,3 +437,27 @@ func TestAFilmCalledSampleIsNotASample(t *testing.T) {
 		t.Fatal("a sample was taken for the film")
 	}
 }
+
+// While SABnzbd repairs and unpacks, its history gives the job "completed": now. The folder it is writing in must stay,
+// however long that takes.
+func TestTheCleanupLeavesWhatSabIsUnpacking(t *testing.T) {
+	cat := filepath.Join(t.TempDir(), "downloads", "audiograft")
+	dir := filepath.Join(cat, "_UNPACK_Film")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "Film.mkv"), []byte("x"), 0o644)
+	old := time.Now().Add(-2 * time.Hour)
+	_ = os.Chtimes(dir, old, old)
+	c := realSab(t, func(q map[string]string) (int, any) {
+		if q["mode"] == "queue" {
+			return sabQueue("0.00")
+		}
+		return sabHistory(map[string]any{"nzo_id": "ours", "name": "Film", "category": "audiograft", "status": "Extracting", "completed": time.Now().Unix(), "storage": ""})
+	})
+	_ = c.Cfg.Update(config.Map{"after": config.Map{"cleanup_dirs": []any{cat}}})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "status": "running"})
+	c.DB.DlAdd("sab", "ours", "radarr-1", "Film", 50, "g")
+	c.Sweep(false, true, false)
+	if !exists(filepath.Join(dir, "Film.mkv")) {
+		t.Fatal("the film being unpacked was deleted")
+	}
+}

@@ -439,7 +439,8 @@ func (s *SAB) AllJobs(only string) ([]Job, error) {
 	}
 	for _, sl := range slots(sub(h, "history")) {
 		j := Job{ID: str(sl["nzo_id"]), Name: str(sl["name"]), Where: "history", Cat: str(sl["category"])}
-		if d := toFloat(sl["completed"]); d != 0 {
+		st := str(sl["status"]) // while it repairs and unpacks, SABnzbd writes "completed: now"
+		if d := toFloat(sl["completed"]); d != 0 && (st == "Completed" || st == "Failed") {
 			j.Done = &d
 		}
 		if v, ok := sl["storage"].(string); ok {
