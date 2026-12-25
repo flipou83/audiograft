@@ -212,3 +212,27 @@ func TestANameTakenMeanwhileIsNotOverwritten(t *testing.T) {
 		t.Fatal(names(filepath.Dir(target)))
 	}
 }
+
+// A share that refuses for a moment: what could not be deleted or renamed during the swap is done an hour later.
+func TestWhatTheSwapCouldNotFinishIsDoneLater(t *testing.T) {
+	c, dir := newTestCtx(t)
+	lib := filepath.Join(dir, "lib")
+	target, final := filepath.Join(lib, "Film.mkv"), filepath.Join(lib, "New.mkv")
+	old, sub := target+".audiograft-old", filepath.Join(lib, "Film.fr.srt")
+	write(t, target+"/x", "") // a folder that is not empty cannot be deleted: like a file on a share that refuses
+	write(t, sub, "bonjour")
+	write(t, final+".audiograft-tmp", "NEW")
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": target, "status": "done"})
+	if _, err := c.replace("radarr-1", target, final+".audiograft-tmp", c.Config(), final, false); err != nil {
+		t.Fatal(err)
+	}
+	c.Housekeeping()
+	if !exists(old) || len(c.DB.KVPrefix(swapKey)) != 1 {
+		t.Fatal("still refused: it must not be forgotten", names(lib))
+	}
+	_ = os.Remove(old + "/x")
+	c.Housekeeping()
+	if names(lib) != "New.fr.srt | New.mkv" || len(c.DB.KVPrefix(swapKey)) != 0 || c.DB.GetItem("radarr-1").Path != final {
+		t.Fatal(names(lib))
+	}
+}

@@ -603,8 +603,9 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 	// written down before anything moves: if the program stops in the middle, the next start knows exactly where each
 	// file is, instead of guessing from the names in the folder
 	note := func(b string) { c.DB.KVSet(swapKey+key, swapNote{Target: target, Final: final, Backup: b, Tmp: tmp}) }
+	rest := false  // something of the swap remains to be done
 	defer func() { // a roll-back that failed too: the note stays, it is what will repair the film
-		if failed == nil || exists(target) {
+		if !rest && (failed == nil || exists(target)) {
 			c.DB.KVDel(swapKey + key)
 		}
 	}()
@@ -638,7 +639,7 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 		return "", err
 	}
 	if final != target {
-		c.moveCompanions(key, target, final)
+		rest = !c.moveCompanions(key, target, final)
 		// recorded before the note goes: if the program stops during what follows, the film must not be looked for under its
 		// old name, nor the old one put back beside the new one
 		if it := c.DB.GetItem(key); it != nil {
@@ -646,7 +647,10 @@ func (c *Ctx) replace(key, target, tmp string, cfg config.Map, newTarget string,
 		}
 	}
 	if backup == "" {
-		_ = os.Remove(old)
+		if err := os.Remove(old); err != nil { // a whole film, under a name that nobody would look at any more
+			c.Warn(key, "The old file could not be deleted yet, it is tried again every hour: %v", err)
+			rest = true
+		}
 	} else {
 		c.mu.Lock()
 		c.backups[key] = backup
@@ -690,12 +694,19 @@ func (c *Ctx) finishSwaps() int {
 			removeQuiet(n.Tmp)
 			back++
 		case exists(n.Final) && !exists(n.Tmp): // the new film was in place
+			rest := false
 			if strings.HasSuffix(n.Backup, ".audiograft-old") {
 				removeQuiet(n.Backup)
+				rest = exists(n.Backup)
 			}
 			if it := c.DB.GetItem(key); it != nil && n.Final != n.Target {
-				c.moveCompanions(key, n.Target, n.Final)
-				c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, n.Final)})
+				rest = !c.moveCompanions(key, n.Target, n.Final) || rest
+				if !exists(LocalPath(c.Config(), it.Path, "arr")) { // (not renamed again since)
+					c.DB.UpdateItem(key, F{"path": renamedPath(it.Path, n.Final)})
+				}
+			}
+			if rest {
+				continue // tried again in an hour
 			}
 		default: // the original never moved
 			if !exists(n.Target) {
@@ -759,15 +770,16 @@ var companionExt = map[string]bool{".srt": true, ".ass": true, ".ssa": true, ".s
 	".nfo": true, ".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".bif": true}
 
 // moveCompanions gives the subtitles, the .nfo and the pictures that go with a film ("Film.fr.srt", "Film-poster.jpg") the
-// new name of the film. Left behind, the players no longer show them and Radarr removes them.
-func (c *Ctx) moveCompanions(key, old, now string) {
+// new name of the film. Left behind, the players no longer show them and Radarr removes them. false = some could not be renamed.
+func (c *Ctx) moveCompanions(key, old, now string) (all bool) {
 	dir := filepath.Dir(old)
 	from, to := strings.TrimSuffix(filepath.Base(old), filepath.Ext(old)), strings.TrimSuffix(filepath.Base(now), filepath.Ext(now))
 	ents, err := os.ReadDir(dir)
 	if err != nil || from == to || from == "" {
-		return
+		return true
 	}
 	n := 0
+	var failed error
 	for _, e := range ents {
 		rest, ok := strings.CutPrefix(e.Name(), from)
 		if !ok || e.IsDir() || rest == "" || (rest[0] != '.' && rest[0] != '-') || !companionExt[strings.ToLower(filepath.Ext(rest))] {
@@ -777,13 +789,19 @@ func (c *Ctx) moveCompanions(key, old, now string) {
 		if len(to+rest) > 255 || exists(dst) {
 			continue
 		}
-		if os.Rename(filepath.Join(dir, e.Name()), dst) == nil {
-			n++
+		if err := os.Rename(filepath.Join(dir, e.Name()), dst); err != nil {
+			failed = err
+			continue
 		}
+		n++
+	}
+	if failed != nil {
+		c.Warn(key, "Some subtitles, .nfo or pictures of this film could not take its new name yet: %v", failed)
 	}
 	if n > 0 {
 		c.Logf(key, "%d files that go with the film (subtitles, .nfo, pictures) took its new name", n)
 	}
+	return failed == nil
 }
 
 // keepOlder moves an earlier backup of the same name out of the way. Without this, improving a film a second time

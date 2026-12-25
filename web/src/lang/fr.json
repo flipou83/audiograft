@@ -2218,6 +2218,8 @@
   "Seerr, problem %d: %v": "Seerr, problème {1} : {2}",
   "The problems reported in Seerr could not be read: %v": "Les problèmes signalés dans Seerr n'ont pas pu être lus : {1}",
   "Seerr could not be answered about problem %d: %v": "La réponse n'a pas pu être envoyée à Seerr pour le problème {1} : {2}",
+  "The old file could not be deleted yet, it is tried again every hour: %v": "L'ancien fichier n'a pas encore pu être effacé, un nouvel essai est fait chaque heure : {1}",
+  "Some subtitles, .nfo or pictures of this film could not take its new name yet: %v": "Des sous-titres, .nfo ou images de ce film n'ont pas encore pu prendre son nouveau nom : {1}",
   "This address is the one of %s.": "Cette adresse est celle de {1}."
  }
 }
