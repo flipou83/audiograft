@@ -658,7 +658,7 @@ func WidestPerLanguage(final []Pair, donors []*Source) ([]Pair, map[string]bool,
 			for _, d := range donors {
 				for i := range d.Tracks {
 					t := &d.Tracks[i]
-					if t.Lang == lg && !extra(t) && lossless(t) != lossy && t.Channels > top && ClassRank[t.Cls] >= class {
+					if t.Lang == lg && !extra(t) && lossless(t) != lossy && (t.Channels > top && ClassRank[t.Cls] >= class || ClassRank[t.Cls] > class && !channelsFirst.Load()) {
 						if bt == nil || bestKey(t).gt(bestKey(bt)) {
 							bd, bt = d, t
 						}
