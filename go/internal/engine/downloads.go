@@ -556,10 +556,10 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 	}
 	if row.Client == "sab" {
 		st, err := c.sab().Status(row.ID)
-		if awayOr("SABnzbd", err) != err { // away: the job is surely still there; the wait has the patience for it
+		if err != nil { // away, or an error page: the job is surely still there; the wait has the patience for it
 			return &Handle{Client: "sab", ID: row.ID}
 		}
-		if err != nil || st.State == "gone" || st.State == "failed" {
+		if st.State == "gone" || st.State == "failed" {
 			return nil
 		}
 		return &Handle{Client: "sab", ID: row.ID}

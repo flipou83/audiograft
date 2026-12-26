@@ -213,3 +213,15 @@ func TestALibraryAwayForAMomentForgetsNothing(t *testing.T) {
 		t.Fatalf("%s, looked at %v", b.Status, b.Checked)
 	}
 }
+
+// SABnzbd answers rubbish just when a download is to be picked up again: the same film is not fetched a second time.
+func TestAnErrorPageOfSabStartsNoSecondDownload(t *testing.T) {
+	c, _ := newTestCtx(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.DlAdd("sab", "J1", "radarr-1", "F.2000", 1, "g")
+	if h := c.Reattach(Item{Key: "radarr-1"}, "g"); h == nil || h.ID != "J1" {
+		t.Fatal("forgotten: it would be downloaded twice", h)
+	}
+}
