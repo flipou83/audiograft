@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
@@ -95,5 +96,18 @@ func TestATrackLostByADownloadedVersionIsNotWaitedFor(t *testing.T) {
 		if it := c.DB.GetItem("radarr-1"); it.Status != x.want {
 			t.Errorf("picture of %q, file %q: %s", x.base, x.state, it.Status)
 		}
+	}
+}
+
+// A film prepared an hour ago starts its download: nothing has been stuck for an hour.
+func TestANewJobDoesNotInheritTheClockOfTheLast(t *testing.T) {
+	c, _ := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "F"})
+	c.Step("radarr-1", "Done", 0)
+	c.touchAt("radarr-1", time.Now().Add(-time.Hour))
+	w.run(tag{"process", "radarr-1"})
+	if d := w.StuckFor("process", "radarr-1"); d > 0 {
+		t.Fatal("said to be stuck for", d)
 	}
 }

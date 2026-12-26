@@ -386,6 +386,13 @@ func (c *Ctx) StepClock(key string) (since, moved time.Time, ok bool) {
 	return time.Time{}, time.Time{}, false
 }
 
+// forgetStep: a new job begins; the last step of the one before may be hours old.
+func (c *Ctx) forgetStep(key string) {
+	c.mu.Lock()
+	delete(c.steps, key)
+	c.mu.Unlock()
+}
+
 // TouchStep tells the watchdog that something is still alive for this file (a long wait that reports no progress).
 func (c *Ctx) TouchStep(key string) {
 	c.mu.Lock()
