@@ -108,6 +108,15 @@ func ChipFor(v *Video, preferred string) string {
 		if GPUWorks(d) != "" {
 			continue
 		}
+		if _, no := refusals.Load(d + kind); no {
+			continue
+		}
+		if tryIt[kind] { // no film of this kind to try beforehand: the chip gets the real one, and says at once if it cannot
+			return d
+		}
+		if should := expected(chipID(d)); should[kind] { // its maker says so: a test that failed at a busy moment proves nothing
+			return d
+		}
 		r := chipReads(d)
 		if len(r) == 0 && d == preferred { // nothing learned: what its maker says, or what most chips can do
 			if should := expected(chipID(d)); should[kind] || should == nil && GPUReads(v) {
@@ -119,6 +128,17 @@ func ChipFor(v *Video, preferred string) string {
 		}
 	}
 	return ""
+}
+
+// tryIt are the kinds of the old discs and of the web that most chips read, though no small film of them is kept here.
+var tryIt = map[string]bool{"mpeg2video_8": true, "vc1_8": true, "vp9_8": true, "vp9_10": true}
+
+var refusals sync.Map // device + kind -> the chip said no to a real film of this kind
+
+func chipRefused(device string, v *Video) {
+	if k := KindOf(v); k != "" {
+		refusals.Store(device+k, true)
+	}
 }
 
 var (

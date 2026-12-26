@@ -85,6 +85,9 @@ func GPUWorks(device string) string {
 		}
 	}
 	gpuSeen[device], gpuAt[device] = why, time.Now()
+	if why != "" { // perhaps a busy moment only: asked again soon
+		gpuAt[device] = time.Now().Add(2*time.Minute - time.Hour)
+	}
 	return why
 }
 
@@ -181,11 +184,15 @@ func clock(s float64) string {
 
 // CheckOptions of CheckIntegrity.
 type CheckOptions struct {
-	Device string // graphics chip to use ("" = the processor)
-	Audio  []int  // only these audio tracks, and no picture (nil = everything)
-	Stop   func() bool
-	Front  bool // films wait behind this one: it does not give way to the rest of the machine
-	Rate   func(Rate)
+	Device   string        // graphics chip to use ("" = the processor)
+	ChipFree func()        // called once the chip has done its part (what is left is for the processor)
+	Sound    func(float64) // called after that, with how far the reading of the sound is (0..1)
+	Quiet    bool          // the processor reads a picture the chip cannot: slowly, but without being starved
+	Beside   bool          // (inside) the sound of a film whose picture the chip is reading
+	Audio    []int         // only these audio tracks, and no picture (nil = everything)
+	Stop     func() bool
+	Front    bool // films wait behind this one: it does not give way to the rest of the machine
+	Rate     func(Rate)
 }
 
 // Rate is how fast the check goes.
@@ -220,22 +227,28 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		p   pass
 		err error
 	}
+	var listened atomic.Uint64 // how far the sound is (0..1)
 	sound := make(chan heard, 1)
 	if len(mi.Audio) > 0 {
 		so := o
-		so.Device, so.Stop, so.Rate, so.Audio = "", nil, nil, nil
+		so.Device, so.Stop, so.Rate, so.Audio, so.Beside = "", nil, nil, nil, o.Front
 		for i := range mi.Audio {
 			so.Audio = append(so.Audio, i)
 		}
 		go func() {
-			p, err := decode(ctx, path, mi, so, "", nil)
+			p, err := decode(ctx, path, mi, so, "", func(p float64) { listened.Store(math.Float64bits(p)) })
 			sound <- heard{p, err}
 		}()
 	} else {
 		sound <- heard{}
 	}
 	why := ""
+	t0 := time.Now()
 	pic, err := decode(ctx, path, mi, o, o.Device, cb)
+	if errors.Is(err, ErrMedia) && pic.soft == "" && time.Since(t0) < chipHiccup { // it could not even start: a busy moment
+		time.Sleep(chipPause)
+		pic, err = decode(ctx, path, mi, o, o.Device, cb)
+	}
 	if err != nil {
 		if errors.Is(err, ErrStopped) {
 			return IntegrityResult{}, err
@@ -244,6 +257,12 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 			return IntegrityResult{}, e
 		}
 		why = strings.TrimPrefix(err.Error(), ErrMedia.Error()+": ")
+		if pic.soft != "" {
+			chipRefused(o.Device, mi.Video)
+		}
+	}
+	if o.ChipFree != nil { // what follows is for the processor: the next film can have the chip
+		o.ChipFree()
 	}
 	var snd heard
 	for got := false; !got; { // the sound is nearly always done long before
@@ -254,7 +273,9 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 			if o.Stop != nil && o.Stop() {
 				return IntegrityResult{}, ErrStopped
 			}
-			if cb != nil && why == "" {
+			if o.Sound != nil && why == "" {
+				o.Sound(math.Float64frombits(listened.Load()))
+			} else if cb != nil && why == "" {
 				cb(0.99)
 			}
 		}
@@ -266,9 +287,20 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 	if why == "" && mi.Duration-pic.end > math.Max(20, mi.Duration/100) && mi.Duration-snd.p.end <= math.Max(20, mi.Duration/100) {
 		why = "it stopped before the end of the film"
 	}
-	if why != "" { // the chip could not do it: the processor reads the picture
+	if why != "" { // the chip could not do it: the processor reads the picture, one film at a time and giving way
+		for got := false; !got; {
+			select {
+			case byProcessor <- struct{}{}:
+				got = true
+			case <-time.After(time.Second):
+				if o.Stop != nil && o.Stop() {
+					return IntegrityResult{}, ErrStopped
+				}
+			}
+		}
+		defer func() { <-byProcessor }()
 		po := o
-		po.Device = ""
+		po.Device, po.Front = "", false
 		if o.Rate != nil {
 			po.Rate = func(r Rate) { r.Reason = why; o.Rate(r) }
 		}
@@ -336,7 +368,7 @@ func lookAgain(ctx context.Context, path string, times []float64, sample string,
 		from := math.Max(0, t-15)
 		c, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		var out bytes.Buffer
-		cmd := exec.CommandContext(c, Exe("ffmpeg"), "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.1", "-nostats",
+		cmd := exec.CommandContext(c, "nice", "-n", "10", Exe("ffmpeg"), "-threads", "2", "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.1", "-nostats",
 			"-ss", strconv.FormatFloat(from, 'f', 3, 64), "-i", path, "-t", "30", "-map", "0:v:0", "-f", "null", "-")
 		cmd.Stderr = &out
 		err := cmd.Run()
@@ -512,6 +544,10 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	case chip: // it needs very little of the processor, but at once: when it had to give way, the chip slept
 		args = []string{"-n", "0", SystemFFmpeg}
 		args = append(args, chipArgs(device)...)
+	case o.Beside: // the sound of a film the chip is reading: starved, it would be last by far and hold the film back
+		args = []string{"-n", "2", Exe("ffmpeg"), "-threads", "2"}
+	case o.Quiet || device == "picture":
+		args = []string{"-n", "10", Exe("ffmpeg"), "-threads", "2"}
 	case o.Front:
 		args = []string{"-n", "5", Exe("ffmpeg"), "-threads", strconv.Itoa(max(2, runtime.NumCPU()-1))}
 	default: // it gives way to everything else on the machine
@@ -609,4 +645,9 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	return p, nil
 }
 
-var rateEvery = 3 * time.Second
+var (
+	rateEvery   = 3 * time.Second
+	chipHiccup  = time.Minute
+	chipPause   = 5 * time.Second
+	byProcessor = make(chan struct{}, 1) // the pictures the chip could not read
+)

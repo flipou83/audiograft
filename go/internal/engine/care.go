@@ -341,12 +341,16 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 	var problems []string
 	c.builds.free(key) // the assembly is done: the next film can start its own
 	const step = "Video check of the whole new film"
+	line := &c.checks
 	say := func(p float64) {
-		c.checks.move(key, p*100)
+		line.move(key, p*100)
 		c.part(key, step, partCheck, p*100, "Checking")
 	}
 	if plan.Base.ID != "existing" {
 		dev := c.gpuFor(nw.Video)
+		if dev == "" && !c.noChip() { // read by the processor: it must not keep the chip from the other films
+			line = &c.slow
+		}
 		title := key
 		if it := c.DB.GetItem(key); it != nil {
 			title = it.Title
@@ -375,15 +379,17 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if give != nil && len(problems) == 0 && config.Bool(c.Config(), "checks.verify_video_hash") {
 			give()
 		}
-		c.checks.enter(c, key, title, dev != "", one, func(place, of int) {
+		line.enter(c, key, title, dev != "", one, func(place, of int) {
 			c.part(key, waitText("the video check", place, of), partCheck, 0, "In the queue")
 		})
 		var last media.Rate
 		t0 := time.Now()
 		r, err := func() (media.IntegrityResult, error) {
-			defer c.checks.free(key) // also when the work is cancelled
-			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: true, Rate: func(r media.Rate) {
-				c.checks.speed(key, r)
+			defer line.free(key) // also when the work is cancelled
+			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: dev != "" || c.noChip(), Quiet: line == &c.slow, ChipFree: func() { line.free(key) }, Sound: func(p float64) {
+				c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
+			}, Rate: func(r media.Rate) {
+				line.speed(key, r)
 				last = r
 			}}, say)
 		}()
@@ -572,7 +578,7 @@ func (w *Worker) careOnce() bool {
 	if clean {
 		c.cleanWishes()
 	}
-	if c.checks.busy() {
+	if c.checks.busy() || c.slow.busy() {
 		check = false // a new film is being checked: looking for another one would only read the drives for nothing
 	}
 	known := c.DB.CareAll()

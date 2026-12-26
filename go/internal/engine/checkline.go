@@ -204,6 +204,9 @@ func (c *Ctx) LineOf(key string) *LineNow {
 	if x := c.checks.where("check", key); x != nil {
 		return x
 	}
+	if x := c.slow.where("check", key); x != nil {
+		return x
+	}
 	if x := c.sounds.where("sound", key); x != nil {
 		return x
 	}

@@ -85,6 +85,7 @@ type Ctx struct {
 	disk     diskGuard
 	checks   workLine // the video check, one film at a time
 	builds   workLine // the assemblies
+	slow     workLine // the video check of the films the graphics chip cannot read, by the processor, one at a time
 	sounds   workLine // the added sound, decoded by the processor
 	remuxOf  sync.Map // the video bit rate of the Remux of each film shown (see glance.go)
 	mute     sync.Map // the players that have been silent for long (see watching.go)
