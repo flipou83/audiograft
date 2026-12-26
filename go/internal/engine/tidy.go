@@ -308,7 +308,7 @@ func (c *Ctx) joinTwo(it Item, main, other worth) bool {
 		return false
 	}
 	real := map[string]*Real{id: {Path: other.path, Handle: Handle{Client: libraryFile, ID: other.path}, MI: other.mi, Src: cand.S}}
-	stored, _, err := c.alignAndPlan(it.Key, it, plan, main.mi, cur, []*Cand{cand}, real, it.OrigLang, main.path)
+	stored, _, err := c.alignAndPlan(it.Key, it, plan, main.mi, cur, []*Cand{cand}, real, it.OrigLang, main.path, nil)
 	if err != nil || stored == nil {
 		c.Logf(it.Key, "This film is there twice, and each file has something the other lacks, but they do not go together: both stay")
 		return false

@@ -135,6 +135,8 @@
     const x = r.remux ?? (m ? {} : null);
     return x && { ...x, share: x.share || (m ? +m[1] : 0), res: x.res ?? /\d+p/.exec(r.video_after ?? '')?.[0] ?? '' };
   }
+  // the limit is for what is downloaded: a picture that was already yours is never refused
+  const ownPicture = (r) => /taken from your own file|prise de ton propre fichier/i.test(r.note ?? '') || (r.video_before && r.video_before === r.video_after);
   const isRemuxLine = (l) => /^Vid[eé]o\s:?\s?[\d.,]+\sM/.test(l);
   const rel = (ts) => { const s = ts - Date.now() / 1000; if (s <= 0) return t('right away'); return s < 3600 ? Math.ceil(s / 60) + ' min' : dec((s / 3600), 1) + ' h'; };
   // the table above already gives the picture before and after: only where it comes from is worth a line, once
@@ -329,7 +331,7 @@
               <tr><td>Remux {x.res}</td>
                 <td>{#if x.size}{gb(x.size)}{/if}{#if x.kbps}<div class="hint">{mbps(x.kbps / 1000)}</div>{/if}{#if !x.size && !x.kbps}<span class="hint">—</span>{/if}</td>
                 <td>{#if x.size && selRow.size_after}{dec(selRow.size_after / x.size * 100, 0)} % {t('of its size')}{/if}
-                  {#if x.share}<div class="hint">{t('Video')}{colon}{x.share} % {t('of its bit rate')}{x.limit ? ` (${t('limit')} ${x.limit} %)` : ''}</div>{/if}</td></tr>
+                  {#if x.share}<div class="hint">{t('Video')}{colon}{x.share} % {t('of its bit rate')}{x.limit && !ownPicture(selRow) ? ` (${t('limit')} ${x.limit} %)` : ''}</div>{/if}</td></tr>
             {/if}
             {#if selRow.score_before != null}
               <tr><td>{t('Score')}</td><td>{selRow.score_before}</td><td style="color:{selRow.score_after >= selRow.score_before ? 'var(--c-done)' : 'var(--c-err)'}">{selRow.score_after} · {selRow.score_after > selRow.score_before ? '+' : ''}{selRow.score_after - selRow.score_before}</td></tr>
