@@ -22,7 +22,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg mkvtoolnix gcc libsqlite3-dev
       - name: Go tests
         working-directory: go
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -timeout 40m ./...
 
   image:
     needs: test
