@@ -56,7 +56,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 	ch := newChooser(p, orig, current, candidates, o, in)
 	var found []*Combo
 	for _, V := range ch.sources {
-		if V == current && o.CurrentBad {
+		if V == current && (o.CurrentBad || o.CurrentAside) {
 			continue
 		}
 		if why := ch.refuses(V); why != "" {
@@ -236,7 +236,7 @@ func (ch *chooser) refuses(V *Source) string {
 func (ch *chooser) lenders(V *Source) [][]*Source {
 	var others []*Source
 	for _, s := range ch.sources {
-		if s != V && !(s == ch.current && ch.o.CurrentBad && !ch.o.SoundOK) && s.Video.Edition == V.Video.Edition && (ch.pool == nil || ch.pool[s.ID]) {
+		if s != V && !(s == ch.current && (ch.o.CurrentAside || ch.o.CurrentBad && !ch.o.SoundOK)) && s.Video.Edition == V.Video.Edition && (ch.pool == nil || ch.pool[s.ID]) {
 			if s == ch.current { // the file's own tracks are handled by ApplyCodecPolicy
 				others = append(others, s)
 			} else {
@@ -262,7 +262,7 @@ func (ch *chooser) gather(V *Source, donors []*Source) *mix {
 	var final []Pair
 	var dropped []int
 	// one of these versions has the Québec voices: the other French ones are left out
-	mine := V != current && ch.curVFQ && ch.curEd == V.Video.Edition // your file can always lend its own
+	mine := V != current && !ch.o.CurrentAside && ch.curVFQ && ch.curEd == V.Video.Edition // your file can always lend its own
 	vfq := (len(donors) > 0 || V != current) && (mine || ch.quebec.among(V, donors))
 	if vfq {
 		donors = ch.quebec.only(donors)
@@ -369,7 +369,7 @@ func (ch *chooser) tidy(V *Source, m *mix, remove map[string]bool) bool {
 		dropped = append(dropped, gone...)
 		var more map[string]bool
 		lender := current
-		if o.CurrentBad && !o.SoundOK { // the damaged file lends nothing
+		if o.CurrentAside || o.CurrentBad && !o.SoundOK { // the damaged file, or the one that runs unlike the others, lends nothing
 			lender = nil
 		} else if vfq && V == current { // its tracks are already in the list
 			lender = nil

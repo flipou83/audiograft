@@ -110,7 +110,7 @@ func TestShorterReleaseReplacesTheFilm(t *testing.T) {
 	plan := &planner.Combo{VideoSource: "g", KeepBase: []int{0}, BaseTitle: src.Title}
 	cands := []*Cand{{S: src}}
 	sp, retry, err := c.alignAndPlan("radarr-1", item, plan, cur, SourceFromMedia("existing", "existing", "Film", cur), cands,
-		map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+		map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target, nil)
 	if err != nil || retry {
 		return // refused: what we want
 	}
@@ -281,7 +281,7 @@ func TestFileChangedDuringTheDownload(t *testing.T) {
 	write(t, target, "A BETTER FILE")
 	src := SourceFromMedia("g", "release", "Film.2000.1080p.BluRay.x264-GRP", mi)
 	sp, _, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), &planner.Combo{VideoSource: "existing", KeepBase: []int{0}}, cur,
-		SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, map[string]*Real{}, "eng", target)
+		SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, map[string]*Real{}, "eng", target, nil)
 	if err == nil {
 		t.Fatalf("a plan was made against a file that is no longer there: %+v", sp)
 	}
