@@ -1285,6 +1285,10 @@
   "Send the journal": "Envoyer le journal"
  },
  "server": {
+  "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
+  "nothing to add": "rien à ajouter",
+  "This film is there twice, and each file has something the other lacks, but they do not go together: both stay": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas, mais ils ne vont pas ensemble : les deux restent",
+  "This film is there twice: one file is made of the two (%s)": "Ce film est là en double : un seul fichier est fait à partir des deux ({1})",
   "%s does not answer (%s): its files wait, the work goes on with %s": "{1} ne répond pas ({2}) : ses fichiers attendent, le travail continue avec {3}",
   "Its files wait, those of the other program go on.": "Ses fichiers attendent, ceux de l'autre logiciel continuent.",
   "%s: answers": "{1} : répond",

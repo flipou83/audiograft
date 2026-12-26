@@ -5,6 +5,8 @@ package engine
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -88,5 +90,51 @@ func TestADoubleWithTheOnlyFrenchStays(t *testing.T) {
 	}
 	if l := c.onlyIn(it, w("eng", "spa"), w("eng", "fra")); l != "" {
 		t.Errorf("nobody asked for Spanish: %q", l)
+	}
+}
+
+// A film is there twice: the fine picture without French, a lesser one with it. One file is made of the two, and only then
+// does the second one go.
+func TestTwoFilesOfOneFilmBecomeOne(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	answeringRadarr(t, c, "radarr", nil)
+	_ = c.Cfg.Update(config.Map{"mode": "auto", "integrity": config.Map{"new": false}, "preferences": config.Map{"audio": config.Map{"languages": []any{"fr", "en"}}}})
+	lib := filepath.Join(dir, "lib", "Film (2000)")
+	raw, fine, poor := filepath.Join(dir, "raw.mkv"), filepath.Join(lib, "Film (2000) 1080p HEVC.mkv"), filepath.Join(lib, "Film (2000) old MULTi.mkv")
+	makeFilm(t, raw, "400", "1")
+	_ = os.MkdirAll(lib, 0o755)
+	sh(t, "ffmpeg", "-v", "error", "-i", raw, "-vf", "scale=1920:1080", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", fine)
+	sh(t, "ffmpeg", "-v", "error", "-i", raw, "-f", "lavfi", "-i", "anoisesrc=r=48000:a=0.4:seed=7:duration=400", "-map", "0:v", "-map", "0:a", "-map", "1:a", "-c:v", "copy", "-c:a", "ac3",
+		"-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=fre", poor)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": fine, "arr_id": 1, "search_id": 1, "orig_lang": "eng", "status": "up_to_date"})
+	w := &Worker{c: c, running: map[tag]bool{}, queued: map[tag]bool{}}
+	var tidy Tidy
+	it := *c.DB.GetItem("radarr-1")
+	a, e1 := c.worthOf(it, fine)
+	b, e2 := c.worthOf(it, poor)
+	if e1 != nil || e2 != nil || !a.better(b) && c.onlyIn(it, b, a) == "" {
+		t.Fatal(e1, e2, a.score, b.score)
+	}
+	if !c.joinTwo(it, a, b) {
+		t.Fatal("the two go together")
+	}
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	now := c.DB.GetItem("radarr-1")
+	mi, err := media.Probe(now.Path, media.DefaultOptions)
+	if err != nil || len(mi.Audio) != 2 || mi.Video.Res != "1080p" {
+		t.Fatalf("%v %+v", err, mi)
+	}
+	if _, err := os.Stat(poor); err != nil {
+		t.Fatal("the second file must stay until the next round")
+	}
+	w.oneOfTwo(&tidy, *now, poor)
+	if _, err := os.Stat(poor); err == nil || tidy.Doubles != 1 {
+		t.Fatal("it has nothing more to give: it goes")
+	}
+	if _, err := os.Stat(now.Path); err != nil {
+		t.Fatal(err)
 	}
 }
