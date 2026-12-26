@@ -1590,6 +1590,14 @@
   "you keep the picture you have": "tieni l'immagine che hai",
   "%s root folder": "Cartella radice di {1}",
   "SABnzbd completed folder": "Cartella dei finiti di SABnzbd",
-  "qBittorrent save folder": "Cartella di salvataggio di qBittorrent"
+  "qBittorrent save folder": "Cartella di salvataggio di qBittorrent",
+  "The processor is at its limit (%.0f %%)": "Il processore è al limite ({1} %)",
+  "The network to the library is at its limit (%.0f Mbps)": "La rete verso la libreria è al limite ({1} Mbps)",
+  "Your file: %s %s %s": "Il tuo file: {1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "Versioni online esaminate: {1}; combinazioni possibili: {2} (una versione da sola, o la sua immagine con l'audio di altre versioni dello stesso montaggio)",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "Il bitrate del video è passato da {1} a {2} Mbps: è ciò che cambia di più la dimensione del file",
+  "video data is not identical (%s)": "i dati video non sono identici ({1})",
+  "added audio '%s' is not identical to the source": "l'audio aggiunto «{1}» non è identico all'originale",
+  "Reasoning": "Ragionamento"
  }
 }

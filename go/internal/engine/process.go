@@ -112,6 +112,7 @@ type Real struct {
 	Src    *planner.Source
 	// OrdMap: when only the sound of a version was kept, where each original audio track number went (old -> new)
 	OrdMap map[int]int
+	InStep map[int]bool // its own dubs already compared with its picture
 }
 
 // EffectivePrefs is your menu adjusted for THIS movie/series: its own Radarr/Sonarr quality profile decides the allowed
@@ -698,6 +699,27 @@ func (c *Ctx) lateInItsFile(key, path string, ref, track int, dur float64) float
 	return r.DelayMS
 }
 
+// stepLost is how far (ms) a dub is from the original in the file that would give the picture, when three places of the film
+// agree on it: its whole length, or from a scene on (a dub made for another cut). 0 = in step, or nobody can tell.
+func (c *Ctx) stepLost(key, path string, ref, track int, dur float64) float64 {
+	one := Ratio{1, 1}
+	c.Step(key, "Checking that the dub is in step with the original", 0)
+	r := c.syncer().Measure(path, ref, path, track, dur, dur, MeasureOpts{MaxShift: 5, TolMS: 40, Ratio: &one, Every: 600, Same: true,
+		Progress: func(p float64) { c.Step(key, "Checking that the dub is in step with the original", p) }})
+	for _, a := range r.Points {
+		n := 0
+		for _, b := range r.Points {
+			if absf(a.Offset-b.Offset) < 0.04 {
+				n++
+			}
+		}
+		if absf(a.Offset) > 0.15 && n >= 3 { // (less than that is not heard)
+			return a.Offset * 1000
+		}
+	}
+	return 0
+}
+
 func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 	if sid == "existing" {
 		return
@@ -759,6 +781,24 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		if why := c.sameFilm(cur, curPath, baseMI, srcPath(baseID), orig, item.App == "sonarr"); why != "" {
 			refuse(baseID, why)
 			return nil, true, nil
+		}
+		// the sounds that come with it: nothing else compares them with its picture
+		rl := real[baseID]
+		if ref, _ := pickRef(baseMI.Audio, baseMI.Audio, orig); ref != nil && ref.Lang == orig && rl.Src != nil {
+			for _, o := range plan.KeepBase {
+				if rl.InStep[o] || o >= len(baseMI.Audio) || baseMI.Audio[o].Lang == orig || planner.IsCommentary(&baseMI.Audio[o]) {
+					continue
+				}
+				if gap := c.stepLost(key, rl.Path, ref.Ordinal, o, baseMI.Duration); gap != 0 {
+					c.Warn(key, "The %s sound of '%s' is %.0f ms away from its own picture: it is left out", baseMI.Audio[o].Label(), nameOf(baseID, cands), absf(gap))
+					rl.Src.Tracks = slices.DeleteFunc(slices.Clone(rl.Src.Tracks), func(t media.AudioTrack) bool { return t.Ordinal == o })
+					return nil, true, nil
+				}
+				if rl.InStep == nil {
+					rl.InStep = map[int]bool{}
+				}
+				rl.InStep[o] = true // (the plan may be made again: this takes a while)
+			}
 		}
 	}
 	var donorsOut []PlanDonor

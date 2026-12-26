@@ -427,7 +427,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				continue
 			}
 			if aboutThePicture(p) {
-				if plan.Base.ID != "" && plan.Base.ID != "existing" {
+				if plan.Base.ID != "" {
 					blame[plan.Base.ID] = true
 				}
 			} else {
@@ -440,6 +440,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			if !his {
 				continue
 			}
+			if g == "existing" {
+				c.lookAtYourFile(key)
+				continue
+			}
 			c.DB.MarkRelease(key, g, "failed")
 			c.DB.AddAttempt(key, g, g, "failed", short(problems[0], 120))
 			// (another copy of a damaged version has the same damage: SABnzbd and the torrents check what they receive)
@@ -450,6 +454,32 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
 	return nw, nil
+}
+
+// lookAtYourFile: what the file of the library gave did not come out the same. It is read whole at once: known to be
+// damaged, it lends nothing at the next try, which would otherwise fail in the same way with the same downloads.
+func (c *Ctx) lookAtYourFile(key string) {
+	it := c.DB.GetItem(key)
+	if it == nil || c.Worker == nil || !config.Bool(c.Config(), "integrity.library") {
+		return
+	}
+	path := c.Local(it.Path)
+	id, err := fileCareID(path)
+	if err != nil || id != careID(it.Size, it.MTime) || c.DB.CareGet(id).State == "damaged" {
+		return
+	}
+	mi, err := media.Probe(path, media.Options{})
+	if err != nil {
+		return
+	}
+	const step = "Checking whether your own file is damaged"
+	c.Step(key, step, 0)
+	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: c.gpuFor(mi.Video), Front: true}, func(p float64) { c.Step(key, step, p*100) })
+	if err != nil {
+		c.Warn(key, "The integrity check could not run: %v", err)
+		return
+	}
+	c.Worker.record(*it, id, r)
 }
 
 const notRead = "a file could not be read to the end during the checks"

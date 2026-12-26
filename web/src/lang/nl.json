@@ -1589,6 +1589,14 @@
   "you keep the picture you have": "je houdt het beeld dat je hebt",
   "%s root folder": "Hoofdmap van {1}",
   "SABnzbd completed folder": "Map met voltooide downloads van SABnzbd",
-  "qBittorrent save folder": "Opslagmap van qBittorrent"
+  "qBittorrent save folder": "Opslagmap van qBittorrent",
+  "The processor is at its limit (%.0f %%)": "De processor zit aan zijn grens ({1} %)",
+  "The network to the library is at its limit (%.0f Mbps)": "Het netwerk naar de bibliotheek zit aan zijn grens ({1} Mbps)",
+  "Your file: %s %s %s": "Jouw bestand: {1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "Bekeken onlineversies: {1}; mogelijke combinaties: {2} (één versie alleen, of het beeld ervan met het geluid van andere versies van dezelfde montage)",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "De bitrate van het beeld ging van {1} naar {2} Mbps: dat verandert de bestandsgrootte het meest",
+  "video data is not identical (%s)": "de beeldgegevens zijn niet identiek ({1})",
+  "added audio '%s' is not identical to the source": "het toegevoegde geluid ‘{1}’ is niet identiek aan de bron",
+  "Reasoning": "Redenering"
  }
 }

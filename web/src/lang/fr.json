@@ -2609,6 +2609,9 @@
   "no version of another group runs exactly like it": "aucune version d'un autre groupe ne défile exactement comme elle",
   "The times of the subtitles '%s' could not be changed: %v": "Les temps des sous-titres « {1} » n'ont pas pu être changés : {2}",
   "%d subtitle files beside the film were put in step with the new one": "{1} fichiers de sous-titres à côté du film ont été calés sur le nouveau",
-  "the two versions do not run alike": "les deux versions ne défilent pas pareil"
+  "the two versions do not run alike": "les deux versions ne défilent pas pareil",
+  "Reasoning": "Raisonnement",
+  "The %s sound of '%s' is %.0f ms away from its own picture: it is left out": "Le son {1} de « {2} » est décalé de {3} ms par rapport à sa propre image : il n'est pas gardé",
+  "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)"
  }
 }
