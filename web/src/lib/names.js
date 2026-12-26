@@ -5,7 +5,7 @@ export const SOUND = { truehd: 'Dolby TrueHD', truehd_atmos: 'Dolby TrueHD Atmos
   ac3: 'Dolby Digital', dtshd_ma: 'DTS-HD MA', dts_x: 'DTS:X', dts: 'DTS', dtshd_hra: 'DTS-HD HRA', flac: 'FLAC', aac: 'AAC', opus: 'Opus', pcm: 'PCM', mp3: 'MP3',
   vorbis: 'Vorbis', alac: 'ALAC', wavpack: 'WavPack', ape: "Monkey's Audio", mp2: 'MP2' };
 export const HDR = { dv_hdr10plus: 'Dolby Vision HDR10+', dv: 'Dolby Vision', hdr10plus: 'HDR10+', hdr10: 'HDR10', hdr: 'HDR', hlg: 'HLG', sdr: 'SDR' };
-export const CODEC = { av1: 'AV1', hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', vc1: 'VC-1', mpeg2: 'MPEG-2', vp9: 'VP9' };
+export const CODEC = { av1: 'AV1', hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', vc1: 'VC-1', mpeg2: 'MPEG-2', mpeg2video: 'MPEG-2', vp9: 'VP9' };
 // in a pill, beside the flag of the language
 export const SHORTLY = { ...SOUND, truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos' };
 const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 4: '4.0', 5: '5.0', 6: '5.1', 7: '6.1', 8: '7.1' };

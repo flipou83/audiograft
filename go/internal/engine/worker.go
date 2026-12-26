@@ -763,7 +763,7 @@ func (w *Worker) Busy(key string) bool {
 	return false
 }
 
-// givenUpDays: a file that failed every time is left alone for a month (the owner's choice).
+// givenUpDays: a file that failed every time is left alone for a month, or as long as the settings say (0 = for good).
 const givenUpDays = 30
 
 // recheckDays is how many days pass before a file without anything better is looked at again.
@@ -785,7 +785,7 @@ func (w *Worker) autoRetry(cfg config.Map) {
 	if w.c.PreflightView().State != "ok" || noScan || w.scanPending() || w.c.WaitingFor() != "" { // (a try would only meet the same silence)
 		return
 	}
-	now, started := Now(), 0
+	now, started, rest := Now(), 0, config.Or(cfg, "after.retry_days", givenUpDays)
 	away := w.c.AppsAway()
 	wave := map[string]bool{}
 	for _, x := range w.c.Waves() {
@@ -796,8 +796,8 @@ func (w *Worker) autoRetry(cfg config.Map) {
 			continue
 		}
 		at := NextTry(it, now)
-		if at == 0 && it.Status == "failed" && !LeftByOwner(it) && it.Updated > 0 && now-it.Updated > givenUpDays*86400 {
-			w.c.Logf(it.Key, "Given up %d days ago: looked at again, once", givenUpDays)
+		if at == 0 && rest > 0 && it.Status == "failed" && !LeftByOwner(it) && it.Updated > 0 && now-it.Updated > rest*86400 {
+			w.c.Logf(it.Key, "Given up %d days ago: looked at again, once", int(rest))
 			w.c.DB.UpdateItem(it.Key, F{"status": "wanted", "checked": 0, "fail_count": 0, "last_names": 0, "available": nil})
 			started++
 			if started >= w.prepareWorkers() {
@@ -1622,6 +1622,11 @@ const FrozenAfter = 2 * time.Hour
 
 // Frozen is true when files are being assembled and none of them has moved for a very long time.
 func (w *Worker) Frozen() bool {
+	hours := config.Or(w.c.Config(), "after.frozen_hours", FrozenAfter.Hours())
+	if hours <= 0 {
+		return false
+	}
+	frozenAfter := time.Duration(hours * float64(time.Hour))
 	w.mu.Lock()
 	var keys []string
 	for t := range w.running {
@@ -1631,7 +1636,7 @@ func (w *Worker) Frozen() bool {
 	}
 	w.mu.Unlock()
 	for _, k := range keys {
-		if _, moved, ok := w.c.StepClock(k); !ok || time.Since(moved) < FrozenAfter {
+		if _, moved, ok := w.c.StepClock(k); !ok || time.Since(moved) < frozenAfter {
 			return false
 		}
 	}

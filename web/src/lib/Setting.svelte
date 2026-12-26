@@ -23,8 +23,9 @@
   const typed = $derived(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean));
   const list = $derived(typed.length || f.kind !== 'order' ? typed : f.all); // (nothing chosen yet: the usual order)
   const rest = $derived((f.all ?? []).filter((x) => !list.includes(x)));
+  const flip = (x) => save(typed.includes(x) ? typed.filter((y) => y !== x) : [...typed, x]); // refused or not
   const save = (l) => put(f.k, l.join(', '));
-  const sayPicture = (x) => (f.of === 'hdr' ? HDR[x] ?? x : f.of === 'codec' ? codecName(x) : x === '2160p' ? '4K' : x);
+  const sayPicture = (x) => (f.of === 'sound' ? SHORTLY[x] ?? x : f.of === 'hdr' ? HDR[x] ?? x : f.of === 'codec' ? codecName(x) : x === '2160p' ? '4K' : x);
   const shade = (i, n) => (n < 2 ? 1 : 1 - (i / (n - 1)) * (n > 3 ? 0.96 : 0.9));
   const css = (c) => `background:${c.bg};color:${c.ink}`;
   function raise(i) { const l = [...list]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; save(l); }
@@ -75,6 +76,8 @@
       {/each}
       {#each rest as x (x)}<button class="p out" onclick={() => save([...list, x])}><Icon name="plus" size="1em" />{sayPicture(x)}</button>{/each}
     </div>
+  {:else if f.kind === 'many'}
+    <div class="ps">{#each f.all as x}<button class="c" class:no={typed.includes(x)} aria-pressed={typed.includes(x)} onclick={() => flip(x)}>{#if typed.includes(x)}<Icon name="x" size="1em" />{/if}{sayPicture(x)}</button>{/each}</div>
   {:else if f.kind === 'sounds'}
     <div class="ps">{#each sounds as s, i (s.k)}<button class="p" style={css(cold(shade(i, sounds.length)))} disabled={!i} onclick={() => louder(i)}><Name k={s.k} ink={cold(shade(i, sounds.length)).ink}><Icon name={SOUND[s.k] ?? 'sound-bars'} />{SHORTLY[s.k] ?? s.k}</Name></button>{/each}</div>
   {:else if f.kind === 'langs'}
@@ -121,6 +124,7 @@
   .lg { background: #20262a; font-weight: 500; padding-right: .2em; }
   .pw { display: inline-flex; align-items: center; } .rm { width: 32px; height: 36px; display: grid; place-items: center; color: #b5b5b5; }
   .c { min-height: 36px; display: inline-flex; align-items: center; border: 1px solid #383838; border-radius: 10px; padding: 0 .8em; font-size: .9em; color: #b5b5b5; }
+  .no { border-color: #ff6b84; background: #2a0a10; color: #ffb3c0; gap: .35em; }
   .y { background: #14506e; border-color: #3fb6ec; color: #fff; }
   @media (max-width: 380px) { .st button { width: 32px; } .st { gap: .15em; } .l { gap: .3em; } .w { gap: .45em; } }
   .in { display: block; width: 100%; box-sizing: border-box; margin: 0 0 .85em; font-size: 16px; }

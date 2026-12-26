@@ -25,6 +25,9 @@ func newTestCtx(t *testing.T) (*Ctx, string) {
 	}
 	t.Cleanup(func() { db.Close() })
 	cfg := config.Open(filepath.Join(dir, "settings.json"))
+	if err := cfg.Update(config.AllOn()); err != nil { // (a new installation starts with the automations off)
+		t.Fatal(err)
+	}
 	c := NewCtx(cfg, db, nil)
 	c.Sleep = func(time.Duration) {}
 	return c, dir

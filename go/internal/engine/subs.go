@@ -57,10 +57,10 @@ func missingSubs(have, other []mux.Sub, want map[string]bool) (out []mux.Sub) {
 // keepSubs works out which subtitles of the present file go into the new one: only when both versions are proved to run
 // in step. sync is the result already known for the present file, when it also lends its sound.
 func (c *Ctx) keepSubs(key, orig, curPath, basePath string, cur, base *media.Info, sync *SyncResult) *PlanSubs {
-	if cur.NSub == 0 {
+	cfg := c.Config()
+	if cur.NSub == 0 || config.At(cfg, "clean.keep_my_subtitles") == false {
 		return nil
 	}
-	cfg := c.Config()
 	have, e1 := mux.Subtitles(curPath)
 	other, e2 := mux.Subtitles(basePath)
 	if e1 != nil || e2 != nil {

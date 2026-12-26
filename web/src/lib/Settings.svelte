@@ -13,6 +13,9 @@
   import { GROUPS, OPTS } from './options.js';
   import Node from './Node.svelte';
   import Setting from './Setting.svelte';
+  import Tiles from './Tiles.svelte';
+  import Powers from './Powers.svelte';
+  import { STYLES, wears, levelOf, LEVELS } from './styles.js';
   import Activity from './Activity.svelte';
   import Library from './Library.svelte';
   import Programs from './Programs.svelte';
@@ -38,7 +41,7 @@
     for (const k of ks.slice(0, -1)) cur = cur[k] ??= {};
     cur[ks[ks.length - 1]] = v;
   }
-  const isList = (f) => ['list', 'order', 'langs'].includes(f.kind);
+  const isList = (f) => ['list', 'order', 'langs', 'many'].includes(f.kind);
 
   async function read(keep = false) {
     try {
@@ -122,6 +125,7 @@
   const on = (id) => alerts.filter((a) => a.card === id);
   const APPS = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', bazarr: 'Bazarr', jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex', seerr: 'Seerr' };
   const NOW = {
+    may: () => [t(LEVELS.find((l) => l[0] === levelOf(vals))?.[1] ?? 'Made to measure')],
     image: () => [items('preferences.video.resolution_order')[0]?.replace('2160p', '4K'), codecName(items('preferences.video.codec_order')[0]), vals['preferences.video.no_remux'] && t('no Remux')],
     sound: () => items('preferences.audio.languages').map(langName),
     subs: () => items('clean.subtitle_languages').map(langName),
@@ -172,11 +176,13 @@
         {#if on(c.id).length}<div class="al">{#each on(c.id) as a}<details><summary><b>{a.title}</b><span>{a.recent} {t('in 24 h')}</span></summary>
           {#each a.try_first ?? [] as h}<p>→ {h}</p>{/each}{#each (a.examples ?? []).slice(0, 2) as x}<p class="hint">{x}</p>{/each}
           {#if a.tried}<p class="hint">{t('Audiograft tries again by itself.')}</p>{/if}</details>{/each}</div>{/if}
-        {#if c.part === 'media'}<Library {snap} /><Atlas />
+        {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
+        {:else if c.part === 'media'}<Library {snap} /><Atlas />
         {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}
         {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Logos.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
+        {#if STYLES[c.id]}{@const L = STYLES[c.id]}<div class="rows"><Tiles list={L.map(([n, h], i) => [i, n, h])} now={(() => { const i = L.findIndex((x) => wears(vals, x[2])); return i < 0 ? '' : i; })()} pick={(i) => { for (const [k, v] of Object.entries(L[i][2])) put(k, v); }} /></div>{/if}
         {#if c.sections}<div class="rows">{#each c.sections as s, i}{@render section(s, c.id + i)}{/each}</div>{/if}
         {#if c.part === 'points'}<div class="after">{@render later(import('./PointsCalc.svelte'))}<div class="card">{@render later(import('./ScoringPanel.svelte'))}</div></div>{/if}
         {#if c.id === 'door'}<div class="after"><button class="small" onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button></div>{/if}

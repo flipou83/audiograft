@@ -55,6 +55,10 @@ type RemuxRule struct {
 type RemuxCap struct {
 	Percent *float64    `json:"percent"`
 	Rules   []RemuxRule `json:"rules"`
+	// Mine: your own picture that goes over it gives its place to a lighter one (yes unless you say no)
+	Mine *bool `json:"mine"`
+	// AnyScore: even when Radarr/Sonarr rates the lighter one lower (yes unless you say no)
+	AnyScore *bool `json:"any_score"`
 }
 
 // VideoPrefs are the video wishes.
@@ -87,6 +91,11 @@ type VideoPrefs struct {
 	MaxGB          float64  `json:"max_gb"`
 	NeverDowngrade *bool    `json:"never_downgrade"`
 	RemuxCap       RemuxCap `json:"remux_cap"`
+	// what is refused unless you say otherwise
+	AllowDV7    bool   `json:"allow_dv7"`     // Dolby Vision profile 7, the format of the discs
+	Allow4KSDR  bool   `json:"allow_4k_sdr"`  // 4K without HDR
+	Allow4KH264 bool   `json:"allow_4k_h264"` // 4K in H.264 or older
+	DamagedMin  string `json:"damaged_min"`   // the lowest resolution that replaces a damaged file ("" = 1080p)
 }
 
 // Wish is "in this language I want this feature".
@@ -105,7 +114,11 @@ type AudioPrefs struct {
 	Languages []string            `json:"languages"`
 	Kinds     map[string][]string `json:"kinds"`
 	// First: what counts first between two tracks, "codec" (the usual) or "channels"
-	First            string   `json:"first"`
+	First string `json:"first"`
+	// Everywhere: a language never stays with only DTS or TrueHD, and a DTS or Opus track gets a Dolby one beside it (yes unless
+	// you say no). KeepLight: the best light track is kept beside the lossless one (the same).
+	Everywhere       *bool    `json:"everywhere"`
+	KeepLight        *bool    `json:"keep_light"`
 	PairLossless     bool     `json:"pair_lossless"`
 	Requirements     []Wish   `json:"requirements"`
 	RemoveCodecs     []string `json:"remove_codecs"`
@@ -127,6 +140,9 @@ type Prefs struct {
 	Audio       AudioPrefs         `json:"audio"`
 	Fallback    string             `json:"fallback"`
 }
+
+// yes reads a choice that is made unless the person said no.
+func yes(b *bool) bool { return b == nil || *b }
 
 func (p Prefs) keepOriginal() bool {
 	return p.Audio.KeepOriginalLang == nil || *p.Audio.KeepOriginalLang

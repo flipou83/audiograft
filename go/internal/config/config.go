@@ -134,6 +134,7 @@ func Open(path string) *Settings {
 			}
 			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the latest copy, %s", err, path, from)
 		}
+		keepOn(saved)
 		s.data = merge(Defaults(), saved)
 		if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
 			delete(section(s.data, "search"), "_defaults_v") // written by a very old version
@@ -141,6 +142,45 @@ func Open(path string) *Settings {
 		migrate(s.data)
 	}
 	return s
+}
+
+// Automations are what Audiograft does by itself besides improving films, in the other programs or to the downloads. A new
+// installation starts with all of them off: the person says which ones are wanted. They were on for everybody until 2.27.
+var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.delete_dead",
+	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on"}
+
+// keepOn writes down, for an installation older than the choice, what was on without being said.
+func keepOn(saved Map) {
+	search, _ := saved["search"].(Map)
+	if num(search["_defaults_v"]) >= 14 {
+		return
+	}
+	// the care of the indexers was kept under the name of the list of indexers asked without Prowlarr: with such a list, it
+	// could not be changed at all
+	if m, ok := saved["indexers"].(Map); ok {
+		for _, k := range []string{"care", "offers", "delete_dead"} {
+			if v, ok := m[k].(bool); ok {
+				section(saved, "prowlarr")[k] = v
+			}
+		}
+		delete(saved, "indexers")
+	}
+	for _, p := range Automations {
+		if at(saved, p) == nil {
+			sec, k, _ := strings.Cut(p, ".")
+			section(saved, sec)[k] = true
+		}
+	}
+}
+
+// AllOn is every automation switched on.
+func AllOn() Map {
+	m := Map{}
+	for _, p := range Automations {
+		sec, k, _ := strings.Cut(p, ".")
+		section(m, sec)[k] = true
+	}
+	return m
 }
 
 // latestCopy reads the newest settings kept with the copies of the database ("" = none).
@@ -272,10 +312,13 @@ func migrate(d Map) {
 		}
 		search["_defaults_v"] = 13.0
 	}
+	if v() < 14 { // the automations are chosen, and off for a new installation: keepOn has written down those that were on
+		search["_defaults_v"] = 14.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 13.0
+const defaultsVersion = 14.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {
@@ -390,6 +433,14 @@ func Int(m Map, path string) int { return int(num(at(m, path))) }
 // Float reads a number setting.
 func Float(m Map, path string) float64 { return num(at(m, path)) }
 
+// Or reads a number setting that may never have been set.
+func Or(m Map, path string, usual float64) float64 {
+	if v := at(m, path); v != nil && v != "" {
+		return num(v)
+	}
+	return usual
+}
+
 // Str reads a text setting.
 func Str(m Map, path string) string { s, _ := at(m, path).(string); return s }
 
@@ -478,6 +529,7 @@ type limits struct{ min, max float64 }
 // ranges: what a number may be. A box emptied on the page, or a value that makes no sense (a copy kept 0 days is a copy
 // deleted within the hour), leaves the setting as it was; a value too small or too big is brought back to the limit.
 var ranges = map[string]limits{
+	"after.retry_days": {0, 3650}, "after.frozen_hours": {0, 240}, "queue.searches": {0, 100}, "seek.minutes": {5, 1440},
 	"after.backup_days": {1, 3650}, "after.points_truehd_atmos": {0, 20000}, "after.points_dts_x": {0, 20000}, "after.points_ddp_atmos": {0, 20000}, "after.points_truehd": {0, 20000}, "after.points_dtshd_ma": {0, 20000}, "after.points_flac": {0, 20000}, "after.points_pcm": {0, 20000},
 	"after.points_dtshd_hra": {0, 20000}, "after.points_ddp": {0, 20000}, "after.points_dts": {0, 20000}, "after.points_aac": {0, 20000}, "after.points_ac3": {0, 20000}, "after.points_mp3": {0, 20000}, "after.points_opus": {0, 20000}, "after.points_other_languages": {0, 100}, "queue.stalled_hours": {0.5, 240}, "queue.slow_hours": {0, 2000}, "orphans.delete_days": {0, 3650}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
 	"download.max_hours": {1, 720}, "download.stall_minutes": {10, 10080}, "download.parallel": {1, 20}, "download.torrent_start_minutes": {0, 100000},
@@ -495,7 +547,7 @@ var ranges = map[string]limits{
 var choices = map[string][]string{
 	"mode": {"semi", "auto"}, "search.protocol_priority": {"arr", "usenet", "torrent", "usenet_only", "torrent_only"},
 	"search.source": {"auto", "prowlarr", "arr"}, "search.grab_via": {"direct", "auto", "prowlarr"}, "search.probe_mode": {"none", "header", "full"},
-	"preferences.video.kbps_pick": {"highest", "lowest", "middle"},
+	"preferences.video.kbps_pick": {"highest", "lowest", "middle"}, "preferences.audio.first": {"codec", "channels"}, "preferences.video.damaged_min": {"2160p", "1080p", "720p", "480p"},
 }
 
 func withinLimits(nw Map, at string, old Map) {

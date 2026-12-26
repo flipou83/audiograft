@@ -44,7 +44,7 @@ func TestWhatRadarrDownloadsOverTheLimitIsBlocked(t *testing.T) {
 	}
 	// nothing lighter came in ten tries, and there is no film at all: a heavy one is better than none
 	q := c.QueueState()
-	for i := 0; i < queueSearches; i++ {
+	for i := 0; i < c.queueSearches(); i++ {
 		q.Searched["radarr|7"] = append(q.Searched["radarr|7"], Now())
 	}
 	c.DB.KVSet(queueKey, q)

@@ -532,15 +532,15 @@ func wide(channels int) float64 {
 
 // refused4K: a 4K video is only wanted in HDR, and never in H.264 (or older). A name that does not say HDR is not
 // enough to refuse: that file is read first (HDRUnverified, DVUnverified). Its sound can still be borrowed.
-func refused4K(s *Source) string {
+func refused4K(p Prefs, s *Source) string {
 	v := s.Video
 	if v.Res != "2160p" {
 		return ""
 	}
-	if v.Codec == "h264" || v.Codec == "vc1" || v.Codec == "mpeg2video" {
+	if !p.Video.Allow4KH264 && (v.Codec == "h264" || v.Codec == "vc1" || v.Codec == "mpeg2video") {
 		return "4K in H.264 or an older codec is not wanted"
 	}
-	if (v.HDR == "" || v.HDR == "sdr") && !v.DV && !v.HDR10Plus && !s.HDRUnverified && !s.DVUnverified {
+	if !p.Video.Allow4KSDR && (v.HDR == "" || v.HDR == "sdr") && !v.DV && !v.HDR10Plus && !s.HDRUnverified && !s.DVUnverified {
 		return "4K without HDR is not wanted"
 	}
 	return ""

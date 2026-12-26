@@ -153,7 +153,7 @@ func (c *Ctx) takenSince(app string, since float64) (map[int]float64, error) {
 
 func (w *Worker) seekLoop() {
 	c := w.c
-	for wait := 6 * time.Minute; ; wait = 15 * time.Minute {
+	for wait := 6 * time.Minute; ; wait = time.Duration(max(5, config.Or(c.Config(), "seek.minutes", 15)) * float64(time.Minute)) {
 		select {
 		case <-w.stop:
 			return

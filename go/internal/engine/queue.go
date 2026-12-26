@@ -35,7 +35,6 @@ import (
 
 const (
 	queueKey       = "arr_queue"
-	queueSearches  = 10       // per film or episode, in seven days
 	queueRemovals  = 15       // per round
 	queueSettle    = 4 * 60   // a problem must still be there at the next look
 	queueArchive   = 2 * 3600 // an archive may still be unpacked by another program
@@ -102,6 +101,12 @@ func (c *Ctx) QueueLeft() (out []TidyLine) {
 	slices.SortFunc(out, func(a, b TidyLine) int { return strings.Compare(a.Text, b.Text) })
 	return out
 }
+
+// queueSearches is how many times another version is searched for one film or episode, in seven days.
+func (c *Ctx) queueSearches() int { return int(config.Or(c.Config(), "queue.searches", 10)) }
+
+// cares says whether the person wants this kind of problem to be dealt with (yes unless the settings say no).
+func (c *Ctx) cares(what string) bool { return config.At(c.Config(), "queue."+what) != false }
 
 func (c *Ctx) queueSay(q *QueueCare, format string, a ...any) {
 	s := fmt.Sprintf(format, a...)
@@ -314,6 +319,9 @@ func (w *Worker) queueRound() {
 				continue
 			}
 			if p.torrent && (p.left > 0 || meta) {
+				if !c.cares("stalled") {
+					continue
+				}
 				if why := c.badTorrent(&q, app, p, k, tr, known, blind); why != "" {
 					if c.refuse(&q, app, p, why) {
 						q.Learned.silence(k.Stage, (Now()-k.Moved)/3600, false)
@@ -338,11 +346,19 @@ func (w *Worker) queueRound() {
 					c.queueSay(&q, "%s: '%s' was already imported: taken out of the line", capital(app), short(p.title, 110))
 				}
 			case "archive":
-				if Now()-k.Since > queueArchive && c.refuse(&q, app, p, "an archive that nothing unpacks") {
+				if !c.cares("useless") {
+					q.Left[short(p.title, 120)] = short(p.says, 300)
+				} else if Now()-k.Since > queueArchive && c.refuse(&q, app, p, "an archive that nothing unpacks") {
 					q.Refused++
 					removed++
 				}
 			case "not better", "useless":
+				if kind == "useless" && !c.cares("useless") {
+					q.Left[short(p.title, 120)] = short(p.says, 300)
+					continue
+				} else if kind != "useless" && !c.cares("not_better") {
+					continue
+				}
 				if hidden := c.hiddenDownload(p); kind == "useless" && hidden != "" {
 					q.Left[short(p.title, 120)] = hidden
 					continue
@@ -356,6 +372,10 @@ func (w *Worker) queueRound() {
 					removed++
 				}
 			case "by hand":
+				if !c.cares("import_waiting") {
+					q.Left[short(p.title, 120)] = short(p.says, 300)
+					continue
+				}
 				if busy || Now()-k.Asked < 15*60 { // it is moving files: they are left alone
 					if k.Told {
 						q.Left[short(p.title, 120)] = short(p.says, 300)
@@ -716,8 +736,8 @@ func (c *Ctx) refuse(q *QueueCare, app string, p pull, why string) bool {
 	next := "nothing else is searched"
 	if len(asked) > 0 {
 		switch {
-		case q.blockedBefore(app, p) >= queueSearches:
-			next = "blocked ten times this week: no new search"
+		case q.blockedBefore(app, p) >= c.queueSearches():
+			next = "blocked too many times this week: no new search"
 		case c.diskLow():
 			next = "the download drive is nearly full: no new search for now"
 		case c.Arr(app).Req("POST", "command", nil, body, 0, nil) == nil:

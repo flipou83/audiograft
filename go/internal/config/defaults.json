@@ -1,6 +1,5 @@
 {
  "after": {
-  "zero_formats": [],
   "archive_dir": "",
   "backup_days": 7,
   "backup_dir": "",
@@ -10,13 +9,23 @@
   "protect": "never",
   "rename_to_match": true,
   "require_score_not_lower": false,
-  "work_dir": ""
+  "tag_manage": false,
+  "track_points": false,
+  "work_dir": "",
+  "zero_formats": []
+ },
+ "atlas": {
+  "on": false
  },
  "auth": {
   "password": "",
   "username": ""
  },
  "auto_search": true,
+ "bazarr": {
+  "free_sites": false,
+  "sync": false
+ },
  "checks": {
   "duration_tolerance_s": 15,
   "max_shift_s": 60,
@@ -34,13 +43,17 @@
   ],
   "subtitles": false
  },
+ "compare": {
+  "on": false
+ },
  "concurrency": 1,
  "download": {
   "cache_max_gb": 0,
+  "keep_free_gb": 200,
   "keep_versions": true,
   "max_hours": 12,
+  "pause_torrents": false,
   "stall_minutes": 45,
-  "keep_free_gb": 200,
   "torrent_keep_free_gb": 100,
   "torrent_max_days": 7,
   "torrent_slots": 0,
@@ -105,7 +118,10 @@
  "prefs_imported_from": "",
  "prowlarr": {
   "api_key": "",
+  "care": false,
+  "delete_dead": false,
   "enabled": false,
+  "offers": false,
   "url": ""
  },
  "qbittorrent": {
@@ -121,6 +137,10 @@
   "save_path": "",
   "url": "",
   "username": ""
+ },
+ "queue": {
+  "on": false,
+  "too_heavy": false
  },
  "radarr": {
   "api_key": "",
@@ -148,6 +168,7 @@
   "indexer_timeout": 40,
   "max_candidates": 5,
   "min_seeders": 1,
+  "news": false,
   "penalty_block_at": -1000,
   "precheck_names": true,
   "probe_mb": 12,
@@ -161,6 +182,12 @@
  },
  "search_confirmed": false,
  "search_order": "worth",
+ "seek": {
+  "on": false
+ },
+ "seerr": {
+  "reports": false
+ },
  "sonarr": {
   "api_key": "",
   "enabled": false,

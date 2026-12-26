@@ -6,6 +6,8 @@
   import { langName } from './names.js';
   import { setAccent, accent } from './colors.js';
   import { unsaved } from './live.svelte.js';
+  import Powers from './Powers.svelte';
+  import { ROWS, POWERS, isOn } from './styles.js';
   import { GOALS, stepsFor, asked, patchFrom } from './wizard.js';
   import Question from './Question.svelte';
   import WizardPrograms from './WizardPrograms.svelte';
@@ -58,6 +60,10 @@
     }
     if (robot && !x.kind) setTimeout(() => ahead(), 220);
   }
+  // what it may do: as saved, then as chosen here
+  let kept = $state({});
+  $effect(() => { api('/api/settings').then((s) => { kept = Object.fromEntries(Object.entries(ROWS).map(([k, f]) => [k, k.split('.').reduce((o, x) => o?.[x], s) ?? f.def])); }).catch(() => {}); });
+  const may = $derived({ ...kept, ...(a.may ?? {}) });
   const way = () => {
     const p = info?.programs ?? {};
     return p.sabnzbd?.on && !p.qbittorrent?.on ? 'usenet_only' : p.qbittorrent?.on && !p.sabnzbd?.on ? 'torrent_only' : 'usenet';
@@ -86,6 +92,7 @@
     if (x.part === 'lang') return LANGS.find((l) => l[0] === i18n.lang)[1];
     if (x.part === 'programs') return Object.entries(info?.programs ?? {}).filter(([, p]) => p.on).map(([k]) => NAMES[k]).join(', ') || t('None');
     if (x.part === 'server') return 'OK';
+    if (x.part === 'may') return a.may ? `${POWERS.slice(1).flatMap((g) => g.items).filter(([k]) => isOn(may, k)).length} / ${POWERS.slice(1).flatMap((g) => g.items).length}` : t('Not changed');
     if (v == null) return t('Not changed');
     const one = (k) => (x.kind === 'list' && k !== 'original' ? langName(k) : t(x.opts.find((o) => o[0] === k)?.[1] ?? k));
     return Array.isArray(v) ? v.map(one).join(', ') || t('None') : one(v);
@@ -149,6 +156,8 @@
     <WizardPrograms {info} {fresh} onchange={load} />
     {#if fresh && !hasArr}<div class="bot">{t('Radarr or Sonarr is needed: they hold the list of your files. For the best results: Prowlarr for the searches and SABnzbd for the downloads.')}</div>
     {:else if hasArr}<div class="bot">{t('For more results: two or three good Usenet indexers, one of them made for your language. Twenty slow ones add nothing.')}</div>{/if}
+  {:else if x.part === 'may'}
+    {#if x.tip}<div class="bot">{t(x.tip)}</div>{/if}<Powers vals={may} put={(k, v) => (a.may = { ...(a.may ?? {}), [k]: v })} skip="films" />
   {:else if x.part === 'server'}
     <WizardServer m={machine} onmeasured={(b) => (bench = b)} />
   {:else}

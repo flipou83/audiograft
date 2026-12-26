@@ -341,7 +341,7 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			s.Failing[name] = f
 		}
 		f.Days, f.Why, f.Own = f.Days+1, short(b.why, 200), jstr(b.x, "privacy") != "public"
-		if f.Own || f.Days < deadDays || len(bads) > online || config.At(c.Config(), "indexers.delete_dead") == false {
+		if f.Own || f.Days < deadDays || len(bads) > online || config.At(c.Config(), "prowlarr.delete_dead") == false {
 			continue
 		}
 		if p.Raw("DELETE", "indexer/"+strconv.Itoa(jint(b.x, "id")), nil, nil, 0, nil) == nil {
@@ -356,7 +356,7 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			delete(s.Failing, n)
 		}
 	}
-	if config.At(c.Config(), "indexers.offers") != false && online > 0 {
+	if config.At(c.Config(), "prowlarr.offers") != false && online > 0 {
 		w.offerIndexers(s, all, load(), solver)
 	}
 	return nil
@@ -493,7 +493,7 @@ func (w *Worker) indexerLoop() {
 		}
 		cfg := c.Config()
 		s := c.IndexerCareState()
-		if config.At(cfg, "indexers.care") == false || !config.Bool(cfg, "prowlarr.enabled") || config.Str(cfg, "prowlarr.url") == "" || w.Draining() || Now()-s.Last < 22*3600 {
+		if config.At(cfg, "prowlarr.care") == false || !config.Bool(cfg, "prowlarr.enabled") || config.Str(cfg, "prowlarr.url") == "" || w.Draining() || Now()-s.Last < 22*3600 {
 			continue
 		}
 		func() {

@@ -46,8 +46,9 @@ func (c *Ctx) torrentsForRoom() {
 	limit := d.KeepGB / 2
 	paused := map[string][]string{}
 	c.DB.KVGet(kvTorrentsPaused, &paused)
+	wished := config.At(c.Config(), "download.pause_torrents") != false
 	switch {
-	case d.FreeGB < limit:
+	case wished && d.FreeGB < limit:
 		for _, client := range TorrentClients(c.Config()) {
 			q := c.qbitFor(client)
 			if free := q.FreeGB(); free != nil && *free >= limit { // it writes to another drive
@@ -76,7 +77,7 @@ func (c *Ctx) torrentsForRoom() {
 			}
 			c.Warn("", "Download drive: %.0f GB free. %d torrents are paused; they start again by themselves once there is room", d.FreeGB, len(l))
 		}
-	case d.FreeGB >= 1.25*limit && len(paused) > 0:
+	case (!wished || d.FreeGB >= 1.25*limit) && len(paused) > 0:
 		for client, l := range paused {
 			q := c.qbitFor(client)
 			all, err := q.All()

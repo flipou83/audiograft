@@ -272,7 +272,7 @@ func pageTexts(t *testing.T) []written {
 }
 
 // plain are the texts of the page that are the same in every language: names of programs, formats and examples.
-var plain = regexp.MustCompile(`^(Audiograft|AudioGraft|Remux|HDR|ms|Radarr|Sonarr|Prowlarr|SABnzbd|qBittorrent|Bazarr|Tdarr|Jellyfin|Emby|Plex|Seerr|Good|Escape|Enter|AbortError|toolsUp|https?:?|https?://.*|//.*|[\w.-]+/[\w./-]+|\./.*|Usenet|Newznab|Torrent|Torznab|TrueHD.*|Dolby .*|DD\+? ?.*|Atmos|Opus|Vorbis|WavPack|Monkey's Audio|DTS.*|Best combination|.*FlareSolverr / Byparr|Radarr ?/ ?Sonarr|\x{a0}?Mbps|(?s:Audiograft could not draw.*)|color:.*|Content-Type|%s min)$`)
+var plain = regexp.MustCompile(`^(Audiograft|AudioGraft|Remux|HDR|ms|Radarr|Sonarr|Prowlarr|SABnzbd|qBittorrent|Bazarr|Tdarr|Jellyfin|Emby|Plex|Seerr|Good|Escape|Enter|AbortError|toolsUp|https?:?|https?://.*|//.*|[\w.-]+/[\w./-]+|\./.*|Usenet|Newznab|Torrent|Torznab|Cleanuparr|Maintainerr|Huntarr|Profilarr|TrueHD.*|Dolby .*|DD\+? ?.*|Atmos|Opus|Vorbis|WavPack|Monkey's Audio|DTS.*|Best combination|.*FlareSolverr / Byparr|Radarr ?/ ?Sonarr|\x{a0}?Mbps|(?s:Audiograft could not draw.*)|color:.*|Content-Type|%s min)$`)
 
 var twoWords = regexp.MustCompile(`[A-Z]?[a-z]+[ '][a-z]{2,}|^[A-Z][a-z]+$`)
 

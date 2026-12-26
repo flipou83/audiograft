@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -61,6 +62,13 @@ func TestMatchesPythonSettings(t *testing.T) {
 		c.Settings["usenet"] = got["usenet"]
 		c.Settings["after"].(map[string]any)["zero_formats"] = got["after"].(map[string]any)["zero_formats"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
+		for _, k := range Automations { // step 14
+			if at(got, k) == nil {
+				t.Errorf("case %d: %s is not said", i, k)
+			}
+			sec, x, _ := strings.Cut(k, ".")
+			section(c.Settings, sec)[x] = at(got, k)
+		}
 		if !reflect.DeepEqual(got, c.Settings) {
 			for k := range c.Settings {
 				if !reflect.DeepEqual(got[k], c.Settings[k]) {
@@ -213,5 +221,37 @@ func TestADamagedFileComesBackFromTheLatestCopy(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p + ".damaged"); len(b) == 0 {
 		t.Fatal("the damaged file must be kept aside")
+	}
+}
+
+// The automations of an installation that never chose stay on; a new one starts with all of them off. The indexers asked
+// without Prowlarr are a list: they are never lost.
+func TestTheAutomationsAreChosen(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "settings.json")
+	for _, k := range Automations {
+		if at(Open(p).Get(), k) != false {
+			t.Errorf("new installation: %s is on", k)
+		}
+	}
+	_ = os.WriteFile(p, []byte(`{"search":{"_defaults_v":13},"seek":{"on":false},"indexers":[{"name":"mine","url":"http://x","api_key":"k"}]}`), 0o600)
+	s := Open(p)
+	for _, k := range Automations {
+		if want := k != "seek.on"; at(s.Get(), k) != want {
+			t.Errorf("%s: %v", k, at(s.Get(), k))
+		}
+	}
+	if l, _ := s.Get()["indexers"].([]any); len(l) != 1 {
+		t.Fatal("the direct indexers were lost")
+	}
+	if err := s.Update(Map{"queue": Map{"on": false}}); err != nil {
+		t.Fatal(err)
+	}
+	if s = Open(p); at(s.Get(), "queue.on") != false || at(s.Get(), "bazarr.sync") != true || len(s.Get()["indexers"].([]any)) != 1 {
+		t.Fatal("not kept")
+	}
+	_ = os.WriteFile(p, []byte(`{"search":{"_defaults_v":13},"indexers":{"care":true,"delete_dead":false}}`), 0o600)
+	if s = Open(p); at(s.Get(), "prowlarr.delete_dead") != false || at(s.Get(), "prowlarr.care") != true || at(s.Get(), "prowlarr.offers") != true {
+		t.Fatal("the choices about the indexers were lost")
 	}
 }

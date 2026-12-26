@@ -49,12 +49,17 @@ func languagePoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
 	return float64(n)
 }
 
-// badFloor is the lowest resolution that may replace a damaged file: 1080p, or its own when that is lower.
-func badFloor(res string) int {
-	if r, ok := resRank[res]; ok && r < resRank["1080p"] {
+// badFloor is the lowest resolution that may replace a damaged file: the one of the settings (1080p), or its own when that
+// is lower.
+func badFloor(p Prefs, res string) int {
+	floor, ok := resRank[p.Video.DamagedMin]
+	if !ok {
+		floor = resRank["1080p"]
+	}
+	if r, ok := resRank[res]; ok && r < floor {
 		return r
 	}
-	return resRank["1080p"]
+	return floor
 }
 
 // losesHDR: your HDR picture is never replaced by one without it, nor a Dolby Vision one by a plain HDR. Profile 7 does

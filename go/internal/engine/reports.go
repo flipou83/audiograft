@@ -201,6 +201,9 @@ func (w *Worker) reportsLoop() {
 			continue
 		}
 		c.movePlayer()
+		if config.At(c.Config(), "seerr.reports") == false {
+			continue
+		}
 		if err := c.reportsRound(); err == nil {
 			bad = 0
 		} else if bad++; bad == 3 {

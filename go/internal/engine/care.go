@@ -373,7 +373,9 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 			c.part(key, "Quick video check: start and end", partCheck, 100, "Checked")
 			return nil
 		}
-		enough := func() bool { return !plan.Doubt && c.Worker != nil && c.Worker.Improving(key) }
+		enough := func() bool {
+			return config.At(c.Config(), "integrity.quick") != false && !plan.Doubt && c.Worker != nil && c.Worker.Improving(key)
+		}
 		if dev == "" && (c.noChip() || c.gpuDevice() != "") && enough() {
 			return quick()
 		}
@@ -601,7 +603,7 @@ func (w *Worker) careOnce() bool {
 		k := known[careID(it.Size, it.MTime)]
 		if check && (k.State == "" || (k.State == "light" && !improving)) {
 			use := c.gpuFor(currentVideo(it))
-			if use == "" && improving && k.State == "" { // short enough for the processor: the start and the end
+			if use == "" && improving && k.State == "" && config.At(cfg, "integrity.quick") != false { // short enough for the processor: the start and the end
 				if w.quickOne(it) {
 					return true
 				}

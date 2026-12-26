@@ -258,7 +258,7 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 		}
 	}
 	if l := c.onlyIn(it, drop, keep); l != "" { // the lesser one has a language you want: one film is made of the two
-		together = c.joinTwo(it, a, b)
+		together = config.At(c.Config(), "clean.join") != false && c.joinTwo(it, a, b)
 		return // (the file that is left over goes at the next round, once the new one has everything)
 	}
 	x, e1 := os.Stat(keep.path)

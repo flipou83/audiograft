@@ -174,7 +174,7 @@ func newChooser(p Prefs, orig string, current *Source, candidates []*Source, o O
 	curVFQ := quebec.in(current.Tracks) && (!o.CurrentBad || o.SoundOK)
 	ch := &chooser{p: p, orig: orig, current: current, sources: all, byID: byID, o: o, in: in, strict: strict, curEd: curEd, curScore: curScore,
 		disc: disc, order: order, keeps: keeps, curSat: curSat, pool: pool, rm: rm, rml: rml, quebec: quebec, curVFQ: curVFQ}
-	if limit := ch.limit(current.Video); limit > 0 && !o.CurrentBad && !o.CurrentAside && float64(current.Video.KBPS) > 1.02*limit {
+	if limit := ch.limit(current.Video); limit > 0 && yes(p.Video.RemuxCap.Mine) && !o.CurrentBad && !o.CurrentAside && float64(current.Video.KBPS) > 1.02*limit {
 		ch.heavy, in.heavy = true, float64(current.Video.KBPS)/limit*CapPercent(p.Video.RemuxCap, current.Video)
 	}
 	return ch
@@ -213,7 +213,7 @@ func (ch *chooser) refuses(V *Source) string {
 		return ""
 	}
 	if o.CurrentBad {
-		if resRank[V.Video.Res] < badFloor(current.Video.Res) {
+		if resRank[V.Video.Res] < badFloor(p, current.Video.Res) {
 			return "too low a resolution to replace the damaged file"
 		}
 	} else if losesHDR(current.Video, V) {
@@ -233,11 +233,11 @@ func (ch *chooser) refuses(V *Source) string {
 			return fmt.Sprintf("video bit rate over your limit (%s Mb/s, limit %s Mb/s of video)", f1(float64(rate)/1000), f1(limit/1000))
 		}
 	}
-	if why := refused4K(V); why != "" {
+	if why := refused4K(p, V); why != "" {
 		return why
 	}
 	// Dolby Vision profile 7 (disc format) is never taken as a picture: TVs cannot read it. Its audio still can be.
-	if V.Video.DVProfile == 7 {
+	if V.Video.DVProfile == 7 && !p.Video.AllowDV7 {
 		return "video refused: Dolby Vision profile 7, which TVs cannot read (its audio can still be used)"
 	}
 	if len(V.VideoBlocked) > 0 {
@@ -331,9 +331,12 @@ func (ch *chooser) gather(V *Source, donors []*Source) *mix {
 	for u := range more {
 		used[u] = true
 	}
-	final, cores := AddMissingCores(final, donors)
-	for u := range cores {
-		used[u] = true
+	if yes(ch.p.Audio.Everywhere) {
+		var cores map[string]bool
+		final, cores = AddMissingCores(final, donors)
+		for u := range cores {
+			used[u] = true
+		}
 	}
 	return &mix{donors: donors, tracks: final, dropped: dropped, used: used, vfq: vfq}
 }
@@ -399,8 +402,10 @@ func (ch *chooser) tidy(V *Source, m *mix, remove map[string]bool) bool {
 		} else if vfq {
 			lender = ch.quebec.view(current)
 		}
-		final, more, gone = KeepBestLossy(final, donors, lender, V, rm)
-		dropped = append(dropped, gone...)
+		if yes(p.Audio.KeepLight) {
+			final, more, gone = KeepBestLossy(final, donors, lender, V, rm)
+			dropped = append(dropped, gone...)
+		}
 		still := map[string]bool{} // a version that no longer lends any track is not needed
 		for _, pr := range final {
 			still[pr.Src.ID] = true
@@ -487,7 +492,7 @@ func (ch *chooser) judge(V *Source, m *mix) *Combo {
 		ch.note(V, "does not meet your required criteria: "+trunc(strings.Join(why, "; "), 120))
 		return nil
 	}
-	if lg, bad := LosesUniversal(current, final); bad {
+	if lg, bad := LosesUniversal(current, final); bad && yes(p.Audio.Everywhere) {
 		ch.note(V, "would leave the "+lg+" sound with only DTS or TrueHD (no Dolby track that every player reads)")
 		return nil
 	}
@@ -650,7 +655,7 @@ func (ch *chooser) asRadarr(found []*Combo) ([]*Combo, float64, string) {
 	if o.NoLower && curArr != nil && !o.CurrentBad {
 		var ok []*Combo
 		for _, f := range poolC {
-			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) || ch.lightens(f.v) { // (your choice: never over the limit, whatever the score)
+			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) || ch.lightens(f.v) && yes(ch.p.Video.RemuxCap.AnyScore) { // (your choice: never over the limit, whatever the score)
 				ok = append(ok, f)
 			}
 		}
@@ -744,7 +749,7 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 		}
 		best = all[i] // what is online is not worth it, the cleaning is
 	}
-	best.ScoreCur, best.Lighter = round2(curTotal), ch.lightens(best.v)
+	best.ScoreCur, best.Lighter = round2(curTotal), ch.lightens(best.v) && yes(p.Video.RemuxCap.AnyScore)
 	nd := []Donor{}
 	for _, d := range best.Donors {
 		if len(d.Tracks) > 0 {

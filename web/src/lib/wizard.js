@@ -29,6 +29,9 @@ export const STEPS = [
   { id: 'programs', title: 'Your programs', c: '#7dd3fc', qs: [
     { id: 'programs', title: 'Programs', ask: 'Which programs do you already have? I can look for them on your network, or read one of their backups.', part: 'programs' },
   ] },
+  { id: 'may', title: 'What Audiograft may do', c: '#8fd3f5', qs: [
+    { id: 'may', title: 'What Audiograft may do', ask: 'What may I do by myself, besides improving your films? All of it is off until you say so.', part: 'may', tip: 'A level fills in the switches. Each one can be changed, now or later in the settings.' },
+  ] },
   { id: 'server', title: 'Your server', c: '#c4b5fd', qs: [
     { id: 'server', title: 'Server', ask: 'Here is what I see of your server.', part: 'server' },
   ] },
@@ -86,6 +89,7 @@ export function patchFrom(a, machine = null, fresh = false, bench = null) {
   };
   const V = 'preferences.video.';
   const A = 'preferences.audio.';
+  for (const [k, v] of Object.entries(a.may ?? {})) set(k, v);
   if (a.goal && a.goal !== 'custom') set(V + 'keep_mine', a.goal === 'sound');
   if (picture(a)) {
     if (a.codecs?.length) { set(V + 'codec_order', ALL.filter((c) => a.codecs.includes(c))); set(V + 'codec_ban', ALL.filter((c) => !a.codecs.includes(c))); }

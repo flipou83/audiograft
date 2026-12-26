@@ -77,7 +77,7 @@ func lengthOf(it Item) float64 {
 func (w *Worker) heavyRound() {
 	c := w.c
 	cfg := c.Config()
-	if !config.Bool(cfg, "preferences.video.remux_cap.enabled") {
+	if !config.Bool(cfg, "preferences.video.remux_cap.enabled") || config.At(cfg, "queue.too_heavy") == false {
 		return
 	}
 	q, n := c.QueueState(), 0
@@ -94,7 +94,7 @@ func (w *Worker) heavyRound() {
 				continue
 			}
 			why := c.tooHeavy(app, p.title, p.size, p.owner, p.episodes)
-			if why == "" || !p.replaces() && q.blockedBefore(app, p) >= queueSearches { // there is nothing yet, and nothing lighter came
+			if why == "" || !p.replaces() && q.blockedBefore(app, p) >= c.queueSearches() { // there is nothing yet, and nothing lighter came
 				continue
 			}
 			torrents, _ := c.torrentStates()
@@ -125,6 +125,9 @@ func (w *Worker) heavyRound() {
 // failTooHeavy tells Radarr/Sonarr that the download of the file just replaced had failed, so that it is not taken again.
 // Only the download the file came from, and only when it was over the limit.
 func (c *Ctx) failTooHeavy(item Item) {
+	if config.At(c.Config(), "queue.too_heavy") == false {
+		return
+	}
 	a := c.Arr(item.App)
 	var l []map[string]any
 	var owner map[string]any

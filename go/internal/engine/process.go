@@ -127,7 +127,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	P.Tidy() // typed by hand, on a phone most of the time: "Fr", "H.265", "4K"
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
-	P.Audio.AnySound = true                                                       // a missing language is added even in ordinary sound
+	P.Audio.AnySound = config.At(cfg, "preferences.audio.any_sound") != false     // a missing language is added even in ordinary sound
 	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false   // "only the VFQ when it exists"
 	if v := config.At(cfg, "preferences.follow_arr_profile"); (v != nil && v != true) || item.ProfileID == 0 {
 		return P
