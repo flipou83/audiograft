@@ -87,7 +87,7 @@ func TestAtTheSameScoreTheLighterOneWins(t *testing.T) {
 		for _, turned := range []bool{false, true} {
 			cur := version("existing", "Film.2020.1080p.x265-ME", v, snd("eng", "ddp", 6))
 			small := version("small", "Film.2020.FRENCH.720p.x264-A", low, snd("fra", "ddp", 6))
-			big := version("big", "Film.2020.FRENCH.720p.x264-B", low, snd("fra", "ddp", 8))
+			big := version("big", "Film.2020.FRENCH.720p.x264-B", low, snd("fra", "ddp", 6))
 			big.SizeGB, big.Here = 20, here
 			l := []*Source{small, big}
 			if turned {

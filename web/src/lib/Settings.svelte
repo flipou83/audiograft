@@ -6,6 +6,7 @@
   import { api } from './api.js';
   import { t, colon } from './i18n.svelte.js';
   import { live, unsaved } from './live.svelte.js';
+  import { alertsOf } from './alerts.js';
   import { moves } from './motion.js';
   import { codecName, langName } from './names.js';
   import { wishes } from './quality.js';
@@ -117,7 +118,8 @@
 
   // the line under the title of a card: what it is set to now
   const items = (k) => String(vals?.[k] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-  const findings = $derived((live.doctor?.report?.findings ?? live.doctor?.report?.Findings ?? []).length);
+  const alerts = $derived(alertsOf(live.doctor));
+  const on = (id) => alerts.filter((a) => a.card === id);
   const APPS = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', bazarr: 'Bazarr', jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex', seerr: 'Seerr' };
   const NOW = {
     image: () => [items('preferences.video.resolution_order')[0]?.replace('2160p', '4K'), codecName(items('preferences.video.codec_order')[0]), vals['preferences.video.no_remux'] && t('no Remux')],
@@ -129,10 +131,9 @@
     med: () => [snap?.items && `${snap.items} ${t('title|titles', snap.items)}`],
     apps: () => Object.keys(APPS).filter((k) => vals[k + '.enabled']).map((k) => APPS[k]),
     mot: () => [live.act?.worker && (live.act.worker.paused ? t('Paused') : t('Running'))],
-    san: () => [findings ? `${findings} ${t('point to look at|points to look at', findings)}` : ''],
     door: () => [snap?.release && `${t('Version')} ${snap.release}`],
   };
-  const under = (id) => (vals && NOW[id] ? NOW[id]().filter(Boolean).join(' · ') : '');
+  const under = (id) => (on(id).length ? `${on(id).length} ${t('point to look at|points to look at', on(id).length)}` : vals && NOW[id] ? NOW[id]().filter(Boolean).join(' · ') : '');
   const shown = (f) => !f.when || !!vals[f.when];
   const put = (k, v) => (vals[k] = v);
 </script>
@@ -167,7 +168,10 @@
   {#each GROUPS as g}
     <h3 class="g">{t(g.name)}</h3>
     {#each g.cards as c (c.id)}
-      <Node nested id={c.id} glyph={c.icon} tint={c.c} title={t(c.title)} under={under(c.id)} open={!!open[c.id]} ontoggle={() => toggle(c.id)}>
+      <Node nested id={c.id} glyph={c.icon} tint={c.c} title={t(c.title)} under={under(c.id)} alert={on(c.id).length} open={!!open[c.id]} ontoggle={() => toggle(c.id)}>
+        {#if on(c.id).length}<div class="al">{#each on(c.id) as a}<details><summary><b>{a.title}</b><span>{a.recent} {t('in 24 h')}</span></summary>
+          {#each a.try_first ?? [] as h}<p>→ {h}</p>{/each}{#each (a.examples ?? []).slice(0, 2) as x}<p class="hint">{x}</p>{/each}
+          {#if a.tried}<p class="hint">{t('Audiograft tries again by itself.')}</p>{/if}</details>{/each}</div>{/if}
         {#if c.part === 'media'}<Library {snap} /><Atlas />
         {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
@@ -199,5 +203,7 @@
   .sec i { margin-left: auto; font-style: normal; color: #8a928f; transition: transform .25s; } .sec .up { transform: rotate(180deg); }
   .tell { font-size: .9em; line-height: 1.5; min-height: 0; }
   .test { padding: .8em; }
+  .al { border: 1px solid #ffc93c; border-radius: 12px; margin-bottom: 1em; overflow: hidden; } .al details + details { border-top: 1px solid #3a3115; } .al p { margin: 0 .8em .6em; font-size: .9em; line-height: 1.45; overflow-wrap: anywhere; }
+  .al summary { display: flex; align-items: center; gap: .8em; min-height: 44px; padding: .5em .8em; cursor: pointer; } .al summary b { flex: 1; font-weight: 500; } .al summary span { flex: none; color: #ffc93c; font-size: .85em; }
   .save { position: sticky; bottom: calc(var(--dock, 0px) + 8px); z-index: 8; display: flex; align-items: center; gap: .6em; margin-top: .8em; padding: .6em .7em; border: 1px solid #1e9bf0; border-radius: 14px; background: #06202f; }
 </style>

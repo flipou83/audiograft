@@ -7,6 +7,7 @@
   // them side by side as upright shutters.
   import { t, locale } from './i18n.svelte.js';
   import { live, per, PERIODS, loadAct, loadLast, loadSum, loadDoctor } from './live.svelte.js';
+  import { alertsOf } from './alerts.js';
   import { moves } from './motion.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';
@@ -62,7 +63,7 @@
   const bucket = (p) => { const w = live.sum[p]?.windows?.[p]; return w && { n: w.changed ?? 0, audio: w.audio ?? 0, net: w.net ?? 0 }; };
   const perOf = (f) => PERIODS.map((p) => { const b = bucket(p); return b ? f(b) : '–'; });
   const netOf = (b) => (Math.abs(b.net) < 5e7 ? '' : b.net < 0 ? '−' : '+') + size(b.net);
-  const findings = $derived((live.doctor?.report?.findings ?? live.doctor?.report?.Findings ?? []).length);
+  const findings = $derived(alertsOf(live.doctor).length);
 
   // ---- the dock: under the finger the icons grow, the nearest most, and it tells its name; it is chosen when the finger goes ----
   let bar = $state(), near = $state(''), grow = $state({}), held = false;

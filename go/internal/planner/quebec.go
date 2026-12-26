@@ -74,7 +74,7 @@ func addVFQ(pool map[string]bool, sources []*Source) {
 		best := bk{-1}
 		for i := range s.Tracks {
 			if t := &s.Tracks[i]; filmVFQ(t) {
-				if k := (bk{ClassRank[t.Cls], t.Bitrate}); k.gt(best) {
+				if k := poolKey(t); k.gt(best) {
 					best = k
 				}
 			}

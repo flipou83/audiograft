@@ -232,7 +232,7 @@
   "Forget all these files? They come back at the next scan if they still exist.": "Zapomnieć o wszystkich tych plikach? Wrócą przy następnym skanie, jeśli nadal istnieją.",
   "Do this for every matching file?": "Zrobić to dla wszystkich pasujących plików?",
   "Nothing to fix.": "Nic do naprawy.",
-  "Audiograft tries again by itself.": "Audiograft spróbuje ponownie sam.",
+  "Audiograft tries again by itself.": "Audiograft sam próbuje ponownie.",
   "See the files": "Zobacz pliki",
   "Advice": "Porady",
   "What to change in your Radarr/Sonarr profile to get better results": "Co zmienić w profilu Radarr/Sonarr, aby mieć lepsze wyniki",
@@ -1283,7 +1283,8 @@
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "Układ graficzny czyta obraz, aby go sprawdzić, więc procesor pozostaje wolny dla reszty.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Składa pliki i czyta dźwięk. Przy 100% kolejka idzie tak szybko, jak ten serwer potrafi.",
   "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "Wolne miejsce na dysku pobierania. Poniżej ustawionego limitu nic nowego nie jest pobierane, dopóki nie będzie miejsca.",
-  "a lighter one is looked for": "szukany jest lżejszy"
+  "a lighter one is looked for": "szukany jest lżejszy",
+  "in 24 h": "w 24 godz."
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

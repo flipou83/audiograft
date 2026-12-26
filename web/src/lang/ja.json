@@ -1283,7 +1283,8 @@
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "グラフィックチップが映像を読み取って検査するので、プロセッサはほかの作業に使えます。",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "ファイルを組み立て、音声を読み取ります。100% なら、このサーバーの最高速度で進んでいます。",
   "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "ダウンロードドライブの空き容量です。設定した下限を下回ると、空きができるまで新しいダウンロードは行いません。",
-  "a lighter one is looked for": "より軽いものを探しています"
+  "a lighter one is looked for": "より軽いものを探しています",
+  "in 24 h": "24時間以内"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

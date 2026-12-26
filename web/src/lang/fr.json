@@ -1283,7 +1283,8 @@
   "You press the button yourself.": "Tu appuies toi-même sur le bouton.",
   "Password of this page": "Mot de passe de cette page",
   "Send the journal": "Envoyer le journal",
-  "a lighter one is looked for": "une plus légère est cherchée"
+  "a lighter one is looked for": "une plus légère est cherchée",
+  "in 24 h": "en 24 h"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

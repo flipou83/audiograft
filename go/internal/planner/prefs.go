@@ -102,13 +102,15 @@ func (w Wish) req() media.Requirement {
 
 // AudioPrefs are the audio wishes.
 type AudioPrefs struct {
-	Languages        []string            `json:"languages"`
-	Kinds            map[string][]string `json:"kinds"`
-	PairLossless     bool                `json:"pair_lossless"`
-	Requirements     []Wish              `json:"requirements"`
-	RemoveCodecs     []string            `json:"remove_codecs"`
-	RemoveLanguages  []string            `json:"remove_languages"`
-	KeepOriginalLang *bool               `json:"keep_original_language"`
+	Languages []string            `json:"languages"`
+	Kinds     map[string][]string `json:"kinds"`
+	// First: what counts first between two tracks, "codec" (the usual) or "channels"
+	First            string   `json:"first"`
+	PairLossless     bool     `json:"pair_lossless"`
+	Requirements     []Wish   `json:"requirements"`
+	RemoveCodecs     []string `json:"remove_codecs"`
+	RemoveLanguages  []string `json:"remove_languages"`
+	KeepOriginalLang *bool    `json:"keep_original_language"`
 	// DropOtherLanguages: the tracks a donor brings along in a language nobody asked for are not added (set by the engine)
 	DropOtherLanguages bool `json:"drop_other_languages"`
 	// PreferVFQ: only the Québec French voices when a version has them (set by the server).

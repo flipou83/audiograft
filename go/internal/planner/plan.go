@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/flipou83/audiograft/internal/media"
 )
@@ -113,12 +114,37 @@ func family(t *media.AudioTrack) string {
 
 type bk [3]int
 
-func bestKey(t *media.AudioTrack) bk { return bk{t.Channels, ClassRank[t.Cls], t.Bitrate} }
+// channelsFirst: a 7.1 comes before a 5.1 of a better format (your choice; usually the format decides, and the channels only
+// between two tracks of the same format). The same for every film: it is read again at each plan.
+var channelsFirst atomic.Bool
 
-// gtClass compares for a choice inside one family: the kind of sound first (Atmos over plain), then channels, then bit rate.
-func (a bk) gtClass(b bk) bool {
-	return bk{a[1], a[0], a[2]}.gt(bk{b[1], b[0], b[2]})
+func bestKey(t *media.AudioTrack) bk {
+	if channelsFirst.Load() {
+		return bk{t.Channels, ClassRank[t.Cls], t.Bitrate}
+	}
+	return bk{ClassRank[t.Cls], t.Channels, t.Bitrate}
 }
+
+// wishKey ranks the tracks that meet one wish: the format, then the channels, then the bit rate. (With the channels first, they
+// are given by WidestPerLanguage afterwards: here the bit rate comes second.)
+func wishKey(t *media.AudioTrack) bk {
+	if channelsFirst.Load() {
+		return bk{ClassRank[t.Cls], t.Bitrate, t.Channels}
+	}
+	return classKey(t)
+}
+
+// poolKey is wishKey for the choice of the versions worth trying.
+func poolKey(t *media.AudioTrack) bk {
+	k := wishKey(t)
+	if channelsFirst.Load() {
+		k[2] = 0
+	}
+	return k
+}
+
+// classKey: the kind of sound first whatever was chosen, for a choice inside one family (Atmos over plain).
+func classKey(t *media.AudioTrack) bk { return bk{ClassRank[t.Cls], t.Channels, t.Bitrate} }
 
 func (a bk) gt(b bk) bool {
 	for i := range a {
@@ -282,7 +308,7 @@ func ApplyCodecPolicy(final []Pair, base *Source) ([]Pair, []int) {
 		if f := losslessFamily(t.Cls); f != "" {
 			hasFamily[t.Lang] = true
 			k := [2]string{t.Lang, f}
-			if b := best[k]; b == nil || bestKey(t).gtClass(bestKey(b)) {
+			if b := best[k]; b == nil || classKey(t).gt(classKey(b)) {
 				best[k] = t
 			}
 		}
@@ -329,9 +355,12 @@ func lossyCandidate(t *media.AudioTrack) bool {
 	return known && !extra(t) && !media.Lossless[t.Cls]
 }
 
-// lossyBetter compares two lossy tracks: a surround one before a stereo one, then your quality list (ClassRank: DD+ Atmos,
-// DTS-HD HRA, DD+, Opus, DTS, DD, AAC, MP3), then channels and bit rate.
+// lossyBetter compares two lossy tracks by your quality list (ClassRank: DD+ Atmos, DTS-HD HRA, DD+, Opus, DTS, DD, AAC, MP3),
+// then the channels and the bit rate; with the channels first, a surround one always comes before a stereo one.
 func lossyBetter(a, b *media.AudioTrack) bool {
+	if !channelsFirst.Load() {
+		return bestKey(a).gt(bestKey(b))
+	}
 	return bk{min(a.Channels, 6), ClassRank[a.Cls], a.Channels*10_000_000 + a.Bitrate}.gt(
 		bk{min(b.Channels, 6), ClassRank[b.Cls], b.Channels*10_000_000 + b.Bitrate})
 }
@@ -339,7 +368,7 @@ func lossyBetter(a, b *media.AudioTrack) bool {
 // needsBackup: many TVs and boxes do not play these, so a Dolby or AAC track goes with them.
 func needsBackup(cls string) bool { return cls == "dts" || cls == "dtshd_hra" || cls == "opus" }
 
-// backupBetter compares two backup tracks: surround first, then Dolby before AAC, then quality and bit rate.
+// backupBetter compares two backup tracks: Dolby before AAC, then the quality (surround before all with the channels first).
 func backupBetter(a, b *media.AudioTrack) bool {
 	kind := func(t *media.AudioTrack) int {
 		if t.Cls == "aac" {
@@ -347,7 +376,7 @@ func backupBetter(a, b *media.AudioTrack) bool {
 		}
 		return 1
 	}
-	if x, y := min(a.Channels, 6), min(b.Channels, 6); x != y {
+	if x, y := min(a.Channels, 6), min(b.Channels, 6); x != y && channelsFirst.Load() {
 		return x > y
 	}
 	if kind(a) != kind(b) {
@@ -448,39 +477,57 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 	return out, used, dropped
 }
 
-// lossyPoints makes a better lossy track worth a download on its own: for each wanted language, the best lossy track
-// counts by its place in your list, and surround counts for more than any stereo. The core inside DTS-HD MA / DTS:X is a
+// lossyPoints makes a better track worth a download on its own: for each wanted language, the best lossy track
+// counts by its place in your list, then by its channels (surround counts for more than any stereo with the channels first). The core inside DTS-HD MA / DTS:X is a
 // DTS track.
 func lossyPoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
-	total := 0
+	total, first := 0.0, channelsFirst.Load()
 	for _, lg := range p.Audio.Languages {
 		if lg == "original" {
 			lg = orig
 		}
-		best := 0
+		best, clean := 0.0, 0.0
 		for i := range tracks {
 			t := &tracks[i]
 			if t.Lang != lg || extra(t) {
 				continue
 			}
-			rank := 0
+			if rank := ClassRank[t.Cls]; !first && media.Lossless[t.Cls] && !Never[t.Cls] {
+				clean = max(clean, float64(12*(rank-10))+wide(t.Channels))
+			}
+			rank, ch := 0, t.Channels
 			switch {
 			case lossyCandidate(t):
 				rank = ClassRank[t.Cls]
 			case (t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore:
-				rank = ClassRank["dts"]
+				rank, ch = ClassRank["dts"], min(ch, 6)
 			default:
 				continue
 			}
-			v := 2 * rank
-			if t.Channels >= 6 {
-				v += 20
+			v := float64(4*rank) + wide(ch)
+			if first {
+				v = float64(2 * rank)
+				if ch >= 6 {
+					v += 20
+				}
 			}
 			best = max(best, v)
 		}
-		total += best
+		total += best + clean
 	}
-	return float64(total)
+	return total
+}
+
+// wide is what the channels are worth: enough for a download between two tracks of the same format, never as much as a step
+// of the list of formats.
+func wide(channels int) float64 {
+	switch {
+	case channels >= 8:
+		return 3.6
+	case channels >= 6:
+		return 2
+	}
+	return 0
 }
 
 // refused4K: a 4K video is only wanted in HDR, and never in H.264 (or older). A name that does not say HDR is not
@@ -587,14 +634,20 @@ func WidestPerLanguage(final []Pair, donors []*Source) ([]Pair, map[string]bool,
 	sort.Strings(langs)
 	for _, lg := range langs {
 		for _, lossy := range []bool{true, false} {
-			top, have := 0, false
+			top, class, have := 0, 0, false // (the format first: only a wider track of the same format, or of a better one, is worth adding)
 			for _, p := range final {
 				t := p.T
 				if t.Lang == lg && !extra(t) && lossless(t) != lossy {
-					have = true
-					if t.Channels > top {
-						top = t.Channels
+					r := ClassRank[t.Cls]
+					if channelsFirst.Load() {
+						r = 0
 					}
+					if !have || r > class {
+						top, class = t.Channels, r
+					} else if r == class {
+						top = max(top, t.Channels)
+					}
+					have = true
 				}
 			}
 			if !have {
@@ -605,7 +658,7 @@ func WidestPerLanguage(final []Pair, donors []*Source) ([]Pair, map[string]bool,
 			for _, d := range donors {
 				for i := range d.Tracks {
 					t := &d.Tracks[i]
-					if t.Lang == lg && !extra(t) && lossless(t) != lossy && t.Channels > top {
+					if t.Lang == lg && !extra(t) && lossless(t) != lossy && t.Channels > top && ClassRank[t.Cls] >= class {
 						if bt == nil || bestKey(t).gt(bestKey(bt)) {
 							bd, bt = d, t
 						}
@@ -675,7 +728,7 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 			for i := range s.Tracks {
 				t := &s.Tracks[i]
 				if media.Satisfies(*t, r.req(), orig) {
-					k := bk{ClassRank[t.Cls], t.Bitrate, 0}
+					k := poolKey(t)
 					if best == nil || k.gt(*best) {
 						kk := k
 						best = &kk
@@ -777,7 +830,8 @@ func UnwantedLanguages(p Prefs, orig string, tracks []media.AudioTrack) []string
 	return out
 }
 
-// narrower is true when a language of the file has a lossless track with more channels than any the result keeps.
+// narrower is true when a language of the file has a lossless track with more channels than any the result keeps, and the
+// result has no better format instead (with the channels first, that is no excuse).
 func narrower(current, result []media.AudioTrack) bool {
 	widest := func(tracks []media.AudioTrack) map[string]int {
 		m := map[string]int{}
@@ -788,9 +842,18 @@ func narrower(current, result []media.AudioTrack) bool {
 		}
 		return m
 	}
-	have := widest(result)
+	format := func(tracks []media.AudioTrack) map[string]int {
+		m := map[string]int{}
+		for i := range tracks {
+			if t := &tracks[i]; media.Lossless[t.Cls] && !Never[t.Cls] && !extra(t) {
+				m[t.Lang] = max(m[t.Lang], ClassRank[t.Cls])
+			}
+		}
+		return m
+	}
+	have, a, b := widest(result), format(result), format(current)
 	for lg, n := range widest(current) {
-		if ch, ok := have[lg]; ok && ch < n {
+		if ch, ok := have[lg]; ok && ch < n && (channelsFirst.Load() || a[lg] <= b[lg]) {
 			return true
 		}
 	}
@@ -866,7 +929,8 @@ func pickFor(r Wish, donors []*Source, orig string) (*Source, *media.AudioTrack)
 				if t.Confirmed {
 					c = 1
 				}
-				k := key{ClassRank[t.Cls], t.Bitrate, t.Channels, c}
+				w := wishKey(t)
+				k := key{w[0], w[1], w[2], c}
 				if best == nil || k.a > best.a || (k.a == best.a && (k.b > best.b || (k.b == best.b && (k.c > best.c || (k.c == best.c && k.d > best.d))))) {
 					kk := k
 					best, bd, bt = &kk, d, t
@@ -1013,6 +1077,7 @@ type info struct {
 // Plan is the planner: among every combination of one video source + audio from any source, return the best one that
 // beats the current file (or nil and the reason).
 func Plan(p Prefs, orig string, current *Source, candidates []*Source, o Options) (*Combo, string) {
+	channelsFirst.Store(p.Audio.First == "channels")
 	in := &info{vreason: map[string]string{}, okV: map[string]bool{}}
 	nAll := len(candidates)
 	candidates = Dedupe(candidates)

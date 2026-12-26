@@ -141,6 +141,7 @@ func TestPlannerDecides(t *testing.T) {
 		}
 		var trace []string
 		o.Trace = &trace
+		c.Prefs.Audio.First = "channels" // (what they were worked out with)
 		plan, why := Plan(c.Prefs, c.Orig, cur, cands, o)
 
 		var gotPlan map[string]any

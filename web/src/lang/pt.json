@@ -1283,7 +1283,8 @@
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "O chip gráfico lê as imagens para verificá-las, e assim o processador fica livre para o resto.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Ele monta os arquivos e lê os sons. Em 100%, a fila anda tão rápido quanto este servidor consegue.",
   "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "O espaço livre do disco de downloads. Abaixo do limite que você definiu, nada novo é baixado até haver espaço.",
-  "a lighter one is looked for": "procura-se uma mais leve"
+  "a lighter one is looked for": "procura-se uma mais leve",
+  "in 24 h": "em 24 h"
  },
  "server": {
   "%s: answers": "{1}: responde",

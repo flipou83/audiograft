@@ -82,8 +82,9 @@ func TestTheRemuxLimitLooksAtTheVideoOnly(t *testing.T) {
 	}
 }
 
-// The one lossy track follows the quality list; a DTS or Opus winner gets a Dolby or AAC backup; surround before stereo.
+// The one lossy track follows the quality list; a DTS or Opus winner gets a Dolby or AAC backup; the format before the channels.
 func TestTheLossyListIsFollowed(t *testing.T) {
+	channelsFirst.Store(false)
 	for _, c := range []struct {
 		name string
 		have []media.AudioTrack
@@ -95,7 +96,7 @@ func TestTheLossyListIsFollowed(t *testing.T) {
 		{"then Opus, with a backup", []media.AudioTrack{trk(0, "aac", 6, 384000), trk(1, "opus", 6, 500000), trk(2, "dts", 6, 1500000)}, "aac opus"},
 		{"then DTS, with a DD backup rather than AAC", []media.AudioTrack{trk(0, "aac", 6, 384000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, "dts ac3"},
 		{"then DD before AAC and MP3", []media.AudioTrack{trk(0, "mp3", 2, 320000), trk(1, "aac", 6, 384000), trk(2, "ac3", 6, 640000)}, "ac3"},
-		{"surround before stereo", []media.AudioTrack{trk(0, "ddp", 2, 640000), trk(1, "ac3", 6, 640000)}, "ac3"},
+		{"the format before the channels", []media.AudioTrack{trk(0, "ddp", 2, 640000), trk(1, "ac3", 6, 640000)}, "ddp"},
 		{"a DTS core already inside DTS-HD MA is not added again", []media.AudioTrack{trk(0, "dtshd_ma", 8, 4000000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, "dtshd_ma ac3"},
 	} {
 		src := &Source{ID: "existing", Tracks: c.have}

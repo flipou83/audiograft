@@ -232,7 +232,7 @@
   "Forget all these files? They come back at the next scan if they still exist.": "要把所有这些文件从列表中移除吗？如果它们仍然存在，下次扫描时会重新出现。",
   "Do this for every matching file?": "对所有匹配的文件执行此操作？",
   "Nothing to fix.": "没有需要处理的内容。",
-  "Audiograft tries again by itself.": "Audiograft 会自行重试。",
+  "Audiograft tries again by itself.": "Audiograft 会自动重试。",
   "See the files": "查看文件",
   "Advice": "建议",
   "What to change in your Radarr/Sonarr profile to get better results": "在 Radarr/Sonarr 配置中修改什么，才能获得更好的结果",
@@ -1283,7 +1283,8 @@
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "由显卡读取画面进行检查，处理器就能空出来做别的事。",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "负责组装文件和读取声音。达到 100% 时，队列已是这台服务器的最快速度。",
   "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "下载磁盘的可用空间。低于你设定的下限时，有空间之前不会下载新内容。",
-  "a lighter one is looked for": "正在寻找更轻的版本"
+  "a lighter one is looked for": "正在寻找更轻的版本",
+  "in 24 h": "24 小时内"
  },
  "server": {
   "%s: answers": "{1}：有响应",

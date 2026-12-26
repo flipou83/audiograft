@@ -232,7 +232,7 @@
   "Forget all these files? They come back at the next scan if they still exist.": "Al deze bestanden vergeten? Ze komen bij de volgende scan terug als ze nog bestaan.",
   "Do this for every matching file?": "Dit voor alle passende bestanden doen?",
   "Nothing to fix.": "Niets te herstellen.",
-  "Audiograft tries again by itself.": "Audiograft probeert het zelf opnieuw.",
+  "Audiograft tries again by itself.": "Audiograft probeert het vanzelf opnieuw.",
   "See the files": "Bestanden bekijken",
   "Advice": "Advies",
   "What to change in your Radarr/Sonarr profile to get better results": "Wat je in je Radarr/Sonarr-profiel kunt wijzigen voor betere resultaten",
@@ -1283,7 +1283,8 @@
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "De grafische chip leest de beelden om ze te controleren, zodat de processor vrij blijft voor de rest.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Hij stelt de bestanden samen en leest het geluid. Bij 100% gaat de wachtrij zo snel als deze server kan.",
   "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "De vrije ruimte van de downloadschijf. Onder de limiet die je hebt ingesteld, wordt niets nieuws gedownload tot er ruimte is.",
-  "a lighter one is looked for": "er wordt een lichter beeld gezocht"
+  "a lighter one is looked for": "er wordt een lichter beeld gezocht",
+  "in 24 h": "in 24 u"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",
