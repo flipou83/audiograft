@@ -371,7 +371,7 @@
   .list h4 { margin: .8em 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }
   .box { border: 1px solid var(--c); border-radius: 14px; padding: .7em 1em; }
   .box h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .5em; color: var(--c); font-size: 1em; }
-  .ps { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; vertical-align: middle; } td .ps :global(.pl) { white-space: normal; padding-block: .3em; line-height: 1.15; }
+  .ps { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; vertical-align: middle; } td .ps :global(.ls) { flex-wrap: wrap; row-gap: .3em; } td .ps :global(.pl) { white-space: normal; padding-block: .3em; line-height: 1.15; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: .4em; }
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
   .page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .8em; align-items: start; }

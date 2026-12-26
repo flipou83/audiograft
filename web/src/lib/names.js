@@ -8,7 +8,7 @@ export const HDR = { dv_hdr10plus: 'Dolby Vision HDR10+', dv: 'Dolby Vision', hd
 export const CODEC = { av1: 'AV1', hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', vc1: 'VC-1', mpeg2: 'MPEG-2', vp9: 'VP9' };
 // in a pill, beside the flag of the language
 export const SHORTLY = { ...SOUND, truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos' };
-const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 6: '5.1', 7: '6.1', 8: '7.1' };
+const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 4: '4.0', 5: '5.0', 6: '5.1', 7: '6.1', 8: '7.1' };
 
 export const layout = (ch) => (ch ? LAYOUT[ch] ?? String(ch) : '');
 export const codecName = (c) => (c ? CODEC[c.toLowerCase()] ?? c.toUpperCase() : '');

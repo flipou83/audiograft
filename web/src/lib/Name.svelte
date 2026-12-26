@@ -13,5 +13,5 @@
 <style>
   .ls { display: inline-flex; align-items: center; gap: .55em; vertical-align: middle; min-width: 0; }
   /* side by side in a narrow place, they get smaller rather than run over */
-  .logo { display: block; height: 1.3em; width: auto; max-width: 8em; min-width: 0; flex: 0 1 auto; object-fit: contain; }
+  .logo { display: block; height: 1.3em; width: auto; max-width: min(8em, 100%); min-width: 0; flex: 0 1 auto; object-fit: contain; }
 </style>
