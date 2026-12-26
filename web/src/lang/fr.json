@@ -2622,6 +2622,7 @@
   "Download drive: %.0f GB free again, %d torrents start again": "Disque des téléchargements : {1} Go de nouveau libres, {2} torrents repartent",
   "SABnzbd pauses when its drive is full, and starts again by itself": "SABnzbd se met en pause quand son disque est plein, et repart tout seul",
   "SABnzbd pauses when its drive is full but does not start again by itself: turn on 'Auto resume' in its settings, page Folders": "SABnzbd se met en pause quand son disque est plein, mais ne repart pas tout seul : active « Reprise automatique » dans ses réglages, page Dossiers",
+  "%w: not for this graphics chip": "{1} : pas pour cette puce graphique",
   "a Remux, over your limit": "un Remux, au-dessus de ta limite",
   "its picture is at about %.0f %% of the bit rate of the Remux, over your limit": "son image est à environ {1} % du débit du Remux, au-dessus de ta limite",
   "Its old version could not be marked as failed in %s: %v": "Son ancienne version n'a pas pu être marquée comme échouée dans {1} : {2}",
