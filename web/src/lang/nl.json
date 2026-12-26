@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Ongewijzigde kopieën van een schijf, heel zwaar (vaak 60 GB), worden geweigerd.",
   "They are allowed, and often chosen.": "Ze zijn toegestaan en worden vaak gekozen.",
   "Limit the bit rate": "Bitrate beperken",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "Een beeld gaat nooit boven een deel van de bitrate van de Remux. Het geluid telt niet mee en je eigen beeld wordt nooit geweigerd.",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Een beeld gaat nooit boven een deel van de bitrate van de Remux. Het geluid telt niet mee. Gaat je eigen beeld erboven, dan blijft het tot een lichtere versie met minstens dezelfde score het vervangt.",
   "A picture of any weight can be taken.": "Een beeld van elke grootte kan worden genomen.",
   "Share of the Remux": "Deel van de Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Hoger: meer details, grotere bestanden. 50% is de helft van de bitrate van de schijf.",
@@ -1282,7 +1282,8 @@
   "What your films read and write on your home network. It does not use your Internet.": "Wat je films op je thuisnetwerk lezen en schrijven. Het gebruikt je internet niet.",
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "De grafische chip leest de beelden om ze te controleren, zodat de processor vrij blijft voor de rest.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Hij stelt de bestanden samen en leest het geluid. Bij 100% gaat de wachtrij zo snel als deze server kan.",
-  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "De vrije ruimte van de downloadschijf. Onder de limiet die je hebt ingesteld, wordt niets nieuws gedownload tot er ruimte is."
+  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "De vrije ruimte van de downloadschijf. Onder de limiet die je hebt ingesteld, wordt niets nieuws gedownload tot er ruimte is.",
+  "a lighter one is looked for": "er wordt een lichter beeld gezocht"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

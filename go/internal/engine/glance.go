@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"strconv"
 
+	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
 )
@@ -49,4 +51,35 @@ func (c *Ctx) remuxShare(it *Item, res string, kbps, length float64) float64 {
 		return math.Round(kbps / r * 100)
 	}
 	return 0
+}
+
+// lookAgainAtHeavy puts back in line, once, the files whose own picture goes over the share of the Remux: until 2.23 they
+// were left as they were, and would only have been looked at again months later.
+func (c *Ctx) lookAgainAtHeavy(cfg config.Map) {
+	const done = "heavy_looked_at"
+	var was bool
+	if c.DB.KVGet(done, &was) && was || !config.Bool(cfg, "preferences.video.remux_cap.enabled") {
+		return
+	}
+	n := 0
+	for _, it := range c.DB.DueItems(Now() + 1) {
+		var cur struct {
+			Duration float64 `json:"duration"`
+			Video    struct {
+				Kbps float64 `json:"kbps"`
+				Res  string  `json:"res"`
+			} `json:"video"`
+		}
+		if it.Checked == 0 || json.Unmarshal([]byte(it.Current), &cur) != nil || cur.Video.Kbps <= 0 {
+			continue
+		}
+		if c.remuxShare(&it, cur.Video.Res, cur.Video.Kbps, cur.Duration) > 1.02*c.remuxLimit() {
+			c.DB.UpdateItem(it.Key, F{"checked": 0, "last_names": 0})
+			n++
+		}
+	}
+	c.DB.KVSet(done, true)
+	if n > 0 {
+		c.Logf("", "%d files have a picture over your share of the Remux: a lighter one is looked for", n)
+	}
 }

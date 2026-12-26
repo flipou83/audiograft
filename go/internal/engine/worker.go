@@ -1044,6 +1044,7 @@ func clusterSeasons(todo []Item) []Item {
 
 func (w *Worker) afterScan() {
 	cfg := w.c.Config()
+	w.c.lookAgainAtHeavy(cfg)
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()
 		w.mu.Lock()
@@ -1274,6 +1275,7 @@ func (w *Worker) schedule() {
 	}
 	w.watchdog()
 	room := c.checkDisk() // before choosing what to do next
+	c.guardTorrents()
 	feeder := w.feed(cfg)
 	w.mu.Lock()
 	w.Feeder = feeder

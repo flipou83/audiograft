@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "拒绝光盘的原样副本，它们非常大（常达 60 GB）。",
   "They are allowed, and often chosen.": "允许使用，并且经常被选中。",
   "Limit the bit rate": "限制码率",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "画面绝不超过 Remux 码率的一定比例。声音不计入，你自己的画面也绝不会被拒绝。",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "画面绝不超过 Remux 码率的一定比例。声音不计入。你自己的画面若超过，会保留到评分不低于它的更轻版本取代为止。",
   "A picture of any weight can be taken.": "任何大小的画面都可以采用。",
   "Share of the Remux": "占 Remux 的比例",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "越高细节越多，文件越大。50% 是光盘码率的一半。",
@@ -1282,7 +1282,8 @@
   "What your films read and write on your home network. It does not use your Internet.": "你的电影在家庭网络上的读写量。不占用互联网。",
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "由显卡读取画面进行检查，处理器就能空出来做别的事。",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "负责组装文件和读取声音。达到 100% 时，队列已是这台服务器的最快速度。",
-  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "下载磁盘的可用空间。低于你设定的下限时，有空间之前不会下载新内容。"
+  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "下载磁盘的可用空间。低于你设定的下限时，有空间之前不会下载新内容。",
+  "a lighter one is looked for": "正在寻找更轻的版本"
  },
  "server": {
   "%s: answers": "{1}：有响应",

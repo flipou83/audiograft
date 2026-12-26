@@ -1064,6 +1064,13 @@ func AvailableSummary(cur *planner.Source, plan *planner.Combo, cands []*Cand, n
 			gains = append(gains, Gain{"video", fmt.Sprintf("%s: %s -> %s", f.label, from, f.n)})
 		}
 	}
+	if len(gains) == 0 && V != cur { // the same kind of picture: only its weight changes
+		if a, b := cv.KBPS, max(nv.KBPS, 0); b == 0 && V.EstKBPS > 0 && a > V.EstKBPS*11/10 {
+			gains = append(gains, Gain{"video", fmt.Sprintf("bit rate: %.1f -> %.1f Mbps", float64(a)/1000, float64(V.EstKBPS)/1000)})
+		} else if b > 0 && a > b*11/10 {
+			gains = append(gains, Gain{"video", fmt.Sprintf("bit rate: %.1f -> %.1f Mbps", float64(a)/1000, float64(b)/1000)})
+		}
+	}
 	pretty := func(c string) string {
 		if p, ok := media.Pretty[c]; ok {
 			return p

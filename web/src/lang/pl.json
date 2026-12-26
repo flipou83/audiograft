@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Kopie płyty bez zmian, bardzo ciężkie (często 60 GB), są odrzucane.",
   "They are allowed, and often chosen.": "Są dozwolone i często wybierane.",
   "Limit the bit rate": "Ogranicz przepływność",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "Obraz nigdy nie przekracza części przepływności Remuxu. Dźwięk się nie liczy, a twój własny obraz nigdy nie jest odrzucany.",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Obraz nigdy nie przekracza części przepływności Remuxu. Dźwięk się nie liczy. Twój własny obraz, jeśli ją przekracza, zostaje, dopóki nie zastąpi go lżejsza wersja o co najmniej równej ocenie.",
   "A picture of any weight can be taken.": "Może zostać wzięty obraz o dowolnej wadze.",
   "Share of the Remux": "Część Remuxu",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Wyżej: więcej szczegółów, większe pliki. 50% to połowa przepływności płyty.",
@@ -1282,7 +1282,8 @@
   "What your films read and write on your home network. It does not use your Internet.": "Co twoje filmy czytają i zapisują w sieci domowej. Nie zużywa to internetu.",
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "Układ graficzny czyta obraz, aby go sprawdzić, więc procesor pozostaje wolny dla reszty.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Składa pliki i czyta dźwięk. Przy 100% kolejka idzie tak szybko, jak ten serwer potrafi.",
-  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "Wolne miejsce na dysku pobierania. Poniżej ustawionego limitu nic nowego nie jest pobierane, dopóki nie będzie miejsca."
+  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "Wolne miejsce na dysku pobierania. Poniżej ustawionego limitu nic nowego nie jest pobierane, dopóki nie będzie miejsca.",
+  "a lighter one is looked for": "szukany jest lżejszy"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

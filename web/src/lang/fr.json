@@ -1131,7 +1131,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Les copies de disque telles quelles, très lourdes (souvent 60 Go), sont refusées.",
   "They are allowed, and often chosen.": "Elles sont permises, et souvent choisies.",
   "Limit the bit rate": "Limiter le débit",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "Une image ne dépasse jamais une part du débit du Remux. Le son ne compte pas, et ton image à toi n'est jamais refusée.",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Une image ne dépasse jamais une part du débit du Remux. Le son ne compte pas. Ton image à toi, si elle dépasse, reste jusqu'à ce qu'une version plus légère, au score au moins aussi bon, prenne sa place.",
   "A picture of any weight can be taken.": "Une image de n'importe quel poids peut être prise.",
   "Share of the Remux": "Part du Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Plus haut : plus de détails, des fichiers plus gros. 50 %, c'est la moitié du débit du disque.",
@@ -1282,7 +1282,8 @@
   "A new version installs itself once the files in progress are finished.": "Une nouvelle version s'installe toute seule une fois les fichiers en cours terminés.",
   "You press the button yourself.": "Tu appuies toi-même sur le bouton.",
   "Password of this page": "Mot de passe de cette page",
-  "Send the journal": "Envoyer le journal"
+  "Send the journal": "Envoyer le journal",
+  "a lighter one is looked for": "une plus légère est cherchée"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -2612,6 +2613,14 @@
   "Reasoning": "Raisonnement",
   "The %s sound of '%s' is %.0f ms away from its own picture: it is left out": "Le son {1} de « {2} » est décalé de {3} ms par rapport à sa propre image : il n'est pas gardé",
   "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)",
-  "The library of %s cannot be reached (a share or a drive that is away?): what is known of its files is kept": "La bibliothèque de {1} est inaccessible (partage ou disque absent ?) : ce qui est connu de ses fichiers est gardé"
+  "The library of %s cannot be reached (a share or a drive that is away?): what is known of its files is kept": "La bibliothèque de {1} est inaccessible (partage ou disque absent ?) : ce qui est connu de ses fichiers est gardé",
+  "Your picture is at %.0f %% of the bit rate of the Remux, over your limit: a lighter one is wished for": "Ton image est à {1} % du débit du Remux, au-dessus de ta limite : une plus légère est souhaitée",
+  "bit rate: %.1f -> %.1f Mbps": "débit : {1} → {2} Mbps",
+  "%d files have a picture over your share of the Remux: a lighter one is looked for": "{1} fichiers ont une image au-dessus de ta part du Remux : une plus légère est cherchée",
+  "The torrents could not be paused although the drive is nearly full: %v": "Les torrents n'ont pas pu être mis en pause alors que le disque est presque plein : {1}",
+  "Download drive: %.0f GB free. %d torrents are paused; they start again by themselves once there is room": "Disque des téléchargements : {1} Go libres. {2} torrents sont en pause ; ils repartent seuls dès qu'il y a de la place",
+  "Download drive: %.0f GB free again, %d torrents start again": "Disque des téléchargements : {1} Go de nouveau libres, {2} torrents repartent",
+  "SABnzbd pauses when its drive is full, and starts again by itself": "SABnzbd se met en pause quand son disque est plein, et repart tout seul",
+  "SABnzbd pauses when its drive is full but does not start again by itself: turn on 'Auto resume' in its settings, page Folders": "SABnzbd se met en pause quand son disque est plein, mais ne repart pas tout seul : active « Reprise automatique » dans ses réglages, page Dossiers"
  }
 }

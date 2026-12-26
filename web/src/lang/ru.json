@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Копии диска как есть, очень тяжёлые (часто 60 ГБ), отклоняются.",
   "They are allowed, and often chosen.": "Они разрешены и часто выбираются.",
   "Limit the bit rate": "Ограничить битрейт",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "Изображение никогда не превышает доли битрейта Remux. Звук не считается, а ваше собственное изображение никогда не отклоняется.",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Изображение никогда не превышает доли битрейта Remux. Звук не считается. Если ваше собственное изображение её превышает, оно остаётся, пока его не заменит более лёгкая версия с оценкой не ниже.",
   "A picture of any weight can be taken.": "Может быть взято изображение любого размера.",
   "Share of the Remux": "Доля от Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Выше: больше деталей, файлы крупнее. 50 % — половина битрейта диска.",
@@ -1282,7 +1282,8 @@
   "What your films read and write on your home network. It does not use your Internet.": "Что ваши фильмы читают и записывают в домашней сети. Интернет при этом не используется.",
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "Графический чип читает изображение, чтобы его проверить, и процессор остаётся свободным для остального.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Он собирает файлы и читает звук. При 100 % очередь идёт так быстро, как может этот сервер.",
-  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "Свободное место на диске загрузок. Ниже заданного вами предела ничего нового не скачивается, пока не появится место."
+  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "Свободное место на диске загрузок. Ниже заданного вами предела ничего нового не скачивается, пока не появится место.",
+  "a lighter one is looked for": "ищется более лёгкое"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

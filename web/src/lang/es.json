@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Se rechazan las copias de disco tal cual, muy pesadas (a menudo 60 GB).",
   "They are allowed, and often chosen.": "Se permiten, y a menudo se eligen.",
   "Limit the bit rate": "Limitar la tasa de bits",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count, and your own picture is never refused.": "Una imagen nunca supera una parte de la tasa de bits del Remux. El sonido no cuenta, y tu propia imagen nunca se rechaza.",
+  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Una imagen nunca supera una parte de la tasa de bits del Remux. El sonido no cuenta. Tu propia imagen, si la supera, se queda hasta que una versión más ligera, con una puntuación al menos igual, ocupe su lugar.",
   "A picture of any weight can be taken.": "Se puede tomar una imagen de cualquier peso.",
   "Share of the Remux": "Parte del Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Más alto: más detalles, archivos más grandes. 50 % es la mitad de la tasa de bits del disco.",
@@ -1282,7 +1282,8 @@
   "What your films read and write on your home network. It does not use your Internet.": "Lo que tus películas leen y escriben en tu red de casa. No usa tu Internet.",
   "The graphics chip reads the pictures to check them, so that the processor stays free for the rest.": "El chip gráfico lee las imágenes para comprobarlas, así el procesador queda libre para lo demás.",
   "It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.": "Monta los archivos y lee los sonidos. Al 100 %, la cola va tan rápido como puede este servidor.",
-  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "El espacio libre del disco de descargas. Por debajo del límite que pusiste, no se descarga nada nuevo hasta que haya espacio."
+  "The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.": "El espacio libre del disco de descargas. Por debajo del límite que pusiste, no se descarga nada nuevo hasta que haya espacio.",
+  "a lighter one is looked for": "se busca una más ligera"
  },
  "server": {
   "%s: answers": "{1}: responde",

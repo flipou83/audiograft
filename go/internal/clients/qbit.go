@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -490,6 +491,20 @@ func (q *QBit) OnlyFile(h string, files []File, keep int) error {
 		}
 	}
 	_, err := q.postForm("torrents/filePrio", url.Values{"hash": {h}, "id": {strconv.Itoa(keep)}, "priority": {"7"}})
+	return err
+}
+
+// Pause stops torrents without removing anything.
+func (q *QBit) Pause(hashes []string) error {
+	hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return h == "" || h == "all" })
+	if len(hashes) == 0 {
+		return nil
+	}
+	v := url.Values{"hashes": {strings.Join(hashes, "|")}}
+	_, err := q.postForm("torrents/stop", v) // qBittorrent 5
+	if err != nil {
+		_, err = q.postForm("torrents/pause", v) // 4
+	}
 	return err
 }
 

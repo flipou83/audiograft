@@ -1006,6 +1006,7 @@ type info struct {
 	nFound  int
 	nLow    int
 	nDupes  int
+	heavy   float64 // the picture of the file, in % of the Remux, when it is over the limit
 }
 
 // Plan is the planner: among every combination of one video source + audio from any source, return the best one that
@@ -1062,6 +1063,9 @@ func explain(current *Source, candidates []*Source, in *info, best *Combo, why s
 		line += fmt.Sprintf(", Radarr/Sonarr score %d", *in.curArr)
 	}
 	out = append(out, line)
+	if in.heavy > 0 {
+		out = append(out, fmt.Sprintf("Your picture is at %.0f %% of the bit rate of the Remux, over your limit: a lighter one is wished for", in.heavy))
+	}
 	out = append(out, fmt.Sprintf("%d online versions considered; %d usable combinations "+
 		"(a version alone, or its video with sound borrowed from other versions of the same cut)", len(candidates), in.nFound))
 	if in.curArr != nil {

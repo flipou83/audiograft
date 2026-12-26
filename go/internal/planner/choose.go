@@ -41,6 +41,7 @@ type chooser struct {
 	rml      map[string]bool // languages to remove
 	quebec   quebec
 	curVFQ   bool // the file has the Québec voices, and can lend them
+	heavy    bool // the picture of the file goes over your share of the Remux: a lighter one takes its place
 }
 
 // mix is the sound of a possible new file: tracks of the version giving the picture, and tracks borrowed from others.
@@ -171,8 +172,22 @@ func newChooser(p Prefs, orig string, current *Source, candidates []*Source, o O
 	}
 	quebec := newQuebec(p)
 	curVFQ := quebec.in(current.Tracks) && (!o.CurrentBad || o.SoundOK)
-	return &chooser{p: p, orig: orig, current: current, sources: all, byID: byID, o: o, in: in, strict: strict, curEd: curEd, curScore: curScore,
+	ch := &chooser{p: p, orig: orig, current: current, sources: all, byID: byID, o: o, in: in, strict: strict, curEd: curEd, curScore: curScore,
 		disc: disc, order: order, keeps: keeps, curSat: curSat, pool: pool, rm: rm, rml: rml, quebec: quebec, curVFQ: curVFQ}
+	if limit := ch.limit(current.Video); limit > 0 && !o.CurrentBad && !o.CurrentAside && float64(current.Video.KBPS) > 1.02*limit {
+		ch.heavy, in.heavy = true, float64(current.Video.KBPS)/limit*CapPercent(p.Video.RemuxCap, current.Video)
+	}
+	return ch
+}
+
+// limit is the video bit rate allowed for this kind of picture, in kb/s (0 = no Remux to compare with, or no limit).
+func (ch *chooser) limit(v Vid) float64 {
+	return float64(ch.o.VideoCaps[v.Res]) * CapPercent(ch.p.Video.RemuxCap, v) / 100
+}
+
+// lightens: this version, whose bit rate is known to be under the limit, takes the place of a picture that is over it.
+func (ch *chooser) lightens(V *Source) bool {
+	return ch.heavy && V != ch.current && ch.limit(V.Video) > 0 && max(V.Video.KBPS, V.EstKBPS) > 0
 }
 
 // languagesToRemove: those of the settings, and the ones nobody asked for, whoever holds them.
@@ -203,14 +218,13 @@ func (ch *chooser) refuses(V *Source) string {
 		}
 	} else if losesHDR(current.Video, V) {
 		return "would lose the HDR or the Dolby Vision of your file"
-	} else if !noDowngrade(p, current.Video, V.Video) {
+	} else if !noDowngrade(ch.floor(), current.Video, V.Video) {
 		return "would downgrade your video (codec, resolution or HDR below what you have)"
 	}
-	if !o.CurrentBad && lowerBitrate(p, current, V) {
+	if !o.CurrentBad && !ch.lightens(V) && lowerBitrate(p, current, V) {
 		return "would downgrade your video (same codec, resolution and HDR, but a clearly lower bit rate)"
 	}
-	if ref, ok := o.VideoCaps[V.Video.Res]; ok && ref > 0 {
-		limit := float64(ref) * CapPercent(p.Video.RemuxCap, V.Video) / 100
+	if limit := ch.limit(V.Video); limit > 0 {
 		rate, allowed := V.Video.KBPS, limit
 		if rate == 0 { // not measured yet: the estimate gets some room, the real file is checked after the download
 			rate, allowed = V.EstKBPS, limit*1.15
@@ -230,6 +244,15 @@ func (ch *chooser) refuses(V *Source) string {
 		return "video refused: " + trunc(strings.Join(V.VideoBlocked, "; "), 170)
 	}
 	return ""
+}
+
+// floor is what a new picture may not be below: for a picture that is too heavy, "Remux before encode" does not count.
+func (ch *chooser) floor() Prefs {
+	p := ch.p
+	if ch.heavy {
+		p.Video.FormatOrder = nil
+	}
+	return p
 }
 
 // lenders lists the versions that may lend sound to V: none, each of them, and each pair of them (same cut of the film only).
@@ -712,6 +735,8 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
 	// so are the Québec voices instead of other French ones
 	better = better || best.vfq && !ch.curVFQ
+	// and a picture that stops going over the limit
+	better = better || ch.lightens(best.v)
 	if best.ScoreNew < curTotal+MinGain && !cleanup(best) && !better && !o.CurrentBad {
 		i := slices.IndexFunc(all, cleanup)
 		if i < 0 {
@@ -735,6 +760,9 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 func (ch *chooser) beats(f, best *Combo) bool {
 	if ch.o.Lightest && f.vfq == best.vfq && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
 		return f.toFetch < 0.95*best.toFetch
+	}
+	if a, b := ch.lightens(f.v), ch.lightens(best.v); a && best.v == ch.current || b && f.v == ch.current {
+		return a
 	}
 	if ch.p.Video.VideoFirst {
 		if c := compareSources(ch.p, f.v, best.v); c != 0 {

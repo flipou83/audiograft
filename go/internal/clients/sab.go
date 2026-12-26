@@ -239,6 +239,17 @@ func (s *SAB) RefusedTypes() ([]string, error) {
 	return out, nil
 }
 
+// StartsAgain says whether SABnzbd starts again by itself after it paused because its drive was full (not its own habit).
+func (s *SAB) StartsAgain() (bool, error) {
+	j, err := s.get(map[string]string{"mode": "get_config", "section": "misc"})
+	if err != nil {
+		return false, err
+	}
+	m := sub(sub(j, "config"), "misc")
+	v, known := m["fulldisk_autoresume"]
+	return !known || truthy(v), nil // (an old version does not have it: nothing to advise)
+}
+
 // SetPriority moves a queued NZB ahead (1 = high, 2 = force, 0 = normal, -1 = low): it is how the next versions of a film
 // are fetched before other films, instead of waiting behind everything queued meanwhile.
 func (s *SAB) SetPriority(nzo string, prio int) error {
