@@ -3,7 +3,7 @@
   // part by part (touching a bar keeps that moment only), what was won, then the list, and the before -> after sheet of the
   // chosen file. Files whose new version failed the checks repair themselves.
   import Pills from './Pills.svelte';
-  import Name from './Name.svelte';
+  import Shot from './Shot.svelte';
   import Track from './Track.svelte';
   import Flag from './Flag.svelte';
   import Icon from './Icon.svelte';
@@ -13,7 +13,7 @@
   import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ, line } from './quality.js';
   import { api, every, localize } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
-  import { tidy, mbps, HDR, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
+  import { tidy, mbps, HDR, LIGHTS, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
@@ -219,7 +219,7 @@
     <div class="box">
       <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each won as x}{#if x.snd}<span class="au" data-why={x.w}><Track cls={x.k} extra="+{x.n}" tint={line(x.c)} /></span>{:else}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}"><Name k={x.k} ink={x.c.ink}>{#if x.ic}<Icon name={x.ic} />{/if}{x.s}</Name> +{x.n}</span>{/if}{/each}
+        {#each won as x}{#if x.snd}<span class="au" data-why={x.w}><Track cls={x.k} extra="+{x.n}" tint={line(x.c)} /></span>{:else}<span class="au"><Shot cells={(LIGHTS[x.k] ?? [x.s]).map((w) => [x.w, w])} q={x.q} extra="+{x.n}" /></span>{/if}{/each}
         {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
         {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>

@@ -1089,9 +1089,6 @@
   "Improved": "Améliorés",
   "Already perfect": "Déjà parfaits",
   "What was won": "Ce qui a été gagné",
-  "Logos": "Logos",
-  "Logo": "Logo",
-  "Insert here": "Insérer ici",
   "Remove": "Retirer",
   "Less": "Moins",
   "More": "Plus",
@@ -1102,8 +1099,6 @@
   "Everything is checked first": "Tout est vérifié avant",
   "What is it for?": "À quoi ça sert ?",
   "Addresses and keys": "Adresses et clés",
-  "This picture could not be read": "Cette image n'a pas pu être lue",
-  "This picture is empty": "Cette image est vide",
   "Usenet first": "Usenet d'abord",
   "What you want": "Ce que tu veux",
   "Better picture": "Meilleure image",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "Le film reste sans chapitres.",
   "Their interval": "Leur intervalle",
   "Minutes between two of these chapters": "Minutes entre deux de ces chapitres",
-  "Starts of versions read only for their chapters, at most, per day": "Débuts de versions lus seulement pour leurs chapitres, au plus, par jour",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "Mets ta propre image à la place d'un nom : elle est utilisée tout de suite, partout. Son fond et ses bords vides sont retirés, et toutes ont la même hauteur. Une place vide garde le nom."
+  "Starts of versions read only for their chapters, at most, per day": "Débuts de versions lus seulement pour leurs chapitres, au plus, par jour"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

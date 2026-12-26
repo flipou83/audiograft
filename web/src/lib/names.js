@@ -25,6 +25,8 @@ export function langName(code) {
 }
 const join = (...l) => l.filter(Boolean).join(' ');
 export const soundName = (cls, ch, lang) => join(langName(lang), SOUND[cls] ?? cls, layout(ch));
+// the light of a picture as it is written in its capsule, one place per word
+export const LIGHTS = { dv_hdr10plus: ['DV', 'HDR10+'], dv: ['DV'], hdr10plus: ['HDR10+'], hdr10: ['HDR10'], sdr: ['SDR'], hlg: ['HLG'] };
 export const videoName = (v) => (v ? join(codecName(v.codec), v.res, v.hdr && v.hdr !== 'sdr' ? HDR[v.hdr] ?? v.hdr : '') : '');
 
 // A rate is always in Mbps, with more decimals when it is small.

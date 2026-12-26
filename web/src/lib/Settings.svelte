@@ -181,7 +181,7 @@
         {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}
-        {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Logos.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
+        {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
         {#if STYLES[c.id]}{@const L = STYLES[c.id]}<div class="rows"><Tiles list={L.map(([n, h], i) => [i, n, h])} now={(() => { const i = L.findIndex((x) => wears(vals, x[2])); return i < 0 ? '' : i; })()} pick={(i) => { for (const [k, v] of Object.entries(L[i][2])) put(k, v); }} /></div>{/if}
         {#if c.sections}<div class="rows">{#each c.sections as s, i}{@render section(s, c.id + i)}{/each}</div>{/if}
         {#if c.part === 'points'}<div class="after">{@render later(import('./PointsCalc.svelte'))}<div class="card">{@render later(import('./ScoringPanel.svelte'))}</div></div>{/if}

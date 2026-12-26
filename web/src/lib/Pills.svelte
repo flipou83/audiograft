@@ -1,28 +1,26 @@
 <script>
-  // What a file holds, at a glance: the picture in warm colours, each sound track in cold ones with the flag of its language.
+  // What a file holds, at a glance: the picture in one capsule with a warm line, each sound track in one with a cold line with the flag of its language.
   // video: {codec, res, hdr, kbps}; share: its bit rate in % of the Remux of the same film; audio: [{cls, lang, channels, quebec}]
   import Flag from './Flag.svelte';
-  import Name from './Name.svelte';
+  import Shot from './Shot.svelte';
   import Track from './Track.svelte';
-  import { warm, codecQ, sizeQ, hdrQ, rateQ } from './quality.js';
-  import { codecName, HDR, mbps } from './names.js';
+  import { codecQ, sizeQ, hdrQ, rateQ } from './quality.js';
+  import { codecName, HDR, LIGHTS, mbps } from './names.js';
   import { SOUND } from './icons.js';
   import { t } from './i18n.svelte.js';
   let { video = null, share = 0, audio = [], rate = true } = $props();
-  const V = $derived(video?.codec ? [
-    video.res && [sizeQ(video.res), video.res === '2160p' ? '4K' : video.res, '', video.res],
-    [codecQ(video.codec), codecName(video.codec), '', codecKey(video.codec)],
-    video.hdr && [hdrQ(video.hdr), HDR[video.hdr] ?? video.hdr, '', video.hdr],
-    rate && video.kbps > 0 && [rateQ(video, share), mbps(video.kbps / 1000), share > 0 ? t('{n} % of the Remux').replace('{n}', Math.round(share)) : ''],
-  ].filter(Boolean) : []);
   const codecKey = (c) => ({ h265: 'hevc', x265: 'hevc', avc: 'h264', x264: 'h264' }[c.toLowerCase()] ?? c.toLowerCase());
-  const css = (c) => `background:${c.bg};color:${c.ink}`;
+  const V = $derived(!video?.codec ? [] : [
+    ...(video.res ? [[video.res, video.res === '2160p' ? '4K' : video.res]] : []),
+    [codecKey(video.codec), codecName(video.codec)],
+    ...(video.hdr ? (LIGHTS[video.hdr] ?? [HDR[video.hdr] ?? video.hdr]).map((w) => [video.hdr, w]) : [])]);
+  const Q = $derived(!video?.codec ? 0 : (sizeQ(video.res) + codecQ(video.codec) + hdrQ(video.hdr || 'sdr')) / 3);
 </script>
 
-{#each V as [q, text, tip, key]}<span class="pl" style={css(warm(q))} title={tip || undefined} data-why={key || 'rate'}><Name k={key} ink={warm(q).ink}>{text}</Name></span>{/each}
+{#if V.length}<Shot cells={V} q={Q} />{/if}
+{#if rate && video?.codec && video.kbps > 0}<span title={share > 0 ? t('{n} % of the Remux').replace('{n}', Math.round(share)) : undefined}><Shot cells={[['rate', mbps(video.kbps / 1000)]]} q={rateQ(video, share)} /></span>{/if}
 {#each audio as a}<span class="au" data-why={SOUND[a.cls] ?? 'sound-bars'}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}<Track cls={a.cls} ch={a.channels} /></span>{/each}
 
 <style>
-  .pl { display: inline-flex; align-items: center; gap: .45em; font-weight: 600; font-size: 11.5px; line-height: 1; min-height: 1.9em; padding: 0 .8em; border-radius: 99px; white-space: nowrap; max-width: 100%; box-sizing: border-box; }
   .au { display: inline-flex; align-items: center; gap: .4em; max-width: 100%; min-width: 0; vertical-align: middle; }
 </style>

@@ -4,14 +4,14 @@
   import { slide } from 'svelte/transition';
   import { moves } from './motion.js';
   import Icon from './Icon.svelte';
-  import Name from './Name.svelte';
+  import Shot from './Shot.svelte';
   import Track from './Track.svelte';
   import Flag from './Flag.svelte';
   import { t, unit } from './i18n.svelte.js';
   import { OPTS } from './options.js';
   import { warm, cold, line } from './quality.js';
   import { LIGHT, SOUND } from './icons.js';
-  import { codecName, HDR, SHORTLY, langName } from './names.js';
+  import { codecName, HDR, LIGHTS, SHORTLY, langName } from './names.js';
 
   let { f, vals, put } = $props();
   let more = $state(false);
@@ -73,7 +73,7 @@
   {#if f.kind === 'order'}
     <div class="ps">
       {#each list as x, i (x)}
-        <span class="pw"><button class="p" style={css(warm(shade(i, Math.max(list.length, 2))))} disabled={!i} onclick={() => raise(i)}><Name k={x} ink={warm(shade(i, Math.max(list.length, 2))).ink}>{#if f.of === 'hdr' && LIGHT[x]}<Icon name={LIGHT[x]} />{/if}{sayPicture(x)}</Name></button>{#if more && list.length > 1}<button class="rm" aria-label="{t('Remove')} {sayPicture(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button>{/if}</span>
+        <span class="pw"><button class="q" disabled={!i} onclick={() => raise(i)}><Shot cells={(f.of === 'hdr' ? LIGHTS[x] ?? [sayPicture(x)] : [sayPicture(x)]).map((w) => ['', w])} q={shade(i, Math.max(list.length, 2))} /></button>{#if more && list.length > 1}<button class="rm" aria-label="{t('Remove')} {sayPicture(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button>{/if}</span>
       {/each}
       {#each rest as x (x)}<button class="p out" onclick={() => save([...list, x])}><Icon name="plus" size="1em" />{sayPicture(x)}</button>{/each}
     </div>

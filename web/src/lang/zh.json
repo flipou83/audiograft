@@ -1064,9 +1064,6 @@
   "Improved": "已改进",
   "Already perfect": "已经完美",
   "What was won": "获得的提升",
-  "Logos": "徽标",
-  "Logo": "徽标",
-  "Insert here": "在此插入",
   "Remove": "移除",
   "Less": "减少",
   "More": "增加",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "一切先经过检查",
   "What is it for?": "这有什么用？",
   "Addresses and keys": "地址和密钥",
-  "This picture could not be read": "无法读取这张图片",
-  "This picture is empty": "这张图片是空的",
   "Usenet first": "Usenet 优先",
   "What you want": "你想要什么",
   "Better picture": "更好的画面",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "影片保持没有章节。",
   "Their interval": "它们的间隔",
   "Minutes between two of these chapters": "两个此类章节之间的分钟数",
-  "Starts of versions read only for their chapters, at most, per day": "每天最多仅为章节而读取的版本开头数",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "用你自己的图片代替名称：立即在各处使用。背景和空白边缘会被去除，高度统一。空位保留名称。"
+  "Starts of versions read only for their chapters, at most, per day": "每天最多仅为章节而读取的版本开头数"
  },
  "server": {
   "%s: answers": "{1}：有响应",

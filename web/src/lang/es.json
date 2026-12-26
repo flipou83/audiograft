@@ -1064,9 +1064,6 @@
   "Improved": "Mejorados",
   "Already perfect": "Ya perfectos",
   "What was won": "Lo que se ha ganado",
-  "Logos": "Logos",
-  "Logo": "Logo",
-  "Insert here": "Insertar aquí",
   "Remove": "Quitar",
   "Less": "Menos",
   "More": "Más",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "Todo se comprueba antes",
   "What is it for?": "¿Para qué sirve?",
   "Addresses and keys": "Direcciones y claves",
-  "This picture could not be read": "No se pudo leer esta imagen",
-  "This picture is empty": "Esta imagen está vacía",
   "Usenet first": "Primero Usenet",
   "What you want": "Lo que quieres",
   "Better picture": "Mejor imagen",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "La película queda sin capítulos.",
   "Their interval": "Su intervalo",
   "Minutes between two of these chapters": "Minutos entre dos de estos capítulos",
-  "Starts of versions read only for their chapters, at most, per day": "Inicios de versiones leídos solo por sus capítulos, como máximo, al día",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "Pon tu propia imagen en lugar de un nombre: se usa enseguida, en todas partes. Se quitan el fondo y los bordes vacíos, y todas tienen la misma altura. Un lugar vacío conserva el nombre."
+  "Starts of versions read only for their chapters, at most, per day": "Inicios de versiones leídos solo por sus capítulos, como máximo, al día"
  },
  "server": {
   "%s: answers": "{1}: responde",

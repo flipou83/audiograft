@@ -1064,9 +1064,6 @@
   "Improved": "Улучшено",
   "Already perfect": "Уже идеальные",
   "What was won": "Что удалось выиграть",
-  "Logos": "Логотипы",
-  "Logo": "Логотип",
-  "Insert here": "Вставить сюда",
   "Remove": "Убрать",
   "Less": "Меньше",
   "More": "Больше",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "Сначала всё проверяется",
   "What is it for?": "Для чего это?",
   "Addresses and keys": "Адреса и ключи",
-  "This picture could not be read": "Не удалось прочитать эту картинку",
-  "This picture is empty": "Эта картинка пустая",
   "Usenet first": "Сначала Usenet",
   "What you want": "Что вы хотите",
   "Better picture": "Лучшее изображение",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "Фильм остаётся без глав.",
   "Their interval": "Их промежуток",
   "Minutes between two of these chapters": "Минут между двумя такими главами",
-  "Starts of versions read only for their chapters, at most, per day": "Начал версий, читаемых только ради глав, не больше, в день",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "Поставьте свою картинку вместо названия: она сразу используется везде. Фон и пустые края убираются, высота у всех одинаковая. Пустое место сохраняет название."
+  "Starts of versions read only for their chapters, at most, per day": "Начал версий, читаемых только ради глав, не больше, в день"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

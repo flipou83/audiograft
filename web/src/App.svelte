@@ -9,7 +9,6 @@
   import { paint, wishes } from './lib/quality.js';
   import Icon from './lib/Icon.svelte';
   import Bubble from './lib/Bubble.svelte';
-  import { loadLogos } from './lib/logos.svelte.js';
   import { workOf, about } from './lib/left.js';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
@@ -56,7 +55,7 @@
     try {
       snap = await api('/api/state');
       offline = false;
-      if (!asked) { asked = true; loadLogos(); api('/api/settings').then(wishes).catch(() => (asked = false)); }
+      if (!asked) { asked = true; api('/api/settings').then(wishes).catch(() => (asked = false)); }
     } catch {
       offline = true;
     }

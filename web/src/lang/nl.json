@@ -1064,9 +1064,6 @@
   "Improved": "Verbeterd",
   "Already perfect": "Al perfect",
   "What was won": "Wat er is gewonnen",
-  "Logos": "Logo's",
-  "Logo": "Logo",
-  "Insert here": "Hier invoegen",
   "Remove": "Verwijderen",
   "Less": "Minder",
   "More": "Meer",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "Alles wordt eerst gecontroleerd",
   "What is it for?": "Waar dient het voor?",
   "Addresses and keys": "Adressen en sleutels",
-  "This picture could not be read": "Deze afbeelding kon niet worden gelezen",
-  "This picture is empty": "Deze afbeelding is leeg",
   "Usenet first": "Eerst Usenet",
   "What you want": "Wat je wilt",
   "Better picture": "Beter beeld",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "De film blijft zonder hoofdstukken.",
   "Their interval": "Hun afstand",
   "Minutes between two of these chapters": "Minuten tussen twee van deze hoofdstukken",
-  "Starts of versions read only for their chapters, at most, per day": "Beginstukken van versies die alleen voor hun hoofdstukken worden gelezen, hoogstens per dag",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "Zet je eigen afbeelding in de plaats van een naam: ze wordt meteen overal gebruikt. De achtergrond en de lege randen worden weggehaald en alle krijgen dezelfde hoogte. Een lege plek houdt de naam."
+  "Starts of versions read only for their chapters, at most, per day": "Beginstukken van versies die alleen voor hun hoofdstukken worden gelezen, hoogstens per dag"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

@@ -60,10 +60,6 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/items/{key}/first", s.postItemsFirst)
 	mux.HandleFunc("GET /api/changes", s.getChanges)
 	mux.HandleFunc("GET /api/history-bilan", s.getHistoryBilan)
-	mux.HandleFunc("GET /api/logos", s.getLogos)
-	mux.HandleFunc("GET /api/logos/{key}", s.getLogo)
-	mux.HandleFunc("POST /api/logos/{key}", s.postLogo)
-	mux.HandleFunc("DELETE /api/logos/{key}", s.deleteLogo)
 	mux.HandleFunc("GET /api/report", s.getReport)
 	// The architect: settings, Radarr/Sonarr import, intent against result, risks; some findings carry a one-click fix.
 	mux.HandleFunc("GET /api/architect", func(w http.ResponseWriter, r *http.Request) {

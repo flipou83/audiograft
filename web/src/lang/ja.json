@@ -1064,9 +1064,6 @@
   "Improved": "改善済み",
   "Already perfect": "すでに最良",
   "What was won": "得られた効果",
-  "Logos": "ロゴ",
-  "Logo": "ロゴ",
-  "Insert here": "ここに挿入",
   "Remove": "外す",
   "Less": "減らす",
   "More": "増やす",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "先にすべて検査します",
   "What is it for?": "これは何のため？",
   "Addresses and keys": "アドレスとキー",
-  "This picture could not be read": "この画像を読み取れませんでした",
-  "This picture is empty": "この画像は空です",
   "Usenet first": "Usenet を優先",
   "What you want": "希望の内容",
   "Better picture": "より良い映像",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "映画はチャプターなしのままです。",
   "Their interval": "その間隔",
   "Minutes between two of these chapters": "このチャプター同士の間隔（分）",
-  "Starts of versions read only for their chapters, at most, per day": "チャプターのためだけに読むバージョン冒頭の上限（1 日）",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "名前の代わりに自分の画像を置けます。すぐに全体で使われます。背景と余白は取り除かれ、高さはそろえられます。空の場所には名前が残ります。"
+  "Starts of versions read only for their chapters, at most, per day": "チャプターのためだけに読むバージョン冒頭の上限（1 日）"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

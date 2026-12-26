@@ -1064,9 +1064,6 @@
   "Improved": "Förbättrade",
   "Already perfect": "Redan perfekta",
   "What was won": "Vad som har vunnits",
-  "Logos": "Logotyper",
-  "Logo": "Logotyp",
-  "Insert here": "Infoga här",
   "Remove": "Ta bort",
   "Less": "Mindre",
   "More": "Mer",
@@ -1077,8 +1074,6 @@
   "Everything is checked first": "Allt kontrolleras först",
   "What is it for?": "Vad är det bra för?",
   "Addresses and keys": "Adresser och nycklar",
-  "This picture could not be read": "Den här bilden kunde inte läsas",
-  "This picture is empty": "Den här bilden är tom",
   "Usenet first": "Usenet först",
   "What you want": "Vad du vill ha",
   "Better picture": "Bättre bild",
@@ -1439,8 +1434,7 @@
   "The film stays without chapters.": "Filmen förblir utan kapitel.",
   "Their interval": "Deras mellanrum",
   "Minutes between two of these chapters": "Minuter mellan två av dessa kapitel",
-  "Starts of versions read only for their chapters, at most, per day": "Början på versioner som läses bara för kapitlen, högst, per dag",
-  "Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.": "Sätt din egen bild i stället för ett namn: den används genast, överallt. Bakgrunden och de tomma kanterna tas bort och alla får samma höjd. En tom plats behåller namnet."
+  "Starts of versions read only for their chapters, at most, per day": "Början på versioner som läses bara för kapitlen, högst, per dag"
  },
  "server": {
   "%s: answers": "{1}: svarar",

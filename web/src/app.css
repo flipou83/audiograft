@@ -64,3 +64,11 @@ label.inline { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; m
 /* a word that explains itself when it is touched */
 [data-why] { cursor: help; -webkit-tap-highlight-color: transparent; }
 [data-why][role=button]:focus-visible { outline: 2px solid #6cc4f5; outline-offset: 3px; border-radius: 6px; }
+
+/* A format, always drawn the same way: a black capsule, white words of one size, one place per word. Only the line around
+   it has a colour, which says how good it is. The typeface is free (SIL Open Font License, see fonts/). */
+@font-face { font-family: Saira; font-weight: 700; font-display: swap; src: url('./fonts/saira-700.woff2') format('woff2'); }
+.cap { display: inline-flex; flex: 0 1 auto; align-items: stretch; height: 28px; min-width: 0; max-width: 100%; box-sizing: border-box; border: 1.5px solid var(--l); border-radius: 9px; background: #0c0c0c; color: #fff; font: 700 14px/1 Saira, Inter, sans-serif; letter-spacing: .02em; vertical-align: middle; overflow: hidden; }
+.cap > .ce { display: flex; align-items: center; justify-content: center; gap: .4em; min-width: 0; padding: 0 .6em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cap > .ce + .ce { border-left: 1px solid color-mix(in srgb, var(--l) 50%, #000); }
+@media (max-width: 360px) { .cap { font-size: 13px; } .cap > .ce { padding: 0 .5em; } }
