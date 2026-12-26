@@ -286,3 +286,26 @@ func TestNothingBetterIsNotForMonthsWhenAVersionOnlyWaits(t *testing.T) {
 		t.Errorf("the note must be used once: %.0f s", d)
 	}
 }
+
+// A failed verification has more tries than the other problems: what is written must say how many ("try 5 of 3" was seen).
+func TestTheTryOfAVerificationSaysItsOwnMaximum(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "Film", "path": "/x.mkv", "status": "failed", "checked": Now(), "fail_count": 4,
+		"note": "verification failed (added track is 81 ms out of sync) - your original file was NOT touched"})
+	_ = c.DB.x("UPDATE items SET updated=?", Now()-10*86400)
+	_ = c.Cfg.Update(config.Map{"auto_search": true, "search_confirmed": true})
+	w := NewWorker(c, Hooks{})
+	w.lastScan = time.Now()
+	c.setPreflight(Preflight{State: "ok"})
+	w.autoRetry(c.Config())
+	want := fmt.Sprintf("try 5 of %d, by itself", MaxTries("verify"))
+	for _, h := range c.DB.History("radarr-1", 10) {
+		if h.Event == "auto_retry" {
+			if h.Detail != want {
+				t.Fatalf("written %q, expected %q", h.Detail, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no try was made")
+}
