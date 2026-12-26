@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,13 +24,8 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 	target := swapReady(t, c, dir, "")
 	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "library": true, "gpu_device": ""}})
 	NewWorker(c, Hooks{})
-	makeFilm(t, target, "120", "1")
-	b, _ := os.ReadFile(target)
-	r := rand.New(rand.NewSource(1))
-	for i := 1; i < 12; i++ {
-		r.Read(b[len(b)*i/13 : len(b)*i/13+20000])
-	}
-	write(t, target, string(b))
+	makeFilm(t, target, "600", "1")
+	hurt(t, target, 20000, 1, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18)
 	sp := &StoredPlan{Keep: []int{0}}
 	sp.Base.ID, sp.Base.Path = "existing", target
 	storePlan(t, c, "radarr-1", "radarr", target, sp)
@@ -39,7 +35,7 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 		t.Fatal("a damaged copy was accepted")
 	}
 	if it := c.DB.GetItem("radarr-1"); !c.Damaged(*it) {
-		t.Fatal("the next try would do the same again")
+		t.Fatal("the next try would do the same again", c.DB.CareGet(careID(it.Size, it.MTime)))
 	}
 }
 
@@ -110,4 +106,38 @@ func TestANewJobDoesNotInheritTheClockOfTheLast(t *testing.T) {
 	if d := w.StuckFor("process", "radarr-1"); d > 0 {
 		t.Fatal("said to be stuck for", d)
 	}
+}
+
+// A quick look at the start and the end does not see a hole in the middle, but mkvmerge has just gone through it.
+func TestDamageMetWhileAssemblingIsLookedAt(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "gpu_device": ""}})
+	NewWorker(c, Hooks{}).queued[tag{"process", "radarr-2"}] = true // another film waits: only a quick look
+	rel := filepath.Join(dir, "dl", "rel.mkv")
+	makeFilm(t, rel, "600", "1")
+	makeFilm(t, target, "600", "1")
+	hurt(t, rel, 700, 5, 7, 9, 11, 13)
+	sp := &StoredPlan{Keep: []int{0}}
+	sp.Base.ID, sp.Base.Path = "g", rel
+	storePlan(t, c, "radarr-1", "radarr", target, sp)
+	before, _ := fileCareID(target)
+	err := c.Finalize("radarr-1")
+	if after, _ := fileCareID(target); err == nil || after != before {
+		t.Fatal("a damaged film took the place of a good one: ", err)
+	} else if !strings.Contains(err.Error(), "damaged file") {
+		t.Fatal("refused for another reason: ", err)
+	}
+}
+
+// hurt writes rubbish at some twentieths of a file.
+func hurt(t *testing.T, p string, size int, places ...int) {
+	t.Helper()
+	b, _ := os.ReadFile(p)
+	r := rand.New(rand.NewSource(1))
+	for _, i := range places {
+		r.Read(b[len(b)*i/20 : len(b)*i/20+size])
+	}
+	write(t, p, string(b))
 }

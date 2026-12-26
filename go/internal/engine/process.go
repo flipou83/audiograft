@@ -101,6 +101,7 @@ type StoredPlan struct {
 	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
 	CleanOnly bool   `json:"clean_only,omitempty"`
 	Was       string `json:"was,omitempty"`
+	Doubt     bool   `json:"-"` // damage was met while assembling: the whole film is read before it replaces anything
 }
 
 // Real is a version that was downloaded and measured.
