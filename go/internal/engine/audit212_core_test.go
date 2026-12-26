@@ -86,7 +86,7 @@ func TestAScanWithoutTheLibraryCancelsNothing(t *testing.T) {
 	n0, _ := c.needed()
 	e := store.Entry{}
 	e.Item.Key, e.Item.App, e.Item.Title, e.Item.Path = "radarr-1", "radarr", "T", p
-	c.register(c.Config(), planner.Prefs{}, nil, e)
+	c.register(c.Config(), planner.Prefs{}, nil, e, func(Item) bool { return false })
 	n1, _ := c.needed()
 	it := c.DB.GetItem("radarr-1")
 	t.Logf("status %q note %q; needed before %v after %v", it.Status, it.Note, n0, n1)

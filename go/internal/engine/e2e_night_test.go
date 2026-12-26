@@ -15,6 +15,7 @@ import (
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/store"
 )
 
 // Found by whole runs of the program on a small library of real films (see reports/e2e.md).
@@ -177,5 +178,38 @@ func TestAnErrorPageOfSabIsNotHeldAgainstTheVersion(t *testing.T) {
 		if err == nil || AsAway(err) != x.away {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The share of the library is away during an inventory: what is known of the files is still true when it is back.
+func TestALibraryAwayForAMomentForgetsNothing(t *testing.T) {
+	c, dir := newTestCtx(t)
+	lib := filepath.Join(dir, "lib")
+	var all []store.Entry
+	for _, n := range []string{"a", "b", "c", "d", "e"} {
+		p := filepath.Join(lib, n, n+".mkv")
+		write(t, p, "data")
+		e := scanned(t, "radarr-"+n, p)
+		e.App = "radarr"
+		all = append(all, e)
+	}
+	c.Mirror(all)
+	c.DB.UpdateItem("radarr-a", F{"status": "done", "checked": 1000, "note": "improved"})
+	c.DB.UpdateItem("radarr-b", F{"status": "no_source", "checked": 1000, "note": "not enough disk space", "fail_count": 1})
+	_ = os.Rename(lib, lib+".away")
+	c.Mirror(all)
+	_ = os.Rename(lib+".away", lib)
+	c.Mirror(all)
+	a, b := c.DB.GetItem("radarr-a"), c.DB.GetItem("radarr-b")
+	if a.Status != "done" || a.Note != "improved" || b.Status != "no_source" || b.FailCount != 1 {
+		t.Fatalf("%s %q, %s %q", a.Status, a.Note, b.Status, b.Note)
+	}
+	// one file alone away: looked at again, not in three months
+	_ = os.Rename(all[1].Path, all[1].Path+".x")
+	c.Mirror(all)
+	_ = os.Rename(all[1].Path+".x", all[1].Path)
+	c.Mirror(all)
+	if b = c.DB.GetItem("radarr-b"); b.Checked != 0 {
+		t.Fatalf("%s, looked at %v", b.Status, b.Checked)
 	}
 }
