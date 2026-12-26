@@ -44,9 +44,9 @@ const (
 
 // WholeFilm is the proof kept with the plan.
 type WholeFilm struct {
-	Why       string        `json:"why"`
-	Witness   string        `json:"witness"`
-	Stretches []mux.Stretch `json:"stretches"` // where each part of the old file is in the new one
+	Why       string    `json:"why"`
+	Witness   string    `json:"witness"`
+	Stretches []Stretch `json:"stretches"` // where each part of the old file is in the new one
 }
 
 // steady: one delay suits the whole film.
@@ -64,6 +64,8 @@ type oddFile struct {
 	proofs map[string]*WholeFilm
 	seen   map[string]bool // versions already examined
 	other  map[string]bool // versions of another length than the ones that agree
+	length float64         // of the versions that agree
+	missed int             // versions that were to replace the file whole and could not
 	fetch  int
 	mine   []int16 // the sound of the library file
 }
@@ -79,6 +81,20 @@ func (o *oddFile) whole(id string) *WholeFilm {
 
 // reOdd: refused because it does not run like your file. (Not the 4 % of European television: another speed is no accident.)
 var reOdd = regexp.MustCompile(reCut.String() + `|the sound matches at|could not align the sound`)
+
+// otherLength: one of these versions does not last like those that agree with each other: it is of no use.
+func (w *improving) otherLength(need []string) (some bool) {
+	if !w.odd.aside {
+		return false
+	}
+	for _, r := range w.c.DB.ListReleases(w.key) {
+		if l := viewOf(r).Length; l > 0 && math.Abs(l-w.odd.length) > sameLength {
+			some = some || slices.Contains(need, r.Guid)
+			w.odd.other[r.Guid] = true
+		}
+	}
+	return some
+}
 
 func (c *Ctx) oddFiles(item Item) bool {
 	return item.App == "radarr" && config.At(c.Config(), "checks.odd_file") != false
@@ -142,7 +158,10 @@ func (w *improving) oneOut(plan *planner.Combo) (again bool, err error) {
 		}
 		if p == nil {
 			w.c.Logf(w.key, "'%s' cannot replace your file whole: %s", nameOf(g, w.cands), why)
-			w.odd.other[g] = true // its picture is not taken, the others are still there
+			w.odd.other[g] = true // the others are still there
+			if w.odd.missed++; w.odd.missed == oddProofs {
+				w.keepYours(why)
+			}
 		}
 		return true, nil
 	}
@@ -159,13 +178,9 @@ func (w *improving) oneOut(plan *planner.Combo) (again bool, err error) {
 			c.Logf(w.key, "'%s' does not run like your file, and your file is not the odd one for certain: %s", nameOf(g, w.cands), why)
 			continue
 		}
-		w.odd.aside = true
+		w.odd.aside, w.odd.length = true, w.real[g].MI.Duration
 		c.Logf(w.key, "%s", p.Why)
-		for _, r := range c.DB.ListReleases(w.key) {
-			if l := viewOf(r).Length; l > 0 && math.Abs(l-w.real[g].MI.Duration) > sameLength {
-				w.odd.other[r.Guid] = true
-			}
-		}
+		w.otherLength(nil)
 		return true, nil
 	}
 	return false, nil
@@ -221,7 +236,7 @@ func (w *improving) prove(plan *planner.Combo, g string) (*WholeFilm, string, er
 	c.Step(w.key, "Your file runs unlike this version: which one is the odd one?", 0)
 	year, minutes, edition, err := c.Arr("radarr").Known(w.item.Arr())
 	if err != nil {
-		return nil, "Radarr did not say which film it is", nil
+		return nil, "", awayOr("Radarr", err)
 	}
 	own := strings.TrimSuffix(filepath.Base(w.path), filepath.Ext(w.path))
 	if a, b := cutWords(own+" "+edition, w.item.Title), cutWords(cd.S.Title, w.item.Title); a != b {
@@ -371,11 +386,11 @@ func pictureArea(path string, dur float64) string {
 }
 
 // picturesAlong compares moments spread over your film with the same moments of the other version.
-func picturesAlong(yours, other string, dur float64, st []mux.Stretch) (same, seen int) {
+func picturesAlong(yours, other string, dur float64, st []Stretch) (same, seen int) {
 	ca, cb := pictureArea(yours, dur), pictureArea(other, dur)
 	for i := 0; i < oddMoments; i++ {
 		t := dur * (0.04 + 0.92*float64(i)/(oddMoments-1))
-		k := slices.IndexFunc(st, func(s mux.Stretch) bool { return t >= s.From && t < s.To-0.5 })
+		k := slices.IndexFunc(st, func(s Stretch) bool { return t >= s.From && t < s.To-0.5 })
 		if k < 0 {
 			continue
 		}
@@ -496,7 +511,7 @@ func (w *improving) witness(plan *planner.Combo, g string) (string, string, erro
 var reStamp = regexp.MustCompile(`(\d{1,2}):(\d{2}):(\d{2})([.,])(\d{2,3})`)
 
 // moveSubtitles gives the subtitles beside the film (.srt, .vtt, .ass) the times of the new one.
-func (c *Ctx) moveSubtitles(key, film string, st []mux.Stretch) {
+func (c *Ctx) moveSubtitles(key, film string, st []Stretch) {
 	dir, stem := filepath.Dir(film), strings.TrimSuffix(filepath.Base(film), filepath.Ext(film))
 	ents, _ := os.ReadDir(dir)
 	n := 0
@@ -532,7 +547,7 @@ func (c *Ctx) moveSubtitles(key, film string, st []mux.Stretch) {
 }
 
 // retimed moves every time written in a subtitle file.
-func retimed(s string, st []mux.Stretch) string {
+func retimed(s string, st []Stretch) string {
 	return reStamp.ReplaceAllStringFunc(s, func(x string) string {
 		m := reStamp.FindStringSubmatch(x)
 		v := func(i int) float64 { f, _ := strconv.ParseFloat(m[i], 64); return f }

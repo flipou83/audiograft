@@ -21,7 +21,7 @@ import (
 	"github.com/flipou83/audiograft/internal/releases"
 )
 
-const oddSecs, oddFPS = 400, 5
+const oddSecs, oddFPS = 340, 5
 
 // part of a film: from and to are seconds of the original; seed != 1 is another film.
 type part struct {
@@ -38,6 +38,8 @@ type oddRel struct {
 	speed string   // of the sound and the picture
 }
 
+var oddMade = map[string][]byte{} // (the same few films serve again and again)
+
 func partsOf(parts []part) []part {
 	if parts == nil {
 		return []part{{0, oddSecs, 1}}
@@ -49,6 +51,13 @@ func partsOf(parts []part) []part {
 func makeOdd(t *testing.T, path string, r oddRel) {
 	t.Helper()
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	same := r
+	same.name = ""
+	if b := oddMade[fmt.Sprint(same)]; b != nil {
+		_ = os.WriteFile(path, b, 0o644)
+		return
+	}
+	defer func() { oddMade[fmt.Sprint(same)], _ = os.ReadFile(path) }()
 	pcm, gray := filepath.Join(t.TempDir(), "s"), filepath.Join(t.TempDir(), "v")
 	var snd []int16
 	var pic []byte
@@ -153,7 +162,7 @@ func film2007(minutes float64, edition string) string {
 
 var (
 	enFr     = []string{"eng", "fra"}
-	lateHome = []part{{0, 200, 1}, {200.268, oddSecs, 1}} // 268 ms are missing in the middle
+	lateHome = []part{{0, 170, 1}, {170.268, oddSecs, 1}} // 268 ms are missing in the middle
 )
 
 func planOf(t *testing.T, c *Ctx) *StoredPlan {
@@ -201,6 +210,25 @@ func TestTheOddOneIsTheLibraryFile(t *testing.T) {
 	}
 }
 
+// "Tokyo Godfathers": 72 s are missing in the file. The best picture has no French: it comes from the other version that agrees.
+func TestTheSoundsComeFromTheVersionsThatAgree(t *testing.T) {
+	home := oddRel{name: "The.Film.2007.720p.WEB.x264-OLD", size: "1280x720", parts: []part{{0, 170, 1}, {242, oddSecs, 1}}, langs: enFr}
+	one := oddRel{name: "The.Film.2007.1080p.BluRay.x264-ONE", size: "1920x1080", langs: []string{"eng"}}
+	two := oddRel{name: "The.Film.2007.MULTi.720p.BluRay.x264-TWO", size: "1280x720", langs: enFr}
+	c, _, log, err := oddLab(t, home, film2007(oddSecs/60.0, ""), nil, one, two)
+	p := planOf(t, c)
+	if err != nil || p == nil || p.Whole == nil || p.Base.ID != "g1" || len(p.Donors) != 1 || p.Donors[0].ID != "g2" {
+		t.Fatalf("%v %+v\n%s", err, p, log)
+	}
+	if err := c.Finalize("radarr-1"); err != nil {
+		t.Fatal(err)
+	}
+	mi, err := media.Probe(c.DB.GetItem("radarr-1").Path, media.DefaultOptions)
+	if err != nil || mi.Video.Height != 1080 || len(mi.Audio) != 2 || mi.Audio[0].Lang == mi.Audio[1].Lang || math.Abs(mi.Duration-oddSecs) > 0.3 {
+		t.Fatalf("%v %+v", err, mi)
+	}
+}
+
 // Every doubt leaves the file alone: nothing is planned, and it is still there, byte for byte.
 func TestADoubtKeepsTheLibraryFile(t *testing.T) {
 	home := oddRel{name: "The.Film.2007.720p.WEB.x264-OLD", size: "1280x720", parts: lateHome, langs: enFr}
@@ -209,6 +237,7 @@ func TestADoubtKeepsTheLibraryFile(t *testing.T) {
 	with := func(r oddRel, f func(*oddRel)) oddRel { f(&r); return r }
 	right := film2007(oddSecs/60.0, "")
 	longer := []part{{0, 150, 1}, {0, 30, 9}, {150, oddSecs, 1}} // a scene that the theatrical cut has not
+	shorter := []part{{0, 170, 1}, {230, oddSecs, 1}}
 	for _, x := range []struct {
 		name  string
 		home  oddRel
@@ -219,13 +248,16 @@ func TestADoubtKeepsTheLibraryFile(t *testing.T) {
 	}{
 		{"the setting is off", home, right, []oddRel{one, two}, config.Map{"checks": config.Map{"odd_file": false}}, "drifts by"},
 		{"Radarr says that yours is a director's cut", home, film2007(oddSecs/60.0, "Director's Cut"), []oddRel{one, two}, nil, "not the same edition"},
-		{"the name of yours says extended", with(home, func(r *oddRel) { r.name = "The.Film.2007.Extended.720p.WEB.x264-OLD" }), right, []oddRel{one, two}, nil, ""},
+		{"the name of yours says extended", with(home, func(r *oddRel) { r.name = "The.Film.2007.Extended.720p.WEB.x264-OLD" }), right, []oddRel{one, two}, nil, "DECISION: no improvement"},
 		{"yours has a scene more, and nothing says so", with(home, func(r *oddRel) { r.parts = longer }), film2007((oddSecs+30)/60.0, ""), []oddRel{one, two}, nil, ""},
 		{"another film of the same year", with(home, func(r *oddRel) { r.parts = []part{{0, oddSecs, 3}} }), right, []oddRel{one, two}, nil, ""},
 		{"yours runs at 25 images per second", with(home, func(r *oddRel) { r.parts, r.speed = nil, "1.0416667" }), right, []oddRel{one, two}, nil, ""},
 		{"no version has your French", home, right, []oddRel{with(one, func(r *oddRel) { r.langs = []string{"eng"} }), with(two, func(r *oddRel) { r.langs = []string{"eng"} })}, nil, ""},
 		{"only one group", home, right, []oddRel{one, with(two, func(r *oddRel) { r.name = "The.Film.2007.720p.BluRay.x264-ONE" })}, nil, "no version of another group"},
 		{"the two do not agree with each other", home, right, []oddRel{one, with(two, func(r *oddRel) { r.parts = []part{{0, 90, 1}, {90.7, oddSecs, 1}} })}, nil, "no version of another group"},
+		{"as many versions last like yours", with(home, func(r *oddRel) { r.parts = shorter }), right, []oddRel{one, two,
+			{name: "The.Film.2007.720p.WEB.x264-THREE", size: "1280x720", parts: shorter, langs: enFr}, {name: "The.Film.2007.720p.WEB.x264-FOUR", size: "1280x720", parts: shorter, langs: enFr}}, nil, "two editions"},
+		{"your subtitles would be lost", with(home, func(r *oddRel) { r.parts, r.subs = []part{{0, 170, 1}, {172.5, oddSecs, 1}}, "fra" }), right, []oddRel{one, two}, nil, "the subtitles that are in your file"},
 		{"another length than Radarr announces", home, film2007(20, ""), []oddRel{one, two}, nil, "what Radarr announces"},
 		{"another year", home, strings.Replace(right, "2007", "1999", 1), []oddRel{one, two}, nil, "the year"},
 	} {
@@ -237,7 +269,9 @@ func TestADoubtKeepsTheLibraryFile(t *testing.T) {
 			if err == nil || !strings.Contains(log, x.why) || !exists(target) {
 				t.Fatalf("%v, wanted %q\n%s", err, x.why, log)
 			}
-			t.Logf("%v", err)
+			if x.why == "" {
+				t.Logf("%v\n%s", err, log)
+			}
 		})
 	}
 }

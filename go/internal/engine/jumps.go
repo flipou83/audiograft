@@ -8,7 +8,6 @@ import (
 	"os/exec"
 
 	"github.com/flipou83/audiograft/internal/media"
-	"github.com/flipou83/audiograft/internal/mux"
 )
 
 // Two copies of a film whose sounds are in step, except for a few jumps: a logo, a change of reel, a scene more or less.
@@ -27,9 +26,16 @@ const (
 	jumpBlock = SR / 100 // a cut is placed to the hundredth of a second
 )
 
+// Stretch: between the moments From and To of the film, the donor's sound is the one heard Off seconds later in the donor.
+type Stretch struct {
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+	Off  float64 `json:"off"`
+}
+
 // jumpMap says which part of the donor's sound goes with which part of the film.
 type jumpMap struct {
-	Stretches []mux.Stretch
+	Stretches []Stretch
 	Alike     float64 // share of the places with sound that were recognised
 }
 
@@ -121,7 +127,7 @@ func placeAt(base, donor []int16, t, near, around float64) (off float64, ok bool
 	return float64(a+at)/SR - float64(int(t*SR))/SR, true
 }
 
-// findJumps maps the donor's sound on the film's. "" = it can be put together again; otherwise why not.
+// findJumps maps the donor's sound on the film's. "" = the donor has all of the film, in the same order; otherwise what is wrong.
 func findJumps(base, donor []int16, progress func(float64)) (jumpMap, string) {
 	dur := float64(len(base)) / SR
 	var found []placed
@@ -177,7 +183,7 @@ func findJumps(base, donor []int16, progress func(float64)) (jumpMap, string) {
 	}
 	from := 0.0
 	for i, r := range runs {
-		s := mux.Stretch{From: from, Off: r.off}
+		s := Stretch{From: from, Off: r.off}
 		if i == len(runs)-1 {
 			s.To = dur
 		} else {
@@ -301,7 +307,7 @@ func placeCut(base, donor []int16, a, b run) float64 {
 	return from + float64(at*jumpBlock)/SR
 }
 
-// refuse says why a sound cannot be put together again although its stretches are known. "" = it can.
+// refuse says what the donor lacks although its stretches are known. "" = nothing that can be heard.
 func (m jumpMap) refuse(base, donor []int16, lost []float64) string {
 	dur := float64(len(base)) / SR
 	heard := func(a, b float64) (secs float64) { // how long the film makes a sound between two moments

@@ -116,6 +116,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		if c.lookBefore(key, w.item, w.cands, need, w.looked, w.failed, w.cur.Duration) {
 			continue // a version is not what its name says: another plan, and nothing was downloaded for nothing
 		}
+		if w.otherLength(need) {
+			continue
+		}
 		par := config.Int(cfg, "download.parallel")
 		if par <= 0 {
 			par = 4
