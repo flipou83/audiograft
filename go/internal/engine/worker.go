@@ -818,8 +818,12 @@ func (w *Worker) autoRetry(cfg config.Map) {
 		}
 		tries := it.FailCount + 1
 		w.c.DB.UpdateItem(it.Key, F{"fail_count": tries})
-		w.c.DB.AddHistory(it.Key, "auto_retry", fmt.Sprintf("try %d of %d, by itself", tries, MaxAuto))
-		w.c.Logf(it.Key, "Trying again by itself (try %d of %d): %s", tries, MaxAuto, short(it.Note, 120))
+		most := MaxAuto // a failed verification has more tries than the other problems
+		if fx := Classify(it.Status, it.Note); fx != nil {
+			most = MaxTries(fx.Kind)
+		}
+		w.c.DB.AddHistory(it.Key, "auto_retry", fmt.Sprintf("try %d of %d, by itself", tries, most))
+		w.c.Logf(it.Key, "Trying again by itself (try %d of %d): %s", tries, most, short(it.Note, 120))
 		if remedy == remedyOther || remedy == remedyFresh {
 			n := w.c.setAside(it, it.Note)
 			if remedy == remedyFresh {
