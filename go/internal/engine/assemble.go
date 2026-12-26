@@ -48,6 +48,8 @@ type assembly struct {
 	built           *media.Info // what the new file contains, read while verifying it
 	finalPath       string
 	nameNote        string
+	chapterState    string // what is known of the chapters of the new file
+	nChapters       int    // chapters written in it (0 = those of the picture)
 }
 
 // Finalize builds the new file from the approved plan, checks it, swaps it in, tells Radarr/Sonarr, and deletes the
@@ -201,6 +203,8 @@ func (a *assembly) replaceFile() error {
 	if err != nil {
 		return err
 	}
+	spec.Chapters, a.nChapters = a.chapters()
+	defer removeQuiet(spec.Chapters)
 	c.builds.enter(c, a.key, a.item.Title, false, c.assembliesAtOnce, func(place, of int) {
 		c.part(a.key, waitText("the assembly", place, of), partFinal, 0, "In the queue")
 	})
@@ -442,6 +446,9 @@ func (a *assembly) expected(spec mux.Spec) *media.Info {
 	if spec.Clean.Any() {
 		expected.NCover -= spec.Clean.DropPosters
 	}
+	if spec.Chapters != "" {
+		expected.NChapters = a.nChapters
+	}
 	for _, d := range spec.Subs {
 		expected.NSub += len(d.IDs)
 		expected.NAttach += len(d.Fonts)
@@ -604,6 +611,7 @@ func (a *assembly) record(nw *media.Info, arrPath string, b, n *int) {
 		was = c.DB.CareGet(careID(a.plan.TargetSize, a.plan.TargetMTime))
 	}
 	c.careMoved(a.key, a.finalPath, was)
+	c.noteChapterState(a.key, a.finalPath, a.chapterState)
 	c.DB.ClearAttempts(a.key)
 	c.Log(a.key, "Done. New file in place and verified.")
 }

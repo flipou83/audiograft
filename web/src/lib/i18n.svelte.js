@@ -7,7 +7,7 @@ const CODES = {
   auto_retry: 'Tried again by itself', undone: 'Built file replaced', check_retry: 'Checked again', damaged: 'Damaged file',
   file_changed: 'File changed', language_retry: 'Searched again for a language', unwanted_languages: 'Unwanted languages', resumed: 'Resumed',
   archived: 'Archived', avoid: 'Version avoided', cancelled: 'Cancelled', checked_detail: 'Checked in detail', checked_names: 'Checked by the names',
-  announced: 'Better version announced', points: 'Points of the sound tracks', tidied: 'Tidying of the library', cleaned: 'Cleaned',
+  announced: 'Better version announced', points: 'Points of the sound tracks', tidied: 'Tidying of the library', cleaned: 'Cleaned', chapters: 'Chapters',
   download_failed: 'Download failed', download_removed: 'Download removed', ignored: 'Left alone', manual_retry: 'Started again by you',
   manual_search: 'Searched by you', modified: 'File improved', prepared: 'Prepared', sources: 'Versions found', upgrade_possible: 'Upgrade possible',
   verify_retry: 'Another version tried', upscale_deleted: 'Fake 4K deleted', replace_asked: 'Replacement asked for', stuck: 'Stuck',

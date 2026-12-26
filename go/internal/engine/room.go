@@ -14,6 +14,7 @@ import (
 type RoomState struct {
 	FreeGB  float64 `json:"free_gb"`
 	TotalGB float64 `json:"total_gb"`
+	UsedGB  float64 `json:"used_gb"`        // by the films and series alone
 	Same    bool    `json:"same,omitempty"` // the films and the downloads are on the same drive
 }
 
@@ -56,10 +57,14 @@ func (c *Ctx) readRoom() *RoomState {
 	var rooms []RoomState
 	for _, dir := range p.dirs {
 		if free, total, ok := statDrive(dir); ok {
-			rooms = append(rooms, RoomState{free, total, down != "" && mountOf(dir).source == down})
+			rooms = append(rooms, RoomState{FreeGB: free, TotalGB: total, Same: down != "" && mountOf(dir).source == down})
 		}
 	}
-	return addRooms(rooms)
+	sum := addRooms(rooms)
+	if sum != nil {
+		sum.UsedGB = c.DB.LibraryBytes() / GB
+	}
+	return sum
 }
 
 // addRooms adds the drives up. Two shares of one pool say the same free room: it counts once.
@@ -99,4 +104,12 @@ func (c *Ctx) libraryDrives() (out []string) {
 		}
 	}
 	return out
+}
+
+// LibraryBytes is the size of all the films and series (a file that holds two episodes counts once).
+func (d *DB) LibraryBytes() float64 {
+	if r := d.q("SELECT SUM(s) FROM (SELECT MAX(size) s FROM items GROUP BY path)"); len(r) > 0 {
+		return r[0].Float(0)
+	}
+	return 0
 }

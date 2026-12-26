@@ -6,7 +6,7 @@
   import Icon from './Icon.svelte';
   const GROUPS = [
     ['Picture', [['2160p', '4K Ultra HD'], ['1080p', '1080p'], ['720p', '720p'], ...['dv_hdr10plus', 'dv', 'hdr10plus', 'hdr10', 'sdr'].map((k) => [k, HDR[k]]), ...['av1', 'hevc', 'h264'].map((k) => [k, codecName(k)])]],
-    ['Sound', ['atmos', 'truehd', 'ddp', 'truehd_atmos', 'ddp_atmos', 'ac3', 'dts_x', 'dtshd_ma', 'dts', 'flac', 'aac', 'opus'].map((k) => [k, k === 'atmos' ? 'Dolby Atmos' : SOUND[k] ?? k])],
+    ['Sound', ['dts', 'dts_x', 'flac', 'aac', 'opus'].map((k) => [k, SOUND[k] ?? k])],
   ];
   let told = $state({});
   let busy = $state('');
@@ -22,7 +22,7 @@
 </script>
 
 <h3>{t('Logos')}</h3>
-<p class="hint">{t('Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. Atmos goes beside the sound it comes with. An empty place keeps the name.')}</p>
+<p class="hint">{t('Put your own picture in place of a name: it is used at once, everywhere. Its background and its empty edges are taken out, and all get the same height. An empty place keeps the name.')}</p>
 {#each GROUPS as [g, list]}
   <h4>{t(g)}</h4>
   <div class="gr">
@@ -31,7 +31,7 @@
       <div class="c" class:has={logo}>
         <label>
           <span class="n">{t('Logo')} {name}</span>
-          <span class="b">{#if logo}<img src={logo.src} alt={name} style:filter={filterOn(logo, '#fff') || null} />{:else}<Icon name="photo-plus" />{busy === k ? '…' : t('Insert here')}{/if}</span>
+          <span class="b">{#if logo}<img src={g === 'Sound' ? logo.white ?? logo.src : logo.src} alt={name} style:filter={g === 'Sound' ? null : filterOn(logo, '#fff') || null} />{:else}<Icon name="photo-plus" />{busy === k ? '…' : t('Insert here')}{/if}</span>
           <input type="file" accept="image/*,.svg" aria-label="{t('Logo')} {name}" onchange={(e) => take(k, e)} />
         </label>
         {#if logo && !logo.drawn}<button aria-label="{t('Remove')}{colon}{name}" onclick={() => dropLogo(k)}><Icon name="x" size="1.1em" /></button>{/if}

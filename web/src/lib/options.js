@@ -95,6 +95,13 @@ export const GROUPS = [
       { k: 'bazarr.sync', kind: 'bool', def: true, i: 'clock-check', n: 'In time with the sound', on: 'Bazarr sets the subtitles right on the sound.', off: 'They stay as they came.' },
       { k: 'bazarr.free_sites', kind: 'bool', def: true, i: 'gift', n: 'Free sites', on: 'Bazarr also looks on the free sites that need no account.', off: 'Only the sites you chose in Bazarr are used.' },
     ] }] },
+    { id: 'chap', title: 'Chapters', icon: 'list-numbers', c: '#ff9ed2', sections: [{ rows: [
+      { k: 'chapters.on', kind: 'bool', def: true, i: 'tag', n: 'Real titles', on: 'The new file gets its chapters with their titles, taken from any version of the film that has them.', off: 'The chapters are those of the version giving the picture, if it has any.' },
+      { k: 'chapters.library', kind: 'bool', def: true, when: 'chapters.on', i: 'movie', n: 'Films already there', on: 'They get their chapters too, little by little: only that table is written in the file.', off: 'Only the films that are improved get theirs.' },
+      { k: 'chapters.make', kind: 'bool', def: true, when: 'chapters.on', i: 'clock', n: 'Always some', on: 'When no version has any, one is put at regular intervals.', off: 'The film stays without chapters.' },
+      { k: 'chapters.minutes', kind: 'int', def: 10, step: 1, min: 1, max: 60, unit: 'min', when: 'chapters.make', i: 'hourglass', n: 'Their interval', label: 'Minutes between two of these chapters' },
+      { k: 'chapters.looks', def: 40, adv: true, kind: 'int', label: 'Starts of versions read only for their chapters, at most, per day' },
+    ] }] },
   ] },
   { name: 'How it works', cards: [
     { id: 'down', title: 'Downloads', icon: 'download', c: '#3fe0c5', sections: [{ rows: [

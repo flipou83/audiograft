@@ -81,28 +81,29 @@ type Ctx struct {
 	health   indexerHealth
 	news     newsBoard // what the indexers have just announced
 	// Listen tells the language spoken in a short sound file (nil = not available).
-	Listen   func(wav string) (string, error)
-	disk     diskGuard
-	checks   workLine // the video check, one film at a time
-	builds   workLine // the assemblies
-	slow     workLine // the video check of the films the graphics chip cannot read, by the processor, one at a time
-	sounds   workLine // the added sound, decoded by the processor
-	remuxOf  sync.Map // the video bit rate of the Remux of each film shown (see glance.go)
-	pausing  torrentRoom
-	mute     sync.Map // the players that have been silent for long (see watching.go)
-	remedyMu sync.Mutex
-	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
-	server   serverProbe
-	libRoom  roomProbe
-	space    spaceBook
-	bench    benchBoard // the measure of the machine
-	pace     pacer      // how many films at once
-	building buildBook
-	films    sync.Map           // library file -> key of the assembly that is about to replace it
-	interest map[string]float64 // file -> how much people watch it (guarded by mu)
-	Cfg      *config.Settings
-	DB       *DB
-	Scoring  *scoring.Store
+	Listen    func(wav string) (string, error)
+	disk      diskGuard
+	checks    workLine // the video check, one film at a time
+	builds    workLine // the assemblies
+	slow      workLine // the video check of the films the graphics chip cannot read, by the processor, one at a time
+	sounds    workLine // the added sound, decoded by the processor
+	remuxOf   sync.Map // the video bit rate of the Remux of each film shown (see glance.go)
+	pausing   torrentRoom
+	mute      sync.Map // the players that have been silent for long (see watching.go)
+	remedyMu  sync.Mutex
+	early     map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
+	server    serverProbe
+	libRoom   roomProbe
+	chapterMu sync.Mutex
+	space     spaceBook
+	bench     benchBoard // the measure of the machine
+	pace      pacer      // how many films at once
+	building  buildBook
+	films     sync.Map           // library file -> key of the assembly that is about to replace it
+	interest  map[string]float64 // file -> how much people watch it (guarded by mu)
+	Cfg       *config.Settings
+	DB        *DB
+	Scoring   *scoring.Store
 
 	mu         sync.Mutex
 	parsed     *BoundedMap[string, *arr.ParseResult]

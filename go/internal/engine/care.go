@@ -581,7 +581,8 @@ func (w *Worker) careOnce() bool {
 	cfg := c.Config()
 	check := config.Bool(cfg, "integrity.library")
 	clean := config.Bool(cfg, "clean.library") && (config.Bool(cfg, "clean.subtitles") || config.Bool(cfg, "clean.posters") || config.Bool(cfg, "clean.commentary"))
-	if !(check || clean) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
+	marks := config.At(cfg, "chapters.on") != false && config.Bool(cfg, "chapters.library")
+	if !(check || clean || marks) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
 		return false
 	}
 	c.careBaseline()
@@ -593,6 +594,10 @@ func (w *Worker) careOnce() bool {
 	}
 	known := c.DB.CareAll()
 	improving := w.Improving("")
+	var notes map[string]string
+	if marks {
+		notes = c.DB.KVPrefix("chapters:")
+	}
 	for _, it := range c.DB.ListItems() {
 		if w.Paused() {
 			return false
@@ -619,6 +624,13 @@ func (w *Worker) careOnce() bool {
 		finished := it.Status == "done" || it.Status == "up_to_date" || (!improving && it.Status != "failed")
 		if clean && k.Cleaned == 0 && k.State != "damaged" && finished && strings.EqualFold(filepath.Ext(it.Path), ".mkv") {
 			if w.cleanOne(it) {
+				return true
+			}
+		}
+		if marks && k.State != "damaged" && finished && strings.EqualFold(filepath.Ext(it.Path), ".mkv") {
+			var n chapterNote
+			_ = json.Unmarshal([]byte(notes["chapters:"+it.Key]), &n)
+			if c.chapterDue(it, n) && w.chaptersOne(it) {
 				return true
 			}
 		}

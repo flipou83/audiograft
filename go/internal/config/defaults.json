@@ -26,6 +26,13 @@
   "free_sites": false,
   "sync": false
  },
+ "chapters": {
+  "library": false,
+  "looks": 40,
+  "make": true,
+  "minutes": 10,
+  "on": true
+ },
  "checks": {
   "duration_tolerance_s": 15,
   "max_shift_s": 60,

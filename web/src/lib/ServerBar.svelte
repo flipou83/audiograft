@@ -19,14 +19,17 @@
   let room = $derived(s?.room);
   const big = (d) => { const x = d.free_gb * GIB; return x >= 1e13 ? dec(x / 1e12, 1) + '\u00a0' + unit('TB') : size(x); };
   const GIB = 1.073741824e9;
-  const share = (d) => (d ? (d.free_gb / d.total_gb) * 100 : 0); // the ring of a drive is the room that is left
+  // the ring of a drive fills up as the drive does. The one of the films counts nothing but the films and series, and the
+  // room that is left: what else is on the same drive is not shown
+  const share = (d) => (!d ? 0 : d.used_gb ? (d.used_gb / (d.used_gb + d.free_gb)) * 100 : 100 - (d.free_gb / d.total_gb) * 100);
   // processor, graphics chip, Internet, then the room of the two kinds of drives: the one of the downloads, the one of the films
   let rings = $derived(!s ? [] : [
     { id: 'cpu', name: 'Processor', chip: 'CPU', c: '#ff5ca8', p: s.cpu, v: pct(s.cpu) },
     { id: 'gpu', name: 'Graphics chip', chip: 'GPU', c: s.gpu_on ? '#b06cf0' : '#777', p: s.gpu_on ? s.gpu : 0, v: s.gpu_on ? pct(s.gpu) : '–' },
-    { id: 'net', name: 'Internet', icon: 'world', c: '#4fd1c5', p: ((s.down ?? 0) / (s.down_max || 3000)) * 100, v: s.down == null ? '–' : mbps(s.down < 10 ? Math.round(s.down * 10) / 10 : Math.round(s.down)) },
+    { id: 'net', name: 'SABnzbd receives', icon: 'world-download', c: '#4fd1c5', p: ((s.down ?? 0) / Math.max(s.down_max || 0, s.down ?? 0, 1)) * 100, // full = the fastest ever seen here
+      v: s.down == null ? '–' : mbps(s.down < 10 ? Math.round(s.down * 10) / 10 : Math.round(s.down)) },
     { id: 'down', name: room?.same ? 'Free space' : 'Free space of the downloads', icon: 'folder-down', c: disk?.low ? 'var(--c-err)' : '#6bd06b', p: share(disk), v: disk ? size(disk.free_gb * GIB) : '–' },
-    ...(room && !room.same ? [{ id: 'films', name: 'Free space of the library', icon: 'movie', c: share(room) < 5 ? 'var(--c-err)' : '#ffc93c', p: share(room), v: big(room) }] : []),
+    ...(room && !room.same ? [{ id: 'films', name: 'Free space of the library', icon: 'movie', c: share(room) > 95 ? 'var(--c-err)' : '#ffc93c', p: share(room), v: big(room) }] : []),
   ]);
   let blocks = $derived(s?.blocks ?? []);
   let steps = $derived(s?.steps ?? []);
@@ -59,7 +62,8 @@
         <div class="kv"><span>{t('Time lost waiting for the disks')}</span><b>{pct(s.iowait)}</b></div>
         <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {unit('GB')}</b></div>
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>
-        {#if room && !room.same}<div class="kv"><span>{t('Free space of the library')}</span><b>{size(room.free_gb * GIB)} / {size(room.total_gb * GIB)}</b></div>{/if}
+        {#if room && !room.same}<div class="kv"><span>{t('Free space of the library')}</span><b>{size(room.free_gb * GIB)}</b></div>
+        <div class="kv"><span>{t('Taken by the films and series')}</span><b>{size(room.used_gb * GIB)}</b></div>{/if}
         {#if disk}<div class="kv"><span data-why="disk" role="button" tabindex="0">{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
         <div class="kv"><span data-why="check" role="button" tabindex="0">{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.fps ? ` · ${Math.round(s.check.fps)} ${t('frames/s')} (${dec(s.check.speed, 1)}×)` : '') + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
       </div>

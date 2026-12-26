@@ -379,10 +379,10 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				c.part(key, al, 1+j, 90, "Checking the alignment")
 				tol, every := config.Float(cfg, "checks.sync_tolerance_ms"), config.Float(cfg, "checks.sync_every_min")*60
 				ok, msg := false, ""
-				if baseRef >= 0 {
+				if baseRef >= 0 && d.Sync.NoVoices == "" {
 					ok, msg = c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, tol, every)
 				}
-				if baseRef < 0 || (!ok && strings.HasPrefix(msg, "could not align")) {
+				if baseRef < 0 || d.Sync.NoVoices != "" || (!ok && strings.HasPrefix(msg, "could not align")) {
 					// another language or another mix: it is judged against the very track it comes from, whose place was measured
 					ok, msg = c.syncer().alignedLikeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
 				}

@@ -13,6 +13,8 @@ function ramp(stops, q) {
 }
 export const warm = (q) => ramp(WARM, q);
 export const cold = (q) => ramp(COLD, q);
+// the same colour as a line on black: the deepest blues would not be seen
+export const line = (c) => `color-mix(in srgb, ${c.bg} 72%, #fff)`;
 
 // what is wished for, best first, and the points of each sound: the usual ones until the settings are read
 let codecs = ['av1', 'hevc', 'h264'];

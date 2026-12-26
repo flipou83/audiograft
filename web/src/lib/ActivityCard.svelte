@@ -6,8 +6,7 @@
   import { SOUND as NAMES, soundName, videoName as video, fromMBs, SHORTLY, layout } from './names.js';
   import Flag from './Flag.svelte';
   import Comet from './Comet.svelte';
-  import Name from './Name.svelte';
-  import Channels from './Channels.svelte';
+  import Track from './Track.svelte';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -120,7 +119,7 @@
         {#each shown as p}<span><Comet pct={moving(p) && r.live && !pctOf(p) ? null : pctOf(p)} live={r.live && moving(p)} color={tone(p)} height={7} /><small>{short(p)}</small><em>{said(p)}</em></span>{/each}
       </span>
       {#each r.kind === 'check' && !open ? [] : shown as p}
-        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{#if p.lang && p.lang !== 'und'}<Flag lang={p.lang} quebec={p.quebec} /> {/if}{#if p.kind === 'audio' && p.cls}<Name k={p.cls}>{SHORTLY[p.cls] ?? p.cls}</Name>{#if p.ch}{' '}<Channels n={p.ch} />{/if}{:else}{full(p)}{/if}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
+        <span class="pl" class:au={p.kind === 'audio'}><span class="wn"><u style="background:{tone(p)}"></u>{#if p.lang && p.lang !== 'und'}<Flag lang={p.lang} quebec={p.quebec} /> {/if}{#if p.kind === 'audio' && p.cls}<Track cls={p.cls} ch={p.ch} />{:else}{full(p)}{/if}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
       {/each}
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
@@ -171,6 +170,8 @@
   .pseg small { font-size: .74em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .45em; }
   .pseg em { font-style: normal; font-size: .82em; font-weight: 600; font-variant-numeric: tabular-nums; }
   .pl { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 3.4em; gap: .6em; align-items: center; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .88em; }
+  .pl.au { grid-template-columns: auto minmax(0, 1fr) 3.4em; } .pl.au .wn { display: flex; align-items: center; gap: .45em; overflow: visible; } .pl.au u { margin: 0; flex: none; } .pl.au .wv { white-space: nowrap; }
+  @media (max-width: 430px) { .pl.au .wv { visibility: hidden; } }
   .pl u { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: .5em; text-decoration: none; }
   .pl .wv { overflow: hidden; text-overflow: ellipsis; }
   .pp { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }

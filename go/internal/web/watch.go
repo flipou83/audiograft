@@ -11,6 +11,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -118,11 +119,19 @@ func publish(repo, token string, text func() string) (string, error) {
 	case code != 404: // when in doubt whether sending was stopped, do not send
 		return "", fmt.Errorf("GitHub answered HTTP %d", code)
 	}
-	body := map[string]any{"message": "journal " + time.Now().Format("2006-01-02 15:04"),
-		"content": base64.StdEncoding.EncodeToString([]byte(text()))}
-	code, b, err = github(token, "GET", "/repos/"+repo+"/contents/"+watchFile, nil)
-	if err != nil {
+	if err := putFile(repo, token, watchFile, text()); err != nil {
 		return "", err
+	}
+	return "Journal sent to " + repo, nil
+}
+
+// putFile writes one file of the repository, which was just seen to be private.
+func putFile(repo, token, name, text string) error {
+	body := map[string]any{"message": "journal " + time.Now().Format("2006-01-02 15:04"),
+		"content": base64.StdEncoding.EncodeToString([]byte(text))}
+	code, b, err := github(token, "GET", "/repos/"+repo+"/contents/"+name, nil)
+	if err != nil {
+		return err
 	}
 	if code == 200 {
 		var old struct {
@@ -131,17 +140,40 @@ func publish(repo, token string, text func() string) (string, error) {
 		_ = json.Unmarshal(b, &old)
 		body["sha"] = old.SHA
 	}
-	code, _, err = github(token, "PUT", "/repos/"+repo+"/contents/"+watchFile, body)
+	code, _, err = github(token, "PUT", "/repos/"+repo+"/contents/"+name, body)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if code == 403 || code == 404 {
-		return "", errors.New("the key may read the repository but not write in it: set Contents to read and write")
+		return errors.New("the key may read the repository but not write in it: set Contents to read and write")
 	}
 	if code != 200 && code != 201 {
-		return "", fmt.Errorf("GitHub answered HTTP %d", code)
+		return fmt.Errorf("GitHub answered HTTP %d", code)
 	}
-	return "Journal sent to " + repo, nil
+	return nil
+}
+
+// sendInventory sends how the other programs are set, only when something changed since the last time.
+func (s *Server) sendInventory(repo, token string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.Engine.Log("watch", fmt.Sprintf("The settings of the programs could not be listed: %v", r), "warning")
+		}
+	}()
+	cfg := s.Cfg.Get()
+	text := s.Engine.InventoryText(func(x string) string { return scrub(x, cfg, token) })
+	if len(text) > 2*watchLimit {
+		text = text[:2*watchLimit] + "\n[cut]\n"
+	}
+	text = strings.ToValidUTF8(text, "?")
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+	var was string
+	if s.Engine.DB.KVGet("watch_inventory", &was) && was == sum {
+		return
+	}
+	if err := putFile(repoName(repo), token, "settings.txt", text); err == nil {
+		s.Engine.DB.KVSet("watch_inventory", sum)
+	}
 }
 
 var (
@@ -252,6 +284,7 @@ func (s *Server) sendWatch(repo, token string) watchStatus {
 	} else if strings.HasPrefix(msg, "Journal sent") {
 		st.Sent = st.Tried
 		s.Engine.MarkTimes()
+		s.sendInventory(repo, token)
 	}
 	s.Engine.DB.KVSet(kvWatch, st)
 	return st

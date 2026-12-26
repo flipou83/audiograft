@@ -60,19 +60,20 @@ type QueueCare struct {
 }
 
 type queued struct {
-	Left  float64 `json:"left"`  // bytes still to come
-	Moved float64 `json:"moved"` // when that last changed
-	Kind  string  `json:"kind"`
-	Since float64 `json:"since"`
-	Tries int     `json:"tries"`
-	Asked float64 `json:"asked"` // when the import was last asked
-	Seen  bool    `json:"seen"`  // its list of files was looked at
-	Error int     `json:"error"` // looks in a row with the torrent stopped on an error
-	From  float64 `json:"from"`  // the speed is measured since then...
-	Then  float64 `json:"then"`  // ...when this much was still to come
-	First float64 `json:"first"` // first look, while it was not finished yet
-	Told  bool    `json:"told"`  // it needs the person
-	Stage string  `json:"stage"` // where it was during its silence
+	Left    float64 `json:"left"`  // bytes still to come
+	Moved   float64 `json:"moved"` // when that last changed
+	Kind    string  `json:"kind"`
+	Since   float64 `json:"since"`
+	Tries   int     `json:"tries"`
+	Asked   float64 `json:"asked"`             // when the import was last asked
+	Seen    bool    `json:"seen"`              // its list of files was looked at
+	Error   int     `json:"error"`             // looks in a row with the torrent stopped on an error
+	Checked bool    `json:"checked,omitempty"` // qBittorrent was asked to check what it had received
+	From    float64 `json:"from"`              // the speed is measured since then...
+	Then    float64 `json:"then"`              // ...when this much was still to come
+	First   float64 `json:"first"`             // first look, while it was not finished yet
+	Told    bool    `json:"told"`              // it needs the person
+	Stage   string  `json:"stage"`             // where it was during its silence
 }
 
 // QueueState reads it.
@@ -630,6 +631,10 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 			if curious(p.download) {
 				limit += 2
 			}
+		}
+		if k.Error >= limit && !k.Checked && c.recheck("", c.qbitFor(torrentMain), &t.Torrent) {
+			k.Checked, k.Error = true, max(0, limit-2)
+			return "" // what is good stays, only the damaged pieces are downloaded again
 		}
 		if k.Error >= limit {
 			return "qBittorrent stopped it on an error, and starting it again did not help"

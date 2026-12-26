@@ -12,6 +12,10 @@ export const logoOf = (k) => logos.all[k] ?? (k === 'sdr' && Object.keys(logos.a
 
 // Some names are two things: the codec and Atmos, Dolby Vision and HDR10+. Each has its picture, put side by side.
 const PARTS = { truehd_atmos: ['truehd', 'atmos'], ddp_atmos: ['ddp', 'atmos'], dv_hdr10plus: ['dv', 'hdr10plus'] };
+// The logos of Dolby are two lines of small letters: on a track their names are written large instead.
+export const WORDS = { truehd_atmos: ['TRUEHD', 'ATMOS'], ddp_atmos: ['DD+', 'ATMOS'], truehd: ['TRUEHD'], ddp: ['DD+'], ac3: ['DD'], atmos: ['ATMOS'] };
+// Names that hold too much for a small picture: the logo of DTS in full size, and the rest written beside it.
+export const WITH = { dtshd_ma: ['dts', 'HD MA'], dtshd_hra: ['dts', 'HD HR'], dts_x: ['dts', 'X'] };
 export const partsOf = (k) => (logoOf(k) ? [k] : PARTS[k]?.some(logoOf) ? PARTS[k] : null);
 export const isPair = (k) => k in PARTS;
 
@@ -26,7 +30,7 @@ async function show(all) {
     out[k] = { src, tone: x.tone, mono: false };
     try {
       const m = made(await open(src));
-      if (m) out[k] = { src: m.canvas.toDataURL('image/png'), tone: m.tone, mono: m.mono };
+      if (m) out[k] = { src: m.canvas.toDataURL('image/png'), tone: m.tone, mono: m.mono, white: whiten(m.canvas, m.tone, m.mono) };
     } catch { /* as it is */ }
   }));
   logos.all = out;
@@ -122,6 +126,46 @@ function made(c) {
   o.imageSmoothingQuality = 'high';
   o.drawImage(c, box.x, box.y, box.w, box.h, 0, Math.round((HIGH - box.h * k) / 2), canvas.width, Math.round(box.h * k));
   return { canvas, tone: box.tone, mono: box.mono };
+}
+
+// The same drawing in white, whatever its colours: all the sounds then look alike on black. A drawing cut out of a plate
+// (the black letters on the white plate of DTS) keeps the letters, not the plate.
+export function whiten(c, tone, mono) {
+  const w = c.width, h = c.height, g = c.getContext('2d'), im = g.getImageData(0, 0, w, h), d = im.data;
+  const a = new Float32Array(w * h);
+  for (let i = 0, p = 0; p < a.length; i += 4, p++) {
+    const l = lum(d[i], d[i + 1], d[i + 2]) / 255, v = d[i + 3] / 255;
+    a[p] = mono ? v : v * Math.max(0, Math.min(1, ((tone === 'light' ? l : 1 - l) - 0.08) * 2.4));
+  }
+  let x0 = 0, y0 = 0, x1 = w, y1 = h;
+  const rows = [], cols = [];
+  for (let y = 0; y < h; y++) { let n = 0; for (let x = 0; x < w; x++) if (a[y * w + x] > 0.5) n++; if (n > w * 0.5) rows.push(y); }
+  for (let x = 0; x < w; x++) { let n = 0; for (let y = 0; y < h; y++) if (a[y * w + x] > 0.5) n++; if (n > h * 0.4) cols.push(x); }
+  const top = rows[0], end = rows.at(-1), left = cols[0], right = cols.at(-1);
+  if (rows.length > h * 0.5 && cols.length > w * 0.5) {
+    let edge = 0, seen = 0; // a plate is full all along its edge
+    const look = (x, y) => { seen++; if (a[y * w + x] > 0.5) edge++; };
+    for (let x = left; x <= right; x++) { look(x, top + 1); look(x, end - 1); }
+    for (let y = top; y <= end; y++) { look(left + 1, y); look(right - 1, y); }
+    if (edge > seen * 0.85) {
+      const m = Math.max(2, Math.round((end - top) * 0.05));
+      [x0, y0, x1, y1] = [left + m, top + m, right + 1 - m, end + 1 - m];
+      for (let p = 0; p < a.length; p++) a[p] = 1 - a[p];
+    }
+  }
+  let bx0 = x1, by0 = y1, bx1 = x0, by1 = y0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (a[y * w + x] > 0.35) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+  if (bx1 <= bx0 || by1 <= by0) return null;
+  const o = document.createElement('canvas');
+  o.width = bx1 - bx0 + 1; o.height = by1 - by0 + 1;
+  const n = o.getContext('2d'), out = n.createImageData(o.width, o.height);
+  for (let y = 0; y < o.height; y++) for (let x = 0; x < o.width; x++) {
+    const i = (y * o.width + x) * 4;
+    out.data[i] = out.data[i + 1] = out.data[i + 2] = 255;
+    out.data[i + 3] = Math.round(255 * a[(y + by0) * w + x + bx0]);
+  }
+  n.putImageData(out, 0, 0);
+  return o.toDataURL('image/png');
 }
 
 export async function putLogo(key, file) {

@@ -75,7 +75,7 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
   .shell .page.one .list:has(> .ac) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: .6em; align-items: start; }
   .shell .page.one .list > .ac { margin-top: 0; }
   .shell .page.one > .main { display: flex; flex-wrap: wrap; gap: .7em; align-items: flex-start; }
-  .shell .page.one > .main > :is(.strip, .now, .hint) { flex: 1 0 100%; min-width: 0; margin-bottom: 0; }
+  .shell .page.one > .main > :is(.way, .now, .hint) { flex: 1 0 100%; min-width: 0; margin-bottom: 0; }
   .shell .page.one > .main > .grp { flex: 1 1 15em; min-width: 0; margin-top: 0; }
 }
 @media (min-width: 600px) { .shell #med .det .det { background: #0b0b0b; } } /* (it was brown) */

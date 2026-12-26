@@ -127,6 +127,7 @@ type Spec struct {
 	BaseLangs map[int]string // tracks of the base whose language is corrected
 	Subs      []SubDonor
 	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
+	Chapters  string // file with the chapters of the new file ("" = those of the base)
 }
 
 // BuildCommand is the mkvmerge command line for a Spec.
@@ -198,6 +199,9 @@ func BuildCommand(s Spec) ([]string, error) {
 		}
 	}
 	cmd = append(cmd, s.Clean.args()...)
+	if s.Chapters != "" {
+		cmd = append(cmd, "--no-chapters")
+	}
 	cmd = append(cmd, s.Base)
 	for n, d := range s.Donors {
 		cmd = append(cmd, "--no-video", "--no-subtitles", "--no-buttons", "--no-attachments", "--no-chapters",
@@ -223,6 +227,9 @@ func BuildCommand(s Spec) ([]string, error) {
 	}
 	for _, d := range s.Subs {
 		cmd = append(cmd, d.args()...)
+	}
+	if s.Chapters != "" {
+		cmd = append(cmd, "--chapters", s.Chapters)
 	}
 	if len(s.Order) > 0 {
 		vids, err := VideoIDs(s.Base)

@@ -846,7 +846,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	}
 	var subs *PlanSubs
 	if baseID != "existing" { // when we also change the video source, the base must carry the same film as the old file
-		c.Log(key, "Video comes from another version; the chapters of the old file are not kept")
+		c.Log(key, "Video comes from another version")
 		var known *SyncResult
 		for i := range donorsOut {
 			if donorsOut[i].ID == "existing" {
@@ -975,6 +975,12 @@ func (c *Ctx) sameSound(base, donor soundOf, progress func(float64)) SyncResult 
 		}
 	}
 	r := c.syncer().Measure(base.path, base.ord, donor.path, donor.ord, base.dur, donor.dur, o)
+	if !r.OK && !r.OtherCut && c.Syncer == nil {
+		if q := withoutVoices(base, donor, o); q.OK {
+			c.Logf("", "The voices are not the same in '%s' and '%s': compared by the music and the noises alone, they line up (%d places)", short(filepath.Base(base.path), 60), short(filepath.Base(donor.path), 60), len(q.Points))
+			r = q
+		}
+	}
 	if a != "" && b != "" {
 		c.syncMemo.Set(a+b+set, r)
 	}

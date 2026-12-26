@@ -3,9 +3,9 @@
   // video: {codec, res, hdr, kbps}; share: its bit rate in % of the Remux of the same film; audio: [{cls, lang, channels, quebec}]
   import Flag from './Flag.svelte';
   import Name from './Name.svelte';
-  import Channels from './Channels.svelte';
-  import { warm, cold, codecQ, sizeQ, hdrQ, rateQ, soundQ } from './quality.js';
-  import { codecName, HDR, SHORTLY, layout, mbps } from './names.js';
+  import Track from './Track.svelte';
+  import { warm, codecQ, sizeQ, hdrQ, rateQ } from './quality.js';
+  import { codecName, HDR, mbps } from './names.js';
   import { SOUND } from './icons.js';
   import { t } from './i18n.svelte.js';
   let { video = null, share = 0, audio = [], rate = true } = $props();
@@ -20,9 +20,9 @@
 </script>
 
 {#each V as [q, text, tip, key]}<span class="pl" style={css(warm(q))} title={tip || undefined} data-why={key || 'rate'}><Name k={key} ink={warm(q).ink}>{text}</Name></span>{/each}
-{#each audio as a}{@const c = cold(soundQ(a.cls, a.channels))}<span class="pl" data-why={SOUND[a.cls] ?? 'sound-bars'} style={css(c)}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}<Name k={a.cls} ink={c.ink}>{SHORTLY[a.cls] ?? a.cls}</Name>{#if a.channels}<Channels n={a.channels} ink={c.ink} on={c.bg} />{/if}</span>{/each}
+{#each audio as a}<span class="au" data-why={SOUND[a.cls] ?? 'sound-bars'}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}<Track cls={a.cls} ch={a.channels} /></span>{/each}
 
 <style>
   .pl { display: inline-flex; align-items: center; gap: .45em; font-weight: 600; font-size: 11.5px; line-height: 1; min-height: 1.9em; padding: 0 .8em; border-radius: 99px; white-space: nowrap; max-width: 100%; box-sizing: border-box; }
-  .pl :global(.flag) { margin-left: -.5em; } .pl :global(.ch) { margin-right: -.45em; }
+  .au { display: inline-flex; align-items: center; gap: .4em; max-width: 100%; min-width: 0; vertical-align: middle; }
 </style>

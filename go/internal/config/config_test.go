@@ -60,6 +60,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
 		c.Settings["usenet"] = got["usenet"]
+		c.Settings["chapters"] = got["chapters"] // came later
 		c.Settings["after"].(map[string]any)["zero_formats"] = got["after"].(map[string]any)["zero_formats"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
 		for _, k := range Automations {                                               // step 14

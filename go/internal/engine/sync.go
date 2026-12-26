@@ -56,9 +56,11 @@ type SyncResult struct {
 	Ratio      string      `json:"ratio,omitempty"`
 	Points     []SyncPoint `json:"points"`
 	Tried      []SyncPoint `json:"tried,omitempty"` // places where nothing reliable was found (shown in red)
+	OtherCut   bool        `json:"other_cut,omitempty"`
 	MaxResidMS float64     `json:"max_resid_ms"`
 	Confidence float64     `json:"confidence"`
-	Dur        float64     `json:"dur,omitempty"` // length of the base file in seconds (for the card's time ruler)
+	NoVoices   string      `json:"no_voices,omitempty"` // compared by the music and the noises only: the voices were not the same (see novoices.go)
+	Dur        float64     `json:"dur,omitempty"`       // length of the base file in seconds (for the card's time ruler)
 }
 
 const envBuckets = 80
@@ -96,6 +98,11 @@ type Decoder func(path string, ordinal int, start, dur float64) []float32
 
 // FFDecode is the real decoder (ffmpeg).
 func FFDecode(path string, ordinal int, start, dur float64) []float32 {
+	return ffDecode(path, ordinal, start, dur, "")
+}
+
+// ffDecode is FFDecode through one more filter ("" = none).
+func ffDecode(path string, ordinal int, start, dur float64, filter string) []float32 {
 	if start < 0 {
 		start = 0
 	}
@@ -106,7 +113,7 @@ func FFDecode(path string, ordinal int, start, dur float64) []float32 {
 	cmd := exec.Command(media.Exe("ffmpeg"), "-v", "error", "-nostdin", "-seek_timestamp", clock, "-ss", strconv.FormatFloat(start, 'f', 3, 64), "-t",
 		strconv.FormatFloat(dur, 'f', 3, 64), "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-ac", "1",
 		// TrueHD can only be read from certain points: the missing start is filled with silence, so positions stay right
-		"-af", fmt.Sprintf("aresample=%d:async=1:first_pts=0", SR), "-f", "f32le", "-")
+		"-af", filter+fmt.Sprintf("aresample=%d:async=1:first_pts=0", SR), "-f", "f32le", "-")
 	done := make(chan struct{})
 	var out []byte
 	go func() { out, _ = cmd.Output(); close(done) }()
@@ -490,7 +497,7 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		return SyncResult{Reason: fmt.Sprintf("could not align the sound (only %d reliable points)", len(points)), Points: points, Tried: tried}
 	}
 	if j, ok := anotherCut(jumps, o.LenDiff); ok {
-		return SyncResult{Reason: fmt.Sprintf("the sound jumps by %.1f s in the film: another cut", j), Points: points, Tried: tried}
+		return SyncResult{Reason: fmt.Sprintf("the sound jumps by %.1f s in the film: another cut", j), OtherCut: true, Points: points, Tried: tried}
 	}
 	// a few matching places at one end say nothing about the rest of the film
 	if !o.Same && baseDur > 300 && (lastT-firstT < 0.45*baseDur || len(points)*3 < audible) {
@@ -509,7 +516,7 @@ func (s *Syncer) measureWith(k Ratio, basePath string, baseOrd int, donorPath st
 		}
 	}
 	if maxResid > o.TolMS {
-		return SyncResult{Reason: fmt.Sprintf("sound drifts by up to %.0f ms: different cut or speed", maxResid), Points: points, Tried: tried}
+		return SyncResult{Reason: fmt.Sprintf("sound drifts by up to %.0f ms: different cut or speed", maxResid), OtherCut: true, Points: points, Tried: tried}
 	}
 	var scale *[2]int
 	if !k.isOne() { // map donor timestamps onto the base timeline: base_time = (donor_time - a) / k

@@ -15,7 +15,7 @@ export const POWERS = [
   { id: 'subs', title: 'Subtitles', icon: 'badge-cc', c: '#ffd24d', items: [['bazarr.sync', 3, 'Bazarr'], ['bazarr.free_sites', 4, 'Bazarr'], ['seerr.reports', 3, 'Seerr']] },
   { id: 'tidy', title: 'Tidying', icon: 'wash', c: '#ff6b84', items: [
     ['clean.doubles', 4, 'Maintainerr', 'deletes'], ['clean.join', 4], ['clean.gone', 4, 'Maintainerr', 'deletes'], ['orphans.on', 4, 'Cleanuparr']] },
-  { id: 'self', title: 'Audiograft itself', icon: 'robot', c: '#8fd3f5', items: [['atlas.on', 0, '', 'reads'], ['update.auto', 1]] },
+  { id: 'self', title: 'Audiograft itself', icon: 'robot', c: '#8fd3f5', items: [['atlas.on', 0, '', 'reads'], ['chapters.library', 2], ['update.auto', 1]] },
 ];
 const DOWN = ['queue.stalled', 'queue.useless', 'queue.not_better', 'queue.import_waiting', 'download.pause_torrents', 'compare.on', 'atlas.on', 'update.auto'];
 export const LEVELS = [

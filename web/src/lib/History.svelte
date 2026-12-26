@@ -4,12 +4,13 @@
   // chosen file. Files whose new version failed the checks repair themselves.
   import Pills from './Pills.svelte';
   import Name from './Name.svelte';
+  import Track from './Track.svelte';
   import Flag from './Flag.svelte';
   import Icon from './Icon.svelte';
   import Count from './Count.svelte';
   import { flagOf } from './flags.js';
   import { LIGHT, SOUND } from './icons.js';
-  import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ } from './quality.js';
+  import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ, line } from './quality.js';
   import { api, every, localize } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
   import { tidy, mbps, HDR, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
@@ -163,7 +164,7 @@
   // ---- what was won: the picture in warm colours, the sound in cold ones ----
   const won = $derived(!bilan ? [] : [
     ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { k, q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0, w: k } : CODEC[k] ? { k: { h265: 'hevc' }[k] ?? k, q: codecQ(k), s: codecName(k), n, o: 1, w: { h265: 'hevc' }[k] ?? k } : HDR[k] && k !== 'sdr' ? { k, q: hdrQ(k), s: HDR[k], n, o: 2, w: k, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
-    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { k: k === 'Atmos' ? 'atmos' : c, q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', w: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
+    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { snd: true, k: k === 'Atmos' ? 'atmos' : c, q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', w: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
   ]);
   const KIND = { Atmos: 'truehd_atmos', TrueHD: 'truehd', 'DTS-HD': 'dtshd_ma', 'DTS:X': 'dts_x', 'DD+': 'ddp', DTS: 'dts', FLAC: 'flac', AAC: 'aac', AC3: 'ac3' };
   // ---- the space, part by part ----
@@ -218,7 +219,7 @@
     <div class="box">
       <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each won as x}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}"><Name k={x.k} ink={x.c.ink}>{#if x.ic}<Icon name={x.ic} />{/if}{x.s}</Name> +{x.n}</span>{/each}
+        {#each won as x}{#if x.snd}<span class="au" data-why={x.w}><Track cls={x.k} extra="+{x.n}" tint={line(x.c)} /></span>{:else}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}"><Name k={x.k} ink={x.c.ink}>{#if x.ic}<Icon name={x.ic} />{/if}{x.s}</Name> +{x.n}</span>{/if}{/each}
         {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
         {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>
@@ -367,7 +368,7 @@
   .cols i { display: block; border-radius: 5px 5px 0 0; background: #1c5c3c; } .cols .on i { background: #4ade80; } .cols small { font-size: 11px; line-height: 18px; color: #999; white-space: nowrap; overflow: hidden; } .cols .on small { color: #ddd; }
   :global(html.mv) .cols i { transition: height .5s cubic-bezier(.2, .8, .2, 1), background .2s; }
   .top p { margin: .4em 0 0; } .good { color: #4ade80; } .warm { color: #ff9d2e; }
-  .w { display: inline-flex; align-items: center; gap: .4em; min-height: 30px; border-radius: 99px; padding: 0 .8em; font-weight: 600; font-size: .84em; white-space: nowrap; } .w.fl { background: #20262a; }
+  .au { display: inline-flex; } .w { display: inline-flex; align-items: center; gap: .4em; min-height: 30px; border-radius: 99px; padding: 0 .8em; font-weight: 600; font-size: .84em; white-space: nowrap; } .w.fl { background: #20262a; }
   .list h4 { margin: .8em 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }
   .box { border: 1px solid var(--c); border-radius: 14px; padding: .7em 1em; }
   .box h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .5em; color: var(--c); font-size: 1em; }

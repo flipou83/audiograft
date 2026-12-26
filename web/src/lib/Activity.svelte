@@ -1,6 +1,7 @@
 <script>
   import Count from './Count.svelte';
   import { still } from './still.js';
+  import Icon from './Icon.svelte';
   import { moves } from './motion.js';
   import { api, every } from './api.js';
   import { t, code, colon, dec, locale, unit } from './i18n.svelte.js';
@@ -88,6 +89,12 @@
   let finals = $derived(jobs.filter((j) => j.stage === 'finalize' || j.status === 'awaiting_approval'));
   let dls = $derived(jobs.filter((j) => j.stage === 'process' && !j.torrent));
   // the files that only wait for a torrent have their own list: they can take days and hold no download worker
+  const way = $derived([
+    { id: 'prep', why: 'prep', name: 'Preparation', icon: 'search', c: 'var(--c-prep)', n: lane('prepare').running ?? 0 },
+    { id: 'dl', why: 'dl', name: 'Download', icon: 'download', c: 'var(--c-dl)', n: Math.max(0, (lane('process').running ?? 0) - torrents.length) },
+    { id: 'asm', why: 'asm', name: 'Assembly', icon: 'puzzle', c: 'var(--c-asm)', n: finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length },
+    { id: 'check', why: 'check', name: 'Video check', icon: 'shield-check', c: 'var(--c-check)', n: finals.filter((j) => ['check', 'sound'].includes(j.line?.line)).length },
+  ]);
   let torrents = $derived(jobs.filter((j) => j.torrent).sort((a, b) => b.progress - a.progress));
   const speedOf = (j) => (j.job?.downloads?.items ?? []).find((i) => i.state === 'run')?.speed;
   // one box per download worker; the files being unpacked, which no longer hold a worker, come after
@@ -228,13 +235,12 @@
  <div class="main">
 {#if act}
   <!-- one list for everything: what is running, what waits, what just finished -->
-  <div class="strip">
-    <span data-why="prep" role="button" tabindex="0" style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
-    <span data-why="dl" role="button" tabindex="0" style="--c: var(--c-dl)">{t('Download')} <b>{Math.max(0, (lane('process').running ?? 0) - torrents.length)} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads && act.worker.queues.downloads !== act.worker.workers.process} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
-    <span data-why="asm" role="button" tabindex="0" style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length}</b></span>
-    <span data-why="check" role="button" tabindex="0" style="--c: var(--c-check)">{t('Video check')} <b>{finals.filter((j) => j.line?.line === 'check').length}</b></span>
-    {#if finals.some((j) => j.line?.line === 'sound')}<span data-why="sound" role="button" tabindex="0" style="--c: var(--c-check)">{t('Sound check')} <b>{finals.filter((j) => j.line?.line === 'sound').length}</b></span>{/if}
-    {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
+  <!-- the way of a film, from left to right; the figure is how many films are at that step now -->
+  <div class="way">
+    {#each way as w, i (w.id)}
+      {#if i}<i class="to" class:on={w.n && way[i - 1].n} aria-hidden="true"></i>{/if}
+      <span class="wy" class:none={!w.n} class:on={w.n} style="--c:{w.c}" data-why={w.why} role="button" tabindex="0" aria-label="{t(w.name)}{colon}{w.n}" title={t(w.name)}><Icon name={w.icon} size="23px" />{#if w.n}<b>{w.n}</b>{/if}</span>
+    {/each}
   </div>
   <div class="now">
     <div class="gtitle">{t('Right now')}</div>
@@ -430,8 +436,11 @@
   .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1.4em; align-items: start; }
   .page.one { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
-  .strip { display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: baseline; margin: 0 0 .9em; color: var(--dim); font-size: .92em; }
-  .strip span { color: var(--c); } .strip b { color: var(--text); font-weight: 600; margin-left: .3em; } .strip i { font-style: normal; margin-left: .35em; color: var(--dim); } .strip em { font-style: normal; margin-left: auto; }
+  .way { display: flex; align-items: center; justify-content: space-between; max-width: 26em; margin: .2em auto 1em; padding: 0 6px; }
+  .wy { position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; box-sizing: border-box; border: 2px solid var(--c); border-radius: 50%; color: var(--c); cursor: pointer; } .wy.none { opacity: .38; }
+  .wy b { position: absolute; top: -7px; right: -9px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 99px; background: var(--c); color: #000; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .to { flex: 1; height: 2px; margin: 0 6px; border-radius: 9px; background: #2b2b2b; } .to.on { background: #5a5a5a; }
+  :global(html.mv) .wy.on { animation: beat 2.4s ease-in-out infinite; } @keyframes beat { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 22%, transparent); } }
   .hd:focus-visible, .gh:focus-visible, .li:focus-visible, .pb:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .gtitle { color: var(--dim); font-size: .8em; margin: 0 0 .2em .2em; letter-spacing: .03em; }
   .grp { border: 1px solid var(--c); border-radius: 14px; padding: .4em .9em .6em; margin-top: .7em; background: #000; }

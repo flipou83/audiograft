@@ -5,10 +5,11 @@
   import { moves } from './motion.js';
   import Icon from './Icon.svelte';
   import Name from './Name.svelte';
+  import Track from './Track.svelte';
   import Flag from './Flag.svelte';
   import { t, unit } from './i18n.svelte.js';
   import { OPTS } from './options.js';
-  import { warm, cold } from './quality.js';
+  import { warm, cold, line } from './quality.js';
   import { LIGHT, SOUND } from './icons.js';
   import { codecName, HDR, SHORTLY, langName } from './names.js';
 
@@ -79,7 +80,7 @@
   {:else if f.kind === 'many'}
     <div class="ps">{#each f.all as x}<button class="c" class:no={typed.includes(x)} aria-pressed={typed.includes(x)} onclick={() => flip(x)}>{#if typed.includes(x)}<Icon name="x" size="1em" />{/if}{sayPicture(x)}</button>{/each}</div>
   {:else if f.kind === 'sounds'}
-    <div class="ps">{#each sounds as s, i (s.k)}<button class="p" style={css(cold(shade(i, sounds.length)))} disabled={!i} onclick={() => louder(i)}><Name k={s.k} ink={cold(shade(i, sounds.length)).ink}><Icon name={SOUND[s.k] ?? 'sound-bars'} />{SHORTLY[s.k] ?? s.k}</Name></button>{/each}</div>
+    <div class="ps">{#each sounds as s, i (s.k)}<button class="q" disabled={!i} onclick={() => louder(i)}><Track cls={s.k} tint={line(cold(shade(i, sounds.length)))} /></button>{/each}</div>
   {:else if f.kind === 'langs'}
     <div class="ps">
       {#each list as x (x)}<span class="p lg"><Flag lang={x} word /><button class="rm" aria-label="{t('Remove')} {langName(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button></span>{/each}
@@ -119,6 +120,7 @@
   .nb input::-webkit-inner-spin-button { display: none; } .nb small { color: #a5a5a5; }
   .ps { display: flex; flex-wrap: wrap; gap: .45em; padding-bottom: .85em; }
   .p { display: inline-flex; align-items: center; gap: .4em; min-height: 36px; padding: 0 .85em; border-radius: 99px; font-weight: 600; font-size: .88em; white-space: nowrap; }
+  .q { all: unset; cursor: pointer; display: inline-flex; align-items: center; min-height: 36px; } .q[disabled] { cursor: default; } .q:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 9px; }
   .p[disabled] { cursor: default; }
   .out { position: relative; border: 1px dashed #555; box-sizing: border-box; color: #b5b5b5; font-weight: 400; cursor: pointer; } .out select { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: 16px; cursor: pointer; }
   .lg { background: #20262a; font-weight: 500; padding-right: .2em; }

@@ -338,6 +338,13 @@ func (c *Ctx) LookUsenet(key string, row Release) (view releases.View, err error
 	if err != nil {
 		return none, err
 	}
+	if marks, e := media.Chapters(p); e == nil { // (kept even when the version is not taken: another one may need them)
+		long := mi.Duration
+		if !usenet.SaysLength(head) {
+			long = 0
+		}
+		c.noteChapters(key, row.Title, row.Guid, long, marks)
+	}
 	view, err = viewOfStart(row, mi)
 	if !usenet.SaysLength(head) {
 		view.Length = 0

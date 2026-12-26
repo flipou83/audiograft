@@ -848,8 +848,9 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
 	var stopped struct {
-		at    float64
-		times int
+		at      float64
+		times   int
+		checked bool
 	}
 	for {
 		t, err := q.One(h.ID)
@@ -906,7 +907,10 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 				stopped.at, stopped.times = fi.Progress, 0
 			}
 			if stopped.times++; stopped.times > 3 {
-				return "", dlErr("qBittorrent error (%s)", t.State)
+				if stopped.checked || !c.recheck(item.Key, q, t) {
+					return "", dlErr("qBittorrent error (%s)", t.State)
+				}
+				stopped.checked, stopped.times = true, 1 // what is good stays, only the damaged pieces are downloaded again
 			}
 			_ = q.Resume(h.ID)
 			c.TouchStep(item.Key)
@@ -947,6 +951,19 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		c.noteRoot(h, c.DownloadLocal(t.ContentPath))
 	}
 	return c.qbitPath(q, h.ID, h.File.Name, false), nil
+}
+
+// recheck asks qBittorrent to compare what it received with what the torrent announces, before the torrent is given up. Not
+// when its files are out of sight: everything would be downloaded again. false = it was not asked.
+func (c *Ctx) recheck(key string, q *clients.QBit, t *clients.Torrent) bool {
+	if t.Progress <= 0 || t.State == "missingFiles" && (t.ContentPath == "" || !exists(c.DownloadLocal(t.ContentPath))) {
+		return false
+	}
+	if q.Recheck(t.Hash) != nil {
+		return false
+	}
+	c.Logf(key, "'%s' stopped on an error: qBittorrent checks what it has received before it is given up", short(t.Name, 80))
+	return true
 }
 
 // ProbeTorrentHeader fetches just the first bytes of a torrent's video file so ffprobe can read its header. The caller
