@@ -148,6 +148,7 @@
   :global(html.mv) .bar .i { transition: transform .22s cubic-bezier(.3, 1.7, .5, 1), background .2s, border-color .2s; } :global(html.mv) .bar small { transition: height .2s, opacity .2s; }
   .shell { --dock: calc(90px + env(safe-area-inset-bottom)); padding-bottom: calc(var(--dock) + 20px); }
   .col { min-width: 0; } .keep { display: contents; } .away { display: none; }
-  /* a phone: the part is chosen in the dock, there is nothing to fold */
+  /* a phone: the part is chosen in the dock, there is nothing to fold, and its figures are just below */
+  :global(html:not([data-wide])) .col :global(:is(#hist, #set) > .hd .pv) { display: none; }
   :global(html:not([data-wide])) .col > :global(.n > .hd .cv), :global(html:not([data-wide])) .keep > :global(.n > .hd .cv) { display: none; }
 </style>
