@@ -100,6 +100,7 @@
   button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   button:focus-visible { outline: 2px solid #6cc4f5; outline-offset: 2px; border-radius: 8px; }
   .w { flex: 1; min-width: 0; min-height: 3.2em; display: flex; align-items: center; gap: .65em; line-height: 1.25; }
+  .w span { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
   .w :global(.ico) { color: #8fd3f5; } .plain .w { color: #bbb; font-size: .92em; }
   /* off: the colour of the page inside a thin edge; on: filled with blue, the knob on the right */
   .sw { flex: none; width: 52px; height: 32px; border-radius: 16px; background: #000; border: 2px solid #4a4a4a; position: relative; transition: background .22s, border-color .22s; }
@@ -111,7 +112,7 @@
   .st { display: flex; align-items: center; gap: .35em; flex: none; }
   .st button { width: 36px; height: 36px; border: 1px solid #383838; border-radius: 10px; display: grid; place-items: center; }
   .nb { display: flex; align-items: center; justify-content: center; gap: .2em; }
-  .nb input { width: 3.7em; min-height: 36px; padding: 0 .2em; text-align: center; background: transparent; border: 0; border-bottom: 1px solid #333; border-radius: 0; font-size: 16px; appearance: textfield; -moz-appearance: textfield; }
+  .nb input { width: 3.1em; min-height: 36px; padding: 0 .2em; text-align: center; background: transparent; border: 0; border-bottom: 1px solid #333; border-radius: 0; font-size: 16px; appearance: textfield; -moz-appearance: textfield; }
   .nb input::-webkit-inner-spin-button { display: none; } .nb small { color: #a5a5a5; }
   .ps { display: flex; flex-wrap: wrap; gap: .45em; padding-bottom: .85em; }
   .p { display: inline-flex; align-items: center; gap: .4em; min-height: 36px; padding: 0 .85em; border-radius: 99px; font-weight: 600; font-size: .88em; white-space: nowrap; }
@@ -121,5 +122,6 @@
   .pw { display: inline-flex; align-items: center; } .rm { width: 32px; height: 36px; display: grid; place-items: center; color: #b5b5b5; }
   .c { min-height: 36px; display: inline-flex; align-items: center; border: 1px solid #383838; border-radius: 10px; padding: 0 .8em; font-size: .9em; color: #b5b5b5; }
   .y { background: #14506e; border-color: #3fb6ec; color: #fff; }
+  @media (max-width: 380px) { .st button { width: 32px; } .st { gap: .15em; } .l { gap: .3em; } .w { gap: .45em; } }
   .in { display: block; width: 100%; box-sizing: border-box; margin: 0 0 .85em; font-size: 16px; }
 </style>

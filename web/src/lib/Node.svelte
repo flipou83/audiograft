@@ -39,7 +39,7 @@
   .ic { color: var(--cf); font-size: 1.25em; width: 1.2em; text-align: center; }
   .t { font-weight: 600; white-space: nowrap; min-width: 0; }
   .gl { color: var(--cf); display: flex; } .un { display: block; font-weight: 400; font-size: .82em; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
-  .theme { border-radius: 14px !important; } .theme > .hd { flex-wrap: nowrap; min-height: 3.9em; } .theme > .hd > .t { flex: 1; overflow: hidden; } .theme > .hd > .cv { height: 100%; }
+  .theme { border-radius: 14px !important; } .theme > .hd { flex-wrap: nowrap; min-height: 3.9em; } .theme > .hd > .t { flex: 1; overflow: hidden; white-space: normal; } .theme .un { white-space: nowrap; } .theme > .hd > .cv { height: 100%; }
   .t small { margin-left: .5em; font-weight: 400; color: var(--dim); font-size: .8em; }
   /* always in the same corner, whatever the line holds: the finger only goes up and down */
   .cv { position: absolute; top: 0; right: 0; width: 48px; height: 46px; display: grid; place-items: center; color: #8a928f; font-size: 1.15em; }
