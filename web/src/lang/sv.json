@@ -1598,6 +1598,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "Bildens bithastighet gick från {1} till {2} Mbps: det är det som ändrar filstorleken mest",
   "video data is not identical (%s)": "bilddata är inte identiska ({1})",
   "added audio '%s' is not identical to the source": "det tillagda ljudet ”{1}” är inte identiskt med källan",
-  "Reasoning": "Resonemang"
+  "Reasoning": "Resonemang",
+  "file not found - check path mapping": "filen hittades inte: kontrollera mappöversättningen"
  }
 }

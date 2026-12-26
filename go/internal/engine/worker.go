@@ -1348,9 +1348,18 @@ func (c *Ctx) Mirror(entries []store.Entry) int {
 	c.mu.Lock()
 	c.interest = interest
 	c.mu.Unlock()
+	gone := map[string]bool{}
+	away := func(it Item) bool { // asked once for each library: it looks at many files
+		if _, asked := gone[it.App]; !asked {
+			if gone[it.App] = c.libraryAway(cfg, it); gone[it.App] {
+				c.Warn("", "The library of %s cannot be reached (a share or a drive that is away?): what is known of its files is kept", capital(it.App))
+			}
+		}
+		return gone[it.App]
+	}
 	for _, e := range entries {
 		seen[e.App][e.Key] = true
-		n += c.register(cfg, P, reqs, e)
+		n += c.register(cfg, P, reqs, e, away)
 	}
 	for app, keys := range seen {
 		if len(keys) == 0 {
@@ -1401,7 +1410,7 @@ func (c *Ctx) followEpisodes(entries []store.Entry) {
 	}
 }
 
-func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement, e store.Entry) int {
+func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement, e store.Entry, away func(Item) bool) int {
 	it := e.Item
 	f := F{"app": it.App, "arr_id": it.ArrID, "search_id": it.SearchID, "title": it.Title, "path": it.Path, "series_id": it.SeriesID,
 		"orig_lang": it.OrigLang, "profile_id": it.ProfileID, "arr_score": it.ArrScore}
@@ -1416,6 +1425,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 	}
 	if err != nil && old != nil && old.Path != it.Path && exists(LocalPath(cfg, old.Path, "arr")) {
 		return 0 // it took its new name after Radarr/Sonarr had given the list: the next inventory knows it
+	}
+	if err != nil && old != nil && away(*old) {
+		return 0
 	}
 	if err != nil {
 		f["status"], f["note"] = "failed", "file not found - check path mapping"
@@ -1472,6 +1484,9 @@ func (c *Ctx) register(cfg config.Map, P planner.Prefs, reqs []media.Requirement
 			c.DB.AddHistory(it.Key, "undone", fmt.Sprintf("%s replaced the file Audiograft had built by '%s'", capital(it.App), short(filepath.Base(lp), 120)))
 			c.Warn(it.Key, "%s replaced the file Audiograft had built by '%s'", capital(it.App), short(filepath.Base(lp), 120))
 		}
+	}
+	if same && strings.HasPrefix(old.Note, "file not found") { // it was away for a moment: what the last search said of it is lost
+		f["checked"] = 0
 	}
 	f["status"], f["wanted"], f["note"] = status, strings.Join(reasons, ", "), ""
 	c.DB.UpsertItem(it.Key, f)

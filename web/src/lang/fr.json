@@ -2611,6 +2611,7 @@
   "the two versions do not run alike": "les deux versions ne défilent pas pareil",
   "Reasoning": "Raisonnement",
   "The %s sound of '%s' is %.0f ms away from its own picture: it is left out": "Le son {1} de « {2} » est décalé de {3} ms par rapport à sa propre image : il n'est pas gardé",
-  "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)"
+  "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)",
+  "The library of %s cannot be reached (a share or a drive that is away?): what is known of its files is kept": "La bibliothèque de {1} est inaccessible (partage ou disque absent ?) : ce qui est connu de ses fichiers est gardé"
  }
 }

@@ -1598,6 +1598,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "Битрейт видео изменился с {1} до {2} Мбит/с: это сильнее всего меняет размер файла",
   "video data is not identical (%s)": "видеоданные не идентичны ({1})",
   "added audio '%s' is not identical to the source": "добавленный звук «{1}» не идентичен источнику",
-  "Reasoning": "Рассуждение"
+  "Reasoning": "Рассуждение",
+  "file not found - check path mapping": "файл не найден: проверьте соответствие папок"
  }
 }

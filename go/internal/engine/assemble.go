@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -395,6 +396,9 @@ func (a *assembly) nameTracks(spec *mux.Spec) {
 	}
 }
 
+// holes is what mkvmerge says of a file with missing or damaged pieces.
+var holes = regexp.MustCompile(`(?i)invalid data|error in the matroska file structure|resync|no headers were found`)
+
 // build runs mkvmerge. When the subtitles of the present file cannot be added, they are taken out of the spec.
 func (a *assembly) build(spec *mux.Spec) error {
 	c := a.c
@@ -422,6 +426,7 @@ func (a *assembly) build(spec *mux.Spec) error {
 	}
 	for _, w := range warns {
 		c.Warn(a.key, "mkvmerge: %s", w)
+		a.plan.Doubt = a.plan.Doubt || holes.MatchString(w)
 	}
 	return nil
 }

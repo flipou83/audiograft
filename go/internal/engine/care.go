@@ -356,8 +356,8 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 			title = it.Title
 		}
 		// always the whole film, however long the line is. Only AV1 (when no graphics chip reads it) has its start and
-		// its end read while other films wait (or any film, when no graphics chip is set up; one that is set up but does not answer is replaced by the processor); the rest is read later.
-		if dev == "" && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
+		// its end read while other films wait, unless damage was already met (or any film, when no graphics chip is set up; one that is set up but does not answer is replaced by the processor); the rest is read later.
+		if dev == "" && !plan.Doubt && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
 			if err != nil { // not looked at: it does not take the place of a film that works

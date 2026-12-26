@@ -1597,6 +1597,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "De bitrate van het beeld ging van {1} naar {2} Mbps: dat verandert de bestandsgrootte het meest",
   "video data is not identical (%s)": "de beeldgegevens zijn niet identiek ({1})",
   "added audio '%s' is not identical to the source": "het toegevoegde geluid ‘{1}’ is niet identiek aan de bron",
-  "Reasoning": "Redenering"
+  "Reasoning": "Redenering",
+  "file not found - check path mapping": "bestand niet gevonden: controleer de mapvertaling"
  }
 }

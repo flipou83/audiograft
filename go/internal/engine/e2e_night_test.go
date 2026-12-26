@@ -4,14 +4,18 @@ package engine
 
 import (
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/planner"
+	"github.com/flipou83/audiograft/internal/store"
 )
 
 // Found by whole runs of the program on a small library of real films (see reports/e2e.md).
@@ -110,5 +114,114 @@ func TestANewJobDoesNotInheritTheClockOfTheLast(t *testing.T) {
 	w.run(tag{"process", "radarr-1"})
 	if d := w.StuckFor("process", "radarr-1"); d > 0 {
 		t.Fatal("said to be stuck for", d)
+	}
+}
+
+// A quick look at the start and the end does not see a hole in the middle, but mkvmerge has just gone through it.
+func TestDamageMetWhileAssemblingIsLookedAt(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	target := swapReady(t, c, dir, "")
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "gpu_device": ""}})
+	NewWorker(c, Hooks{}).queued[tag{"process", "radarr-2"}] = true // another film waits: only a quick look
+	rel := filepath.Join(dir, "dl", "rel.mkv")
+	makeFilm(t, rel, "600", "1")
+	makeFilm(t, target, "600", "1")
+	hurt(t, rel, 700, 5, 7, 9, 11, 13)
+	sp := &StoredPlan{Keep: []int{0}}
+	sp.Base.ID, sp.Base.Path = "g", rel
+	storePlan(t, c, "radarr-1", "radarr", target, sp)
+	before, _ := fileCareID(target)
+	err := c.Finalize("radarr-1")
+	if after, _ := fileCareID(target); err == nil || after != before {
+		t.Fatal("a damaged film took the place of a good one: ", err)
+	} else if !strings.Contains(err.Error(), "damaged file") {
+		t.Fatal("refused for another reason: ", err)
+	}
+}
+
+// hurt writes rubbish at some twentieths of a file.
+func hurt(t *testing.T, p string, size int, places ...int) {
+	t.Helper()
+	b, _ := os.ReadFile(p)
+	r := rand.New(rand.NewSource(1))
+	for _, i := range places {
+		r.Read(b[len(b)*i/20 : len(b)*i/20+size])
+	}
+	write(t, p, string(b))
+}
+
+// SABnzbd in trouble answers with an error page: no version is to blame.
+func TestAnErrorPageOfSabIsNotHeldAgainstTheVersion(t *testing.T) {
+	c, _ := newTestCtx(t)
+	for name, x := range map[string]struct {
+		code int
+		body string
+		well bool // it answers the other questions
+		away bool
+	}{
+		"500 everywhere":        {500, "oops", false, true},
+		"a page of the proxy":   {200, "<html>", false, true},
+		"only this one refused": {500, "oops", true, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if x.well && r.URL.Query().Get("mode") != "addurl" {
+				_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+				return
+			}
+			w.WriteHeader(x.code)
+			_, _ = w.Write([]byte(x.body))
+		}))
+		_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+		_, err := c.StartDownload(Rel{Protocol: "usenet", DownloadURL: "http://x/a.nzb"}, Item{Key: "radarr-1"}, "F.2000", "t", "g")
+		srv.Close()
+		if err == nil || AsAway(err) != x.away {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The share of the library is away during an inventory: what is known of the files is still true when it is back.
+func TestALibraryAwayForAMomentForgetsNothing(t *testing.T) {
+	c, dir := newTestCtx(t)
+	lib := filepath.Join(dir, "lib")
+	var all []store.Entry
+	for _, n := range []string{"a", "b", "c", "d", "e"} {
+		p := filepath.Join(lib, n, n+".mkv")
+		write(t, p, "data")
+		e := scanned(t, "radarr-"+n, p)
+		e.App = "radarr"
+		all = append(all, e)
+	}
+	c.Mirror(all)
+	c.DB.UpdateItem("radarr-a", F{"status": "done", "checked": 1000, "note": "improved"})
+	c.DB.UpdateItem("radarr-b", F{"status": "no_source", "checked": 1000, "note": "not enough disk space", "fail_count": 1})
+	_ = os.Rename(lib, lib+".away")
+	c.Mirror(all)
+	_ = os.Rename(lib+".away", lib)
+	c.Mirror(all)
+	a, b := c.DB.GetItem("radarr-a"), c.DB.GetItem("radarr-b")
+	if a.Status != "done" || a.Note != "improved" || b.Status != "no_source" || b.FailCount != 1 {
+		t.Fatalf("%s %q, %s %q", a.Status, a.Note, b.Status, b.Note)
+	}
+	// one file alone away: looked at again, not in three months
+	_ = os.Rename(all[1].Path, all[1].Path+".x")
+	c.Mirror(all)
+	_ = os.Rename(all[1].Path+".x", all[1].Path)
+	c.Mirror(all)
+	if b = c.DB.GetItem("radarr-b"); b.Checked != 0 {
+		t.Fatalf("%s, looked at %v", b.Status, b.Checked)
+	}
+}
+
+// SABnzbd answers rubbish just when a download is to be picked up again: the same film is not fetched a second time.
+func TestAnErrorPageOfSabStartsNoSecondDownload(t *testing.T) {
+	c, _ := newTestCtx(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+	c.DB.DlAdd("sab", "J1", "radarr-1", "F.2000", 1, "g")
+	if h := c.Reattach(Item{Key: "radarr-1"}, "g"); h == nil || h.ID != "J1" {
+		t.Fatal("forgotten: it would be downloaded twice", h)
 	}
 }
