@@ -90,6 +90,7 @@ func Subtitles(path string) ([]Sub, error) {
 				Name   string `json:"track_name"`
 				Forced bool   `json:"forced_track"`
 				Codec  string `json:"codec_id"`
+				Talk   bool   `json:"flag_commentary"`
 			} `json:"properties"`
 		} `json:"tracks"`
 	}
@@ -98,7 +99,7 @@ func Subtitles(path string) ([]Sub, error) {
 	}
 	var out []Sub
 	for _, t := range j.Tracks {
-		if t.Type == "subtitles" && !commentName.MatchString(t.P.Name) {
+		if t.Type == "subtitles" && !t.P.Talk && !commentName.MatchString(t.P.Name) {
 			out = append(out, Sub{t.ID, langs.Norm(t.P.Lang), t.P.Forced || forcedName.MatchString(t.P.Name), strings.HasPrefix(t.P.Codec, "S_TEXT/ASS") || strings.HasPrefix(t.P.Codec, "S_TEXT/SSA")})
 		}
 	}

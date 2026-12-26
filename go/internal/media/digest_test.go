@@ -1,9 +1,11 @@
 package media
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +86,38 @@ func TestDigestsRefuseAHalfReadFile(t *testing.T) {
 	Forget(f)
 	if again, _ := Digests(f, mi, nil); again == d {
 		t.Fatal("not forgotten")
+	}
+}
+
+// What is written in a file (title, notes) is not a message of ffmpeg.
+func TestDigestsOfAFilmWithStrangeNotes(t *testing.T) {
+	dir := t.TempDir()
+	for name, tag := range map[string]string{"title": "title=Connection timed out", "notes": "comment=" + strings.Repeat("abcdefghi ", 9000)} {
+		p := filepath.Join(dir, name+".mkv")
+		smallFilm(t, p, 30, 30, "-metadata", tag)
+		if _, err := Digests(p, probed(t, p), func(float64) {}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	p := filepath.Join(dir, "Host is down (2010).mkv")
+	smallFilm(t, p, 30, 30)
+	if _, err := Digests(p, probed(t, p), func(float64) {}); err != nil {
+		t.Errorf("the name of the film: %v", err)
+	}
+	if _, err := Digests(filepath.Join(dir, "none.mkv"), probed(t, p), nil); !errors.Is(err, ErrMedia) {
+		t.Errorf("no file: %v", err)
+	}
+}
+
+// A disk that stops answering half way gave a hash of half the track: the version was then blamed for it.
+func TestHashOfAHalfReadTrack(t *testing.T) {
+	dir := t.TempDir()
+	fake := "#!/bin/sh\nfor x; do last=$x; done\necho MD5=0123456789abcdef0123456789abcdef > \"$last\"\necho '[matroska @ 0x1] Read error at pos. 123' >&2\n"
+	_ = os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(fake), 0o755)
+	was := ToolDir
+	ToolDir = dir
+	defer func() { ToolDir = was }()
+	if s, err := StreamMD5Skips("/x.mkv", 0, []int{3}, 0, 0, nil); err == nil {
+		t.Fatalf("accepted: %v", s)
 	}
 }

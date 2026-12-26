@@ -104,20 +104,30 @@ var harmless = regexp.MustCompile(`(?i)non.?monoton|deprecated|last message repe
 // glitches turns the times of the errors into moments: errors within two seconds are one and the same damage. What
 // comes in the first second is left out: many films begin in the middle of a group of pictures.
 func glitches(times []float64) (n int, first float64) {
+	l := places(times)
+	if len(l) > 0 {
+		first = l[0]
+	}
+	return len(l), first
+}
+
+// oneGroup is about the longest group of pictures: a damaged picture spoils the following ones up to the end of its group.
+const oneGroup = 12
+
+// places are the moments themselves. Errors that go on after a group of pictures are one more place: a film damaged all
+// along, read slowly, gives errors without a break.
+func places(times []float64) (l []float64) {
 	last := math.Inf(-1)
 	for _, t := range times {
 		if t < 1 {
 			continue
 		}
-		if t-last > 2 {
-			n++
-			if n == 1 {
-				first = t
-			}
+		if t-last > 2 || t-l[len(l)-1] > oneGroup {
+			l = append(l, t)
 		}
-		last = t
+		last = max(last, t)
 	}
-	return n, first
+	return l
 }
 
 func judge(times []float64, end, dur float64, sample string) IntegrityResult {
@@ -209,6 +219,63 @@ type Rate struct {
 // picture back. The places the chip complains about are looked at again by the processor: a chip can stumble on a
 // picture that is perfectly good.
 func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
+	r, err := decodeAll(path, mi, o, cb)
+	if err != nil || r.State == "damaged" || o.Audio != nil {
+		return r, err
+	}
+	// the sound may go on alone after the last picture, or the contrary: neither gives an error
+	if cut, _, err := cutShort(path, mi); err != nil || cut.State == "damaged" {
+		cut.GPU = r.GPU
+		return cut, err
+	}
+	if at := soundEnds(path, mi); at > 0 {
+		return IntegrityResult{State: "damaged", GPU: r.GPU, Detail: fmt.Sprintf("there is no sound any more at %s", clock(at))}, nil
+	}
+	return r, nil
+}
+
+// soundEnds looks near the end of the film for its sound. 0 = it is there (in one track at least), otherwise a time
+// without any.
+func soundEnds(path string, mi *Info) float64 {
+	tracks := map[string]bool{}
+	for _, t := range mi.Audio {
+		if !t.Comment {
+			tracks[strconv.Itoa(t.Index)] = true
+		}
+	}
+	if len(tracks) == 0 || mi.Duration < 60 {
+		return 0
+	}
+	start := startOf(path)
+	for _, part := range []float64{0.96, 0.9} {
+		at := start + part*mi.Duration
+		out, se, err := run(30*time.Minute, "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=stream_index,pts_time", "-read_intervals",
+			fmt.Sprintf("%.3f%%+20", at), "-of", "csv=p=0", path)
+		if err != nil || strings.TrimSpace(se) != "" { // (a place that cannot be reached says nothing)
+			return 0
+		}
+		for _, l := range strings.Split(out, "\n") {
+			track, ts, _ := strings.Cut(strings.TrimSpace(l), ",")
+			if t, e := strconv.ParseFloat(strings.Trim(ts, ","), 64); tracks[track] && e == nil && t > at { // (or it is the last sound before)
+				return 0
+			}
+		}
+	}
+	return 0.9 * mi.Duration
+}
+
+// manyComplaints: a damaged place in a sound track gives a few lines, so this many are never a small glitch.
+const manyComplaints = 100
+
+// soundTooBad: sound read alone goes so fast that a whole hour of damage looks like one or two places.
+func soundTooBad(p pass) (IntegrityResult, bool) {
+	if len(p.times) < manyComplaints {
+		return IntegrityResult{}, false
+	}
+	return IntegrityResult{State: "damaged", Complaints: len(p.times), Detail: fmt.Sprintf("the sound gives %d errors: %s", len(p.times), or(p.sample, p.first))}, true
+}
+
+func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
 	if o.Device == "" || o.Audio != nil {
 		p, err := decode(context.Background(), path, mi, o, "", cb)
 		if err != nil {
@@ -216,6 +283,9 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		}
 		r := judge(p.times, p.end, mi.Duration, p.sample)
 		if o.Audio != nil {
+			if bad, yes := soundTooBad(p); yes && r.State != "damaged" {
+				return bad, nil
+			}
 			r.Complaints = len(p.times)
 			return r, nil
 		}
@@ -283,6 +353,10 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 	if snd.err != nil {
 		return IntegrityResult{}, snd.err
 	}
+	if bad, yes := soundTooBad(snd.p); yes {
+		bad.GPU = why == ""
+		return bad, nil
+	}
 	end := max(pic.end, snd.p.end)
 	if why == "" && mi.Duration-pic.end > math.Max(20, mi.Duration/100) && mi.Duration-snd.p.end <= math.Max(20, mi.Duration/100) {
 		why = "it stopped before the end of the film"
@@ -344,19 +418,12 @@ const maxLooks = 6
 // lookAgain has the processor decode half a minute around the places the graphics chip complained about, and keeps the
 // ones that are really damaged. With many places, a few of them, spread over the film, speak for all.
 func lookAgain(ctx context.Context, path string, times []float64, sample string, o CheckOptions) ([]float64, string, error) {
-	var places []float64
-	last := math.Inf(-1)
-	for _, t := range times {
-		if t >= 1 && t-last > 2 {
-			places = append(places, t)
-		}
-		last = max(last, t)
-	}
-	pick := places
-	if len(places) > maxLooks {
+	all := places(times)
+	pick := all
+	if len(all) > maxLooks {
 		pick = nil
 		for i := 0; i < maxLooks; i++ {
-			pick = append(pick, places[i*(len(places)-1)/(maxLooks-1)])
+			pick = append(pick, all[i*(len(all)-1)/(maxLooks-1)])
 		}
 	}
 	var bad []float64
@@ -405,24 +472,36 @@ func lookAgain(ctx context.Context, path string, times []float64, sample string,
 	return bad, or(why, sample), nil
 }
 
-// QuickCheck decodes only the first and the last twenty seconds. It finds a file cut short, an empty end, a wrong header;
-// not a damage in the middle.
-func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
+// cutShort compares the last picture with the announced length. end is the time of that picture.
+func cutShort(path string, mi *Info) (IntegrityResult, float64, error) {
+	if mi.Video == nil {
+		return IntegrityResult{State: "ok"}, mi.Duration, nil
+	}
 	end, err := VideoEnd(path, mi.Duration)
 	if err == nil && mi.Duration-end > math.Max(20, mi.Duration/100) {
 		// "cut short" is only said of a file that can be read: a failing share gives the same short answer
 		if _, se, e := run(30*time.Minute, "ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"); e != nil || readTrouble(se) {
-			return IntegrityResult{}, fmt.Errorf("%w: the file could not be read to the end", ErrMedia)
+			return IntegrityResult{}, 0, fmt.Errorf("%w: the file could not be read to the end", ErrMedia)
 		}
 	}
 	if err != nil {
 		if _, e := os.Stat(path); e != nil {
-			return IntegrityResult{}, e
+			return IntegrityResult{}, 0, e
 		}
-		return IntegrityResult{State: "damaged", Detail: "its picture cannot be read to the end"}, nil
+		return IntegrityResult{State: "damaged", Detail: "its picture cannot be read to the end"}, end, nil
 	}
 	if miss := mi.Duration - end; miss > math.Max(20, mi.Duration/100) {
-		return IntegrityResult{State: "damaged", Detail: fmt.Sprintf("the film stops at %s instead of %s", clock(end), clock(mi.Duration))}, nil
+		return IntegrityResult{State: "damaged", Detail: fmt.Sprintf("the film stops at %s instead of %s", clock(end), clock(mi.Duration))}, end, nil
+	}
+	return IntegrityResult{State: "ok"}, end, nil
+}
+
+// QuickCheck decodes only the first and the last twenty seconds. It finds a file cut short, an empty end, a wrong header;
+// not a damage in the middle.
+func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
+	r, end, err := cutShort(path, mi)
+	if err != nil || r.State == "damaged" {
+		return r, err
 	}
 	bad, sample := 0, ""
 	for _, from := range []float64{0, math.Max(0, end-20)} {
@@ -553,7 +632,11 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	default: // it gives way to everything else on the machine
 		args = []string{"-n", "19", Exe("ffmpeg"), "-threads", "2"}
 	}
-	args = append(args, "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", "0.25", "-nostats", "-i", path)
+	period := "0.25"
+	if o.Audio != nil && device == "" {
+		period = "0.02" // sound goes hundreds of times faster than normal: the places must be told apart
+	}
+	args = append(args, "-v", "error", "-nostdin", "-progress", "pipe:2", "-stats_period", period, "-nostats", "-i", path)
 	switch {
 	case device != "":
 		args = append(args, "-map", "0:v:0")
@@ -585,7 +668,7 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	var stalled atomic.Bool
 	idle := time.AfterFunc(stallAfter, func() { stalled.Store(true); cancel() })
 	defer idle.Stop()
-	at, was := time.Now(), pass{}
+	at, was, told := time.Now(), pass{}, time.Time{}
 	var rate Rate
 	for sc.Scan() {
 		before := p.end
@@ -598,7 +681,8 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 		}
 		if p.end > before {
 			idle.Reset(stallAfter)
-			if cb != nil && mi.Duration > 0 {
+			if cb != nil && mi.Duration > 0 && time.Since(told) > 200*time.Millisecond {
+				told = time.Now()
 				cb(min(1, p.end/mi.Duration))
 			}
 		}
