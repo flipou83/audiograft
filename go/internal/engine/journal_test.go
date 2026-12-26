@@ -42,7 +42,7 @@ func TestTheCopiesOfARefusedVersionAreNotDownloaded(t *testing.T) {
 	src := SourceFromMedia("g1", "release", name, mi)
 	plan := &planner.Combo{VideoSource: "g1", KeepBase: []int{0}, BaseTitle: name}
 	real := map[string]*Real{"g1": {Path: rel, MI: mi, Src: src}}
-	_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, real, "eng", target)
+	_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, real, "eng", target, nil)
 	if !retry || err != nil {
 		t.Fatal(retry, err)
 	}

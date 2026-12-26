@@ -20,8 +20,13 @@ const (
 )
 
 func thumbs(path string, start, secs float64, fps string) [][]float64 {
+	return thumbsOf(path, "", start, secs, fps)
+}
+
+// thumbsOf is thumbs for a part of the picture only (area: a filter of ffmpeg, "" = all of it).
+func thumbsOf(path, area string, start, secs float64, fps string) [][]float64 {
 	args := []string{"-v", "error", "-nostdin", "-ss", strconv.FormatFloat(max(0, start), 'f', 2, 64), "-t", strconv.FormatFloat(secs, 'f', 2, 64),
-		"-i", path, "-map", "0:v:0", "-vf", "fps=" + fps + ",scale=32:18:flags=area,format=gray", "-f", "rawvideo", "-"}
+		"-i", path, "-map", "0:v:0", "-vf", "fps=" + fps + "," + area + "scale=32:18:flags=area,format=gray", "-f", "rawvideo", "-"}
 	out, err := exec.Command(media.Exe("ffmpeg"), args...).Output()
 	if err != nil {
 		return nil

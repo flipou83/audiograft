@@ -51,6 +51,7 @@ type improving struct {
 	inARow    int    // ... without a good one in between
 	tries     int
 	later     int // versions put off because their indexer asked to wait
+	odd       oddFile
 }
 
 func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
@@ -102,6 +103,10 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		w.knownVersions()
 		plan, err := w.choose(loop == 0)
 		if err != nil {
+			if w.odd.aside && !AsAway(err) {
+				w.keepYours("no other version is better than your file")
+				continue
+			}
 			return err
 		}
 		need := w.lacking(plan)
@@ -110,6 +115,9 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 		}
 		if c.lookBefore(key, w.item, w.cands, need, w.looked, w.failed, w.cur.Duration) {
 			continue // a version is not what its name says: another plan, and nothing was downloaded for nothing
+		}
+		if w.otherLength(need) {
+			continue
 		}
 		par := config.Int(cfg, "download.parallel")
 		if par <= 0 {
@@ -125,8 +133,13 @@ func (c *Ctx) processItem(key string, prepareOnly bool) (err error) {
 			}
 			continue
 		}
+		if again, err := w.oneOut(plan); err != nil {
+			return err
+		} else if again {
+			continue
+		}
 		w.keepOnlySound(plan)
-		stored, retry, err := c.alignAndPlan(key, w.item, plan, w.cur, w.curSrc, w.cands, w.real, w.orig, w.path)
+		stored, retry, err := c.alignAndPlan(key, w.item, plan, w.cur, w.curSrc, w.cands, w.real, w.orig, w.path, w.odd.whole(plan.VideoSource))
 		if err != nil {
 			return err
 		}
@@ -182,6 +195,7 @@ func (c *Ctx) openFile(item Item) (*improving, error) {
 			minScore = &v
 		}
 	}
+	c.anotherChance(item)
 	return &improving{c: c, cfg: cfg, key: key, item: item, path: path, P: P, orig: orig, cur: cur, curSrc: curSrc, scorer: scorer, minScore: minScore, weight: weight,
 		failed: c.DB.TriedGuids(key), real: map[string]*Real{}, looked: map[string]bool{}, told: map[string]bool{}}, nil
 }
@@ -199,7 +213,9 @@ func (w *improving) list(namesOnly bool) (err error) {
 func (w *improving) plan(caps map[string]CapInfo) (*planner.Combo, string) {
 	w.c.Step(w.key, "Working out the best combination", 0)
 	var trace []string
-	p, why := planner.Plan(w.P, w.orig, w.curSrc, sourcesOf(w.cands), w.c.planOpts(w.item, w.cfg, w.scorer, w.weight, caps, w.minScore, &trace))
+	o := w.c.planOpts(w.item, w.cfg, w.scorer, w.weight, caps, w.minScore, &trace)
+	o.CurrentAside = w.odd.aside
+	p, why := planner.Plan(w.P, w.orig, w.curSrc, sourcesOf(w.cands), o)
 	w.c.RecordDecision(w.key, trace)
 	return p, why
 }
@@ -256,7 +272,7 @@ func (w *improving) knownVersions() {
 	}
 	var kept []*Cand
 	for _, x := range w.cands {
-		if !w.failed[x.S.ID] {
+		if !w.failed[x.S.ID] && !w.odd.unlike(x.S.ID) {
 			kept = append(kept, x)
 		}
 	}

@@ -217,7 +217,7 @@ func TestAnUnreadableFileIsReplacedLast(t *testing.T) {
 			t.Fatalf("no plan: %s", why)
 		}
 		sp, retry, err := c.alignAndPlan("radarr-1", item, plan, cur, SourceFromMedia("existing", "existing", "F", cur), []*Cand{{S: src}},
-			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target, nil)
 		if !x.ok {
 			if err == nil && !retry {
 				t.Error("a film of 7 minutes for one of 90 was accepted")

@@ -34,7 +34,7 @@ func TestSubtitlesOfYourFileFollowTheNewPicture(t *testing.T) {
 	src := SourceFromMedia("g", "release", "F.2000.1080p.BluRay.x264-GRP", mi)
 	plan := &planner.Combo{VideoSource: "g", KeepBase: []int{0}, BaseTitle: src.Title}
 	sp, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "F", cur), []*Cand{{S: src}},
-		map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+		map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target, nil)
 	if err != nil || retry || sp.Subs == nil || len(sp.Subs.IDs) != 2 {
 		rows := c.DB.Logs("radarr-1", 0, 20)
 		t.Fatalf("%+v %v %v %v", sp, retry, err, rows)
