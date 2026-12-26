@@ -5,9 +5,12 @@ package engine
 import (
 	"math/rand"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/planner"
 )
 
 // Found by whole runs of the program on a small library of real films (see reports/e2e.md).
@@ -36,5 +39,40 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 	}
 	if it := c.DB.GetItem("radarr-1"); !c.Damaged(*it) {
 		t.Fatal("the next try would do the same again")
+	}
+}
+
+// The French sound of a version may not be in step with its own picture.
+func TestADubOutOfStepWithItsOwnPictureIsNotKept(t *testing.T) {
+	needTools(t)
+	c, dir := newTestCtx(t)
+	answeringRadarr(t, c, "radarr", nil)
+	target := filepath.Join(dir, "lib", "F", "F.mkv")
+	makeFilm(t, target, "400", "1")
+	cur, _ := media.Probe(target, media.DefaultOptions)
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "F", "path": target, "arr_id": 1})
+	for name, x := range map[string]struct {
+		filter string
+		kept   bool
+	}{
+		"in step":                 {"adelay=20", true},
+		"half a second late":      {"adelay=500", false},
+		"another cut at half way": {"asplit[p][q];[p]atrim=0:200,asetpts=N/SR/TB[p2];[q]atrim=197,asetpts=N/SR/TB[q2];[p2][q2]concat=n=2:v=0:a=1", false},
+	} {
+		rel := filepath.Join(dir, "dl", name+".mkv")
+		_ = os.MkdirAll(filepath.Dir(rel), 0o755)
+		sh(t, "ffmpeg", "-v", "error", "-y", "-i", target, "-filter_complex", "[0:a]"+x.filter+"[d]", "-map", "0:v", "-map", "0:a", "-map", "[d]", "-c:v", "copy", "-c:a", "ac3",
+			"-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=fre", rel)
+		mi, err := media.Probe(rel, media.DefaultOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := SourceFromMedia("g", "release", "F.2000.MULTi.1080p.BluRay.x264-GRP", mi)
+		plan := &planner.Combo{VideoSource: "g", KeepBase: []int{0, 1}, BaseTitle: src.Title}
+		_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "F", cur), []*Cand{{S: src}},
+			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+		if err != nil || retry == x.kept || len(src.Tracks) != map[bool]int{true: 2, false: 1}[x.kept] {
+			t.Errorf("%s: planned again %v, sounds left %d, %v", name, retry, len(src.Tracks), err)
+		}
 	}
 }

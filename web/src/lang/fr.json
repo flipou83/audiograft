@@ -2569,6 +2569,9 @@
   "no picture": "aucune image",
   "unknown format": "format inconnu",
   "this picture is too heavy": "cette image est trop lourde",
-  "this is not a picture that can be used": "cette image ne peut pas être utilisée"
+  "this is not a picture that can be used": "cette image ne peut pas être utilisée",
+  "Reasoning": "Raisonnement",
+  "The %s sound of '%s' is %.0f ms away from its own picture: it is left out": "Le son {1} de « {2} » est décalé de {3} ms par rapport à sa propre image : il n'est pas gardé",
+  "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)"
  }
 }
