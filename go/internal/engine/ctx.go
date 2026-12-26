@@ -93,6 +93,7 @@ type Ctx struct {
 	remedyMu sync.Mutex
 	early    map[string]func() // gives back the downloads of a film as soon as its new file is proved identical to them
 	server   serverProbe
+	libRoom  roomProbe
 	space    spaceBook
 	bench    benchBoard // the measure of the machine
 	pace     pacer      // how many films at once

@@ -300,6 +300,7 @@ func (w *Worker) Status() map[string]any {
 		slots[k] = n
 	}
 	torrentWait := w.torrentKeysLocked()
+	draining := w.draining
 	paused, pinned, next := w.paused, append([]string(nil), w.pinned...), append([]string(nil), w.NextKeys...)
 	cycle, nextTotal, feeder := w.CycleTotal, w.NextTotal, w.Feeder
 	w.mu.Unlock()
@@ -307,7 +308,7 @@ func (w *Worker) Status() map[string]any {
 	if len(run) > 0 {
 		cur = run[0]
 	}
-	return map[string]any{"paused": paused, "current": cur, "running": run, "queued": queued, "round_total": cycle,
+	return map[string]any{"paused": paused, "draining": draining, "current": cur, "running": run, "queued": queued, "round_total": cycle,
 		"concurrency": w.concurrency(), "torrent_wait": torrentWait, "feeder": feeder, "next": next, "next_total": nextTotal, "pinned": pinned, "slots": slots,
 		"queues": w.QueuesView(), "lanes": lanes, "workers": map[string]int{"prepare": w.prepareWorkers(), "process": w.concurrency(), "finalize": w.c.assembliesAtOnce()},
 		"ready": w.c.DB.Counts()["ready"], "ready_ahead": w.readyAhead(), "disk": w.c.Disk()}

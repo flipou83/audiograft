@@ -6,7 +6,7 @@
   import { moves } from './motion.js';
   import Icon from './Icon.svelte';
 
-  let { id = undefined, color = 'gray', icon = '', glyph = '', tint = '', under = '', alert = 0, title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
+  let { id = undefined, color = 'gray', icon = '', glyph = '', tint = '', under = '', alert = 0, title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, aside, children } = $props();
   let opened = $state(0); // the figures climb again each time the part is opened
   let was = false;
   $effect.pre(() => { if (open && !was) untrack(() => opened++); was = open; });
@@ -20,6 +20,7 @@
   <div class="hd" role="button" tabindex="0" aria-expanded={open} onclick={ontoggle} onkeydown={key}>
     {#if glyph}<span class="gl"><Icon name={glyph} size="1.6em" /></span>{:else if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
     <span class="t">{title}{#if sub} <small>{sub}</small>{/if}{#if under}<span class="un">{under}</span>{/if}</span>
+    {#if aside}<span class="as">{@render aside()}</span>{/if}
     {#if preview}<div class="pv">{#key opened}{@render preview()}{/key}</div>{/if}
     {#if alert}<b class="al" aria-hidden="true">{alert}</b>{/if}
     <span class="cv" aria-hidden="true">▾</span>
@@ -38,6 +39,7 @@
   .hd { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .4em .7em; padding: .6em .8em; cursor: pointer; }
   .hd:focus-visible { outline: 2px solid var(--cf); outline-offset: -2px; border-radius: 12px; }
   .al { flex: none; min-width: 1.7em; height: 1.7em; box-sizing: border-box; padding: 0 .4em; border-radius: 99px; background: #ffc93c; color: #000; display: grid; place-items: center; font-size: .85em; margin-right: 40px; }
+  .as { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; } .n:has(> .hd > .as) > .hd > .t { padding-right: 0; }
   .n:has(> .hd > .al) > .hd > .t { padding-right: 0; }
   .ic { color: var(--cf); font-size: 1.25em; width: 1.2em; text-align: center; }
   .t { font-weight: 600; white-space: nowrap; min-width: 0; }

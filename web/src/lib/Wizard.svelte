@@ -61,9 +61,9 @@
     if (robot && !x.kind) setTimeout(() => ahead(), 220);
   }
   // what it may do: as saved, then as chosen here
-  let kept = $state({});
-  $effect(() => { api('/api/settings').then((s) => { kept = Object.fromEntries(Object.entries(ROWS).map(([k, f]) => [k, k.split('.').reduce((o, x) => o?.[x], s) ?? f.def])); }).catch(() => {}); });
-  const may = $derived({ ...kept, ...(a.may ?? {}) });
+  let saved = $state({});
+  $effect(() => { api('/api/settings').then((s) => { saved = Object.fromEntries(Object.entries(ROWS).map(([k, f]) => [k, k.split('.').reduce((o, x) => o?.[x], s) ?? f.def])); }).catch(() => {}); });
+  const may = $derived({ ...saved, ...(a.may ?? {}) });
   const way = () => {
     const p = info?.programs ?? {};
     return p.sabnzbd?.on && !p.qbittorrent?.on ? 'usenet_only' : p.qbittorrent?.on && !p.sabnzbd?.on ? 'torrent_only' : 'usenet';
@@ -157,7 +157,7 @@
     {#if fresh && !hasArr}<div class="bot">{t('Radarr or Sonarr is needed: they hold the list of your files. For the best results: Prowlarr for the searches and SABnzbd for the downloads.')}</div>
     {:else if hasArr}<div class="bot">{t('For more results: two or three good Usenet indexers, one of them made for your language. Twenty slow ones add nothing.')}</div>{/if}
   {:else if x.part === 'may'}
-    {#if x.tip}<div class="bot">{t(x.tip)}</div>{/if}<Powers vals={may} put={(k, v) => (a.may = { ...(a.may ?? {}), [k]: v })} skip="films" />
+    <Powers vals={may} put={(k, v) => (a.may = { ...(a.may ?? {}), [k]: v })} skip="films" />
   {:else if x.part === 'server'}
     <WizardServer m={machine} onmeasured={(b) => (bench = b)} />
   {:else}

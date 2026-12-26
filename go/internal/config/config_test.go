@@ -62,7 +62,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 		c.Settings["usenet"] = got["usenet"]
 		c.Settings["after"].(map[string]any)["zero_formats"] = got["after"].(map[string]any)["zero_formats"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10
-		for _, k := range Automations { // step 14
+		for _, k := range Automations {                                               // step 14
 			if at(got, k) == nil {
 				t.Errorf("case %d: %s is not said", i, k)
 			}

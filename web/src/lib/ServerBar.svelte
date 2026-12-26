@@ -4,6 +4,7 @@
   import { api, every } from './api.js';
   import { t, dec, unit } from './i18n.svelte.js';
   import { mbps, size } from './names.js';
+  import Icon from './Icon.svelte';
 
   let s = $state(null);
   let open = $state(false);
@@ -13,11 +14,20 @@
   }
   $effect(() => { load(); const soon = setTimeout(load, 2500); const stop = every(load, 5000); return () => { clearTimeout(soon); stop(); }; });
 
-  const tone = (p) => (p == null ? '#444' : p >= 90 ? 'var(--c-err)' : p >= 70 ? 'var(--c-ready)' : 'var(--c-done)');
   const pct = (p) => (p == null ? '–' : Math.round(p) + '\u00a0%');
   let disk = $derived(s?.disk);
-  let used = $derived(disk ? 100 - (disk.free_gb / disk.total_gb) * 100 : null);
-  let lib = $derived(s?.lib_read == null ? null : s.lib_read + (s.lib_write ?? 0));
+  let room = $derived(s?.room);
+  const big = (d) => { const x = d.free_gb * GIB; return x >= 1e13 ? dec(x / 1e12, 1) + '\u00a0' + unit('TB') : size(x); };
+  const GIB = 1.073741824e9;
+  const share = (d) => (d ? (d.free_gb / d.total_gb) * 100 : 0); // the ring of a drive is the room that is left
+  // processor, graphics chip, Internet, then the room of the two kinds of drives: the one of the downloads, the one of the films
+  let rings = $derived(!s ? [] : [
+    { id: 'cpu', name: 'Processor', chip: 'CPU', c: '#ff5ca8', p: s.cpu, v: pct(s.cpu) },
+    { id: 'gpu', name: 'Graphics chip', chip: 'GPU', c: s.gpu_on ? '#b06cf0' : '#777', p: s.gpu_on ? s.gpu : 0, v: s.gpu_on ? pct(s.gpu) : '–' },
+    { id: 'net', name: 'Internet', icon: 'world', c: '#4fd1c5', p: ((s.down ?? 0) / (s.down_max || 3000)) * 100, v: s.down == null ? '–' : mbps(s.down < 10 ? Math.round(s.down * 10) / 10 : Math.round(s.down)) },
+    { id: 'down', name: room?.same ? 'Free space' : 'Free space of the downloads', icon: 'folder-down', c: disk?.low ? 'var(--c-err)' : '#6bd06b', p: share(disk), v: disk ? size(disk.free_gb * GIB) : '–' },
+    ...(room && !room.same ? [{ id: 'films', name: 'Free space of the library', icon: 'movie', c: share(room) < 5 ? 'var(--c-err)' : '#ffc93c', p: share(room), v: big(room) }] : []),
+  ]);
   let blocks = $derived(s?.blocks ?? []);
   let steps = $derived(s?.steps ?? []);
 </script>
@@ -25,11 +35,12 @@
 {#if s}
   <section class="sb" aria-label={t('State of the server')}>
     <button class="row" aria-expanded={open} onclick={() => (open = !open)}>
-      <span class="m" style="--c:{tone(s.cpu)}"><small>{t('Processor')}</small><b>{pct(s.cpu)}</b><i><u style="width:{s.cpu ?? 0}%"></u></i></span>
-      <span class="m" style="--c:var(--c-dl)" title={t('What SABnzbd receives from the Internet')}><small>{t('Internet')}</small><b>{s.down == null ? '–' : mbps(s.down)}</b><i><u style="width:{Math.min(100, (s.down ?? 0) / (s.down_max || 3000) * 100)}%"></u></i></span>
-      {#if lib != null}<span class="m" style="--c:var(--c-prep)" title={t('Films read and written on your other servers, without the Internet')}><small>{t('Home network')}</small><b>{mbps(lib)}</b><i><u style="width:{Math.min(100, lib / (s.lib_max || 10000) * 100)}%"></u></i></span>{/if}
-      <span class="m" style="--c:{disk?.low ? 'var(--c-err)' : tone(used)}"><small>{t('Free space')}</small><b>{disk ? size(disk.free_gb * 1.073741824e9) : '–'}</b><i><u style="width:{used ?? 0}%"></u></i></span>
-      <span class="m" style="--c:var(--c-asm)"><small>{t('Graphics chip')}</small><b>{s.gpu_on ? pct(s.gpu) : t('not used')}</b><i><u style="width:{s.gpu ?? 0}%"></u></i></span>
+      {#each rings as r (r.id)}
+        <span class="m" style="--c:{r.c}" role="img" aria-label="{t(r.name)} {r.v}" title={t(r.name)}>
+          <span class="ring"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" /><circle class="on" cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="{Math.max(0, Math.min(100, r.p ?? 0))} 100" class:none={!r.p} transform="rotate(-90 24 24)" />
+            {#if r.chip}<rect x="12" y="14.5" width="24" height="19" rx="3" /><path d="M17 11.5v3M24 11.5v3M31 11.5v3M17 33.5v3M24 33.5v3M31 33.5v3" /><text x="24" y="27.4">{r.chip}</text>{/if}</svg>{#if r.icon}<Icon name={r.icon} size="22px" />{/if}</span>
+          <b>{r.v}</b></span>
+      {/each}
     </button>
     <button class="why" onclick={() => (open = !open)}>
       {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{open ? '' : blocks[0].text}{!open && blocks.length > 1 ? ' · ' + t('and {n} other cause|and {n} other causes', blocks.length - 1).replace('{n}', blocks.length - 1) : ''}</span>
@@ -48,7 +59,7 @@
         <div class="kv"><span>{t('Time lost waiting for the disks')}</span><b>{pct(s.iowait)}</b></div>
         <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {unit('GB')}</b></div>
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>
-        {#if s.lib_read != null}<div class="kv"><span data-why="net" role="button" tabindex="0">{t('Library over the network')}</span><b>↓ {mbps(s.lib_read)} · ↑ {mbps(s.lib_write)}</b></div>{/if}
+        {#if room && !room.same}<div class="kv"><span>{t('Free space of the library')}</span><b>{size(room.free_gb * GIB)} / {size(room.total_gb * GIB)}</b></div>{/if}
         {#if disk}<div class="kv"><span data-why="disk" role="button" tabindex="0">{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
         <div class="kv"><span data-why="check" role="button" tabindex="0">{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.fps ? ` · ${Math.round(s.check.fps)} ${t('frames/s')} (${dec(s.check.speed, 1)}×)` : '') + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
       </div>
@@ -60,12 +71,12 @@
   .sb { border: 1px solid #1f1f1f; border-radius: 14px; background: #000; padding: .55em .8em; margin-bottom: 1em; }
   button { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; }
   button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
-  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1.2em; }
-  .m { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .1em .5em; min-width: 0; }
-  .m small { color: var(--dim); font-size: .78em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .m b { font-size: .95em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .m i { grid-column: 1 / -1; height: 5px; border-radius: 99px; background: #161616; overflow: hidden; }
-  .m u { display: block; height: 100%; background: var(--c); border-radius: 99px; transition: width .8s ease; }
+  .row { display: flex; justify-content: space-between; gap: .3em; max-width: 34em; margin: 0 auto; }
+  .m { flex: 1 1 0; min-width: 0; text-align: center; color: var(--c); }
+  .ring { position: relative; display: block; width: 48px; height: 48px; margin: 0 auto 4px; } .ring svg { width: 100%; height: 100%; display: block; } .ring > :global(.ico) { position: absolute; inset: 0; margin: auto; }
+  circle { fill: none; stroke: #1c1c1c; stroke-width: 4; } .on { stroke: var(--c); stroke-linecap: round; transition: stroke-dasharray .8s ease; } .none { opacity: 0; }
+  rect, path { fill: none; stroke: var(--c); stroke-width: 1.6; stroke-linecap: round; } text { fill: var(--c); font-size: 9.5px; font-weight: 700; text-anchor: middle; font-family: inherit; }
+  .m b { display: block; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.01em; }
   .why { display: flex; align-items: center; gap: .6em; margin-top: .6em; font-size: .88em; min-width: 0; }
   .why > span:nth-child(2):not(.ch) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { color: #000; font-weight: 600; font-size: .85em; padding: .1em .75em; border-radius: 99px; background: var(--c-done); white-space: nowrap; }
@@ -77,5 +88,6 @@
   .st { display: flex; flex-wrap: wrap; gap: .4em; }
   .st span { border: 1px solid var(--c-asm); border-radius: 99px; padding: .1em .8em; font-size: .85em; } .st .w { border-color: var(--c-ready); }
   .kv { display: flex; justify-content: space-between; gap: 1em; font-size: .88em; padding: .2em 0; } .kv span { color: var(--dim); } .kv b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-  @media (max-width: 600px) { .m { gap: .1em .3em; } .m small { font-size: .74em; } .m b { font-size: .88em; } .row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em 1em; } .why > span:nth-child(2):not(.ch) { white-space: normal; } }
+  @media (max-width: 360px) { .m b { font-size: 11px; } }
+  @media (max-width: 600px) { .why > span:nth-child(2):not(.ch) { white-space: normal; } }
 </style>

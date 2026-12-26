@@ -8,6 +8,7 @@
   import { t, locale } from './i18n.svelte.js';
   import { live, per, PERIODS, loadAct, loadLast, loadSum, loadDoctor } from './live.svelte.js';
   import { alertsOf } from './alerts.js';
+  import { workOf, about } from './left.js';
   import { moves } from './motion.js';
   import Node from './Node.svelte';
   import Pill from './Pill.svelte';
@@ -57,8 +58,7 @@
   const files = $derived(snap?.files ?? {});
   const failed = $derived(files.failed ?? 0);
   const act = $derived(live.act);
-  const jobs = $derived(act?.jobs ?? []);
-  const running = $derived(jobs.filter((j) => j.job?.status === 'running').length);
+  const work = $derived(workOf(act));
   const waiting = $derived((act?.worker?.ready ?? 0) + (act?.worker?.next_total ?? 0));
   const bucket = (p) => { const w = live.sum[p]?.windows?.[p]; return w && { n: w.changed ?? 0, audio: w.audio ?? 0, net: w.net ?? 0 }; };
   const perOf = (f) => PERIODS.map((p) => { const b = bucket(p); return b ? f(b) : '–'; });
@@ -84,7 +84,7 @@
     onpointercancel: rest,
     onpointerleave() { if (!held) rest(); },
   };
-  const count = $derived({ act: running, set: findings }); // the small figure on an icon
+  const count = $derived({ act: work.files, set: findings }); // the small figure on an icon
 </script>
 
 {#if screen.wide || up.act}<ServerBar />{/if}
@@ -92,16 +92,14 @@
   <div class="col">
     {#if screen.wide || up.act}<Node id="act" color="teal" icon="↯" title={t('Activity')} open={up.act} ontoggle={() => toggle('act')}>
       {#snippet preview()}
-        <Pill value={running} label="now running" />
+        <Pill value={work.files} label="now running" />
         <Pill value={waiting} label="in the queue" tone="y" />
         <Pill value={failed} label="failure|failures" tone={failed ? 'r' : ''} />
+        {#if work.torrents}<Pill value={work.torrents} label="torrent|torrents" tone="q" />{/if}
       {/snippet}
-      {#snippet line()}
-        {#if act?.worker?.paused}<span>⏸ {t('Paused')}</span>
-        {:else if jobs.find((j) => j.job?.status === 'running')}
-          {@const j = jobs.find((x) => x.job?.status === 'running')}
-          <span>{j.title}</span>
-        {/if}
+      {#snippet aside()}
+        {#if act?.worker?.paused}{t('Paused')}
+        {:else if work.files}<b>1 / {work.files}</b>{#if work.first}<span class="lf">· {about(work.first)}</span>{/if}{/if}
       {/snippet}
       <Activity part="live" />
     </Node>{/if}
@@ -137,6 +135,7 @@
 {/if}
 
 <style>
+  .lf { margin-left: .35em; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-evenly; align-items: flex-end; height: 84px; box-sizing: content-box; background: #000; border-top: 1px solid #1f1f1f; padding: 0 0 max(6px, env(safe-area-inset-bottom)); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .bar button { all: unset; box-sizing: border-box; cursor: pointer; width: 30%; max-width: 150px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; color: var(--cf); -webkit-tap-highlight-color: transparent; }
   .bar .i { --s: 44px; position: relative; display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 30%; border: 1px solid #2d2d2d; background: #0d0d0d; transform: scale(var(--z, 1)); transform-origin: 50% 100%; }

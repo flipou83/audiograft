@@ -147,7 +147,8 @@ func Open(path string) *Settings {
 // Automations are what Audiograft does by itself besides improving films, in the other programs or to the downloads. A new
 // installation starts with all of them off: the person says which ones are wanted. They were on for everybody until 2.27.
 var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.delete_dead",
-	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on"}
+	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on",
+	"clean.join", "update.auto"}
 
 // keepOn writes down, for an installation older than the choice, what was on without being said.
 func keepOn(saved Map) {

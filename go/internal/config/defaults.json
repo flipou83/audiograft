@@ -34,6 +34,7 @@
   "verify_video_hash": true
  },
  "clean": {
+  "join": false,
   "commentary": false,
   "library": false,
   "posters": false,
@@ -215,5 +216,8 @@
   "password": "",
   "url": "",
   "username": ""
+ },
+ "update": {
+  "auto": false
  }
 }

@@ -25,7 +25,6 @@ export const WHY = {
   sound: 'The added sounds are listened to from start to end by the processor.',
   saved: 'The room your files take less than before. When better versions are heavier, it can also grow.',
   won: 'What the files have now and did not have before, over the period chosen above.',
-  net: 'What your films read and write on your home network. It does not use your Internet.',
   chip: 'The graphics chip reads the pictures to check them, so that the processor stays free for the rest.',
   cpu: 'It puts the files together and reads the sounds. At 100 %, the line goes as fast as this server can.',
   disk: 'The free room of the download drive. Under the limit you set, nothing new is downloaded until there is room.',

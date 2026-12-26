@@ -27,6 +27,7 @@
   .per { cursor: pointer; }
   .g { border-color: #3b6d11; } .g b { color: #97c459; }
   .y { border-color: #854f0b; } .y b { color: #ef9f27; }
+  .q { border-color: #333; } .q b { color: var(--dim); }
   .r { border-color: #a32d2d; } .r b { color: #f09595; }
   :global(html.mv) .flash { animation: fl .5s; }
   @keyframes fl { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

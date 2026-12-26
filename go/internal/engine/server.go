@@ -30,7 +30,8 @@ type ServerState struct {
 	DownMax  float64    `json:"down_max"`  // Mbps, the best the Internet has given
 	GPU      *float64   `json:"gpu"`       // percent of the time the graphics chip is awake, or its video part for our checks
 	GPUOn    bool       `json:"gpu_on"`    // the chip is used for the checks
-	Disk     *DiskState `json:"disk"`      //
+	Disk     *DiskState `json:"disk"`      // the drive of the downloads
+	Room     *RoomState `json:"room"`      // the drives of the films
 	Check    CheckState `json:"check"`     //
 	Steps    []StepNow  `json:"steps"`     // what the files being assembled are doing
 	Blocks   []Block    `json:"blocks"`    // what the work is waiting for, the most important first
@@ -186,7 +187,7 @@ func (c *Ctx) Server() ServerState {
 		return p.last
 	}
 	s := rawSample{at: time.Now()}
-	st := ServerState{TS: Now(), Cores: readCPU(&s), Disk: c.Disk(), Check: c.checks.state()}
+	st := ServerState{TS: Now(), Cores: readCPU(&s), Disk: c.Disk(), Room: c.LibraryRoom(), Check: c.checks.state()}
 	st.MemUsed, st.MemTotal = memory()
 	if b, err := os.ReadFile("/proc/self/mountstats"); err == nil {
 		s.nfsR, s.nfsW, s.hasNFS = nfsBytes(string(b))

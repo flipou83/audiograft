@@ -50,7 +50,7 @@ main { padding-left: max(1.6em, env(safe-area-inset-left)) !important; padding-r
 :root[data-low] .shell { display: block; }
 :root[data-low] body { padding-right: var(--rail); }
 :root[data-low] header { flex-wrap: nowrap; padding-block: .3em !important; padding-right: .8em !important; gap: .6em !important; position: static; }
-:root[data-low] header :is(.brand strong, .brand .pill, .right > .pill:not(.gold)) { display: none; }
+:root[data-low] header :is(.brand strong, .right > .pill:not(.gold)) { display: none; }
 :root[data-low] header :is(.ctl, .right) { flex-wrap: nowrap; width: auto; }
 :root[data-low] header button { white-space: nowrap; }
 :root[data-low] header .state { white-space: nowrap; }

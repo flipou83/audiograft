@@ -10,6 +10,7 @@
   import Icon from './lib/Icon.svelte';
   import Bubble from './lib/Bubble.svelte';
   import { loadLogos } from './lib/logos.svelte.js';
+  import { workOf, about } from './lib/left.js';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
   paint();
@@ -118,7 +119,12 @@
   // Work controls in the banner: pause / resume, and stop (cancels what is running).
   const wk = $derived(live.act?.worker);
   const busy = $derived(!!wk && Object.values(wk.lanes ?? {}).some((l) => (l?.running ?? 0) > 0));
-  const mode = $derived(wk?.paused ? 'paused' : busy ? 'running' : 'idle');
+  // an update waits: nothing new starts, the files under way finish
+  const waits = $derived(!!wk?.draining && !wk.paused);
+  $effect(() => { if (waits) checkUpdate(); });
+  const work = $derived(workOf(live.act));
+  const mode = $derived(wk?.paused ? 'paused' : waits ? 'waits' : busy ? 'running' : 'idle');
+  const MODES = { paused: 'Paused', waits: 'Waiting', running: 'Running', idle: 'Idle' };
   let ctlBusy = $state(false);
   async function togglePause() {
     if (ctlBusy || !wk) return;
@@ -149,11 +155,11 @@
   <div class="brand">
     <img src="/logo.svg" alt="" width="30" height="30" />
     <strong>Audiograft</strong>
-    {#if snap}<span class="pill" title={snap.version}>{t('Version')} {snap.release ?? snap.version}</span>{/if}
+    {#if snap}<span class="pill ver" class:next={waits} title={waits ? t('An update is waiting for the running files to finish') : snap.version}><em>{t('Version')}</em> {snap.release ?? snap.version}{#if waits}<span>→ {upd?.newer ? upd.published : '…'}</span> <i class="hg"><Icon name="hourglass" size="1.1em" /></i>{#if work.all}<span>{about(work.all)}</span>{/if}{/if}</span>{/if}
   </div>
   {#if wk}
     <div class="ctl" role="group" aria-label={t('Work controls')}>
-      <span class="state {mode}" aria-live="polite"><i class="dot"></i>{mode === 'paused' ? t('Paused') : mode === 'running' ? t('Running') : t('Idle')}</span>
+      <span class="state {mode}" aria-live="polite"><i class="dot"></i>{t(MODES[mode])}</span>
       <button onclick={togglePause} disabled={ctlBusy} aria-label={wk.paused ? t('Resume') : t('Pause')}><Icon name={wk.paused ? 'player-play' : 'player-pause'} /><span>{wk.paused ? t('Resume') : t('Pause')}</span></button>
       <button class="stop" onclick={stopAll} disabled={ctlBusy} aria-label={t('Stop')}><Icon name="player-stop" /><span>{t('Stop')}</span></button>
     </div>
@@ -161,9 +167,9 @@
   <div class="right">
     {#if offline}<span class="bad">{t('No answer from Audiograft')}</span>{/if}
     {#if updMsg}<span class="pill gold">{updMsg}</span>
-    {:else if upd?.auto_state}<span class="pill gold">{t(upd.auto_state)}</span>
-    {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
-    {:else if upd && !upd.error}<span class="pill fine">{t('Up to date')}</span>{/if}
+    {:else if upd?.auto_state && !waits}<span class="pill gold">{t(upd.auto_state)}</span>
+    {:else if upd?.newer && !waits}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
+    {:else if upd && !upd.error && !upd.newer}<span class="pill fine">{t('Up to date')}</span>{/if}
     {#if upd?.refused}<span class="bad" title={upd.refused}>{t('A new version kept stopping and was put aside')}</span>{/if}
     {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
     <button class="primary scan" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
@@ -186,7 +192,9 @@
   .ctl .state { display: inline-flex; align-items: center; gap: .4em; border: 1px solid var(--c4, #333); border-radius: 10px; padding: .15em .6em; font-size: .85em; }
   .ctl .dot { width: .6em; height: .6em; border-radius: 50%; background: #888; display: inline-block; }
   .ctl .running .dot { background: #7ddc8a; }
-  .ctl .paused .dot { background: #f0b24a; }
+  .ctl .paused .dot, .ctl .waits .dot { background: #f0b24a; } .ctl .waits .dot, .hg { animation: wait 1.6s infinite; } @keyframes wait { 50% { opacity: .25; } }
+  .ver { display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; } .ver em { font-style: normal; } .ver.next { border-color: #854f0b; color: #ffc93c; } .hg { display: inline-flex; }
+  @media (prefers-reduced-motion: reduce) { .waits .dot, .hg { animation: none; } }
   .ctl button { display: inline-flex; align-items: center; gap: .4em; }
   .ctl .stop { color: #f09595; }
   header { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: 1px solid var(--line);
@@ -199,6 +207,6 @@
     .brand strong, .scan, .fine, .ctl button span { display: none; } .ctl button { min-width: 44px; justify-content: center; }
     .ctl { flex-wrap: nowrap; } .right { width: auto !important; }
   }
-  @media (max-width: 360px) { .brand .pill { display: none; } .state { font-size: 0 !important; padding: .5rem !important; } .state .dot { width: 10px; height: 10px; } }
+  @media (max-width: 899px) { .ver em { display: none; } .state { font-size: 0 !important; padding: .5rem !important; } .state .dot { width: 10px; height: 10px; } }
   main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>
