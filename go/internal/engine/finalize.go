@@ -1475,7 +1475,7 @@ func (c *Ctx) whyLines(item Item, plan StoredPlan, before *media.Video, nw *medi
 		_ = json.Unmarshal([]byte(it.Decision), &dec)
 	}
 	for _, d := range dec[:min(6, len(dec))] {
-		l = append(l, fmt.Sprintf("Reasoning: %s", d))
+		l = append(l, "Reasoning: "+d)
 	}
 	if b != nil && n != nil && *b != *n && c.Config() != nil {
 		old := strings.TrimSuffix(filepath.Base(oldPath), filepath.Ext(oldPath))

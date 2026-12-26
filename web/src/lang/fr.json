@@ -1285,7 +1285,6 @@
   "Send the journal": "Envoyer le journal"
  },
  "server": {
-  "Reasoning: %s": "Raisonnement : {1}",
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
   "nothing to add": "rien à ajouter",
   "This film is there twice, and each file has something the other lacks, but they do not go together: both stay": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas, mais ils ne vont pas ensemble : les deux restent",

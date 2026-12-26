@@ -70,7 +70,7 @@ func TestADubOutOfStepWithItsOwnPictureIsNotKept(t *testing.T) {
 		src := SourceFromMedia("g", "release", "F.2000.MULTi.1080p.BluRay.x264-GRP", mi)
 		plan := &planner.Combo{VideoSource: "g", KeepBase: []int{0, 1}, BaseTitle: src.Title}
 		_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "F", cur), []*Cand{{S: src}},
-			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target, nil)
 		if err != nil || retry == x.kept || len(src.Tracks) != map[bool]int{true: 2, false: 1}[x.kept] {
 			t.Errorf("%s: planned again %v, sounds left %d, %v", name, retry, len(src.Tracks), err)
 		}
