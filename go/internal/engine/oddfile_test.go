@@ -250,6 +250,7 @@ func TestADoubtKeepsTheLibraryFile(t *testing.T) {
 		{"Radarr says that yours is a director's cut", home, film2007(oddSecs/60.0, "Director's Cut"), []oddRel{one, two}, nil, "not the same edition"},
 		{"the name of yours says extended", with(home, func(r *oddRel) { r.name = "The.Film.2007.Extended.720p.WEB.x264-OLD" }), right, []oddRel{one, two}, nil, "DECISION: no improvement"},
 		{"yours has a scene more, and nothing says so", with(home, func(r *oddRel) { r.parts = longer }), film2007((oddSecs+30)/60.0, ""), []oddRel{one, two}, nil, ""},
+		{"yours has another scene of the same length", with(home, func(r *oddRel) { r.parts = []part{{0, 100, 1}, {100, 120, 9}, {120, 170, 1}, {170.268, oddSecs, 1}} }), right, []oddRel{one, two}, nil, "another scene at 0:01:4"},
 		{"another film of the same year", with(home, func(r *oddRel) { r.parts = []part{{0, oddSecs, 3}} }), right, []oddRel{one, two}, nil, ""},
 		{"yours runs at 25 images per second", with(home, func(r *oddRel) { r.parts, r.speed = nil, "1.0416667" }), right, []oddRel{one, two}, nil, ""},
 		{"no version has your French", home, right, []oddRel{with(one, func(r *oddRel) { r.langs = []string{"eng"} }), with(two, func(r *oddRel) { r.langs = []string{"eng"} })}, nil, ""},

@@ -36,7 +36,8 @@ type Stretch struct {
 // jumpMap says which part of the donor's sound goes with which part of the film.
 type jumpMap struct {
 	Stretches []Stretch
-	Alike     float64 // share of the places with sound that were recognised
+	Alike     float64   // share of the places with sound that were recognised
+	Lost      []float64 // the other places
 }
 
 // jumps lists how much the donor is moved at each cut, for the journal.
@@ -192,6 +193,7 @@ func findJumps(base, donor []int16, progress func(float64)) (jumpMap, string) {
 		}
 		m.Stretches = append(m.Stretches, s)
 	}
+	m.Lost = lost
 	return m, m.refuse(base, donor, lost)
 }
 

@@ -2570,6 +2570,7 @@
   "it does not have the subtitles that are in your file (%s)": "elle n'a pas les sous-titres qui sont dans ton fichier ({1})",
   "no sound in the same language to compare": "aucun son dans la même langue à comparer",
   "your file has %.0f s of picture more at %s": "ton fichier a {1} s d'image de plus à {2}",
+  "your file has another scene at %s": "ton fichier a une autre scène à {1}",
   "the pictures are not the same (%d of %d alike)": "les images ne sont pas les mêmes ({1} sur {2} se ressemblent)",
   "its name does not say who made it": "son nom ne dit pas qui l'a faite",
   "other versions last the same as your file: two editions of the film exist": "d'autres versions durent autant que ton fichier : il existe deux éditions du film",

@@ -354,6 +354,9 @@ func (w *improving) mapped(rl *Real) (*WholeFilm, string) {
 			return nil, fmt.Sprintf("your file has %.0f s of picture more at %s", x.to-x.from, clockOf(x.from))
 		}
 	}
+	if t := w.otherScene(rl.Path, m); t > 0 {
+		return nil, "your file has another scene at " + clockOf(t)
+	}
 	if same, seen := picturesAlong(w.path, rl.Path, w.cur.Duration, st); seen < oddMoments/2 || same*10 < seen*8 {
 		return nil, fmt.Sprintf("the pictures are not the same (%d of %d alike)", same, seen)
 	}
@@ -387,9 +390,43 @@ func pictureArea(path string, dur float64) string {
 
 // picturesAlong compares moments spread over your film with the same moments of the other version.
 func picturesAlong(yours, other string, dur float64, st []Stretch) (same, seen int) {
+	at := make([]float64, oddMoments)
+	for i := range at {
+		at[i] = dur * (0.04 + 0.92*float64(i)/(oddMoments-1))
+	}
+	differ, seen := picturesAt(yours, other, dur, st, at)
+	return seen - len(differ), seen
+}
+
+// otherScene looks at the places whose sound was not recognised: another mix, or another scene? The first place of a scene
+// that is another one (two such places at least), or 0.
+func (w *improving) otherScene(other string, m jumpMap) float64 {
+	const most = 60
+	at := m.Lost
+	if len(at) > most {
+		at = nil
+		for i := 0; i < most; i++ {
+			at = append(at, m.Lost[i*len(m.Lost)/most])
+		}
+	}
+	at = slices.Clone(at)
+	for i := range at {
+		at[i] += jumpWin / 2
+	}
+	if differ, _ := picturesAt(w.path, other, w.cur.Duration, m.Stretches, at); len(differ) >= 2 {
+		return differ[0]
+	}
+	return 0
+}
+
+// picturesAt compares the pictures of both versions at these moments of your film: those that differ, and how many could
+// be compared.
+func picturesAt(yours, other string, dur float64, st []Stretch, at []float64) (differ []float64, seen int) {
+	if len(at) == 0 {
+		return nil, 0
+	}
 	ca, cb := pictureArea(yours, dur), pictureArea(other, dur)
-	for i := 0; i < oddMoments; i++ {
-		t := dur * (0.04 + 0.92*float64(i)/(oddMoments-1))
+	for _, t := range at {
 		k := slices.IndexFunc(st, func(s Stretch) bool { return t >= s.From && t < s.To-0.5 })
 		if k < 0 {
 			continue
@@ -407,11 +444,11 @@ func picturesAlong(yours, other string, dur float64, st []Stretch) (same, seen i
 			}
 			best = max(best, s)
 		}
-		if best >= alike {
-			same++
+		if best < alike {
+			differ = append(differ, t)
 		}
 	}
-	return same, seen
+	return differ, seen
 }
 
 // witness finds a version of another group that runs exactly like version g; when none is here yet, a light one is fetched.
