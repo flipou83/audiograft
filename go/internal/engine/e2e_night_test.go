@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
@@ -74,5 +75,39 @@ func TestADubOutOfStepWithItsOwnPictureIsNotKept(t *testing.T) {
 		if err != nil || retry == x.kept || len(src.Tracks) != map[bool]int{true: 2, false: 1}[x.kept] {
 			t.Errorf("%s: planned again %v, sounds left %d, %v", name, retry, len(src.Tracks), err)
 		}
+	}
+}
+
+// Another version is tried at once when the track that changed came with a downloaded one, or from a file now known to be damaged.
+func TestATrackLostByADownloadedVersionIsNotWaitedFor(t *testing.T) {
+	c, dir := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"library": true}})
+	for _, x := range []struct {
+		base, state, want string
+	}{{"g", "", "wanted"}, {"existing", "", "failed"}, {"existing", "damaged", "wanted"}} {
+		sp := &StoredPlan{}
+		sp.Base.ID = x.base
+		film := filepath.Join(dir, "f.mkv")
+		write(t, film, "film")
+		storePlan(t, c, "radarr-1", "radarr", film, sp)
+		c.DB.UpdateItem("radarr-1", F{"size": 1, "mtime": 2, "fail_count": 0})
+		c.DB.CareSet(CareRow{ID: careID(1, 2), State: x.state})
+		c.RunGuarded("radarr-1", func(string) error { return skipf("verification failed (kept track 0 changed)") })
+		if it := c.DB.GetItem("radarr-1"); it.Status != x.want {
+			t.Errorf("picture of %q, file %q: %s", x.base, x.state, it.Status)
+		}
+	}
+}
+
+// A film prepared an hour ago starts its download: nothing has been stuck for an hour.
+func TestANewJobDoesNotInheritTheClockOfTheLast(t *testing.T) {
+	c, _ := newTestCtx(t)
+	w := NewWorker(c, Hooks{})
+	c.DB.UpsertItem("radarr-1", F{"app": "radarr", "title": "F"})
+	c.Step("radarr-1", "Done", 0)
+	c.touchAt("radarr-1", time.Now().Add(-time.Hour))
+	w.run(tag{"process", "radarr-1"})
+	if d := w.StuckFor("process", "radarr-1"); d > 0 {
+		t.Fatal("said to be stuck for", d)
 	}
 }

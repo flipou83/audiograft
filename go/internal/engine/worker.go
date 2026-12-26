@@ -515,6 +515,9 @@ func (w *Worker) run(t tag) {
 		w.slots[skey] = n
 	}
 	w.mu.Unlock()
+	if lane {
+		c.forgetStep(t.Key)
+	}
 	if journal {
 		c.DB.JobState(t.Kind, t.Key, "running")
 	}
