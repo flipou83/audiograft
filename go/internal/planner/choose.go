@@ -650,7 +650,7 @@ func (ch *chooser) asRadarr(found []*Combo) ([]*Combo, float64, string) {
 	if o.NoLower && curArr != nil && !o.CurrentBad {
 		var ok []*Combo
 		for _, f := range poolC {
-			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) {
+			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) || ch.lightens(f.v) { // (your choice: never over the limit, whatever the score)
 				ok = append(ok, f)
 			}
 		}
@@ -744,7 +744,7 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 		}
 		best = all[i] // what is online is not worth it, the cleaning is
 	}
-	best.ScoreCur = round2(curTotal)
+	best.ScoreCur, best.Lighter = round2(curTotal), ch.lightens(best.v)
 	nd := []Donor{}
 	for _, d := range best.Donors {
 		if len(d.Tracks) > 0 {

@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Ongewijzigde kopieën van een schijf, heel zwaar (vaak 60 GB), worden geweigerd.",
   "They are allowed, and often chosen.": "Ze zijn toegestaan en worden vaak gekozen.",
   "Limit the bit rate": "Bitrate beperken",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Een beeld gaat nooit boven een deel van de bitrate van de Remux. Het geluid telt niet mee. Gaat je eigen beeld erboven, dan blijft het tot een lichtere versie met minstens dezelfde score het vervangt.",
+  "A picture never goes over a share of the bit rate of the Remux, whatever its score. The sound does not count. Your own picture that goes over it stays until a lighter one is found, and what Radarr or Sonarr downloads over it is blocked.": "Een beeld gaat nooit boven een deel van de bitrate van de Remux, wat de score ook is. Het geluid telt niet mee. Gaat je eigen beeld erboven, dan blijft het tot er een lichter is gevonden; wat Radarr of Sonarr daarboven downloadt, wordt geblokkeerd.",
   "A picture of any weight can be taken.": "Een beeld van elke grootte kan worden genomen.",
   "Share of the Remux": "Deel van de Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Hoger: meer details, grotere bestanden. 50% is de helft van de bitrate van de schijf.",

@@ -175,7 +175,7 @@ func (a *assembly) checkPlan() error {
 	}
 	c.DB.UpdateItem(a.key, F{"status": "running", "progress": 0})
 	a.before = c.arrView(a.item)
-	a.requireNotLower = config.At(a.cfg, "after.require_score_not_lower") != false && !c.Damaged(a.item) // a damaged file is never put back for its rating
+	a.requireNotLower = config.At(a.cfg, "after.require_score_not_lower") != false && !a.plan.Lighter && !c.Damaged(a.item) // a damaged file, or one over the limit, is never put back for its rating
 	if a.requireNotLower && FrankensteinScoring(a.cfg) && a.plan.NewTitle != "" && a.before.Score != nil {
 		// (a name that Radarr/Sonarr does not tie to this film has a score of 0 for them: it says nothing)
 		if p := c.Parse(a.item.App, a.plan.NewTitle); c.Arr(a.item.App).IsSameItem(p, a.item.Arr()) && p.Score != nil && *p.Score < *a.before.Score {
@@ -523,6 +523,9 @@ func (a *assembly) settle() error {
 	}
 	if after != nil {
 		c.protectAfterSwap(a.key, a.item, a.cfg, &a.before, renamed, after)
+	}
+	if a.plan.Lighter {
+		c.failTooHeavy(a.item)
 	}
 	c.archiveCopy(a.key, a.finalPath)
 	nw := *a.built // the very file that was verified, now under its final name

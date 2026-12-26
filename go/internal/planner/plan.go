@@ -908,6 +908,7 @@ type Combo struct {
 	BaseTitle      string       `json:"base_title"`
 	FELBaked       bool         `json:"fel_baked,omitempty"`
 	EstSizeGB      float64      `json:"est_size_gb"`
+	Lighter        bool         `json:"lighter,omitempty"` // it takes the place of a picture that goes over the limit
 	SizeCapGB      *float64     `json:"size_cap_gb"`
 	FinalAudio     []FinalAudio `json:"final_audio"`
 	Donors         []Donor      `json:"donors"`

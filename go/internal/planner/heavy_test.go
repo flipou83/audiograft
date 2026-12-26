@@ -6,8 +6,8 @@ import (
 	"github.com/flipou83/audiograft/internal/media"
 )
 
-// "A Prophet": your own picture is at 74 % of the Remux and the limit is 50 %. A lighter one takes its place when Radarr
-// rates it at least as high; otherwise yours stays.
+// "A Prophet": your own picture is at 74 % of the Remux and the limit is 50 %. A lighter one takes its place, even when
+// Radarr rates it lower; without any, yours stays.
 func TestAPictureOverTheLimitGivesItsPlace(t *testing.T) {
 	yes, half := true, 50.0
 	var p Prefs
@@ -28,7 +28,8 @@ func TestAPictureOverTheLimitGivesItsPlace(t *testing.T) {
 		{"a lighter one of the same codec", src("existing", "h264", 21000, 0), []*Source{src("same", "h264", 0, 12000)}, 28500, "same"},
 		{"once it is really read", src("existing", "h264", 21000, 0), []*Source{src("same", "h264", 12500, 0)}, 28500, "same"},
 		{"read, it is over the limit too", src("existing", "h264", 21000, 0), []*Source{src("heavy2", "h264", 16000, 0)}, 28500, ""},
-		{"rated lower", src("existing", "h264", 21000, 0), []*Source{src("low", "h264", 0, 12000)}, 28500, ""},
+		{"rated lower", src("existing", "h264", 21000, 0), []*Source{src("low", "h264", 0, 12000)}, 28500, "low"},
+		{"rated lower, but yours is under the limit", src("existing", "h264", 14000, 0), []*Source{src("low", "hevc", 0, 9000)}, 28500, ""},
 		{"an older codec", src("existing", "hevc", 21000, 0), []*Source{src("same", "h264", 0, 12000)}, 28500, ""},
 		{"its bit rate is not known", src("existing", "h264", 21000, 0), []*Source{src("same", "h264", 0, 0)}, 28500, ""},
 		{"yours is under the limit", src("existing", "h264", 14000, 0), []*Source{src("same", "h264", 9000, 0)}, 28500, ""},
@@ -45,6 +46,9 @@ func TestAPictureOverTheLimitGivesItsPlace(t *testing.T) {
 		got := ""
 		if c != nil {
 			got = c.VideoSource
+			if !c.Lighter {
+				t.Errorf("%s: it must be known as the lighter one", x.name)
+			}
 		}
 		if got != x.want {
 			t.Errorf("%s: %q, wanted %q (%s)", x.name, got, x.want, why)

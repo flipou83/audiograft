@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "Unveränderte Kopien einer Disc, sehr groß (oft 60 GB), werden abgelehnt.",
   "They are allowed, and often chosen.": "Sie sind erlaubt und werden oft gewählt.",
   "Limit the bit rate": "Bitrate begrenzen",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "Ein Bild überschreitet nie einen Anteil der Bitrate des Remux. Der Ton zählt nicht. Liegt dein eigenes Bild darüber, bleibt es, bis eine leichtere, mindestens gleich gut bewertete Version es ersetzt.",
+  "A picture never goes over a share of the bit rate of the Remux, whatever its score. The sound does not count. Your own picture that goes over it stays until a lighter one is found, and what Radarr or Sonarr downloads over it is blocked.": "Ein Bild überschreitet nie einen Anteil der Bitrate des Remux, egal wie es bewertet ist. Der Ton zählt nicht. Liegt dein eigenes Bild darüber, bleibt es, bis ein leichteres gefunden ist; was Radarr oder Sonarr darüber herunterlädt, wird gesperrt.",
   "A picture of any weight can be taken.": "Ein Bild jeder Größe kann genommen werden.",
   "Share of the Remux": "Anteil am Remux",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Höher: mehr Details, größere Dateien. 50 % ist die halbe Bitrate der Disc.",

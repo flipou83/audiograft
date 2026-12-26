@@ -102,7 +102,8 @@ type StoredPlan struct {
 	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
 	CleanOnly bool   `json:"clean_only,omitempty"`
 	Was       string `json:"was,omitempty"`
-	Doubt     bool   `json:"-"` // damage was met while assembling: the whole film is read before it replaces anything
+	Lighter   bool   `json:"lighter,omitempty"` // it replaces a picture over the limit: its score may be lower
+	Doubt     bool   `json:"-"`                 // damage was met while assembling: the whole film is read before it replaces anything
 }
 
 // Real is a version that was downloaded and measured.
@@ -912,7 +913,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	if cur.Size > 0 && cur.ModTime > 0 && (st.Size() != cur.Size || absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
 		return nil, false, skipf("the file in your library changed during the download - it is looked at again before anything is done")
 	}
-	sp := &StoredPlan{Whole: whole, Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
+	sp := &StoredPlan{Lighter: plan.Lighter, Whole: whole, Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
 	if donorsOut == nil {

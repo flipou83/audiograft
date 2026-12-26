@@ -1105,7 +1105,7 @@
   "The copies of a disc as it is, very heavy (often 60 GB), are refused.": "拒绝光盘的原样副本，它们非常大（常达 60 GB）。",
   "They are allowed, and often chosen.": "允许使用，并且经常被选中。",
   "Limit the bit rate": "限制码率",
-  "A picture never goes over a share of the bit rate of the Remux. The sound does not count. Your own picture that goes over it stays until a lighter version, rated at least as high, takes its place.": "画面绝不超过 Remux 码率的一定比例。声音不计入。你自己的画面若超过，会保留到评分不低于它的更轻版本取代为止。",
+  "A picture never goes over a share of the bit rate of the Remux, whatever its score. The sound does not count. Your own picture that goes over it stays until a lighter one is found, and what Radarr or Sonarr downloads over it is blocked.": "无论评分如何，画面绝不超过 Remux 码率的一定比例。声音不计入。你自己的画面若超过，会保留到找到更轻的版本为止；Radarr 或 Sonarr 下载的超限版本会被屏蔽。",
   "A picture of any weight can be taken.": "任何大小的画面都可以采用。",
   "Share of the Remux": "占 Remux 的比例",
   "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "越高细节越多，文件越大。50% 是光盘码率的一半。",

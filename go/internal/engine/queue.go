@@ -120,6 +120,7 @@ type pull struct {
 	torrent  bool
 	status   string // downloading, warning, completed, paused, queued, failed...
 	left     float64
+	size     float64
 	output   string // where its files are
 	says     string // everything Radarr/Sonarr says about it
 	owner    map[string]any
@@ -148,7 +149,7 @@ func (c *Ctx) arrQueue(app string) ([]pull, error) {
 		if !ok {
 			i = len(out)
 			at[id] = i
-			x := pull{id: jint(r, "id"), download: id, title: jstr(r, "title"), torrent: jstr(r, "protocol") == "torrent", status: strings.ToLower(jstr(r, "status")), left: toF(r["sizeleft"]), output: jstr(r, "outputPath")}
+			x := pull{id: jint(r, "id"), download: id, title: jstr(r, "title"), torrent: jstr(r, "protocol") == "torrent", status: strings.ToLower(jstr(r, "status")), left: toF(r["sizeleft"]), size: toF(r["size"]), output: jstr(r, "outputPath")}
 			x.owner, _ = r["movie"].(map[string]any)
 			if app == "sonarr" {
 				x.owner, _ = r["series"].(map[string]any)
@@ -221,11 +222,11 @@ func (p pull) problem() string {
 
 func (w *Worker) queueLoop() {
 	c := w.c
-	for wait := 2 * time.Minute; ; wait = 5 * time.Minute {
+	for n := -1; ; n++ { // every minute the versions that are too heavy, every five minutes the rest
 		select {
 		case <-w.stop:
 			return
-		case <-time.After(wait):
+		case <-time.After(time.Minute):
 		}
 		if config.At(c.Config(), "queue.on") == false || w.Draining() || w.Paused() {
 			continue
@@ -236,7 +237,10 @@ func (w *Worker) queueLoop() {
 					c.Warn("", "waiting line of Radarr/Sonarr: %v", r)
 				}
 			}()
-			w.queueRound()
+			w.heavyRound()
+			if n%5 == 0 {
+				w.queueRound()
+			}
 		}()
 	}
 }
