@@ -280,7 +280,7 @@ func (a *assembly) readSources() (err error) {
 	if err != nil {
 		return err
 	}
-	if a.plan.Base.ID != "existing" { // a plan may be old (made before a restart, or by an earlier version of Audiograft)
+	if a.plan.Base.ID != "existing" && a.plan.Whole == nil { // a plan may be old (made before a restart, or by an earlier version of Audiograft)
 		cur, e := c.readCurrent(a.item, a.target, media.Options{})
 		if e != nil {
 			return e
@@ -516,6 +516,10 @@ func (a *assembly) settle() error {
 		if os.Remove(backup) == nil {
 			c.DB.DelBackup(backup)
 		}
+	}
+	if w := a.plan.Whole; w != nil {
+		c.moveSubtitles(a.key, a.finalPath, w.Stretches)
+		a.nameNote = strings.TrimSpace(a.nameNote + "\n" + w.Why)
 	}
 	if after != nil {
 		c.protectAfterSwap(a.key, a.item, a.cfg, &a.before, renamed, after)

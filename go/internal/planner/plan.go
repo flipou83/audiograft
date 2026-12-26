@@ -947,6 +947,9 @@ type Options struct {
 	// CurrentBad: the current file is damaged. It lends nothing and any version of the same rank is an improvement; the
 	// rules on resolution, codec and HDR still hold.
 	CurrentBad bool
+	// CurrentAside: the current file runs unlike the versions found, which agree with each other. It gives neither its picture
+	// nor its sound: the whole film is replaced, or nothing is. What it has must still be kept, and be beaten.
+	CurrentAside bool
 	// Lightest: between two results with the same picture and the same kinds of sound, the one with less to download.
 	Lightest bool
 	Trace    *[]string

@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -231,7 +232,13 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 		}
 		return
 	}
-	defer free()
+	together := false
+	defer func() {
+		free()
+		if together {
+			w.Submit("finalize", it.Key)
+		}
+	}()
 	now := c.DB.GetItem(it.Key)
 	if now == nil || now.Path != it.Path {
 		return
@@ -250,8 +257,9 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 			return
 		}
 	}
-	if l := c.onlyIn(it, drop, keep); l != "" { // the lesser one has a language you want: both stay
-		return
+	if l := c.onlyIn(it, drop, keep); l != "" { // the lesser one has a language you want: one film is made of the two
+		together = c.joinTwo(it, a, b)
+		return // (the file that is left over goes at the next round, once the new one has everything)
 	}
 	x, e1 := os.Stat(keep.path)
 	y, e2 := os.Stat(drop.path)
@@ -276,6 +284,47 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 	if id, err := ar.Rescan(it.Arr()); err == nil {
 		ar.WaitCommand(id)
 	}
+}
+
+// libraryFile marks a version that is no download: a second file of the same film, found in its folder.
+const libraryFile = "library"
+
+// joinTwo prepares one film out of the two files of a folder: the best picture with the languages of both. The plan is an
+// ordinary one, built, checked and put in place like any other. true = it is ready to be built.
+func (c *Ctx) joinTwo(it Item, main, other worth) bool {
+	id := "library:" + other.path
+	if c.DB.TriedGuids(it.Key)[id] || !readable(main) || !readable(other) {
+		return false
+	}
+	cfg := c.Config()
+	name := func(p string) string { return strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)) }
+	cur := SourceFromMedia("existing", "existing", name(main.path), main.mi)
+	cand := &Cand{S: SourceFromMedia(id, "release", name(other.path), other.mi), Raw: Rel{GUID: id, Title: name(other.path), Indexer: "library", Size: other.size}}
+	var trace []string
+	P := c.EffectivePrefs(it)
+	plan, why := planner.Plan(P, it.OrigLang, cur, []*planner.Source{cand.S}, c.planOpts(it, cfg, nil, 0, c.RemuxCaps(it.Key, cur, P, cfg), nil, &trace))
+	if plan == nil || len(plan.Donors) == 0 {
+		c.Logf(it.Key, "This film is there twice, and each file has something the other lacks: both stay (%s)", or(why, "nothing to add"))
+		return false
+	}
+	real := map[string]*Real{id: {Path: other.path, Handle: Handle{Client: libraryFile, ID: other.path}, MI: other.mi, Src: cand.S}}
+	stored, _, err := c.alignAndPlan(it.Key, it, plan, main.mi, cur, []*Cand{cand}, real, it.OrigLang, main.path, nil)
+	if err != nil || stored == nil {
+		c.Logf(it.Key, "This film is there twice, and each file has something the other lacks, but they do not go together: both stay")
+		return false
+	}
+	stored.Downloads = []PlanDownload{}
+	b, err := json.Marshal(stored)
+	if err != nil {
+		return false
+	}
+	c.DB.UpdateItem(it.Key, F{"plan": string(b)})
+	c.Logf(it.Key, "This film is there twice: one file is made of the two (%s)", strings.Join(stored.Explain, "; "))
+	if config.Str(cfg, "mode") != "auto" {
+		c.DB.UpdateItem(it.Key, F{"status": "awaiting_approval", "step": "Waiting for your approval"})
+		return false
+	}
+	return true
 }
 
 func (w *Worker) tidyStop() bool {

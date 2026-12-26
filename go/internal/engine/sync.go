@@ -237,8 +237,16 @@ func bitLen(n int) int {
 
 // NccPeak says where `ref` (short) best matches inside `sig` (longer): (lag in samples, confidence 0..1).
 func NccPeak(ref, sig []float32) (int, float64) {
+	if len(ref) < SR*5 {
+		return 0, 0
+	}
+	return nccPeak(ref, sig, SR, 1<<bitLen(len(sig)+len(ref)))
+}
+
+// nccPeak is NccPeak for any sample rate; size is the one of the Fourier transform (a power of two, at least len(sig)).
+func nccPeak(ref, sig []float32, rate float64, size int) (int, float64) {
 	n, m := len(ref), len(sig)
-	if n < SR*5 || m < n {
+	if m < n {
 		return 0, 0
 	}
 	var mr, ms float64
@@ -250,7 +258,6 @@ func NccPeak(ref, sig []float32) (int, float64) {
 	}
 	mr /= float64(n)
 	ms /= float64(m)
-	size := 1 << bitLen(m+n)
 	z := make([]complex128, size) // sig in the real part, ref in the imaginary part: one FFT gives both spectra
 	for i, v := range sig {
 		z[i] = complex(float64(v)-ms, 0)
@@ -287,7 +294,7 @@ func NccPeak(ref, sig []float32) (int, float64) {
 			peak, k = ncc[i], i
 		}
 	}
-	guard := int(0.2 * SR)
+	guard := int(0.2 * rate)
 	other := 0.0
 	lo, hi := max(0, k-guard), min(cnt, k+guard)
 	for i := 0; i < cnt; i++ {

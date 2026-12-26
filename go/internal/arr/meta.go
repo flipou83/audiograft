@@ -51,6 +51,19 @@ func (c *Client) Runtime(it Item) (int, error) {
 	return one.Runtime * n, err
 }
 
+// Known is what Radarr says of a film and of its file: year, announced length in minutes, edition of the file.
+func (c *Client) Known(it Item) (year, minutes int, edition string, err error) {
+	var m struct {
+		Year    int `json:"year"`
+		Runtime int `json:"runtime"`
+		File    struct {
+			Edition string `json:"edition"`
+		} `json:"movieFile"`
+	}
+	err = c.Req("GET", "movie/"+strconv.Itoa(it.ArrID), nil, nil, 60*time.Second, &m)
+	return m.Year, m.Runtime, m.File.Edition, err
+}
+
 // Meta reads the identifiers and alternative titles of a movie (Radarr) or of the series of an episode (Sonarr).
 func (c *Client) Meta(it Item) (*Meta, error) {
 	var raw struct {

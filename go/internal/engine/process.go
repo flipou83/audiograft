@@ -98,6 +98,7 @@ type StoredPlan struct {
 	ArrScoreCur *int                `json:"arr_score_cur"`
 	NewTitle    string              `json:"new_title"`
 	Subs        *PlanSubs           `json:"subs,omitempty"`
+	Whole       *WholeFilm          `json:"whole,omitempty"` // your file runs unlike all the others: see oddfile.go
 	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
 	CleanOnly bool   `json:"clean_only,omitempty"`
 	Was       string `json:"was,omitempty"`
@@ -733,7 +734,7 @@ func (c *Ctx) failSrc(key, sid string, cands []*Cand, reason string) {
 // alignAndPlan checks that every donor's sound lines up with the base file (delay, speed) and turns the chosen combination
 // into the stored plan. retry = a version was refused: plan again.
 func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *media.Info, curSrc *planner.Source, cands []*Cand,
-	real map[string]*Real, orig, curPath string) (*StoredPlan, bool, error) {
+	real map[string]*Real, orig, curPath string, whole *WholeFilm) (*StoredPlan, bool, error) {
 	plan = renumberForStash(plan, real)
 	for _, rl := range real { // from here the planner sees the small file and its own numbers
 		rl.OrdMap = nil
@@ -776,7 +777,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 			delete(real, victim)
 		}
 	}
-	if baseID != "existing" { // first the picture: it must be the same film as the file it replaces
+	if baseID != "existing" && whole == nil { // first the picture: it must be the same film as the file it replaces
 		c.Step(key, "Checking that it is the same film", 0)
 		if why := c.sameFilm(cur, curPath, baseMI, srcPath(baseID), orig, item.App == "sonarr"); why != "" {
 			refuse(baseID, why)
@@ -851,6 +852,9 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 				known = &donorsOut[i].Sync
 			}
 		}
+		if whole != nil { // the two sounds do not run alike: where the subtitles go is known by the proof
+			known = &SyncResult{OK: whole.steady(), Reason: "the two versions do not run alike", DelayMS: roundTo(whole.Stretches[0].Off*1000, 0)}
+		}
 		subs = c.keepSubs(key, orig, curPath, srcPath(baseID), cur, baseMI, known)
 	}
 	keep := plan.KeepBase
@@ -908,7 +912,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	if cur.Size > 0 && cur.ModTime > 0 && (st.Size() != cur.Size || absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
 		return nil, false, skipf("the file in your library changed during the download - it is looked at again before anything is done")
 	}
-	sp := &StoredPlan{Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
+	sp := &StoredPlan{Whole: whole, Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
 	if donorsOut == nil {

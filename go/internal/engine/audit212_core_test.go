@@ -131,7 +131,7 @@ func TestAPictureWithoutSoundIsSetAside(t *testing.T) {
 	src := SourceFromMedia("g", "release", "Film.2000.1080p.BluRay.x264-GRP", mi)
 	plan := &planner.Combo{VideoSource: "g", Donors: []planner.Donor{{Source: "existing", Tracks: []int{0}}}, BaseTitle: src.Title}
 	real := map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}
-	_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, real, "eng", target)
+	_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "Film", cur), []*Cand{{S: src}}, real, "eng", target, nil)
 	t.Logf("retry %v err %v, still offered: %v, tried: %v", retry, err, real["g"] != nil, c.DB.TriedGuids("radarr-1"))
 	if retry && real["g"] != nil && len(c.DB.TriedGuids("radarr-1")) == 0 {
 		t.Error("plan again with nothing changed: the same plan comes back up to 500 times")

@@ -24,8 +24,13 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 	target := swapReady(t, c, dir, "")
 	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "library": true, "gpu_device": ""}})
 	NewWorker(c, Hooks{})
-	makeFilm(t, target, "600", "1")
-	hurt(t, target, 20000, 1, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18)
+	makeFilm(t, target, "1800", "1") // (read in an instant, a shorter one has no time to tell its damaged places apart)
+	b, _ := os.ReadFile(target)
+	r := rand.New(rand.NewSource(1))
+	for i := 1; i < 12; i++ {
+		r.Read(b[len(b)*i/13 : len(b)*i/13+20000])
+	}
+	write(t, target, string(b))
 	sp := &StoredPlan{Keep: []int{0}}
 	sp.Base.ID, sp.Base.Path = "existing", target
 	storePlan(t, c, "radarr-1", "radarr", target, sp)
@@ -35,7 +40,8 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 		t.Fatal("a damaged copy was accepted")
 	}
 	if it := c.DB.GetItem("radarr-1"); !c.Damaged(*it) {
-		t.Fatal("the next try would do the same again", c.DB.CareGet(careID(it.Size, it.MTime)))
+		id, _ := fileCareID(target)
+		t.Fatalf("the next try would do the same again: %q %q %d %+v", id, careID(it.Size, it.MTime), it.Size, c.DB.CareGet(careID(it.Size, it.MTime)))
 	}
 }
 
@@ -67,7 +73,7 @@ func TestADubOutOfStepWithItsOwnPictureIsNotKept(t *testing.T) {
 		src := SourceFromMedia("g", "release", "F.2000.MULTi.1080p.BluRay.x264-GRP", mi)
 		plan := &planner.Combo{VideoSource: "g", KeepBase: []int{0, 1}, BaseTitle: src.Title}
 		_, retry, err := c.alignAndPlan("radarr-1", *c.DB.GetItem("radarr-1"), plan, cur, SourceFromMedia("existing", "existing", "F", cur), []*Cand{{S: src}},
-			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target)
+			map[string]*Real{"g": {Path: rel, MI: mi, Src: src}}, "eng", target, nil)
 		if err != nil || retry == x.kept || len(src.Tracks) != map[bool]int{true: 2, false: 1}[x.kept] {
 			t.Errorf("%s: planned again %v, sounds left %d, %v", name, retry, len(src.Tracks), err)
 		}
