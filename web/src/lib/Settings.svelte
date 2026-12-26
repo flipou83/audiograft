@@ -1,213 +1,203 @@
 <script>
+  // The settings: everything on one page, in cards that unfold. What each setting is called and what it explains is in
+  // options.js; how it looks is in Setting.svelte. The library, the programs, the engine and the tools live here too:
+  // once Audiograft runs, they are seldom looked at.
+  import { slide } from 'svelte/transition';
   import { api } from './api.js';
-  import { t } from './i18n.svelte.js';
-  import ScoringPanel from './ScoringPanel.svelte';
-  import SettingsMore from './SettingsMore.svelte';
-  import PointsCalc from './PointsCalc.svelte';
-  import Colors from './Colors.svelte';
-  import { unsaved } from './live.svelte.js';
+  import { t, colon } from './i18n.svelte.js';
+  import { live, unsaved } from './live.svelte.js';
+  import { moves } from './motion.js';
+  import { codecName, langName } from './names.js';
+  import { wishes } from './quality.js';
+  import { GROUPS, OPTS } from './options.js';
+  import Node from './Node.svelte';
+  import Setting from './Setting.svelte';
+  import Activity from './Activity.svelte';
+  import Library from './Library.svelte';
+  import Programs from './Programs.svelte';
+  import Atlas from './Atlas.svelte';
 
-  // Two columns: the sections on the left, the settings of the chosen section on the right
-  const SECTIONS = [
-    ['conn', 'Connections'], ['engine', 'Engine'], ['search', 'Search and wishes'], ['after', 'After the download'],
-    ['score', 'Scoring'], ['colors', 'Colours'], ['other', 'Folders and access'],
-  ];
-  // acc: the sections fold one under the other (the unified page) instead of a list on the left
-  let { acc = false } = $props();
-  let openSec = $state({});
-  const hide = (k) => (acc ? !openSec[k] : section !== k);
-  let section = $state('conn');
-  let filter = $state('');
-  let form = $state(null);
-  let message = $state('');
-  let tests = $state({ radarr: '', sonarr: '' });
-  let busy = $state({ radarr: false, sonarr: false });
-  let more = $state({}); // the lists of settings of each section: the one button saves them too
-  let read = null; // what the server said when the page was opened: only what was changed since is sent back
+  let { snap = null } = $props();
+  let vals = $state(null);
+  let was = $state({}); // the values as the server has them: only what differs is sent
+  let msg = $state('');
+  let busy = $state(false);
+  let tests = $state({});
+  let open = $state((() => { try { return JSON.parse(localStorage.getItem('ag-cards')) ?? {}; } catch { return {}; } })());
+  let more = $state({}); // the seldom used rows
+  let told = $state({}); // the explanations of the sections
+  let inner = $state({}); // the sections with a title fold too
 
+  // (the sounds are one row for the fourteen settings that are in the card of the points)
+  const STORED = GROUPS.flatMap((g) => g.cards).flatMap((c) => c.sections ?? []).flatMap((s) => s.rows).filter((f) => f.kind !== 'sounds');
+  const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
+  function into(o, path, v) {
+    const ks = path.split('.');
+    let cur = o;
+    for (const k of ks.slice(0, -1)) cur = cur[k] ??= {};
+    cur[ks[ks.length - 1]] = v;
+  }
+  const isList = (f) => ['list', 'order', 'langs'].includes(f.kind);
+
+  async function read(keep = false) {
+    try {
+      const s = await api('/api/settings');
+      const out = {}, had = {};
+      for (const f of STORED) {
+        let v = get(s, f.k);
+        if (isList(f)) v = (v ?? []).join(', ');
+        else if (f.kind === 'json') v = JSON.stringify(v ?? []);
+        v = v ?? f.def ?? (f.kind === 'bool' ? false : ''); // def: what the program does when nothing is set
+        // a box changed here and not saved yet keeps what was typed
+        out[f.k] = keep && vals && vals[f.k] !== was[f.k] ? vals[f.k] : v;
+        had[f.k] = v;
+      }
+      was = had;
+      vals = out;
+      wishes(s); // the colours follow the orders
+    } catch (e) { msg = String(e.message ?? e); }
+  }
   $effect(() => {
-    api('/api/settings').then((s) => { s.after ??= {}; read = copy(s); form = s; }).catch((e) => (message = String(e)));
+    read();
+    const again = () => read(true); // the same settings can be changed elsewhere (an import, another window)
+    addEventListener('ag-settings', again);
+    return () => removeEventListener('ag-settings', again);
   });
 
-  const copy = (x) => JSON.parse(JSON.stringify(x));
-  const num = (v) => (v === '' || v == null ? undefined : Number(v)); // an emptied box changes nothing (it is not a 0)
-
-  // what this page edits: the server keeps everything else as it is
-  const edited = (f) => ({
-    radarr: f.radarr,
-    sonarr: f.sonarr,
-    search: {
-      avoid_penalized_video: f.search.avoid_penalized_video,
-      penalty_block_at: num(f.search.penalty_block_at),
-      avoid_fake_4k: f.search.avoid_fake_4k,
-    },
-    after: {
-      name_tag: f.after.name_tag || 'AudioGraft',
-      tag_manage: f.after.tag_manage !== false,
-      tag_score: num(f.after.tag_score ?? 1000),
-    },
-    scoring: { use_local: f.scoring.use_local, refresh_hours: num(f.scoring.refresh_hours) },
-  });
-
-  function changed(now, was) {
-    const out = {};
-    for (const [k, v] of Object.entries(now)) {
-      if (v === undefined || JSON.stringify(v) === JSON.stringify(was?.[k])) continue;
-      out[k] = v && typeof v === 'object' && !Array.isArray(v) ? changed(v, was?.[k]) : v;
+  // what was changed, ready to send
+  function changes() {
+    const body = {};
+    let n = 0;
+    for (const f of STORED) {
+      let v = vals[f.k];
+      if (v === was[f.k]) continue;
+      if (f.kind === 'int' || f.kind === 'num') {
+        if (v === '' || v == null) continue; // an emptied box is not a zero: the value stays
+        v = f.kind === 'int' ? Math.round(Number(v)) : Number(v);
+      } else if (isList(f)) v = String(v).split(',').map((x) => x.trim()).filter(Boolean);
+      else if (f.kind === 'json') v = JSON.parse(v || '[]');
+      else if (f.empty && !v) v = f.empty;
+      into(body, f.k, v);
+      n++;
     }
-    return out;
+    return { n, body };
   }
-
-  // the page must not reload itself on what was typed here and not saved
-  const waiting = () => { try { return !!(form && read && Object.values(changed(edited(copy(form)), edited(read))).some((v) => Object.keys(v).length)); } catch { return true; } };
-  $effect(() => { unsaved.add(waiting); return () => unsaved.delete(waiting); });
-
+  const touched = $derived(vals ? STORED.filter((f) => vals[f.k] !== was[f.k]).length : 0);
+  $effect(() => { const waiting = () => touched > 0; unsaved.add(waiting); return () => unsaved.delete(waiting); }); // the page must not reload itself on them
   async function save() {
-    message = '';
-    for (const part of Object.values(more)) {
-      const wrong = await part?.save();
-      if (wrong) { message = wrong; return; }
-    }
+    busy = true;
+    msg = '';
     try {
-      // only what was changed here is sent: a page left open for days must not put back old values
-      const now = copy(form);
-      await api('/api/settings', 'POST', changed(edited(now), edited(read)));
-      read = now;
-      message = t('Saved');
+      const c = changes();
+      if (c.n) await api('/api/settings', 'POST', c.body);
+      await read();
+      dispatchEvent(new Event('ag-settings'));
+      const done = (msg = t('Saved'));
+      setTimeout(() => { if (msg === done) msg = ''; }, 2500);
     } catch (e) {
-      message = String(e.message ?? e);
+      msg = e instanceof SyntaxError ? t('A list of folders is not valid JSON') + colon + e.message : String(e.message ?? e);
     }
+    busy = false;
+  }
+  const undo = () => { vals = { ...was }; msg = ''; };
+
+  async function test(k) {
+    tests[k] = t('Testing...');
+    if (k === 'surveillance') await save(); // what was typed is kept: the journal then leaves by itself
+    const x = (n) => vals[k + '.' + n];
+    try {
+      const r = await api(`/api/test/${k}`, 'POST', { url: x('url'), api_key: x('api_key'), username: x('username'), password: x('password'), repo: x('repo'), token: x('token') }, 60000);
+      tests[k] = (r.ok ? '✓ ' : '✗ ') + r.message;
+    } catch (e) { tests[k] = '✗ ' + e.message; }
+  }
+  function toggle(id) {
+    open[id] = !open[id];
+    try { localStorage.setItem('ag-cards', JSON.stringify(open)); } catch { /* private mode: not remembered */ }
   }
 
-  async function test(svc) {
-    busy[svc] = true;
-    tests[svc] = t('Testing...');
-    try {
-      const r = await api(`/api/test/${svc}`, 'POST', { url: form[svc].url, api_key: form[svc].api_key }, 60000);
-      tests[svc] = (r.ok ? '✓ ' : '✗ ') + r.message;
-    } catch (e) {
-      tests[svc] = '✗ ' + e.message;
-    }
-    busy[svc] = false;
-  }
+  // the line under the title of a card: what it is set to now
+  const items = (k) => String(vals?.[k] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const findings = $derived((live.doctor?.report?.findings ?? live.doctor?.report?.Findings ?? []).length);
+  const APPS = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', bazarr: 'Bazarr', jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex', seerr: 'Seerr' };
+  const NOW = {
+    image: () => [items('preferences.video.resolution_order')[0]?.replace('2160p', '4K'), codecName(items('preferences.video.codec_order')[0]), vals['preferences.video.no_remux'] && t('no Remux')],
+    sound: () => items('preferences.audio.languages').map(langName),
+    subs: () => items('clean.subtitle_languages').map(langName),
+    down: () => [OPTS[vals['search.protocol_priority']]].filter(Boolean).map((x) => t(x)),
+    pace: () => [OPTS[vals.search_order]].filter(Boolean).map((x) => t(x)),
+    safe: () => [vals['integrity.new'] && t('Everything is checked first')],
+    med: () => [snap?.items && `${snap.items} ${t('title|titles', snap.items)}`],
+    apps: () => Object.keys(APPS).filter((k) => vals[k + '.enabled']).map((k) => APPS[k]),
+    mot: () => [live.act?.worker && (live.act.worker.paused ? t('Paused') : t('Running'))],
+    san: () => [findings ? `${findings} ${t('point to look at|points to look at', findings)}` : ''],
+    door: () => [snap?.release && `${t('Version')} ${snap.release}`],
+  };
+  const under = (id) => (vals && NOW[id] ? NOW[id]().filter(Boolean).join(' · ') : '');
+  const shown = (f) => !f.when || !!vals[f.when];
+  const put = (k, v) => (vals[k] = v);
 </script>
 
-{#snippet hd(k)}
-  {#if acc}
-    <button class="sechd" class:on={openSec[k]} onclick={() => (openSec[k] = !openSec[k])}>
-      <span>{t(SECTIONS.find((x) => x[0] === k)[1])}</span><span class="cv">{openSec[k] ? '▴' : '▾'}</span>
-    </button>
+{#snippet rows(s, id)}
+  {#each s.rows.filter((f) => !f.adv && shown(f)) as f (f.k)}<Setting {f} {vals} {put} />{/each}
+  {@const deep = s.rows.filter((f) => f.adv)}
+  {#if deep.length}
+    <button class="deep" aria-expanded={!!more[id]} onclick={() => (more[id] = !more[id])}>{more[id] ? t('Fewer options') : t('More options')} ({deep.length})</button>
+    {#if more[id]}<div transition:slide={{ duration: moves() ? 260 : 0 }}>{#each deep as f (f.k)}<Setting {f} {vals} {put} />{/each}</div>{/if}
   {/if}
 {/snippet}
 
-{#if !form}
-  <p class="hint">{message || '...'}</p>
-{:else}
-  <div class="layout" class:acc>
-    {#if !acc}
-    <nav class="nav">
-      <input placeholder={t('Search')} bind:value={filter} />
-      {#each SECTIONS.filter(([, l]) => !filter || t(l).toLowerCase().includes(filter.toLowerCase())) as [k, label]}
-        <button class:on={section === k} onclick={() => (section = k)}>{t(label)}</button>
-      {/each}
-    </nav>
+{#snippet section(s, id)}
+  {#if s.title}
+    <button class="sec" aria-expanded={!!inner[id]} onclick={() => (inner[id] = !inner[id])}><span>{t(s.title)}</span>
+      {#if s.rows[0].k.endsWith('.enabled')}<small class:yes={vals[s.rows[0].k]}>{vals[s.rows[0].k] ? t('On') : t('Off')}</small>{/if}<i class:up={inner[id]}>▾</i></button>
+    {#if inner[id]}
+      <div transition:slide={{ duration: moves() ? 260 : 0 }}>
+        {#if s.hint}<button class="tell" aria-expanded={!!told[id]} onclick={() => (told[id] = !told[id])}>{told[id] ? t(s.hint) : t('What is it for?')}</button>{/if}
+        {@render rows(s, id)}
+        {#if s.test}<div class="row test"><button class="small" onclick={() => test(s.test)}>{t(s.testLabel ?? 'Test')}</button><span class="hint" role="status">{tests[s.test] ?? ''}</span></div>{/if}
+        {#if s.logout && was['auth.password']}<div class="row test"><button class="small" onclick={async () => { await api('/api/logout', 'POST', {}); location.reload(); }}>{t('Log out')}</button></div>{/if}
+      </div>
     {/if}
+  {:else}{@render rows(s, id)}{/if}
+{/snippet}
 
-    <div class="pane">
-      <div class="row as"><button onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button><span class="hint">{t('Questions, steps and backups to set everything up. Nothing changes before the end.')}</span></div>
-      {@render hd('conn')}
-      <div class="sec" class:hide={hide('conn')}>
-        <div class="grid">
-          {#each ['radarr', 'sonarr'] as svc}
-            <div class="card">
-              <h3>{svc === 'radarr' ? 'Radarr' : 'Sonarr'} — {t('Connection')}</h3>
-              <label class="check"><input type="checkbox" bind:checked={form[svc].enabled} /> {t('Enabled')}</label>
-              <label class="field"><span>{t('Address (with the port)')}</span><input bind:value={form[svc].url} placeholder="http://192.168.1.20:7878" /></label>
-              <label class="field"><span>{t('API key')}</span><input type="password" bind:value={form[svc].api_key} /></label>
-              <div class="row">
-                <button onclick={() => test(svc)} disabled={busy[svc]}>{t('Test')}</button>
-                <span class:ok={tests[svc].startsWith('✓')} class:bad={tests[svc].startsWith('✗')}>{tests[svc]}</span>
-              </div>
-            </div>
-          {/each}
-        </div>
-        <SettingsMore flat bind:this={more.conn} only={['Prowlarr', 'Care of the indexers', 'SABnzbd', 'Usenet account', 'qBittorrent', 'qBittorrent (backup)', 'Bazarr', 'Jellyfin', 'Emby', 'Plex', 'Seerr', 'Tdarr']} />
-      </div>
+{#snippet later(p)}{#await p}<p class="hint">…</p>{:then m}<m.default />{:catch}<p class="hint">{t('This part could not be loaded: reload the page.')}</p>{/await}{/snippet}
 
-      {@render hd('engine')}
-      <div class="sec" class:hide={hide('engine')}>
-        <SettingsMore flat bind:this={more.engine} only={['Engine', 'Download', 'Torrent line']} />
-      </div>
-
-      {@render hd('search')}
-      <div class="sec" class:hide={hide('search')}>
-        <SettingsMore flat bind:this={more.search} only={['Search', 'Video wishes', 'Audio wishes']} />
-        <PointsCalc />
-        <div class="card">
-          <h3>{t('Penalised versions')}</h3>
-          <p class="hint">{t('A version rated very low in your profile (a fake 4K upscale at -10000, for example) is never used as the video of a file. Its sound can still be used.')}</p>
-          <label class="check"><input type="checkbox" bind:checked={form.search.avoid_penalized_video} /> {t('Never take the video of a version that my profile penalises')}</label>
-          <label class="field"><span>{t('Penalised means a score at or below')}</span><input type="number" bind:value={form.search.penalty_block_at} /></label>
-          <label class="check"><input type="checkbox" bind:checked={form.search.avoid_fake_4k} /> {t('Also refuse fake 4K (upscale in the name, or 2160p without HDR)')}</label>
-        </div>
-      </div>
-
-      {@render hd('after')}
-      <div class="sec" class:hide={hide('after')}>
-        <SettingsMore flat bind:this={more.after} only={['After the merge', 'Checks', 'File integrity', 'Cleaning of the files', 'Comparison and map', 'Waiting line of Radarr and Sonarr', 'Points of the sound tracks']} />
-        <div class="card">
-          <h3>{t('Audiograft tag')}</h3>
-          <p class="hint">{t('Every file Audiograft makes gets this tag in its name. Audiograft creates the matching custom format in Radarr/Sonarr itself, gives it points in your profiles, keeps it in place, and raises the points if needed so a processed file is never rated below zero.')}</p>
-          <label class="field"><span>{t('Tag in the file name (off = none)')}</span><input bind:value={form.after.name_tag} placeholder="AudioGraft" /></label>
-          <label class="field"><span>{t('Points given to the tag (a release that is really better can still beat it)')}</span><input type="number" bind:value={form.after.tag_score} placeholder="1000" /></label>
-          <label class="check"><input type="checkbox" checked={form.after.tag_manage !== false} onchange={(e) => (form.after.tag_manage = e.currentTarget.checked)} /> {t('Let Audiograft create and maintain the custom format in Radarr/Sonarr')}</label>
-        </div>
-      </div>
-
-      {@render hd('score')}
-      <div class="sec" class:hide={hide('score')}>
-        <div class="card">
-          <h3>{t('Copy of the Radarr/Sonarr scoring system')}</h3>
-          <p class="hint">{t('Audiograft keeps a local copy of the custom formats and profile scores of Radarr and Sonarr. It reads them again at every start-up, then every day, and tells you what changed.')}</p>
-          <label class="check"><input type="checkbox" bind:checked={form.scoring.use_local} />
-            {t('Work out scores here instead of asking Radarr/Sonarr every time (only when the copy matches their scores)')}</label>
-          <label class="field"><span>{t('Check for changes every N hours (0 = only when Audiograft starts)')}</span>
-            <input type="number" min="0" bind:value={form.scoring.refresh_hours} /></label>
-          <ScoringPanel />
-        </div>
-      </div>
-
-      {@render hd('colors')}
-      <div class="sec" class:hide={hide('colors')}><Colors /></div>
-
-      {@render hd('other')}
-      <div class="sec" class:hide={hide('other')}>
-        <SettingsMore flat bind:this={more.other} only={['Access', 'Updates', 'Watch by Claude', 'Folders seen differently']} />
-      </div>
-
-      {#if acc ? Object.keys(openSec).some((k) => k !== 'colors' && openSec[k]) : section !== 'colors'}
-        <div class="row savebar">
-          <button class="primary" onclick={save}>{t('Save')}</button>
-          <span class="hint">{message}</span>
-        </div>
-      {/if}
+{#if vals}
+  {#each GROUPS as g}
+    <h3 class="g">{t(g.name)}</h3>
+    {#each g.cards as c (c.id)}
+      <Node nested id={c.id} glyph={c.icon} tint={c.c} title={t(c.title)} under={under(c.id)} open={!!open[c.id]} ontoggle={() => toggle(c.id)}>
+        {#if c.part === 'media'}<Library {snap} /><Atlas />
+        {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
+        {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
+        {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}
+        {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Logos.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
+        {#if c.sections}<div class="rows">{#each c.sections as s, i}{@render section(s, c.id + i)}{/each}</div>{/if}
+        {#if c.part === 'points'}<div class="after">{@render later(import('./PointsCalc.svelte'))}<div class="card">{@render later(import('./ScoringPanel.svelte'))}</div></div>{/if}
+        {#if c.id === 'door'}<div class="after"><button class="small" onclick={() => dispatchEvent(new Event('ag-assistant'))}>{t('Open the assistant')}</button></div>{/if}
+      </Node>
+    {/each}
+  {/each}
+  {#if touched || msg}
+    <div class="save" transition:slide={{ duration: moves() ? 200 : 0 }}>
+      {#if touched}<button class="primary" disabled={busy} onclick={save}>{t('Save')} ({touched})</button><button disabled={busy} onclick={undo}>{t('Cancel')}</button>{/if}
+      {#if msg}<span class="hint" role="status">{msg}</span>{/if}
     </div>
-  </div>
+  {/if}
+{:else}
+  <p class="hint">{msg || '…'}</p>
 {/if}
 
 <style>
-  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 1.2em; align-items: start; --accent: var(--acc, #5eead4); }
-  .nav { position: sticky; top: 4.5em; border: 1px solid #1e1e1e; border-radius: 12px; padding: 8px; display: grid; gap: 2px; }
-  .nav input { margin-bottom: .4em; }
-  .nav button { text-align: left; background: transparent; border: 1px solid transparent; border-radius: 99px; color: #8a928f; padding: 6px 12px; }
-  .nav button.on { color: var(--accent); border-color: var(--accent); }
-  .as { margin-bottom: .8em; }
-  .sec.hide { display: none; }
-  .layout.acc { display: block; }
-  .sechd { display: flex; justify-content: space-between; width: 100%; margin: 0 0 .5em; padding: .7em 1em; border-radius: 10px; background: #000; border: 1px solid #1a1a1a; color: var(--text); text-align: left; }
-  .sechd.on { border-color: var(--accent); }
-  .sechd .cv { color: var(--dim); }
-  .grid, .pane :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 1em; align-items: start; }
-  .savebar { margin-top: 1em; position: sticky; bottom: 0; background: #000; padding: .7em 0; z-index: 2; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .nav { position: static; } }
+  .g { font-size: .85em; font-weight: 500; color: var(--dim); margin: 1.2em .15em .1em; }
+  .g:first-child { margin-top: .1em; }
+  .rows { margin: 0 -.8em; } .rows:first-child { margin-top: -.7em; } .rows > :global(.o:first-child) { border-top: 0; } .rows:last-child { margin-bottom: -.8em; } .after { margin-top: .9em; }
+  .deep, .sec, .tell { display: block; width: 100%; box-sizing: border-box; text-align: left; background: transparent; border: 0; border-top: 1px solid #1b1b1b; border-radius: 0; padding: .8em; color: #8fd3f5; min-height: 3em; }
+  .sec { display: flex; align-items: center; gap: .6em; color: var(--text); font-weight: 600; background: #0b0b0b; }
+  .sec small { font-weight: 400; color: var(--dim); } .sec .yes { color: #4ade80; }
+  .sec i { margin-left: auto; font-style: normal; color: #8a928f; transition: transform .25s; } .sec .up { transform: rotate(180deg); }
+  .tell { font-size: .9em; line-height: 1.5; min-height: 0; }
+  .test { padding: .8em; }
+  .save { position: sticky; bottom: calc(var(--dock, 0px) + 8px); z-index: 8; display: flex; align-items: center; gap: .6em; margin-top: .8em; padding: .6em .7em; border: 1px solid #1e9bf0; border-radius: 14px; background: #06202f; }
 </style>

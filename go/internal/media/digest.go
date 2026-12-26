@@ -57,7 +57,7 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 			return d, nil
 		}
 	}
-	args := []string{"-v", "verbose", "-nostdin", "-i", path}
+	args := []string{"-v", "level+verbose", "-nostdin", "-i", path}
 	n := len(mi.Audio)
 	if mi.Video != nil {
 		args = append(args, "-map", fmt.Sprintf("0:%d", mi.Video.Index))
@@ -71,7 +71,7 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 	}
 	out, stderr := runProgress(3*time.Hour, mi.Duration, cb, append(args, "-c", "copy", "-f", "streamhash", "-hash", "md5", "-")...)
 	DropCache(path)
-	if readTrouble(stderr) {
+	if readTrouble(complaints(stderr)) {
 		Forget(path)
 		return nil, fmt.Errorf("%w: the file could not be read to the end (disk or network error)", ErrMedia)
 	}
@@ -108,6 +108,18 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 		digests.Unlock()
 	}
 	return d, nil
+}
+
+// complaints leaves out what ffmpeg marks as information: it holds the name, the title and the notes of the film.
+func complaints(text string) string {
+	var l []string
+	for _, x := range strings.Split(text, "\n") {
+		told := strings.Contains(x, "[info]") || strings.Contains(x, "[verbose]")
+		if !told || strings.Contains(x, "[error]") || strings.Contains(x, "[fatal]") { // (an error can follow the counter, on its line)
+			l = append(l, x)
+		}
+	}
+	return strings.Join(l, "\n")
 }
 
 // Forget drops what is known of a file: the next question reads it again.

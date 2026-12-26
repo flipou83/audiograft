@@ -47,6 +47,7 @@ type Server struct {
 	once    sync.Once
 	// the totals read the whole history and the whole library: their answer is kept for a minute
 	sumCache kept
+	offMu    sync.Mutex // the list of the indexers that are off is changed by one request at a time
 }
 
 // New builds the server.
@@ -132,8 +133,11 @@ func (s *Server) ownName(next http.Handler) http.Handler {
 }
 
 func byProxy(origin string) bool {
-	u, err := url.Parse(origin)
-	return err == nil && (u.Scheme == "https" || u.Port() == "")
+	if origin == "" { // not a browser
+		return true
+	}
+	u, err := url.Parse(origin) // ("null": a page that hides where it comes from)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http" && u.Port() == "")
 }
 
 func homeName(host string) bool {
@@ -153,15 +157,17 @@ func homeName(host string) bool {
 }
 
 // sameSite stops another web site, open in the same browser, from sending commands to Audiograft (cross-site request
-// forgery). A change is accepted when it is JSON (a browser only lets our own page send that: another site would need
-// a permission this server never gives), or when it does not come from a browser page at all, or from this address.
+// forgery). A change is accepted when it is JSON or a file (a browser only lets our own page send those: another site
+// would need a permission this server never gives), or when it does not come from a browser page at all, or from this
+// address (a proxy may lose its port, so that alone would refuse our own page).
 func sameSite(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			origin := r.Header.Get("Origin")
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && origin != "" {
+			kind := r.Header.Get("Content-Type")
+			if !strings.HasPrefix(kind, "application/json") && !strings.HasPrefix(kind, "application/octet-stream") && origin != "" {
 				u, err := url.Parse(origin)
 				if err != nil || u.Host == "" || (u.Host != r.Host && u.Host != r.Header.Get("X-Forwarded-Host")) {
 					http.Error(w, "request from another site refused", http.StatusForbidden)
@@ -285,7 +291,7 @@ func (s *Server) keyForAnother(body config.Map) string {
 		old, _ := cfg[sk[0]].(config.Map)
 		to, moved := nw["url"].(string)
 		v, typed := nw[sk[1]]
-		if !moved || to == "" || str(old["url"]) == "" || str(old[sk[1]]) == "" || typed && v != nil && v != config.Mask || hostOf(to) == hostOf(str(old["url"])) {
+		if !moved || to == "" || str(old[sk[1]]) == "" || typed && v != nil && v != config.Mask || hostOf(to) == hostOf(str(old["url"])) {
 			continue
 		}
 		return capital(sk[0])
@@ -328,7 +334,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// the saved key is only ever sent to the saved address: typing another address asks for the key again
-	if svc != "surveillance" && (str(saved["url"]) != "" || svc == "usenet") && !sameURL(str(sec["url"]), str(saved["url"])) {
+	if svc != "surveillance" && !sameURL(str(sec["url"]), str(saved["url"])) {
 		for _, k := range []string{"api_key", "password"} {
 			if v, typed := body[k]; str(saved[k]) != "" && (!typed || v == config.Mask || v == nil) {
 				writeJSON(w, 200, map[string]any{"ok": false, "message": "The address changed: type the key or the password again to test it"})
@@ -461,7 +467,8 @@ func (s *Server) withJobs(page any) any {
 			}
 		}
 		job["target"] = target
-		row["job"] = job
+		row["job"], row["orig"] = job, it.OrigLang
+		s.Engine.Look(it, row)
 	}
 	return m
 }

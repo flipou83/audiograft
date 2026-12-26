@@ -75,6 +75,7 @@ func planClean(raw []byte, languages []string, posters bool) (*Clean, error) {
 				Lang  string `json:"language"`
 				Name  string `json:"track_name"`
 				Codec string `json:"codec_id"`
+				Talk  bool   `json:"flag_commentary"`
 			} `json:"properties"`
 		} `json:"tracks"`
 		Attachments []struct {
@@ -97,7 +98,7 @@ func planClean(raw []byte, languages []string, posters bool) (*Clean, error) {
 			if len(languages) == 0 {
 				continue
 			}
-			if want[langs.Norm(t.P.Lang)] && !strings.Contains(strings.ToLower(t.P.Name), "comment") {
+			if want[langs.Norm(t.P.Lang)] && !t.P.Talk && !strings.Contains(strings.ToLower(t.P.Name), "comment") {
 				c.KeepSubs = append(c.KeepSubs, t.ID)
 			} else {
 				c.DropSubs++

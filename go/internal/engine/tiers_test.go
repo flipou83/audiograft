@@ -32,7 +32,7 @@ func TestLanguageTiersOrder(t *testing.T) {
 	if len(ts) != 3 || ts[0].queries[0] != "{TmdbId:278}" || ts[0].queries[1] != "{ImdbId:tt0111161}" {
 		t.Fatalf("by id: %v", ts[0].queries)
 	}
-	if ts[1].queries[0] != "Les Évadés 1994" {
+	if ts[1].queries[0] != "Les Evades 1994" {
 		t.Fatalf("by title: %v", ts[1].queries)
 	}
 	if !strings.HasSuffix(ts[2].queries[0], "1994 MULTI") || len(ts[2].queries) != 6 {
@@ -129,8 +129,13 @@ func TestBilanAndRepairs(t *testing.T) {
 	if bl.Files != 1 || bl.Gained != 2e9 || bl.VideoTo["AV1"] != 1 || bl.AudioKinds["DD+"] != 1 || bl.Languages["fr"] != 1 {
 		t.Fatalf("%+v", bl)
 	}
-	if c.DB.Bilan(Now()+100).Files != 0 {
-		t.Fatal("period")
+	c.DB.AddChange("radarr:1", "applied", Change{Added: []string{"French DD 5.1", "English DD+ 5.1"}})
+	c.DB.AddChange("radarr:1", "failed", Change{Note: "x"})
+	if bl = c.DB.Bilan(0); bl.AudioKinds["AC3"] != 1 || bl.AudioKinds["DD+"] != 2 || bl.Failed != 1 {
+		t.Fatalf("%+v", bl)
+	}
+	if x := c.DB.Bilan(Now() + 100); x.Files != 0 || x.Failed != 0 {
+		t.Fatalf("period: %+v", x)
 	}
 	c.RunGuarded("radarr:1", func(string) error { return &Skip{Msg: "verification failed (video data differs) - x"} })
 	r := c.VerifyRepairs()

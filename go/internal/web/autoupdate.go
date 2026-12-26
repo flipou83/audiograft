@@ -24,7 +24,8 @@ func AutoState() string {
 	return ""
 }
 
-func autoUpdateOn(cfg config.Map) bool { return config.At(cfg, "update.auto") != false }
+// AutoUpdateOn says whether the program may update by itself.
+func AutoUpdateOn(cfg config.Map) bool { return config.At(cfg, "update.auto") != false }
 
 func autoEveryMinutes(cfg config.Map) int {
 	n := config.Int(cfg, "update.check_minutes")
@@ -50,7 +51,7 @@ func (s *Server) StartAutoUpdate(w *engine.Worker) {
 		for {
 			cfg := s.Cfg.Get()
 			wait := time.Duration(autoEveryMinutes(cfg)) * time.Minute
-			if autoUpdateOn(cfg) {
+			if AutoUpdateOn(cfg) {
 				if s.autoUpdateOnce(w) {
 					return // restarting
 				}
@@ -66,20 +67,31 @@ func (s *Server) logUpdate(msg string, level ...string) {
 	}
 }
 
+// newBuild is the published build that may be installed without asking ("" = none).
+func newBuild() string {
+	info := selfupdate.Check(Version, ConfigDir)
+	switch {
+	case info.Error != "" || !info.Newer:
+		return ""
+	case info.Published == selfupdate.AutoTried(ConfigDir): // already installed once by the automatic update: no loop if the version name does not match
+		return ""
+	case info.Published == selfupdate.Refused(ConfigDir): // it kept stopping
+		return ""
+	}
+	return info.Published
+}
+
 // autoUpdateOnce looks for a new build and, when there is one, installs it once the work is quiet. It returns true when
 // the program is about to restart.
 func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
-	info := selfupdate.Check(Version, ConfigDir)
-	if info.Error != "" || !info.Newer || info.Published == "" {
+	published := newBuild()
+	if published == "" {
 		return false
 	}
-	if info.Published == selfupdate.AutoTried(ConfigDir) {
-		return false // already installed once by the automatic update: no loop if the version name does not match
-	}
-	if autoFailed.version == info.Published && time.Now().Before(autoFailed.until) {
+	if autoFailed.version == published && time.Now().Before(autoFailed.until) {
 		return false // this build could not be installed a while ago: the work must not stop for it every hour
 	}
-	s.logUpdate(fmt.Sprintf("A new version is published (%s, running %s): the running files finish, then it installs by itself", info.Published, Version))
+	s.logUpdate(fmt.Sprintf("A new version is published (%s, running %s): the running files finish, then it installs by itself", published, Version))
 	autoState.Store("An update is waiting for the running files to finish")
 	defer autoState.Store("")
 	if w != nil {
@@ -93,7 +105,7 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 	deadline := time.Now().Add(autoMaxWait)
 	calm, onlyDl, still, frozen := 0, 0, 0, false
 	for {
-		if !autoUpdateOn(s.Cfg.Get()) {
+		if !AutoUpdateOn(s.Cfg.Get()) {
 			release()
 			return false
 		}
@@ -142,14 +154,14 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 			s.Engine.ResumeSabAfterUpdate()
 		}
 		release()
-		if autoFailed.version != info.Published {
-			autoFailed.version, autoFailed.times = info.Published, 0
+		if autoFailed.version != published {
+			autoFailed.version, autoFailed.times = published, 0
 		}
 		autoFailed.times++
 		autoFailed.until = time.Now().Add(time.Hour * time.Duration(min(24, 1<<autoFailed.times))) // 2 h, 4 h, 8 h... then once a day
 		return false
 	}
-	selfupdate.SetAutoTried(ConfigDir, info.Published)
+	selfupdate.SetAutoTried(ConfigDir, published)
 	for end := time.Now().Add(3 * time.Hour); !frozen && s.Engine != nil && s.Engine.FinalizeRunning() && time.Now().Before(end); {
 		time.Sleep(5 * time.Second) // a download that ended during the installation may have started an assembly
 	}

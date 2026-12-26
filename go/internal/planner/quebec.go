@@ -62,11 +62,12 @@ func (q quebec) only(donors []*Source) []*Source {
 	return out
 }
 
-// addVFQ keeps the best versions with the Québec voices among the ones worth trying.
+// addVFQ keeps the best versions with the Québec voices, of each cut of the film, among the ones worth trying.
 func addVFQ(pool map[string]bool, sources []*Source) {
 	type sc struct {
 		k  bk
 		id string
+		ed string
 	}
 	var l []sc
 	for _, s := range sources {
@@ -79,11 +80,14 @@ func addVFQ(pool map[string]bool, sources []*Source) {
 			}
 		}
 		if best[0] >= 0 {
-			l = append(l, sc{best, s.ID})
+			l = append(l, sc{best, s.ID, s.Video.Edition})
 		}
 	}
 	sort.SliceStable(l, func(i, j int) bool { return l[i].k.gt(l[j].k) })
-	for i := 0; i < len(l) && i < PoolPerWish; i++ {
-		pool[l[i].id] = true
+	taken := map[string]int{}
+	for _, s := range l {
+		if taken[s.ed]++; taken[s.ed] <= PoolPerWish {
+			pool[s.id] = true
+		}
 	}
 }

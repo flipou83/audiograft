@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,11 +51,7 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		err := fmt.Errorf("%w: %d %s", ErrSab, resp.StatusCode, http.StatusText(resp.StatusCode))
-		if awayStatus(resp.StatusCode) {
-			err = away(err)
-		}
-		return nil, err
+		return nil, sabStatus(resp.StatusCode, b)
 	}
 	var j any
 	if err := json.Unmarshal(b, &j); err != nil {
@@ -72,6 +69,20 @@ func (s *SAB) get(params map[string]string) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// sabStatus is the error of an answer that is not 200. SABnzbd says 403 when it refuses the key or the name it is called
+// by: that says nothing about the release.
+func sabStatus(code int, body []byte) error {
+	why := http.StatusText(code)
+	if code == http.StatusForbidden && len(body) > 0 {
+		why += ": " + trunc(string(body), 120)
+	}
+	err := fmt.Errorf("%w: %d %s", ErrSab, code, why)
+	if awayStatus(code) || code == http.StatusForbidden {
+		err = away(err)
+	}
+	return err
 }
 
 func sub(m map[string]any, k string) map[string]any {
@@ -155,6 +166,9 @@ func (s *SAB) AddNZB(nzb []byte, category, name string) (string, error) {
 	txt, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", away(fmt.Errorf("%w: %v", ErrSab, Redact(err.Error())))
+	}
+	if err := sabStatus(resp.StatusCode, txt); errors.Is(err, ErrAway) {
+		return "", err
 	}
 	if json.Unmarshal(txt, &j) != nil || !j.Status || len(j.IDs) == 0 {
 		return "", fmt.Errorf("%w: %w the NZB", ErrSab, ErrRefused)
@@ -267,6 +281,8 @@ type JobStatus struct {
 	Path     *string `json:"path"`
 	Msg      string  `json:"msg"`
 	Held     bool    `json:"held,omitempty"`   // this job alone is paused, the queue runs
+	Locked   string  `json:"locked,omitempty"` // SABnzbd stopped this job halfway by itself, and why ("ENCRYPTED", in its own language)
+	Behind   bool    `json:"behind,omitempty"` // SABnzbd is busy with a job placed before it: nothing can arrive for this one
 	Action   string  `json:"action,omitempty"` // what SABnzbd says it is doing after the download ("Unpacking 3/12 ... 45%")
 }
 
@@ -276,45 +292,56 @@ func (s *SAB) Status(nzo string) (JobStatus, error) {
 	if err != nil {
 		return JobStatus{}, err
 	}
-	for _, sl := range slots(sub(q, "queue")) {
+	queue := sub(q, "queue")
+	ahead := false
+	for _, sl := range slots(queue) {
 		if str(sl["nzo_id"]) == nzo {
 			st := strings.ToLower(str(sl["status"]))
 			state := "queued"
-			if st == "downloading" {
+			// SABnzbd calls every job of its queue "downloading", also the ones that wait for those before them
+			behind := st == "downloading" && (str(queue["status"]) == "Paused" || ahead && toFloat(queue["kbpersec"]) > 0)
+			if st == "downloading" && !(behind && toFloat(sl["mbleft"]) >= toFloat(sl["mb"])) {
 				state = "downloading"
 			}
 			// SABnzbd has not got the NZB yet: it is still fetching it from the link (and waits when the site says "later")
 			if st == "fetching" || st == "grabbing" || (toFloat(sl["mb"]) == 0 && toFloat(sl["percentage"]) == 0 && st != "paused") {
 				state = "fetching"
 			}
+			held, locked := st == "paused" && queue["paused"] == false, ""
+			if l, _ := sl["labels"].([]any); held && len(l) > 0 && toFloat(sl["mbleft"]) < toFloat(sl["mb"]) {
+				locked = str(l[0])
+			}
 			return JobStatus{State: state, Progress: toFloat(sl["percentage"]) / 100, Msg: st, Name: str(sl["filename"]),
-				Held: st == "paused" && sub(q, "queue")["paused"] == false}, nil
+				Held: held, Locked: locked, Behind: behind}, nil
 		}
+		ahead = ahead || str(sl["status"]) == "Downloading"
 	}
-	h, err := s.get(map[string]string{"mode": "history", "nzo_ids": nzo})
-	if err != nil {
-		return JobStatus{}, err
-	}
-	for _, sl := range slots(sub(h, "history")) {
-		if str(sl["nzo_id"]) != nzo {
-			continue
+	for _, ask := range []map[string]string{{"mode": "history", "nzo_ids": nzo}, {"mode": "history", "nzo_ids": nzo, "archive": "1"}} { // (an emptied history goes to the archive)
+		h, err := s.get(ask)
+		if err != nil {
+			return JobStatus{}, err
 		}
-		st := strings.ToLower(str(sl["status"]))
-		switch st {
-		case "completed":
-			var p *string
-			if v, ok := sl["storage"].(string); ok {
-				p = &v
+		for _, sl := range slots(sub(h, "history")) {
+			if str(sl["nzo_id"]) != nzo {
+				continue
 			}
-			return JobStatus{State: "completed", Progress: 1, Path: p}, nil
-		case "failed":
-			msg := str(sl["fail_message"])
-			if msg == "" {
-				msg = "failed"
+			st := strings.ToLower(str(sl["status"]))
+			switch st {
+			case "completed":
+				var p *string
+				if v, ok := sl["storage"].(string); ok {
+					p = &v
+				}
+				return JobStatus{State: "completed", Progress: 1, Path: p}, nil
+			case "failed":
+				msg := str(sl["fail_message"])
+				if msg == "" {
+					msg = "failed"
+				}
+				return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
 			}
-			return JobStatus{State: "failed", Progress: 1, Msg: msg}, nil
+			return JobStatus{State: "post", Progress: 1, Msg: st, Action: str(sl["action_line"])}, nil
 		}
-		return JobStatus{State: "post", Progress: 1, Msg: st, Action: str(sl["action_line"])}, nil
 	}
 	return JobStatus{State: "gone", Msg: "not found in SABnzbd"}, nil
 }
@@ -412,7 +439,8 @@ func (s *SAB) AllJobs(only string) ([]Job, error) {
 	}
 	for _, sl := range slots(sub(h, "history")) {
 		j := Job{ID: str(sl["nzo_id"]), Name: str(sl["name"]), Where: "history", Cat: str(sl["category"])}
-		if d := toFloat(sl["completed"]); d != 0 {
+		st := str(sl["status"]) // while it repairs and unpacks, SABnzbd writes "completed: now"
+		if d := toFloat(sl["completed"]); d != 0 && (st == "Completed" || st == "Failed") {
 			j.Done = &d
 		}
 		if v, ok := sl["storage"].(string); ok {
@@ -445,6 +473,15 @@ func (s *SAB) FreeGB() (*float64, error) {
 		left += toFloat(sl["mbleft"])
 	}
 	left = max(left, toFloat(q["mbleft"])) / 1024
+	free := freeOf(q)
+	if free != nil {
+		*free -= left
+	}
+	return free, nil
+}
+
+// freeOf is the smallest free space (GB) written in an answer about the queue.
+func freeOf(q map[string]any) *float64 {
 	var best *float64
 	for _, k := range []string{"diskspace1", "diskspace2"} {
 		var f float64
@@ -460,12 +497,26 @@ func (s *SAB) FreeGB() (*float64, error) {
 		default:
 			continue
 		}
-		if best == nil || f-left < *best {
-			v := f - left
-			best = &v
+		if best == nil || f < *best {
+			best = &f
 		}
 	}
-	return best, nil
+	return best
+}
+
+var reFull = regexp.MustCompile(`(?i)disk is full|no space left|write error|espace disque insuffisant`)
+
+// Full says whether a job failed because SABnzbd has no room left on one of its drives: unpacking says so, moving the
+// finished film says nothing.
+func (s *SAB) Full(failure string) (free float64, full bool) {
+	j, err := s.get(map[string]string{"mode": "queue", "limit": "1"})
+	if err != nil {
+		return 0, false
+	}
+	if f := freeOf(sub(j, "queue")); f != nil {
+		return *f, *f < 2 || reFull.MatchString(failure)
+	}
+	return 0, false
 }
 
 // FetchProblem returns the latest SABnzbd warning that talks about a job (why its NZB could not be fetched), or "".

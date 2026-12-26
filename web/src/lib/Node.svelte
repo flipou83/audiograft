@@ -4,8 +4,9 @@
   import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { moves } from './motion.js';
+  import Icon from './Icon.svelte';
 
-  let { id = '', color = 'gray', icon = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
+  let { id = undefined, color = 'gray', icon = '', glyph = '', tint = '', under = '', title = '', sub = '', open = false, ontoggle = () => {}, nested = false, preview, line, children } = $props();
   let opened = $state(0); // the figures climb again each time the part is opened
   let was = false;
   $effect.pre(() => { if (open && !was) untrack(() => opened++); was = open; });
@@ -15,10 +16,10 @@
   }
 </script>
 
-<section class="n" class:open class:nested {id} data-c={color}>
+<section class="n" class:open class:nested class:theme={!!glyph} {id} data-c={color} style={tint ? `--cf:${tint};--c4:${tint}` : undefined}>
   <div class="hd" role="button" tabindex="0" aria-expanded={open} onclick={ontoggle} onkeydown={key}>
-    {#if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
-    <span class="t">{title}{#if sub} <small>{sub}</small>{/if}</span>
+    {#if glyph}<span class="gl"><Icon name={glyph} size="1.6em" /></span>{:else if icon}<span class="ic" aria-hidden="true">{icon}</span>{/if}
+    <span class="t">{title}{#if sub} <small>{sub}</small>{/if}{#if under}<span class="un">{under}</span>{/if}</span>
     {#if preview}<div class="pv">{#key opened}{@render preview()}{/key}</div>{/if}
     <span class="cv" aria-hidden="true">▾</span>
     {#if line}<div class="ln">{@render line()}</div>{/if}
@@ -36,7 +37,9 @@
   .hd { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .4em .7em; padding: .6em .8em; cursor: pointer; }
   .hd:focus-visible { outline: 2px solid var(--cf); outline-offset: -2px; border-radius: 12px; }
   .ic { color: var(--cf); font-size: 1.25em; width: 1.2em; text-align: center; }
-  .t { font-weight: 600; white-space: nowrap; }
+  .t { font-weight: 600; white-space: nowrap; min-width: 0; }
+  .gl { color: var(--cf); display: flex; } .un { display: block; font-weight: 400; font-size: .82em; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+  .theme { border-radius: 14px !important; } .theme > .hd { flex-wrap: nowrap; min-height: 3.9em; } .theme > .hd > .t { flex: 1; overflow: hidden; white-space: normal; } .theme .un { white-space: nowrap; } .theme > .hd > .cv { height: 100%; }
   .t small { margin-left: .5em; font-weight: 400; color: var(--dim); font-size: .8em; }
   /* always in the same corner, whatever the line holds: the finger only goes up and down */
   .cv { position: absolute; top: 0; right: 0; width: 48px; height: 46px; display: grid; place-items: center; color: #8a928f; font-size: 1.15em; }

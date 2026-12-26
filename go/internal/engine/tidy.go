@@ -142,6 +142,23 @@ func (w worth) better(o worth) bool {
 	return w.size > o.size
 }
 
+// onlyIn is a language you wish for that a has and b lacks ("" = none).
+func (c *Ctx) onlyIn(it Item, a, b worth) string {
+	has := func(w worth, l string) bool {
+		return slices.ContainsFunc(w.mi.Audio, func(t media.AudioTrack) bool { return t.Lang == l })
+	}
+	for _, r := range planner.Wishes(c.EffectivePrefs(it)) {
+		l := r.Language
+		if l == "original" {
+			l = it.OrigLang
+		}
+		if l != "" && has(a, l) && !has(b, l) {
+			return l
+		}
+	}
+	return ""
+}
+
 // readable: the file that stays must be sound before the other one goes.
 func readable(w worth) bool {
 	if w.bad {
@@ -232,6 +249,9 @@ func (w *Worker) oneOfTwo(t *Tidy, it Item, other string) {
 		if keep, drop = drop, keep; !readable(keep) {
 			return
 		}
+	}
+	if l := c.onlyIn(it, drop, keep); l != "" { // the lesser one has a language you want: both stay
+		return
 	}
 	x, e1 := os.Stat(keep.path)
 	y, e2 := os.Stat(drop.path)
@@ -532,6 +552,9 @@ func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any, m
 		}
 		if !mayDelete || !sameFilmTwice(old, right) {
 			return false
+		}
+		if keep, drop := right, old; c.onlyIn(it, drop, keep) != "" && !old.better(right) || c.onlyIn(it, keep, drop) != "" && old.better(right) {
+			return false // the one that would go has a language you want, and the other lacks it
 		}
 		if old.better(right) && readable(old) {
 			if a.Req("DELETE", "moviefile/"+strconv.Itoa(jint(tf, "id")), nil, nil, 0, nil) != nil || !moveHere() {

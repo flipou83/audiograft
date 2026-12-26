@@ -67,7 +67,7 @@ func NeededLanguages(P planner.Prefs, cur *media.Info, orig string) []string {
 	return need
 }
 
-var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vf[fqib2]?|vof|multi)\b`)
+var reFrenchWords = regexp.MustCompile(`(?i)\b(truefrench|french|vf[fqib2]?|vq|vo[fq]|multi)\b`)
 
 // HasNeededLanguage says whether a release looks like it carries one of the wanted languages: Radarr/Sonarr read it
 // in the name, the name says MULTI/VFF/TRUEFRENCH..., or the guess made from the name lists it.
@@ -87,10 +87,11 @@ func HasNeededLanguage(r Rel, orig string, need []string) bool {
 			return true
 		}
 	}
-	if want["fra"] && reFrenchWords.MatchString(r.Title) {
+	told := releases.AfterTitle(r.Title)
+	if want["fra"] && reFrenchWords.MatchString(told) {
 		return true
 	}
-	if m := reMultiWord.FindString(r.Title); m != "" {
+	if m := reMultiWord.FindString(told); m != "" {
 		// several languages, not said which: possible, unless Radarr/Sonarr read some and none of them is wanted. DUAL is
 		// written in every country (Polish, Turkish, Brazilian...): there, one language read is enough to know
 		read := map[string]bool{}
@@ -248,6 +249,9 @@ func (c *Ctx) tierSearch(key string, item Item, t tier, enough func([]Rel) bool)
 		if len(home) > 0 && enough != nil {
 			if good := c.matchResults(key, item, home, true); enough(good) {
 				c.Logf(key, "Found at home (local indexers) for: %s", q)
+				for _, a := range asks {
+					found = append(found, a.home...)
+				}
 				found, asks = append(found, home...), nil
 				break
 			}

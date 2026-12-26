@@ -61,9 +61,9 @@ func roundHalf1(x float64) float64 {
 	return f
 }
 
-// Dedupe keeps one entry per release.
+// Dedupe keeps one entry per release: the one of the protocol that comes first.
 func Dedupe(cands []*Source) []*Source {
-	seen := map[string]bool{}
+	seen := map[string]int{} // its place in the list
 	var out []*Source
 	for _, c := range cands {
 		var sb strings.Builder
@@ -73,10 +73,13 @@ func Dedupe(cands []*Source) []*Source {
 			fmt.Fprintf(&sb, "%s,%d,%s;", t.Cls, t.Channels, t.Lang)
 		}
 		k := sb.String()
-		if name != "" && seen[k] {
+		if i, twin := seen[k]; name != "" && twin {
+			if c.Penalty < out[i].Penalty {
+				out[i] = c
+			}
 			continue
 		}
-		seen[k] = true
+		seen[k] = len(out)
 		out = append(out, c)
 	}
 	return out
@@ -656,13 +659,15 @@ const (
 	PoolPerWish = 3
 )
 
-// DonorPool are the ids of the versions worth trying as sound donors.
+// DonorPool are the ids of the versions worth trying as sound donors: the best of each cut of the film, because a sound
+// only goes with the picture of its own cut.
 func DonorPool(sources []*Source, current *Source, order []Wish, orig string) map[string]bool {
 	keep := map[string]bool{current.ID: true}
 	for _, r := range order {
 		type sc struct {
 			k  bk
 			id string
+			ed string
 		}
 		var scored []sc
 		for _, s := range sources {
@@ -678,7 +683,7 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 				}
 			}
 			if best != nil {
-				scored = append(scored, sc{*best, s.ID})
+				scored = append(scored, sc{*best, s.ID, s.Video.Edition})
 			}
 		}
 		sort.SliceStable(scored, func(i, j int) bool {
@@ -687,14 +692,56 @@ func DonorPool(sources []*Source, current *Source, order []Wish, orig string) ma
 			}
 			return scored[i].id > scored[j].id
 		})
-		for i, s := range scored {
-			if i >= PoolPerWish {
-				break
+		taken := map[string]int{}
+		for _, s := range scored {
+			if taken[s.ed]++; taken[s.ed] <= PoolPerWish {
+				keep[s.id] = true
 			}
-			keep[s.id] = true
 		}
 	}
 	return keep
+}
+
+// addLossy keeps, for each cut and each language wished for, the best versions of the ordinary sound that goes with a
+// lossless one (see KeepBestLossy): the wishes alone would only keep the lossless ones.
+func addLossy(pool map[string]bool, sources []*Source, order []Wish, orig string) {
+	spare := func(t *media.AudioTrack) bool { return lossyCandidate(t) && Universal(t.Cls) }
+	done := map[string]bool{}
+	for _, r := range order {
+		lg := r.Language
+		if lg == "original" {
+			lg = orig
+		}
+		if done[lg] {
+			continue
+		}
+		done[lg] = true
+		for _, x := range []struct {
+			fits   func(*media.AudioTrack) bool
+			better func(a, b *media.AudioTrack) bool
+		}{{lossyCandidate, lossyBetter}, {spare, backupBetter}} {
+			best := map[*Source]*media.AudioTrack{}
+			var l []*Source
+			for _, s := range sources {
+				for i := range s.Tracks {
+					if t := &s.Tracks[i]; t.Lang == lg && x.fits(t) && (best[s] == nil || x.better(t, best[s])) {
+						best[s] = t
+					}
+				}
+				if best[s] != nil {
+					l = append(l, s)
+				}
+			}
+			sort.SliceStable(l, func(i, j int) bool { return x.better(best[l[i]], best[l[j]]) })
+			taken := map[string]int{}
+			for _, s := range l {
+				if ed := s.Video.Edition; taken[ed] < PoolPerWish {
+					taken[ed]++
+					pool[s.ID] = true
+				}
+			}
+		}
+	}
 }
 
 // UnwantedLanguages are the languages found in these tracks that you did not ask for (never "und", never the original
@@ -905,10 +952,10 @@ type Options struct {
 	Trace    *[]string
 }
 
-var remuxName = regexp.MustCompile(`(?i)\bremux\b`)
+var remuxName = regexp.MustCompile(`(?i)(?:\b|bd|uhd|dvd|ray)remux(?:\b|\d)`) // "UHDRemux" too
 
 // discName is an untouched disc copy that does not say "remux" in its name.
-var discName = regexp.MustCompile(`(?i)\b(bd[ .-]?remux|complete[ .](u?hd[ .])?blu-?ray|blu-?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu-?ray[ .](hevc|h[ .]?265)|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
+var discName = regexp.MustCompile(`(?i)\b(complete[ .](u?hd[ .])?blu-?ray|blu[-.]?ray[ .](avc|vc-?1|mpeg-?2)|uhd[ .]blu[-.]?ray[ .](hevc|h[ .]?265)|blu\.ray[ .]hevc|full[ .]blu-?ray|\bbdmv\b|\biso\b)\b`)
 
 // encodedName is the sign of a re-compressed video (x264/x265, scene "H265-GROUP", AV1): such a release is not a disc copy
 // even when its name also says "UHD BluRay HEVC".
@@ -921,15 +968,19 @@ func IsDiscName(title string) bool {
 }
 
 // IsFullDisc: the name says that the whole disc is there ("COMPLETE BLURAY", BDMV, BD50).
-func IsFullDisc(title string) bool { return fullDisc.MatchString(strings.ReplaceAll(title, "_", ".")) }
+// "S01.COMPLETE.BLURAY.x264" is a whole season, encoded.
+func IsFullDisc(title string) bool {
+	t := strings.ReplaceAll(title, "_", ".")
+	return fullDisc.MatchString(t) && !encodedName.MatchString(t)
+}
 
-var fullDisc = regexp.MustCompile(`(?i)\bcomplete[ .](multi[ .])?(u?hd[ .])?blu-?ray\b|\bbdmv\b|\bbd(25|50|66|100)\b`)
+var fullDisc = regexp.MustCompile(`(?i)\bcomplete[ .](multi[ .])?(u?hd[ .])?blu-?ray\b|\bbdmv\b|\bbd[-.]?(25|50|66|100|iso)\b`)
 
 // IsUntouchedDisc is true for a video that is a Remux or a raw disc copy: by its name, or by a bit rate no encode reaches
 // (over 22 Mb/s in 1080p, over 45 Mb/s in 2160p, over 12 Mb/s in 720p).
 func IsUntouchedDisc(title string, v Vid) bool {
 	t := strings.ReplaceAll(title, "_", ".")
-	if remuxName.MatchString(t) || (discName.MatchString(t) && !encodedName.MatchString(t)) {
+	if remuxName.MatchString(t) || IsFullDisc(title) || (discName.MatchString(t) && !encodedName.MatchString(t)) {
 		return true
 	}
 	limit := map[string]int{"720p": 12000, "1080p": 22000, "2160p": 45000}[v.Res]

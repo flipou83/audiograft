@@ -1,6 +1,7 @@
 <script>
   import { t } from './i18n.svelte.js';
   import { LEGEND, setColor, resetColors } from './colors.js';
+  import { warm, cold } from './quality.js';
   import { wish, setMotion, deviceIsCalm } from './motion.js';
   let rev = $state(0);
   let mo = $state(wish());
@@ -9,7 +10,12 @@
 
 <div class="card">
   <h2>{t('Colours')}</h2>
-  <p class="hint">{t('One colour per step, codec, language and size change, used everywhere in the interface.')}</p>
+  <h3>{t('Quality')}</h3>
+  {#each [[warm, 'Picture', ['H.264 720p', '4K AV1 Dolby Vision']], [cold, 'Sound', ['Opus, MP3', 'TrueHD Atmos']]] as [f, name, ends]}
+    <div class="scale" aria-hidden="true">{#each Array(12) as _, i}<i style="background:{f(i / 11).bg}"></i>{/each}</div>
+    <div class="ends"><span>{ends[0]}</span><b>{t(name)}</b><span>{ends[1]}</span></div>
+  {/each}
+  <p class="hint">{t('The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264.')}</p>
   <div class="g">
     {#each LEGEND as [title, items]}
       <div>
@@ -27,6 +33,8 @@
 </div>
 
 <style>
+  .scale { display: flex; border-radius: 8px; overflow: hidden; } .scale i { flex: 1; height: 20px; }
+  .ends { display: flex; justify-content: space-between; gap: .6em; font-size: .8em; color: var(--dim); margin: .25em 0 .8em; } .ends b { color: var(--text); font-weight: 600; }
   .mo { margin-bottom: 1em; }
   .g { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1em; margin-bottom: .8em; }
   h3 { font-size: .75em; color: var(--dim); font-weight: 500; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 .4em; }

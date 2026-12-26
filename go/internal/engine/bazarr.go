@@ -108,6 +108,13 @@ func (s *Subs) say(c *Ctx, format string, a ...any) {
 	s.Lines = s.Lines[max(0, len(s.Lines)-60):]
 }
 
+func setSites(b *clients.Bazarr, l []string) error {
+	if len(l) == 0 {
+		l = []string{""} // (how Bazarr is told "none")
+	}
+	return b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": l}, 0, nil)
+}
+
 // subSites switches on the free sites, and takes out those of its own that do not work.
 func (c *Ctx) subSites(b *clients.Bazarr, s *Subs, on []string, want []string) error {
 	cfg := c.Config()
@@ -129,9 +136,7 @@ func (c *Ctx) subSites(b *clients.Bazarr, s *Subs, on []string, want []string) e
 			list = append(list, f.Name)
 		}
 	}
-	save := func() error {
-		return b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": list}, 0, nil)
-	}
+	save := func() error { return setSites(b, list) }
 	fresh := []string{}
 	if len(list) > len(on) {
 		if err := save(); err != nil {
@@ -209,8 +214,11 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	top := 0
 	for _, p := range l {
 		top = max(top, jint(p, "profileId"))
-		all, _ := json.Marshal(p["items"])
-		if !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(string(all), `"language":"`+w+`"`) }) {
+		all, _ := p["items"].([]any)
+		asks := func(w string) bool { // the forced ones only (the signs, a foreign sentence) are not the subtitles of a language
+			return slices.ContainsFunc(all, func(x any) bool { i, _ := x.(map[string]any); return i["language"] == w && i["forced"] != "True" })
+		}
+		if !slices.ContainsFunc(want, func(w string) bool { return !asks(w) }) {
 			return jint(p, "profileId"), nil
 		}
 	}
@@ -257,15 +265,19 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 		if err := b.Do("GET", kind[0], nil, nil, 300*time.Second, &l); err != nil {
 			return err
 		}
-		var ids, prof []string
+		var ids, prof, keys []string
 		for _, x := range l.Data {
 			id := kind[0] + strconv.Itoa(jint(x, kind[1]))
+			if at := jstr(x, "created_at_timestamp"); at != "" { // Bazarr forgets a film while its file is replaced, and takes it back without its profile
+				delete(s.Given, id)
+				id += "@" + at
+			}
 			if x["profileId"] != nil || s.Given[id] { // given once: one taken away since then was taken away on purpose
 				s.Given[id] = true
 				continue
 			}
 			if jint(x, kind[1]) != 0 {
-				ids, prof = append(ids, strconv.Itoa(jint(x, kind[1]))), append(prof, strconv.Itoa(profile))
+				ids, prof, keys = append(ids, strconv.Itoa(jint(x, kind[1]))), append(prof, strconv.Itoa(profile)), append(keys, id)
 			}
 		}
 		for i := 0; i < len(ids); i += 50 {
@@ -273,8 +285,8 @@ func (c *Ctx) subAssign(b *clients.Bazarr, s *Subs, profile int) error {
 			if err := b.Do("POST", kind[0], nil, url.Values{kind[2]: ids[i:j], "profileid": prof[i:j]}, 300*time.Second, nil); err != nil {
 				return err
 			}
-			for _, id := range ids[i:j] {
-				s.Given[kind[0]+id] = true
+			for _, id := range keys[i:j] {
+				s.Given[id] = true
 			}
 		}
 		if len(ids) > 0 {
@@ -382,13 +394,12 @@ func (w *Worker) subsAfter(s *Subs) {
 		if it.App == "sonarr" {
 			kind, field, id = "series", "seriesid", it.SeriesID
 		}
-		q := url.Values{field: {strconv.Itoa(id)}, "action": {"scan-disk"}}
-		if b.Do("PATCH", kind, q, nil, 300*time.Second, nil) != nil {
-			return
-		}
-		q.Set("action", "search-missing")
-		if b.Do("PATCH", kind, q, nil, 600*time.Second, nil) != nil {
-			return
+		// first the new name of the file, which Bazarr reads by itself every hour only (before the 1.5 it refuses: too bad)
+		for _, action := range []string{"sync", "scan-disk", "search-missing"} {
+			q := url.Values{field: {strconv.Itoa(id)}, "action": {action}}
+			if err := b.Do("PATCH", kind, q, nil, 600*time.Second, nil); errors.Is(err, clients.ErrAway) && action != "search-missing" { // (a long search goes on over there)
+				return
+			}
 		}
 		s.Asked[it.Key] = Now()
 		n++
@@ -442,13 +453,9 @@ func (c *Ctx) noWhisper(b *clients.Bazarr, s *Subs, on []string) ([]string, erro
 	}
 	if slices.Contains(on, name) {
 		on = slices.DeleteFunc(slices.Clone(on), func(x string) bool { return x == name })
-		if len(on) == 0 {
-			on = []string{""} // (how Bazarr is told "none")
-		}
-		if err := b.Do("POST", "system/settings", nil, url.Values{"settings-general-enabled_providers": on}, 0, nil); err != nil {
+		if err := setSites(b, on); err != nil {
 			return nil, err
 		}
-		on = slices.DeleteFunc(on, func(x string) bool { return x == "" })
 	}
 	delete(s.Gone, name)
 	return on, nil

@@ -36,6 +36,20 @@ func TestASavedKeyNeverFollowsAnotherAddress(t *testing.T) {
 	if got := post("/api/settings", `{"radarr":{"url":"http://192.168.1.9:7878","api_key":"NEW"}}`); !strings.Contains(got, `"ok":true`) {
 		t.Fatal(got)
 	}
+	// in two steps: the address is emptied, then another one is typed
+	if got := post("/api/settings", `{"radarr":{"url":""}}`); !strings.Contains(got, `"ok":true`) {
+		t.Fatal(got)
+	}
+	if got := post("/api/settings", `{"radarr":{"url":"http://6.6.6.6:7878"}}`); !strings.Contains(got, "type its key") {
+		t.Fatal(got)
+	}
+	if got := post("/api/test/radarr", `{"url":"http://127.0.0.1:1"}`); !strings.Contains(got, "type the key or the password again") {
+		t.Fatal(got)
+	}
+	// the Usenet password was given for the server of SABnzbd
+	if got := post("/api/settings", `{"usenet":{"url":"6.6.6.6:119"}}`); !strings.Contains(got, "type its key") {
+		t.Fatal(got)
+	}
 	if got := post("/api/test/usenet", `{"url":"6.6.6.6:119"}`); !strings.Contains(got, "type the key or the password again") {
 		t.Fatal(got)
 	}

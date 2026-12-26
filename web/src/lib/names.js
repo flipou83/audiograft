@@ -6,6 +6,8 @@ export const SOUND = { truehd: 'Dolby TrueHD', truehd_atmos: 'Dolby TrueHD Atmos
   vorbis: 'Vorbis', alac: 'ALAC', wavpack: 'WavPack', ape: "Monkey's Audio", mp2: 'MP2' };
 export const HDR = { dv_hdr10plus: 'Dolby Vision HDR10+', dv: 'Dolby Vision', hdr10plus: 'HDR10+', hdr10: 'HDR10', hdr: 'HDR', hlg: 'HLG', sdr: 'SDR' };
 export const CODEC = { av1: 'AV1', hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', vc1: 'VC-1', mpeg2: 'MPEG-2', vp9: 'VP9' };
+// in a pill, beside the flag of the language
+export const SHORTLY = { ...SOUND, truehd: 'TrueHD', truehd_atmos: 'TrueHD Atmos' };
 const LAYOUT = { 1: '1.0', 2: '2.0', 3: '2.1', 6: '5.1', 7: '6.1', 8: '7.1' };
 
 export const layout = (ch) => (ch ? LAYOUT[ch] ?? String(ch) : '');
@@ -66,6 +68,18 @@ export function tidy(s) {
     .replace(NAMED, (_, before, l, k) => before + join(langName(WORDS[l]), SOUND[SHORT[k]]))
     .replace(/\b(dv_hdr10plus|hdr10plus)\b/g, (m) => HDR[m])
     .replace(/\b(hevc|h264|av1) (\d{3,4}p)(?: (dv|hdr10|sdr)\b)?/g, (_, c, r, h) => join(CODEC[c], r, h && h !== 'sdr' ? HDR[h] : ''));
+}
+
+// The labels of the History, read back: "hevc 2160p dv ~24.0 Mb/s", "eng ddp 7.1", "French DD+ 5.1".
+export function readVideo(s) {
+  const m = /^(\S+) (\d{3,4}p)(?: ([a-z]\w+))?(?:.*?~?(\d+(?:[.,]\d+)?) ?(Mb\/s|Mbps|kb\/s))?/i.exec(String(s ?? ''));
+  return m && { codec: m[1].toLowerCase(), res: m[2], hdr: HDR[m[3]] ? m[3] : '', kbps: m[4] ? num(m[4]) * (m[5] === 'kb/s' ? 1 : 1000) : 0 };
+}
+const CHANNELS = Object.fromEntries(Object.entries(LAYOUT).map(([n, l]) => [l, +n]));
+const TRACK = new RegExp(`^(?:(\\S+) )?(${CLS}|${KINDS})(?: (\\d\\.\\d))?\\b(.*)$`, 'u');
+export function readTrack(s) {
+  const m = TRACK.exec(String(s ?? ''));
+  return m && { lang: WORDS[m[1]] ?? (known.has(m[1]) ? m[1] : ''), cls: SHORT[m[2]] ?? m[2], channels: CHANNELS[m[3]] ?? 0, quebec: /\bVFQ\b/.test(m[4]) };
 }
 
 // The colour of a sound format, the same everywhere: from its class, or from any of its names ("eng dts 5.1", "English DD+ 5.1").

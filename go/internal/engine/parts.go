@@ -14,6 +14,7 @@ type Part struct {
 	Cls  string  `json:"cls,omitempty"`
 	Ch   int     `json:"ch,omitempty"`
 	Lang string  `json:"lang,omitempty"`
+	VFQ  bool    `json:"quebec,omitempty"`
 	Pct  float64 `json:"pct"`
 	Note string  `json:"note"`
 }
@@ -62,7 +63,7 @@ func (c *Ctx) startParts(key string, plan StoredPlan, base *media.Info, donorCh 
 		for i, o := range plan.Keep {
 			if o < len(base.Audio) {
 				a := base.Audio[o]
-				list[1+keepPos[i]] = Part{Kind: "audio", Cls: a.Cls, Ch: a.Channels, Lang: a.Lang, Pct: 60, Note: "Kept"}
+				list[1+keepPos[i]] = Part{Kind: "audio", Cls: a.Cls, Ch: a.Channels, Lang: a.Lang, VFQ: a.IsVFQ(), Pct: 60, Note: "Kept"}
 			}
 		}
 	}

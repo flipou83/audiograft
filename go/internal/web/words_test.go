@@ -298,7 +298,7 @@ func TestPageSentences(t *testing.T) {
 					t.Errorf("%s: %q is written in the page without t()", w.where, x)
 				}
 			}
-		case !w.text && looksSaid(w.s) && !strings.HasPrefix(w.where, "i18n."): // (the names of the languages; see TestCodes)
+		case !w.text && looksSaid(w.s) && !strings.HasPrefix(w.where, "i18n.") && !strings.HasPrefix(w.s, "<svg "): // (the names of the languages; see TestCodes)
 			t.Errorf("%s: %q is not in the language files (or, if nobody reads it, add it to `plain`)", w.where, w.s)
 		}
 	}
@@ -555,7 +555,7 @@ func (w *told) knows(s string) bool {
 // notRead are the calls and the functions whose texts nobody reads on the page: settings, requests, comparisons, the log of
 // the container, and the reports written in English for whoever repairs the program.
 var (
-	notRead = regexp.MustCompile(`^(==|config\.|mux\.HandleFunc|strings\.|log\.|fmt\.Fprint|b\.Write|sb\.Write|c\.DB\.q|d\.|s\.db\.|s\.count|rx|bnd|flag\.|panic|regexp\.|exec\.|filepath\.|http\.|h\.Set|saysAny|run$|os\.|pr\.Search|c\.inTheirWords|r\.Header)`)
+	notRead = regexp.MustCompile(`^(==|config\.|mux\.HandleFunc|strings\.|log\.|fmt\.Fprint|b\.Write|sb\.Write|x\.WriteString|c\.DB\.q|d\.|s\.db\.|s\.count|rx|bnd|flag\.|panic|regexp\.|exec\.|filepath\.|http\.|h\.Set|saysAny|run$|os\.|pr\.Search|c\.inTheirWords|r\.Header)`)
 	reports = regexp.MustCompile(`^(\w*Text|text|getReport|journal|verifyForensics|lookReason|StreamFacts|Unreadable|ComparePackets|migrate|ShowTrouble|EnsureMark|putBonus|explainPlan|StandardName|problem|readTrouble)$`)
 	query   = regexp.MustCompile(`(?i)^\s*(select|insert|update \w+ set|delete from|create|alter|pragma)\b| WHERE |^sqlite`)
 	// parts of sentences, known only once put together, and words that are looked for in the answers of other programs

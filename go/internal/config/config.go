@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,18 +125,35 @@ func Open(path string) *Settings {
 	}
 	if err == nil {
 		var saved Map
-		if err := json.Unmarshal(b, &saved); err == nil {
-			s.data = merge(Defaults(), saved)
-			if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
-				delete(section(s.data, "search"), "_defaults_v") // written by a very old version
-			}
-			migrate(s.data)
-		} else { // never lose what was typed: the next save would replace the damaged file with the defaults
-			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
+		if err := json.Unmarshal(b, &saved); err != nil { // never lose what was typed: the next save would replace the damaged file
 			_ = os.WriteFile(path+".damaged", b, 0o600)
+			var from string
+			if from, saved = latestCopy(filepath.Dir(path)); saved == nil {
+				log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the defaults", err, path)
+				return s
+			}
+			log.Printf("settings file unreadable (%v): kept aside as %s.damaged, starting with the latest copy, %s", err, path, from)
 		}
+		s.data = merge(Defaults(), saved)
+		if old, _ := saved["search"].(Map); old["_defaults_v"] == nil {
+			delete(section(s.data, "search"), "_defaults_v") // written by a very old version
+		}
+		migrate(s.data)
 	}
 	return s
+}
+
+// latestCopy reads the newest settings kept with the copies of the database ("" = none).
+func latestCopy(dir string) (string, Map) {
+	l, _ := filepath.Glob(filepath.Join(dir, "backups", "audiograft-*.settings.json"))
+	slices.Sort(l) // the date is in the name
+	for _, f := range slices.Backward(l) {
+		var m Map
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &m) == nil && m != nil {
+			return f, m
+		}
+	}
+	return "", nil
 }
 
 func section(m Map, k string) Map {
@@ -240,10 +259,23 @@ func migrate(d Map) {
 		}
 		search["_defaults_v"] = 12.0
 	}
+	if v() < 13 { // two formats of Sonarr punish what the owner wants (small modern pictures, French beside the original): he asked for it
+		if su, _ := d["surveillance"].(Map); su["enabled"] == true {
+			after := section(d, "after")
+			l, _ := after["zero_formats"].([]any)
+			for _, name := range []any{"x265", "Not Original Language"} {
+				if !slices.Contains(l, name) {
+					l = append(slices.Clone(l), name)
+				}
+			}
+			after["zero_formats"] = l
+		}
+		search["_defaults_v"] = 13.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 12.0
+const defaultsVersion = 13.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {
@@ -299,7 +331,7 @@ func (s *Settings) Update(nw Map) error {
 	if s.unreadable != nil {
 		return fmt.Errorf("the settings file cannot be read (%v): repair it, then restart Audiograft", s.unreadable)
 	}
-	nw = sameShape(s.data, nw)
+	nw = sameShape(Defaults(), s.data, nw)
 	withinLimits(nw, "", s.data)
 	merged := merge(s.data, nw)
 	for _, sk := range Secrets {
@@ -396,22 +428,49 @@ func MapPath(path string, maps []any) string {
 
 func str(v any) string { s, _ := v.(string); return s }
 
-// sameShape drops the values that would turn a whole group of settings (a map) into something else: a wrong request
-// must never erase a section, for example the Radarr connection.
-func sameShape(base, over Map) Map {
+// sameShape drops the values that are not of the kind of the setting they would replace (a text for a list, nothing for a
+// switch), or that would turn a whole group of settings into something else: a wrong request must never erase the Radarr
+// connection. known are the defaults: they say of what kind each setting is.
+func sameShape(known, base, over Map) Map {
 	out := Map{}
 	for k, v := range over {
-		if bv, isMap := base[k].(Map); isMap {
-			ov, ok := v.(Map)
-			if !ok {
-				continue
+		def, listed := known[k]
+		if listed && !sameKind(def, v) {
+			continue
+		}
+		bv, isMap := base[k].(Map)
+		if dv, ok := def.(Map); ok || (!listed && isMap) {
+			if ov, ok := v.(Map); ok {
+				out[k] = sameShape(dv, bv, ov)
 			}
-			out[k] = sameShape(bv, ov)
 			continue
 		}
 		out[k] = v
 	}
 	return out
+}
+
+func sameKind(def, v any) bool {
+	switch def.(type) {
+	case Map:
+		_, ok := v.(Map)
+		return ok
+	case string:
+		_, ok := v.(string)
+		return ok
+	case bool:
+		_, ok := v.(bool)
+		return ok
+	case float64: // (a number may be typed as a text, "12,5": see withinLimits)
+		switch v.(type) {
+		case string, float64, float32, int, int32, int64, json.Number:
+			return true
+		}
+		return false
+	case []any:
+		return v != nil && reflect.TypeOf(v).Kind() == reflect.Slice
+	}
+	return true
 }
 
 type limits struct{ min, max float64 }
@@ -428,7 +487,7 @@ var ranges = map[string]limits{
 	"search.indexer_timeout": {5, 300}, "search.news_minutes": {15, 1440}, "search.min_seeders": {0, 1000}, "search.ready_ahead": {1, 500}, "search.reuse_hours": {1, 720},
 	"search.probe_top_n": {0, 50}, "search.probe_mb": {1, 500}, "search.full_scan_max": {1, 50}, "search.max_candidates": {1, 50}, "retry_days": {1, 3650}, "max_items_per_run": {0, 1e6}, "preferences.video.max_gb": {0, 10000},
 	"search.prowlarr_max_results": {0, 100000}, "backup.every_hours": {0, 720}, "update.check_minutes": {10, 100000}, "surveillance.every_hours": {1, 720},
-	"scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
+	"search.penalty_block_at": {-1e6, 1e6}, "preferences.arr_score_weight": {0, 1000}, "scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
 	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100},
 }
 
@@ -442,7 +501,8 @@ var choices = map[string][]string{
 func withinLimits(nw Map, at string, old Map) {
 	for k, v := range nw {
 		p := at + k
-		if m, ok := v.(Map); ok {
+		l, ok := ranges[p]
+		if m, isMap := v.(Map); isMap && !ok {
 			o, _ := old[k].(Map)
 			withinLimits(m, p+".", o)
 			continue
@@ -451,19 +511,18 @@ func withinLimits(nw Map, at string, old Map) {
 			delete(nw, k)
 			continue
 		}
-		l, ok := ranges[p]
 		if !ok {
 			continue
 		}
 		if str, isText := v.(string); isText {
 			f, err := strconv.ParseFloat(strings.Replace(strings.TrimSpace(str), ",", ".", 1), 64)
-			if err != nil {
+			if err != nil || math.IsNaN(f) {
 				delete(nw, k)
 				continue
 			}
 			v = f
 		}
-		if v == nil {
+		if !sameKind(0.0, v) {
 			delete(nw, k)
 			continue
 		}

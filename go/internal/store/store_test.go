@@ -12,6 +12,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/sqlite"
 )
 
 func open(t *testing.T) (*Store, string) {
@@ -261,5 +262,41 @@ func TestResetAnalysisPutsEverythingBackToNew(t *testing.T) {
 	}
 	if _, by := s.Counts(); by["new"] != 2 {
 		t.Fatalf("after reset: %v", by)
+	}
+}
+
+func TestSearchWithAccentsAndAPhone(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i, title := range []string{"Être et avoir (2002)", "L'Été meurtrier (1983)", "Cœurs (2006)", "100% loup (2020)", "Utah (2000)"} {
+		_ = s.Put(Entry{Item: arr.Item{Key: fmt.Sprint(i), App: "radarr", Title: title}, Status: "new"})
+	}
+	for q, want := range map[string]string{"Être": "0", "être": "0", "etre": "0", "ÊTRE": "0", "l’été": "1", "L'ETE": "1", "coeurs": "2", "Cœurs": "2", "100%": "3", "_tah": "", "utah": "4"} {
+		p, err := s.Page("radarr", "all", q, 0, 10)
+		got := ""
+		for _, e := range p.Items {
+			got += e.Key
+		}
+		if err != nil || got != want || p.Total != len(want) {
+			t.Errorf("%q: %q (%d), wanted %q %v", q, got, p.Total, want, err)
+		}
+	}
+}
+
+func BenchmarkSearch(b *testing.B) {
+	s, _ := Open(filepath.Join(b.TempDir(), "a.db"))
+	defer s.Close()
+	_ = s.db.Tx(func(tx *sqlite.Tx) error {
+		for i := range 5800 {
+			_ = putTx(tx, Entry{Item: arr.Item{Key: fmt.Sprint(i), App: "sonarr", Title: fmt.Sprintf("Une série à épisodes - S01E%d - L'été", i)}, Status: "new"})
+		}
+		return nil
+	})
+	b.ResetTimer()
+	for range b.N {
+		_, _ = s.Page("all", "all", "ete", 0, 60)
 	}
 }

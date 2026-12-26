@@ -60,6 +60,10 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/items/{key}/first", s.postItemsFirst)
 	mux.HandleFunc("GET /api/changes", s.getChanges)
 	mux.HandleFunc("GET /api/history-bilan", s.getHistoryBilan)
+	mux.HandleFunc("GET /api/logos", s.getLogos)
+	mux.HandleFunc("GET /api/logos/{key}", s.getLogo)
+	mux.HandleFunc("POST /api/logos/{key}", s.postLogo)
+	mux.HandleFunc("DELETE /api/logos/{key}", s.deleteLogo)
 	mux.HandleFunc("GET /api/report", s.getReport)
 	// The architect: settings, Radarr/Sonarr import, intent against result, risks; some findings carry a one-click fix.
 	mux.HandleFunc("GET /api/architect", func(w http.ResponseWriter, r *http.Request) {
@@ -117,8 +121,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 func (s *Server) postItemsSearch(w http.ResponseWriter, r *http.Request) {
 	e := s.Engine
 	if it := s.item(w, r); it != nil {
-		// a second job on a file being assembled could remove the downloads the first one is using
-		ok := !e.Worker.Assembling(it.Key) && e.Worker.Submit("process", it.Key)
+		// a second job on a file at work could remove the downloads the first one is using
+		ok := !e.Worker.Busy(it.Key) && e.Worker.Submit("process", it.Key)
 		writeJSON(w, 200, map[string]any{"ok": true, "queued": ok})
 	}
 }
@@ -262,7 +266,9 @@ func (s *Server) getChanges(w http.ResponseWriter, r *http.Request) {
 	if out == "" {
 		out = "applied"
 	}
-	total, rows := e.DB.Changes(out, q.Get("q"), lim, off)
+	since, _ := strconv.ParseFloat(q.Get("since"), 64)
+	until, _ := strconv.ParseFloat(q.Get("until"), 64)
+	total, rows := e.DB.ChangesBetween(out, q.Get("q"), since, until, lim, off)
 	for i := range rows {
 		if v := &rows[i]; v.Remux == nil && v.SizeAfter != nil { // changes made before the comparison was written down
 			for _, w := range strings.Fields(v.VideoAfter) {
@@ -313,7 +319,43 @@ func (s *Server) getHistoryBilan(w http.ResponseWriter, r *http.Request) {
 	for _, x := range rep {
 		causes[x.Cause]++
 	}
-	writeJSON(w, 200, map[string]any{"period": period, "bilan": e.DB.Bilan(since), "repair": rep, "causes": causes})
+	bilan := e.DB.Bilan(since)
+	bilan.Days = e.DB.Cut(barsOf(period, now.UTC().Add(time.Duration(-tzMin)*time.Minute), time.Duration(tzMin)*time.Minute))
+	writeJSON(w, 200, map[string]any{"period": period, "since": since, "bilan": bilan, "counts": e.DB.CountsSince(since), "repair": rep, "causes": causes})
+}
+
+// barsOf gives the moments that divide a period for the bars of the History: 12 times 5 minutes, 8 times 3 hours, 7 days, 10
+// times 3 days, 12 months. here is the time on the wall of the reader, back what brings it to the time of the world.
+func barsOf(period string, here time.Time, back time.Duration) []time.Time {
+	day := time.Date(here.Year(), here.Month(), here.Day(), 0, 0, 0, 0, time.UTC)
+	var at []time.Time
+	switch period {
+	case "hour":
+		for i := 12; i >= 0; i-- {
+			at = append(at, here.Add(-time.Duration(i)*5*time.Minute))
+		}
+	case "day":
+		for i := 0; i <= 8; i++ {
+			at = append(at, day.Add(time.Duration(i)*3*time.Hour))
+		}
+	case "week":
+		for i := 6; i >= -1; i-- {
+			at = append(at, day.AddDate(0, 0, -i))
+		}
+	case "month":
+		for i := 9; i >= -1; i-- {
+			at = append(at, day.AddDate(0, 0, -3*i-2))
+		}
+	default:
+		first := time.Date(here.Year(), here.Month(), 1, 0, 0, 0, 0, time.UTC)
+		for i := 11; i >= -1; i-- {
+			at = append(at, first.AddDate(0, -i, 0))
+		}
+	}
+	for i := range at {
+		at[i] = at[i].Add(back)
+	}
+	return at
 }
 
 // A short plain-text report to paste into a chat: it replaces long back-and-forth when something must be diagnosed.

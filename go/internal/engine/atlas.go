@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
+	"github.com/flipou83/audiograft/internal/penalties"
 	"github.com/flipou83/audiograft/internal/planner"
 	"github.com/flipou83/audiograft/internal/releases"
 )
@@ -115,7 +117,9 @@ func (c *Ctx) mapOne(it Item, rels []Rel) (row AtlasRow) {
 	P := c.EffectivePrefs(it)
 	orig := or(it.OrigLang, "und")
 	mi := &media.Info{Path: it.Path, Duration: cur.Duration, Size: it.Size, Audio: cur.Audio, Video: cur.Video}
-	curSrc := SourceFromMedia("existing", "existing", it.Title, mi)
+	curSrc := SourceFromMedia("existing", "existing", strings.TrimSuffix(filepath.Base(it.Path), filepath.Ext(it.Path)), mi) // (the name of the file says its cut)
+	ps, scores := penaltySettings(cfg), c.formatScores(c.Arr(it.App), it.App, it.ProfileID)
+	upscales := config.At(cfg, "search.exclude_upscale") == false
 	usable := map[string]bool{}
 	for _, p := range UsableProtocols(cfg, c.Arr(it.App), it) {
 		usable[p] = true
@@ -127,7 +131,7 @@ func (c *Ctx) mapOne(it Item, rels []Rel) (row AtlasRow) {
 	for _, all := range []bool{false, true} { // first with what can be downloaded, then with everything
 		var cands []*Cand
 		for _, r := range rels {
-			if !all && !usable[r.Protocol] || planner.IsFullDisc(r.Title) {
+			if !all && !usable[r.Protocol] || planner.IsFullDisc(r.Title) || !upscales && penalties.LooksUpscaled(r.Title) {
 				continue
 			}
 			view := releases.ParseTitle(r.Title, r.Languages, orig, r.CustomFormats)
@@ -137,6 +141,8 @@ func (c *Ctx) mapOne(it Item, rels []Rel) (row AtlasRow) {
 				continue
 			}
 			src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: announcedVFQ(r.Title, 0, view.Audio), SizeGB: float64(r.Size) / GB, CFScore: &cf}
+			score := float64(cf)
+			src.VideoBlocked = penalties.VideoBlockReasons(ps, penalties.Release{Title: r.Title, CustomFormats: r.CustomFormats, Score: &score}, view, scores)
 			if e := estimateKbps(r.Size, cur.Duration, view.Audio); e != nil {
 				src.EstKBPS = *e
 			}

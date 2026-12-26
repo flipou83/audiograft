@@ -137,7 +137,7 @@ func (l *workLine) enter(c *Ctx, key, title string, gpu bool, limit func() int, 
 		l.mu.Unlock()
 		tell(place+1, of)
 		c.touchAt(key, moved) // it lives as long as the front of the line lives
-		time.Sleep(checkTick)
+		c.aside(key, func() { time.Sleep(checkTick) })
 	}
 }
 
@@ -202,6 +202,9 @@ func (h *hold) eta() int {
 // LineOf says where a film stands in the two lines (nil = in none of them).
 func (c *Ctx) LineOf(key string) *LineNow {
 	if x := c.checks.where("check", key); x != nil {
+		return x
+	}
+	if x := c.slow.where("check", key); x != nil {
 		return x
 	}
 	if x := c.sounds.where("sound", key); x != nil {

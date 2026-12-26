@@ -4,7 +4,6 @@
   import { moves } from './motion.js';
   import { api, every } from './api.js';
   import { t, code, colon, dec, locale, unit } from './i18n.svelte.js';
-  import Bilan from './Bilan.svelte';
   import Chips from './Chips.svelte';
   import { soundName, videoName, fromMBs } from './names.js';
   import Stepper from './Stepper.svelte';
@@ -351,7 +350,6 @@
 
  {#if part !== 'live'}
  <aside class="side">
-  {#if part === 'all'}<Bilan />{/if}
   {#if act && (part === 'all' || part === 'engine')}
   <div class="card">
     <h2>{t('Engine')}</h2>

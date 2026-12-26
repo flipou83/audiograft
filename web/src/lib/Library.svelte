@@ -3,6 +3,7 @@
   import { t, dec, unit } from './i18n.svelte.js';
   import Chip from './Chip.svelte';
   import Chips from './Chips.svelte';
+  import Flag from './Flag.svelte';
   import { soundName, codecName, HDR } from './names.js';
   import Details from './Details.svelte';
   import Actions from './Actions.svelte';
@@ -132,7 +133,7 @@
     {/if}
     {#each items as e (e.key)}
       <button class="r" class:sel={sel?.key === e.key} style="--c:{e.job?.status === 'running' || e.job?.status === 'queued' ? 'var(--c-dl)' : e.status === 'error' ? 'var(--c-err)' : 'var(--c-done)'}" onclick={() => { selected = e; raised = true; }}>
-        <span class="t">{e.title}</span>
+        <span class="t"><Flag square lang={e.orig} />{e.title}</span>
         {#if e.job?.attempts > 1}<span class="x">x{e.job.attempts}</span>{/if}
         <span class="chips"><Chips cur={e} /></span>
       </button>
@@ -145,7 +146,7 @@
   <section class="mid">
     {#if sel}
       <div class="box">
-        <h3>{sel.title}</h3>
+        <h3><Flag square lang={sel.orig} />{sel.title}</h3>
         <div class="lab">{t('Current')}</div>
         <div class="chips"><Chips cur={sel} /></div>
         <div class="lab">{t('Target')}</div>

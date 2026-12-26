@@ -299,7 +299,10 @@ func (s *Server) getPoster(w http.ResponseWriter, r *http.Request) {
 		base, k := strings.TrimRight(config.Str(cfg, app+".url"), "/"), config.Str(cfg, app+".api_key")
 		var got []byte
 		for _, suf := range []string{"poster-250.jpg", "poster-500.jpg", "poster.jpg"} {
-			req, _ := http.NewRequest("GET", fmt.Sprintf("%s/MediaCover/%d/%s", base, id, suf), nil)
+			req, err := http.NewRequest("GET", fmt.Sprintf("%s/MediaCover/%d/%s", base, id, suf), nil)
+			if err != nil { // an address typed with a mistake
+				break
+			}
 			req.Header.Set("X-Api-Key", k)
 			resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 			if err != nil {
@@ -385,7 +388,7 @@ func (s *Server) postBulk(w http.ResponseWriter, r *http.Request) {
 		if !match || (str(b["app"]) != "" && it.App != str(b["app"])) {
 			continue
 		}
-		if sp.kind == "process" && (engine.LeftByOwner(it) || e.Worker.Assembling(it.Key)) {
+		if sp.kind == "process" && (engine.LeftByOwner(it) || e.Worker.Busy(it.Key)) {
 			continue
 		}
 		if sp.kind == "process" {

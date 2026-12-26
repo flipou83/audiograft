@@ -13,34 +13,53 @@ import (
 func rx(p string) *regexp.Regexp { return regexp.MustCompile(`(?i)` + p) }
 
 var (
-	reRemux  = rx(`\bremux\b`)
+	reRemux  = rx(`(?:\b|bd|uhd|dvd|ray)remux(?:\b|\d)`)
 	reAV1    = rx(`\bav1\b`)
 	reHEVC   = rx(`x265|h[ .]?265|hevc`)
 	reH264   = rx(`x264|h[ .]?264|\bavc\b`)
 	reVC1    = rx(`\bvc-?1\b`)
-	re2160   = rx(`2160p`)
+	re2160   = rx(`2160p|3840x2160`)
 	re4K     = rx(`\b4k\b|\buhd\b`) // only a hint: a name can say "1080p.UHD.BluRay" for a downscaled disc
-	re1080   = rx(`1080[pi]`)
-	re720    = rx(`720p`)
-	reDV     = rx(`\bdv\b|dovi|dolby[ .]?vision`)
-	reHDR10P = rx(`hdr10\+|hdr10plus`)
+	reFHD    = rx(`\bfhd\b`)        // a hint too: it is also a group
+	re1080   = rx(`1080[pi]|1920x1080|1440p`)
+	re720    = rx(`720p|1280x720`)
+	reDV     = rx(`\bdv\b|(?:^|[^a-z])dovi|dolby[ .]?vision`) // not "Ludovic"
+	reHDR10P = rx(`hdr10\+|hdr10plus|hdr10p\b`)
 	// the enhancement layer of the disc merged into the picture, as the name announces it
 	reFELBaked = rx(`\bfel[ ._-]{0,3}bak(?:ed|e)\b|\bbak(?:ed|e)[ ._-]{0,3}fel\b|\bfelbaked\b|\bbakedfel\b`)
 	reHDR      = rx(`\bhdr(10)?\b`) // not "HDRip", which is an SD source
 	reWeb      = rx(`web[ .-]?(dl|rip)|\bamzn\b|\bnf\b|\bdsnp\b|\batvp\b`)
-	reAtmos    = rx(`atmos`)
+	reAtmos    = rx(`atmos|ddpa(?:\b|\d)`)
 	reTrueHD   = rx(`true[ .-]?hd`)
-	reDTSX     = rx(`dts[ .:-]?x\b`)
-	reDTSHD    = rx(`dts[ .-]?hd[ .-]?(ma)?|dts[ .-]?ma`)
-	reDDP      = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus`)
-	reFLAC     = rx(`\bflac\b`)
-	reOpus     = rx(`\bopus\b`)
-	reDTS      = rx(`\bdts\b`)
-	reAC3      = rx(`\bac3\b|\bdd[ .]?[5-7]|dolby[ .]?digital`)
-	reAAC      = rx(`\baac\b`)
-	reChan     = rx(`(?:truehd|ddp|dd\+|dd|dts(?:[ .-]?hd)?(?:[ .-]?ma)?|atmos|flac|opus|aac|ac3)[ .]?(\d)[ .](\d)`)
-	reMulti    = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
+	// the word ends there, or the channels follow at once ("AAC2.0"): "DTS-HDChina" and "DTS-MaG" are groups
+	reDTSX   = rx(`dts[ .:-]?x(?:\b|[57][ .]1)`)
+	reDTSHRA = rx(`dts[ .-]?(?:hd[ .-]?)?hra?(?:\b|\d)`)
+	reDTSHD  = rx(`dts[ .-]?(?:hd|hd[ .-]?ma|ma)(?:\b|\d)`)
+	reDDP    = rx(`ddp|dd\+|e[ .-]?ac[ .-]?3|dd[ .]?plus|dolby[ .]?digital[ .]?(?:\+|plus)`)
+	reFLAC   = rx(`\bflac(?:\b|\d)`)
+	reOpus   = rx(`\bopus(?:\b|\d)`)
+	reDTS    = rx(`\bdts(?:\b|\d)`)
+	reAC3    = rx(`\bac-?3(?:\b|\d)|\bdd[ .]?(?:[5-7]|[12][ .]\d)|dolby[ .]?digital`)
+	reAAC    = rx(`\baac(?:\b|\d)`)
+	reChan   = rx(`(?:truehd|ddpa?|dd\+|dd|dts(?:[ .-]?(?:x|es))?(?:[ .-]?hd)?(?:[ .-]?(?:ma|hra?))?|atmos|flac|opus|aac|ac-?3)[ .]?(\d)[ .](\d)`)
+	reMulti  = rx(`\bmulti\b|\bdual\b|\bvff\b|\bvfq\b|\bvfi\b|truefrench`)
 )
+
+var (
+	reTitleEnd = rx(`(?:^|[^a-z0-9])((?:19|20)\d\d|s\d{1,4}(?:[ ._-]?e\d{1,5})*)(?:$|[^a-z0-9])`)
+	reTold     = rx(`\d{3,4}[pi](?:[^a-z0-9]|$)|blu-?ray|(?:^|[^a-z0-9])web|hdtv|dvd|bdrip|brrip|remux|[xh][ .]?26[45]|hevc|xvid`)
+)
+
+// AfterTitle is the part of a release name that describes the release: what follows the year or the episode. The words
+// of the title say nothing ("The French Dispatch", "Dual", "Mr. Holland's Opus"). The whole name when they are not in
+// that order.
+func AfterTitle(name string) string {
+	m := reTitleEnd.FindStringSubmatchIndex(name)
+	if m == nil || reTold.MatchString(name[:m[2]]) {
+		return name
+	}
+	return name[m[2]:]
+}
 
 // IsRemux is true for a release named REMUX (untouched disc video).
 func IsRemux(title string) bool { return reRemux.MatchString(strings.ReplaceAll(title, "_", ".")) }
@@ -82,7 +101,7 @@ type View struct {
 // ParseTitle makes a best-effort guess of video and main audio from a release name. Audio is marked unconfirmed.
 // languages: the language names Radarr/Sonarr read; original: the film's original language; customFormats: their names.
 func ParseTitle(title string, languages []string, original string, customFormats []string) View {
-	t := strings.ReplaceAll(title+" "+strings.Join(customFormats, " "), "_", ".")
+	t := strings.ReplaceAll(strings.Join(append([]string{AfterTitle(title)}, customFormats...), " | "), "_", ".")
 	codec := "unknown"
 	switch {
 	case reAV1.MatchString(t):
@@ -104,6 +123,8 @@ func ParseTitle(title string, languages []string, original string, customFormats
 		res = "720p"
 	case re4K.MatchString(t):
 		res = "2160p"
+	case reFHD.MatchString(t):
+		res = "1080p"
 	}
 	hdr := "sdr"
 	switch {
@@ -125,6 +146,8 @@ func ParseTitle(title string, languages []string, original string, customFormats
 		cls = pick(atmos, "truehd_atmos", "truehd")
 	case reDTSX.MatchString(t):
 		cls = "dts_x"
+	case reDTSHRA.MatchString(t):
+		cls = "dtshd_hra"
 	case reDTSHD.MatchString(t):
 		cls = "dtshd_ma"
 	case reDDP.MatchString(t):

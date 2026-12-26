@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +109,12 @@ func ChipFor(v *Video, preferred string) string {
 		if GPUWorks(d) != "" {
 			continue
 		}
+		if _, no := refusals.Load(d + kind); no {
+			continue
+		}
+		if tryIt[kind] { // no film of this kind to try beforehand: the chip gets the real one, and says at once if it cannot
+			return d
+		}
 		r := chipReads(d)
 		if len(r) == 0 && d == preferred { // nothing learned: what its maker says, or what most chips can do
 			if should := expected(chipID(d)); should[kind] || should == nil && GPUReads(v) {
@@ -121,25 +128,48 @@ func ChipFor(v *Video, preferred string) string {
 	return ""
 }
 
+// tryIt are the kinds of the old discs and of the web that most chips read, though no small film of them is kept here.
+var tryIt = map[string]bool{"mpeg2video_8": true, "vc1_8": true, "vp9_8": true, "vp9_10": true}
+
+var refusals sync.Map // device + kind -> the chip said no to a real film of this kind
+
+func chipRefused(device string, v *Video) {
+	if k := KindOf(v); k != "" {
+		refusals.Store(device+k, true)
+	}
+}
+
 var (
 	readsMu sync.Mutex
 	reads   = map[string]map[string]bool{}
+	readsAt = map[string]time.Time{}
+
+	readsAgain = 10 * time.Minute
 )
 
-// chipReads tries the chip on each kind of film, once.
+// chipReads tries the chip on each kind of film, once. What its maker says it reads and the test did not is tried again
+// later: at a busy moment a test can fail, and every film of that kind would then be left to the processor.
 func chipReads(device string) map[string]bool {
 	readsMu.Lock()
 	defer readsMu.Unlock()
-	if r, ok := reads[device]; ok {
+	should := expected(chipID(device))
+	r, ok := reads[device]
+	if ok && (time.Since(readsAt[device]) < readsAgain || !slices.ContainsFunc(Kinds, func(k string) bool { return should[k] && !r[k] })) {
 		return r
 	}
-	r := map[string]bool{}
+	r = maps.Clone(r) // (another film may be looking at it)
+	if r == nil {
+		r = map[string]bool{}
+	}
 	dir, err := os.MkdirTemp("", "audiograft-chip")
 	if err != nil {
 		return r
 	}
 	defer os.RemoveAll(dir)
 	for _, k := range Kinds {
+		if r[k] || ok && !should[k] {
+			continue
+		}
 		b, err := chipFilms.ReadFile("chips/" + k + ".mkv")
 		p := filepath.Join(dir, k+".mkv")
 		if err != nil || os.WriteFile(p, b, 0o600) != nil {
@@ -149,7 +179,7 @@ func chipReads(device string) map[string]bool {
 			r[k] = true
 		}
 	}
-	reads[device] = r
+	reads[device], readsAt[device] = r, time.Now()
 	return r
 }
 

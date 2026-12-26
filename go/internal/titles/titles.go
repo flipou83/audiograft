@@ -14,12 +14,12 @@ import (
 	"github.com/flipou83/audiograft/internal/media"
 )
 
-const audioAlts = `true[-. ]?hd|atmos|dts[-. ]?hd(?:[-. ]?(?:ma|hra))?|dts[-. ]?x|dts[-. ]?es|dts|` +
-	`e[-. ]?ac[-. ]?3|dd\+|ddp|dd|ac[-. ]?3|flac|lpcm|pcm|aac|opus|mp3|ma|hra`
+const audioAlts = `true[-. ]?hd|atmos|dts[-. ]?hd(?:[-. ]?(?:ma|hra?))?|dts[-. ]?hra?|dts[-. ]?x|dts[-. ]?es|dts|` +
+	`e[-. ]?ac[-. ]?3|dd\+|ddpa?|dd|ac[-. ]?3|flac|lpcm|pcm|aac|opus|mp3|ma|hra`
 
 // boundaryRx: an audio word that neither follows nor is followed by a letter or digit. The boundary characters are
 // matched (not just asserted), so the replacement loop below puts them back.
-var boundaryRx = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:` + audioAlts + `)(?:[-. ]?[1-9]\.[0-9])?)($|[^A-Za-z0-9])`)
+var boundaryRx = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:` + audioAlts + `)(?:[-. _]?[1-9][. _][0-9])?)($|[^A-Za-z0-9])`)
 var sEpRx = regexp.MustCompile(`(?i)S\d{1,2}E\d{1,3}`)
 var groupRx = regexp.MustCompile(`-([A-Za-z0-9]+)(\[[^\]]*\])?$`)
 var extRx = regexp.MustCompile(`(?i)\.(mkv|mp4|m4v)$`)

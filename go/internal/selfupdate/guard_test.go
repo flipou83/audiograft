@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestAutoTriedAndBootCounter(t *testing.T) {
@@ -80,5 +81,58 @@ func TestInstallForgetsTheEarlierStarts(t *testing.T) {
 	}
 	if n := bootCount(dir); n != 0 {
 		t.Fatalf("still %d starts counted", n)
+	}
+}
+
+// The version put aside is remembered: the page says it, and the automatic update does not install it a second time.
+func TestTheVersionPutAsideIsRemembered(t *testing.T) {
+	d := t.TempDir()
+	fakeGitHub(t, "#!/bin/sh\necho 2026-12-15-abc1234\n")
+	if _, err := Install(d, "img"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(bootFile(d), []byte("3"), 0o644)
+	HandOver(d, "img") // no previous program: the image's own runs
+	if HasOverlay(d) || Refused(d) != "2026-12-15-abc1234" {
+		t.Fatalf("overlay %v, refused %q", HasOverlay(d), Refused(d))
+	}
+	if _, err := Install(d, "img"); err != nil || Refused(d) != "" {
+		t.Fatalf("installed since: nothing is put aside any more (%v, %q)", err, Refused(d))
+	}
+	_ = os.WriteFile(bootFile(d), []byte("3"), 0o644)
+	HandOver(d, "img")
+	HandOver(d, "newer image")
+	if Refused(d) != "" {
+		t.Fatal("the image was replaced since: what was put aside is of the past")
+	}
+}
+
+// A program that hangs instead of giving its version must not hold the update (nor the start) for ever.
+func TestAProgramThatHangsIsRefused(t *testing.T) {
+	defer func(d time.Duration) { versionTime = d }(versionTime)
+	versionTime = 200 * time.Millisecond
+	d := t.TempDir()
+	fakeGitHub(t, "#!/bin/sh\nsleep 20\n")
+	t0 := time.Now()
+	if _, err := Install(d, "img"); err == nil || HasOverlay(d) || time.Since(t0) > 10*time.Second {
+		t.Fatalf("%v after %v", err, time.Since(t0))
+	}
+}
+
+// BASE is what keeps the downloaded program in use: it is not written again for nothing (a full disk would empty it, and
+// the old program of the image would come back).
+func TestBaseIsNotRewritten(t *testing.T) {
+	d := t.TempDir()
+	fakeGitHub(t, "#!/bin/sh\necho 2026-12-15-abc1234\n")
+	if _, err := Install(d, "img"); err != nil {
+		t.Fatal(err)
+	}
+	base, long := filepath.Join(Dir(d), "BASE"), time.Now().Add(-time.Hour)
+	_ = os.Chtimes(base, long, long)
+	if _, err := Install(d, "img"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(base); time.Since(st.ModTime()) < time.Minute {
+		t.Fatal("written again")
 	}
 }

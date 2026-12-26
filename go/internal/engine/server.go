@@ -346,6 +346,13 @@ func (c *Ctx) blocks(s ServerState) []Block {
 	if x := c.WaitingFor(); x != "" {
 		add("bad", "The work goes on by itself as soon as it is back.", "%s does not answer", x)
 	}
+	c.out.mu.Lock()
+	for _, app := range []string{"Radarr", "Sonarr"} {
+		if c.out.apps[app] != nil {
+			add("bad", "Its files wait, those of the other program go on.", "%s does not answer", app)
+		}
+	}
+	c.out.mu.Unlock()
 	if s.Disk != nil && s.Disk.Low {
 		add("bad", "Nothing to do: the files being assembled give their room back.", "%s", s.Disk.text())
 	}

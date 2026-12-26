@@ -13,6 +13,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -67,6 +68,14 @@ jobs:
               --build-arg VERSION=${{ steps.ver.outputs.v }} --output type=local,dest=out-$arch .
             cp out-$arch/audiograft audiograft-linux-$arch
           done
+      - name: The program starts and gives its page
+        run: |
+          chmod +x audiograft-linux-amd64
+          test "$(./audiograft-linux-amd64 -version)" = "${{ steps.ver.outputs.v }}"
+          AUDIOGRAFT_CONFIG_DIR=$(mktemp -d) ./audiograft-linux-amd64 -addr 127.0.0.1:8201 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:8201/api/health
+          js=$(curl -sf http://127.0.0.1:8201/ | grep -o 'assets/[^"]*\.js' | head -1)
+          curl -sf -o /dev/null "http://127.0.0.1:8201/$js"
       - name: Publish the update (release "latest-build")
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

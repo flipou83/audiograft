@@ -1,14 +1,24 @@
 <script>
-  // History: a summary over a chosen period on top, then three columns: results and causes, the list, and the
-  // before -> after sheet of the chosen file. Files whose new version failed the checks repair themselves.
+  // The history and the results in one: over a chosen period, four figures that also choose what the list shows, the space
+  // part by part (touching a bar keeps that moment only), what was won, then the list, and the before -> after sheet of the
+  // chosen file. Files whose new version failed the checks repair themselves.
+  import Pills from './Pills.svelte';
+  import Flag from './Flag.svelte';
+  import Icon from './Icon.svelte';
+  import Count from './Count.svelte';
+  import { flagOf } from './flags.js';
+  import { LIGHT, SOUND } from './icons.js';
+  import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ } from './quality.js';
   import { api, every } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
-  import { tidy, mbps, codecName, langName, soundTone, familyName, familyTone } from './names.js';
+  import { tidy, mbps, HDR, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
-  let period = $state('day');
+  let period = $state('week');
+  let since = $state(0); // the beginning of the period, as the server counted it
+  let bar = $state(null); // the part of the period that was touched
   let bilan = $state(null);
   let repair = $state([]);
   let causes = $state({});
@@ -51,23 +61,25 @@
   async function loadBilan() {
     try {
       const r = await api(`/api/history-bilan?period=${period}&tz=${new Date().getTimezoneOffset()}`, 'GET', undefined, 30000);
-      bilan = r.bilan; repair = r.repair ?? []; causes = r.causes ?? {};
+      if (r.period !== period) return; // (another one was chosen meanwhile)
+      bilan = r.bilan; since = r.since; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
     } catch { /* keep what is shown */ }
   }
-  $effect(() => { void period; loadBilan(); return every(loadBilan, 30000); });
+  $effect(() => { void period; bar = null; loadBilan(); return every(loadBilan, 30000); });
+  // what is asked for the list: the kind, the words looked for and the moment
+  const ask = (offset) => { const p = { outcome: view, q: query, limit: String(PAGE), offset: String(offset) }; const a = bar?.from ?? since; if (a) p.since = String(a); if (bar) p.until = String(bar.to); return new URLSearchParams(p); };
+  const moment = $derived(bar?.from ?? (period === 'hour' ? 1 : since)); // (the last hour slides: the list follows by itself)
 
   async function load(append) {
     if (view === 'repair') { rows = []; total = repair.length; return; }
     const mine = ++ticket;
     loading = true;
-    const qs = new URLSearchParams({ outcome: view, q: query, limit: String(PAGE), offset: String(append ? rows.length : 0) });
     try {
-      const r = await api('/api/changes?' + qs, 'GET', undefined, 30000);
+      const r = await api('/api/changes?' + ask(append ? rows.length : 0), 'GET', undefined, 30000);
       if (mine !== ticket) return;
       const here = new Set(append ? rows.map((x) => x.id) : []);
       rows = append ? rows.concat((r.rows ?? []).filter((x) => !here.has(x.id))) : (r.rows ?? []);
       total = r.total ?? 0;
-      counts = r.counts ?? {};
       if (!append) { sel = rows[0] ?? null; selG = ''; }
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
@@ -76,15 +88,15 @@
     if (view === 'repair' || loading || rows.length > PAGE) return;
     const mine = ticket;
     try {
-      const r = await api('/api/changes?' + new URLSearchParams({ outcome: view, q: query, limit: String(PAGE), offset: '0' }), 'GET', undefined, 30000);
+      const r = await api('/api/changes?' + ask(0), 'GET', undefined, 30000);
       if (mine !== ticket || !r.rows?.length || r.rows[0].id === rows[0]?.id) return;
-      rows = r.rows; total = r.total ?? 0; counts = r.counts ?? {};
+      rows = r.rows; total = r.total ?? 0;
       sel = rows.find((x) => x.id === sel?.id) ?? sel ?? rows[0];
     } catch { /* keep what is shown */ }
   }
   $effect(() => every(fresh, 30000));
-  $effect(() => { void [view, query, cause]; limit = STEP; sheet = false; });
-  $effect(() => { void [view, query]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
+  $effect(() => { void [view, query, cause, period, bar]; limit = STEP; sheet = false; });
+  $effect(() => { void [view, query, moment]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
 
   let shown = $derived(view === 'repair' ? repair.filter((r) => (!cause || r.cause === cause) && (!query || r.title.toLowerCase().includes(query.toLowerCase()))) : rows);
   let count_ = $derived(view === 'repair' ? shown.length : groups.length);
@@ -108,8 +120,6 @@
     for (const [k, c] of V) if (u.startsWith(k)) return `var(--v-${c})`;
     const c = soundTone(s);
     if (c !== 'var(--a-other)') return c;
-    if (/\b(FR|FRA|FRE|FRENCH)\b/.test(u)) return 'var(--l-fr)';
-    if (/\b(EN|ENG|ENGLISH)\b/.test(u)) return 'var(--l-en)';
     return 'var(--a-other)';
   }
   const gb = (n) => (n == null ? '?' : dec((n / 1e9), 1) + '\u00a0' + unit('GB'));
@@ -147,9 +157,26 @@
     const m = /^no improvement \(best possible ([\d.\-]+) vs current ([\d.\-]+)\)/.exec(line);
     return m ? `${t('Best combination found')}${colon}${m[1]} · ${t('your file today')}${colon}${m[2]}. ${t('Gain needed to change anything')}${colon}+1.` : line;
   }
-  let vmax = $derived(bilan ? Math.max(1, ...Object.values(bilan.video_from ?? {}), ...Object.values(bilan.video_to ?? {})) : 1);
-  const VK = (k) => ({ AV1: 'av1', HEVC: 'hevc', H265: 'hevc', H264: 'h264', AVC: 'h264' }[k] ?? 'other');
-  let vids = $derived(bilan ? [...new Set([...Object.keys(bilan.video_from ?? {}), ...Object.keys(bilan.video_to ?? {})])] : []);
+  // ---- what was won: the picture in warm colours, the sound in cold ones ----
+  const won = $derived(!bilan ? [] : [
+    ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0 } : CODEC[k] ? { q: codecQ(k), s: codecName(k), n, o: 1 } : HDR[k] && k !== 'sdr' ? { q: hdrQ(k), s: HDR[k], n, o: 2, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
+    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
+  ]);
+  const KIND = { Atmos: 'truehd_atmos', TrueHD: 'truehd', 'DTS-HD': 'dtshd_ma', 'DTS:X': 'dts_x', 'DD+': 'ddp', DTS: 'dts', FLAC: 'flac', AAC: 'aac', AC3: 'ac3' };
+  // ---- the space, part by part ----
+  const days = $derived(bilan?.days ?? []);
+  const high = $derived(Math.max(1, ...days.map((d) => d.files)));
+  const said = (d, long = false) => {
+    const x = new Date(d.from * 1000), f = (o) => x.toLocaleString(locale(), o);
+    return period === 'hour' ? f({ hour: '2-digit', minute: '2-digit' }) : period === 'day' ? (long ? f({ hour: 'numeric', minute: '2-digit' }) : f({ hour: 'numeric' }).replace(/[^\d]+$/, '')) : period === 'week' ? f({ weekday: long ? 'long' : 'narrow', ...(long && { day: 'numeric' }) }) : period === 'month' ? f(long ? { day: 'numeric', month: 'long' } : { day: 'numeric' }) : f({ month: long ? 'long' : 'narrow', ...(long && { year: 'numeric' }) });
+  };
+  const net = $derived(bar ? bar.net : bilan ? bilan.size_after - bilan.size_before : 0);
+  // the list says the day once above its files
+  const dayOf = (ts) => {
+    const d = new Date(ts * 1000), ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+    const s = ago < 2 ? new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(-ago, 'day') : d.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
   let nRepair = $derived(repair.length);
   // Which tracks of the new file were ADDED: the ones that have no match among the tracks of the old file. It is not the
   // position that tells (a better added track is placed first, so the kept ones move down).
@@ -163,54 +190,48 @@
   }
 </script>
 
-<div class="bar">
-  <span class="hint">{t('Summary over')}</span>
-  {#each PERIODS as [k, label]}<button class="p" class:on={period === k} onclick={() => (period = k)}>{t(label)}</button>{/each}
+{#snippet picture(s, share)}{@const v = readVideo(s)}{#if v}<span class="ps"><Pills video={v} {share} /></span>{:else if s}<span class="chip" style="--cc:var(--v-other)">{tidy(s)}</span>{/if}{/snippet}
+{#snippet track(s)}{@const a = readTrack(s)}{#if a}<span class="ps"><Pills audio={[a]} /></span>{:else}<span class="chip" style="--cc:{pill(s)};color:{inkOn(pill(s))}">{tidy(s)}</span>{/if}{/snippet}
+
+<div class="pick" role="group" aria-label={t('Summary over')}>
+  {#each PERIODS as [k, label]}<button class:on={period === k} aria-pressed={period === k} onclick={() => (period = k)}>{t(label)}</button>{/each}
+</div>
+
+<div class="four">
+  {#each [['applied', 'Improved', 'sparkles', '#4ade80', counts.applied], ['nothing', 'Already perfect', 'circle-check', '#6cc4f5', counts.nothing], ['failed', 'Failures', 'alert-triangle', '#ff6b84', counts.failed], ['repair', 'Repairing by itself', 'refresh', '#ffc93c', nRepair]] as [k, label, ic, c, n]}
+    <button class:on={view === k} aria-pressed={view === k} style="--c:{c}" onclick={() => { view = k; cause = ''; }}><b><Icon name={ic} /><Count n={n ?? 0} /></b><span>{t(label)}</span></button>
+  {/each}
 </div>
 
 {#if bilan}
   <div class="top">
-    <div class="box" style="--c:var(--c-done)">
-      <h3><span>{t('Space')}</span><span class="hint">{bilan.files} {t('file|files', bilan.files)}</span></h3>
-      <div class="cmp">
-        <div><div class="lab">{t('Before')}</div><div class="num old">{big(bilan.size_before)}</div></div>
-        <div class="arrow">→</div>
-        <div><div class="lab">{t('After')}</div><div class="num">{big(bilan.size_after)}</div></div>
+    <div class="box">
+      <h3><span><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}>{big(Math.abs(net))}</b></h3>
+      <div class="cols">
+        {#each days as d}<button class:on={!bar || bar.from === d.from} aria-pressed={bar?.from === d.from} aria-label="{said(d, true)} · {d.files} {t('file|files', d.files)}" onclick={() => (bar = bar?.from === d.from ? null : d)}><i style="height:{d.files ? 6 + (d.files / high) * 50 : 2}px"></i><small>{said(d)}</small></button>{/each}
       </div>
-      <div class="hint"><span class="sm-g">−{big(bilan.gained)}</span> {t('freed')}{#if bilan.bigger}{' · '}{bilan.bigger} {t('bigger file|bigger files', bilan.bigger)} (+{big(bilan.lost)}){/if}</div>
+      <p class="hint" aria-live="polite">{#if bar}{said(bar, true)} · {bar.files} {t('file|files', bar.files)}{:else}{big(bilan.size_before)} → {big(bilan.size_after)} · {bilan.files} {t('file|files', bilan.files)}{/if}</p>
     </div>
-    <div class="box" style="--c:var(--c-dl)">
-      <h3><span>{t('Video')}</span></h3>
-      {#each vids as k}
-        <div class="vb"><span class="vn">{codecName(k)}</span>
-          <span class="bars"><i style="background:var(--v-{VK(k)});opacity:.4;width:{(bilan.video_from?.[k] ?? 0) / vmax * 100}%"></i><i style="background:var(--v-{VK(k)});width:{(bilan.video_to?.[k] ?? 0) / vmax * 100}%"></i></span>
-          <span class="hint">{bilan.video_from?.[k] ?? 0} → <b style="color:var(--v-{VK(k)})">{bilan.video_to?.[k] ?? 0}</b></span></div>
-      {:else}<div class="hint">—</div>{/each}
-    </div>
-    <div class="box" style="--c:var(--c-prep)">
-      <h3><span>{t('Audio and languages')}</span></h3>
-      <div class="hint">{t('Tracks added over the period')}</div>
+    <div class="box">
+      <h3><span><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="chip" style="--cc:{pill(l)}">{langName(l) || l} +{n}</span>{/each}
-        {#each Object.entries(bilan.audio_added ?? {}) as [k, n]}<span class="chip" style="--cc:{familyTone(k)}">{familyName(k)} +{n}</span>{/each}
+        {#each won as x}<span class="w" style="background:{x.c.bg};color:{x.c.ink}">{#if x.ic}<Icon name={x.ic} />{/if}{x.s} +{x.n}</span>{/each}
+        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
+        {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>
     </div>
   </div>
 {/if}
 
 <div class="page">
-  <div class="side">
-    {#each [['applied', 'Changed', 'var(--c-done)', counts.applied], ['repair', 'Repairing by itself', 'var(--c-ready)', nRepair], ['failed', 'Failures', 'var(--c-err)', counts.failed], ['nothing', 'Nothing to change', 'var(--s-big)', counts.nothing]] as [k, label, c, n]}
-      <button class:on={view === k} style="--c:{c}" onclick={() => { view = k; cause = ''; }}><span><i class="dot"></i>{t(label)}</span><b>{n ?? 0}</b></button>
-    {/each}
-    {#if Object.keys(causes).length}
-      <div class="lab sp">{t('Causes')}</div>
-      {#each Object.entries(causes) as [k, n]}
-        <button class:on={cause === k && view === 'repair'} style="--c:var(--c-err)" onclick={() => { view = 'repair'; cause = cause === k ? '' : k; }}><span><i class="dot"></i>{t(CAUSES[k] ?? k)}</span><b>{n}</b></button>
-      {/each}
-    {/if}
-    {#if msg}<div class="hint" role="status">{msg}</div>{/if}
-  </div>
+  {#if msg || (view === 'repair' && Object.keys(causes).length)}
+    <div class="side">
+      {#if view === 'repair'}{#each Object.entries(causes) as [k, n]}
+        <button class:on={cause === k} aria-pressed={cause === k} style="--c:var(--c-err)" onclick={() => (cause = cause === k ? '' : k)}><span>{t(CAUSES[k] ?? k)}</span><b>{n}</b></button>
+      {/each}{/if}
+      {#if msg}<div class="hint" role="status">{msg}</div>{/if}
+    </div>
+  {/if}
 
   <div class="list">
     <input class="find" placeholder={t('Search')} bind:value={query} />
@@ -223,7 +244,8 @@
         </button>
       {/each}
     {:else}
-      {#each groups.slice(0, limit) as g (g.id)}
+      {#each groups.slice(0, limit) as g, i (g.id)}
+        {#if i === 0 || dayOf(g.rows[0].ts) !== dayOf(groups[i - 1].rows[0].ts)}<h4>{dayOf(g.rows[0].ts)}</h4>{/if}
         {@const gs = g.rows.length > 1 || g.group ? sumSize(g.rows) : sizeOf(g.rows[0])}
         <button class="r" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
           style="--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
@@ -262,10 +284,10 @@
           <thead><tr><th></th><th>{t('Before')}</th><th>{t('After')}</th></tr></thead>
           <tbody>
             <tr><td>{t('Video')}</td>
-              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td>
-              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{codecName(k)} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs, (r) => (r.video_before || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)};color:{inkOn(pill(k))}">{codecName(k)} ×{n}</span> {/each}</td>
+              <td>{#each count(rs, (r) => (r.video_after || '').split(' ')[0]) as [k, n]}<span class="chip" style="--cc:{pill(k)};color:{inkOn(pill(k))}">{codecName(k)} ×{n}</span> {/each}</td></tr>
             <tr><td>{t('Added')}</td><td></td>
-              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}<span class="chip" style="--cc:{pill(k)}">{tidy(k)} ×{n}</span> {/each}</td></tr>
+              <td>{#each count(rs.flatMap((r) => r.added ?? []).map((a) => ({ a })), (x) => x.a) as [k, n]}{@render track(k)}<small>×{n}</small> {/each}</td></tr>
             <tr><td>{t('Size')}</td><td>{gb(rs.reduce((a, r) => a + (r.size_before ?? 0), 0))}</td>
               <td style="color:{sumDelta(rs) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(sumSize(rs))} · {dtxt(sumDelta(rs))}{dpct({ size_before: rs.reduce((a, r) => a + (r.size_before ?? 0), 0), size_after: sumSize(rs) })} <span class="hint">({gb(sumSize(rs) / rs.length)} {t('per episode')})</span></td></tr>
           </tbody>
@@ -290,14 +312,14 @@
           <tbody>
             {#if selRow.video_before || selRow.video_after}
               <tr><td>{t('Video')}</td>
-                <td>{#if selRow.video_before}<span class="chip" style="--cc:{pill(selRow.video_before)}">{tidy(selRow.video_before)}</span>{/if}</td>
-                <td>{#if selRow.video_after}<span class="chip" style="--cc:{pill(selRow.video_after)}">{tidy(selRow.video_after)}</span>{/if}</td></tr>
+                <td>{@render picture(selRow.video_before, 0)}</td>
+                <td>{@render picture(selRow.video_after, remuxOf(selRow)?.share ?? 0)}</td></tr>
             {/if}
             {#each Array(Math.max((selRow.audio_before ?? []).length, (selRow.audio_after ?? []).length)) as _, i}
               {@const a = (selRow.audio_before ?? [])[i]}{@const b = (selRow.audio_after ?? [])[i]}
               <tr><td>{t('Audio')} {i + 1}</td>
-                <td>{#if a}<span class="chip" style="--cc:{pill(a)}">{tidy(a)}</span>{:else}<span class="hint">—</span>{/if}</td>
-                <td>{#if b}<span class="chip" style="--cc:{pill(b)}">{tidy(b)}</span>{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
+                <td>{#if a}{@render track(a)}{:else}<span class="hint">—</span>{/if}</td>
+                <td>{#if b}{@render track(b)}{#if mask[i]} <span class="chip" style="--cc:var(--c-done)">{t('added')}</span>{/if}{:else}<span class="hint">—</span>{/if}</td></tr>
             {/each}
             {#if selRow.size_before != null}
               <tr><td>{t('Size')}</td><td>{gb(selRow.size_before)}</td><td style="color:{d <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{gb(selRow.size_after)} · {dtxt(d)}{dpct(selRow)}</td></tr>
@@ -328,27 +350,32 @@
 
 <style>
   .why { overflow-wrap: anywhere; margin-bottom: .35em; }
-  .bar { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin-bottom: .6em; }
-  .p { border-radius: 99px; padding: .15em .9em; }
-  .p.on { background: var(--accent, var(--c-dl)); color: #000; border-color: transparent; }
-  .top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8em; margin-bottom: .8em; }
+  .pick { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .7em; }
+  .pick button { min-height: 38px; border: 1px solid #333; border-radius: 10px; background: #000; color: #b0b0b0; padding: 0 .8em; font-size: .9em; } .pick .on { background: #14506e; border-color: #3fb6ec; color: #fff; }
+  .four { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .55em; margin-bottom: .6em; }
+  .four button { text-align: left; border: 1px solid #262626; border-radius: 14px; background: #000; padding: .6em .8em; }
+  .four b { display: flex; align-items: center; gap: .35em; color: var(--c); font-size: 1.45em; font-weight: 600; line-height: 1.3; } .four span { font-size: .88em; color: #bdbdbd; }
+  .four .on { background: color-mix(in srgb, var(--c) 20%, #000); border-color: var(--c); }
+  .top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; margin-bottom: .6em; }
+  .top .box { border-color: #262626; } .top h3 { color: var(--text); font-weight: 500; } .top h3 :global(.ico) { margin-right: .4em; color: #4ade80; }
+  .cols { display: flex; align-items: flex-end; gap: 5px; height: 78px; }
+  .cols button { all: unset; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .cols button:focus-visible { outline: 2px solid #6cc4f5; border-radius: 5px; }
+  .cols i { display: block; border-radius: 5px 5px 0 0; background: #1c5c3c; } .cols .on i { background: #4ade80; } .cols small { font-size: 11px; line-height: 18px; color: #999; white-space: nowrap; overflow: hidden; } .cols .on small { color: #ddd; }
+  :global(html.mv) .cols i { transition: height .5s cubic-bezier(.2, .8, .2, 1), background .2s; }
+  .top p { margin: .4em 0 0; } .good { color: #4ade80; } .warm { color: #ff9d2e; }
+  .w { display: inline-flex; align-items: center; gap: .4em; min-height: 30px; border-radius: 99px; padding: 0 .8em; font-weight: 600; font-size: .84em; white-space: nowrap; } .w.fl { background: #20262a; }
+  .list h4 { margin: .8em 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }
   .box { border: 1px solid var(--c); border-radius: 14px; padding: .7em 1em; }
   .box h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .5em; color: var(--c); font-size: 1em; }
-  .cmp { display: grid; grid-template-columns: 1fr auto 1fr; gap: .8em; align-items: center; }
-  .num { font-size: 1.7em; font-weight: 600; } .num.old { color: #cfd3d1; }
-  .arrow { color: var(--dim); font-size: 1.4em; }
-  .sm-g { color: var(--s-small); }
-  .vb { display: grid; grid-template-columns: 3.5em 1fr auto; gap: .6em; align-items: center; padding: .15em 0; }
-  .bars i { display: block; height: 5px; border-radius: 9px; margin: 2px 0; }
+  .ps { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; vertical-align: middle; } td .ps :global(.pl) { white-space: normal; padding-block: .3em; line-height: 1.15; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: .4em; }
   .chip { background: var(--cc); color: #000; font-weight: 600; font-size: 11.5px; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
-  .page { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1.3fr); gap: .8em; align-items: start; }
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .8em; align-items: start; }
   @media (max-width: 1100px) { .page, .top { grid-template-columns: minmax(0, 1fr); } }
-  .side { border: 1px solid #1e1e1e; border-radius: 12px; padding: 8px; }
-  .side button { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 99px; background: transparent; color: #8a928f; padding: 5px 8px; }
+  .side { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4em; }
+  .side button { display: inline-flex; gap: .5em; border: 1px solid #333; border-radius: 99px; background: transparent; color: #b0b0b0; padding: 5px 12px; }
   .side button.on { color: var(--c); border-color: var(--c); }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: .5em; }
-  .sp { margin-top: 10px; padding: 0 4px; }
   .lab { font-size: .75em; color: var(--dim); margin: .7em 0 .2em; text-transform: uppercase; letter-spacing: .04em; }
   .list .r { display: flex; justify-content: space-between; gap: .6em; align-items: center; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid #111; border-radius: 0; box-shadow: inset 3px 0 var(--c); padding: .45em .7em; }
   .list .r.sel { background: #0b0b0b; }
@@ -381,10 +408,6 @@
     td, th { padding: .35em .25em; overflow-wrap: anywhere; vertical-align: top; }
     .chip { display: inline-block; white-space: normal; border-radius: 9px; margin: 0 0 2px; }
     .top { grid-template-columns: minmax(0, 1fr); }
-    .side { display: flex; flex-wrap: wrap; gap: 4px; }
-    .side > button { width: auto; gap: .5em; border-color: #222; }
-    .side .lab, .side .sp { flex-basis: 100%; }
-    .side .sp button { margin: 0 0 4px; max-width: 100%; }
     .list .t { min-width: 0; white-space: normal; }
     .sz { flex: none; }
   }
