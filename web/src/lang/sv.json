@@ -1590,6 +1590,14 @@
   "you keep the picture you have": "du behåller bilden du har",
   "%s root folder": "Rotmapp för {1}",
   "SABnzbd completed folder": "SABnzbds mapp för färdiga",
-  "qBittorrent save folder": "qBittorrents sparmapp"
+  "qBittorrent save folder": "qBittorrents sparmapp",
+  "The processor is at its limit (%.0f %%)": "Processorn är vid sin gräns ({1} %)",
+  "The network to the library is at its limit (%.0f Mbps)": "Nätverket till biblioteket är vid sin gräns ({1} Mbps)",
+  "Your file: %s %s %s": "Din fil: {1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "Granskade versioner på nätet: {1}; möjliga kombinationer: {2} (en version för sig, eller dess bild med ljud från andra versioner av samma klippning)",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "Bildens bithastighet gick från {1} till {2} Mbps: det är det som ändrar filstorleken mest",
+  "video data is not identical (%s)": "bilddata är inte identiska ({1})",
+  "added audio '%s' is not identical to the source": "det tillagda ljudet ”{1}” är inte identiskt med källan",
+  "Reasoning": "Resonemang"
  }
 }

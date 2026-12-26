@@ -1590,6 +1590,14 @@
   "you keep the picture you have": "вы сохраняете своё изображение",
   "%s root folder": "Корневая папка {1}",
   "SABnzbd completed folder": "Папка готовых загрузок SABnzbd",
-  "qBittorrent save folder": "Папка сохранения qBittorrent"
+  "qBittorrent save folder": "Папка сохранения qBittorrent",
+  "The processor is at its limit (%.0f %%)": "Процессор загружен до предела ({1} %)",
+  "The network to the library is at its limit (%.0f Mbps)": "Сеть до библиотеки загружена до предела ({1} Мбит/с)",
+  "Your file: %s %s %s": "Твой файл: {1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "Рассмотрено версий в сети: {1}; возможных сочетаний: {2} (одна версия или её изображение со звуком других версий того же монтажа)",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "Битрейт видео изменился с {1} до {2} Мбит/с: это сильнее всего меняет размер файла",
+  "video data is not identical (%s)": "видеоданные не идентичны ({1})",
+  "added audio '%s' is not identical to the source": "добавленный звук «{1}» не идентичен источнику",
+  "Reasoning": "Рассуждение"
  }
 }

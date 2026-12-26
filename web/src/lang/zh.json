@@ -1590,6 +1590,14 @@
   "you keep the picture you have": "你保留现有的画面",
   "%s root folder": "{1} 根文件夹",
   "SABnzbd completed folder": "SABnzbd 完成文件夹",
-  "qBittorrent save folder": "qBittorrent 保存文件夹"
+  "qBittorrent save folder": "qBittorrent 保存文件夹",
+  "The processor is at its limit (%.0f %%)": "处理器已达到极限（{1}%）",
+  "The network to the library is at its limit (%.0f Mbps)": "到媒体库的网络已达到极限（{1} Mbps）",
+  "Your file: %s %s %s": "你的文件：{1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "已比较 {1} 个在线版本；可用组合 {2} 个（单独一个版本，或其画面配上同一剪辑其他版本的声音）",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "视频码率从 {1} 变为 {2} Mbps：这对文件大小影响最大",
+  "video data is not identical (%s)": "视频数据不一致（{1}）",
+  "added audio '%s' is not identical to the source": "添加的音轨“{1}”与来源不一致",
+  "Reasoning": "判断理由"
  }
 }

@@ -1590,6 +1590,14 @@
   "you keep the picture you have": "今の映像を残す設定です",
   "%s root folder": "{1} のルートフォルダー",
   "SABnzbd completed folder": "SABnzbd の完了フォルダー",
-  "qBittorrent save folder": "qBittorrent の保存フォルダー"
+  "qBittorrent save folder": "qBittorrent の保存フォルダー",
+  "The processor is at its limit (%.0f %%)": "プロセッサーが限界です（{1} %）",
+  "The network to the library is at its limit (%.0f Mbps)": "ライブラリへのネットワークが限界です（{1} Mbps）",
+  "Your file: %s %s %s": "あなたのファイル：{1} {2} {3}",
+  "%d online versions considered; %d usable combinations (a version alone, or its video with sound borrowed from other versions of the same cut)": "オンラインの版を{1}件検討、可能な組み合わせは{2}通り（1つの版だけ、またはその映像に同じ編集の別の版の音声を合わせたもの）",
+  "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "映像のビットレートが {1} から {2} Mbps に変わりました：ファイルサイズに最も影響します",
+  "video data is not identical (%s)": "映像データが同一ではありません（{1}）",
+  "added audio '%s' is not identical to the source": "追加した音声「{1}」が元と同一ではありません",
+  "Reasoning": "判断の理由"
  }
 }

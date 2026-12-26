@@ -9,7 +9,7 @@
   import { flagOf } from './flags.js';
   import { LIGHT, SOUND } from './icons.js';
   import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ } from './quality.js';
-  import { api, every } from './api.js';
+  import { api, every, localize } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
   import { tidy, mbps, HDR, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
 
@@ -147,7 +147,7 @@
         if (video) continue;
         video = true;
         const m = / (?:->|→) .*, (?:taken from|prise de) ([\s\S]+)$/.exec(l);
-        out.push(m ? `${t('Picture taken from')} ${m[1]}` : l);
+        out.push(m ? `${t('Picture taken from')} ${localize({ note: m[1] }).note}` : l);
       } else out.push(l);
     }
     return out;
