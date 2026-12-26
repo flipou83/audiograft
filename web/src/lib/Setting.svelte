@@ -71,12 +71,12 @@
   {#if f.kind === 'order'}
     <div class="ps">
       {#each list as x, i (x)}
-        <span class="pw"><button class="p" style={css(warm(shade(i, Math.max(list.length, 2))))} disabled={!i} onclick={() => raise(i)}><Name k={x}>{#if f.of === 'hdr' && LIGHT[x]}<Icon name={LIGHT[x]} />{/if}{sayPicture(x)}</Name></button>{#if more && list.length > 1}<button class="rm" aria-label="{t('Remove')} {sayPicture(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button>{/if}</span>
+        <span class="pw"><button class="p" style={css(warm(shade(i, Math.max(list.length, 2))))} disabled={!i} onclick={() => raise(i)}><Name k={x} ink={warm(shade(i, Math.max(list.length, 2))).ink}>{#if f.of === 'hdr' && LIGHT[x]}<Icon name={LIGHT[x]} />{/if}{sayPicture(x)}</Name></button>{#if more && list.length > 1}<button class="rm" aria-label="{t('Remove')} {sayPicture(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button>{/if}</span>
       {/each}
       {#each rest as x (x)}<button class="p out" onclick={() => save([...list, x])}><Icon name="plus" size="1em" />{sayPicture(x)}</button>{/each}
     </div>
   {:else if f.kind === 'sounds'}
-    <div class="ps">{#each sounds as s, i (s.k)}<button class="p" style={css(cold(shade(i, sounds.length)))} disabled={!i} onclick={() => louder(i)}><Name k={s.k}><Icon name={SOUND[s.k] ?? 'sound-bars'} />{SHORTLY[s.k] ?? s.k}</Name></button>{/each}</div>
+    <div class="ps">{#each sounds as s, i (s.k)}<button class="p" style={css(cold(shade(i, sounds.length)))} disabled={!i} onclick={() => louder(i)}><Name k={s.k} ink={cold(shade(i, sounds.length)).ink}><Icon name={SOUND[s.k] ?? 'sound-bars'} />{SHORTLY[s.k] ?? s.k}</Name></button>{/each}</div>
   {:else if f.kind === 'langs'}
     <div class="ps">
       {#each list as x (x)}<span class="p lg"><Flag lang={x} word /><button class="rm" aria-label="{t('Remove')} {langName(x)}" onclick={() => save(list.filter((y) => y !== x))}><Icon name="x" size="1em" /></button></span>{/each}

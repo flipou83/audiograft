@@ -18,8 +18,8 @@
   const css = (c) => `background:${c.bg};color:${c.ink}`;
 </script>
 
-{#each V as [q, text, tip, key]}<span class="pl" style={css(warm(q))} title={tip || undefined} data-why={key || 'rate'}><Name k={key}>{text}</Name></span>{/each}
-{#each audio as a}<span class="pl" data-why={SOUND[a.cls] ?? 'sound-bars'} style={css(cold(soundQ(a.cls)))}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}<Name k={a.cls}>{SHORTLY[a.cls] ?? a.cls}</Name>{#if a.channels}{' '}{layout(a.channels)}{/if}</span>{/each}
+{#each V as [q, text, tip, key]}<span class="pl" style={css(warm(q))} title={tip || undefined} data-why={key || 'rate'}><Name k={key} ink={warm(q).ink}>{text}</Name></span>{/each}
+{#each audio as a}{@const c = cold(soundQ(a.cls, a.channels))}<span class="pl" data-why={SOUND[a.cls] ?? 'sound-bars'} style={css(c)}>{#if a.lang && a.lang !== 'und'}<Flag lang={a.lang} quebec={a.quebec} />{/if}<Name k={a.cls} ink={c.ink}>{SHORTLY[a.cls] ?? a.cls}</Name>{#if a.channels}{' '}{layout(a.channels)}{/if}</span>{/each}
 
 <style>
   .pl { display: inline-flex; align-items: center; gap: .45em; font-weight: 600; font-size: 11.5px; line-height: 1; min-height: 1.9em; padding: 0 .8em; border-radius: 99px; white-space: nowrap; }

@@ -3,6 +3,7 @@
   // part by part (touching a bar keeps that moment only), what was won, then the list, and the before -> after sheet of the
   // chosen file. Files whose new version failed the checks repair themselves.
   import Pills from './Pills.svelte';
+  import Name from './Name.svelte';
   import Flag from './Flag.svelte';
   import Icon from './Icon.svelte';
   import Count from './Count.svelte';
@@ -161,8 +162,8 @@
   }
   // ---- what was won: the picture in warm colours, the sound in cold ones ----
   const won = $derived(!bilan ? [] : [
-    ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0, w: k } : CODEC[k] ? { q: codecQ(k), s: codecName(k), n, o: 1, w: { h265: 'hevc' }[k] ?? k } : HDR[k] && k !== 'sdr' ? { q: hdrQ(k), s: HDR[k], n, o: 2, w: k, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
-    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', w: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
+    ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { k, q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0, w: k } : CODEC[k] ? { k: { h265: 'hevc' }[k] ?? k, q: codecQ(k), s: codecName(k), n, o: 1, w: { h265: 'hevc' }[k] ?? k } : HDR[k] && k !== 'sdr' ? { k, q: hdrQ(k), s: HDR[k], n, o: 2, w: k, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
+    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { k: k === 'Atmos' ? 'atmos' : c, q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', w: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
   ]);
   const KIND = { Atmos: 'truehd_atmos', TrueHD: 'truehd', 'DTS-HD': 'dtshd_ma', 'DTS:X': 'dts_x', 'DD+': 'ddp', DTS: 'dts', FLAC: 'flac', AAC: 'aac', AC3: 'ac3' };
   // ---- the space, part by part ----
@@ -217,7 +218,7 @@
     <div class="box">
       <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each won as x}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}">{#if x.ic}<Icon name={x.ic} />{/if}{x.s} +{x.n}</span>{/each}
+        {#each won as x}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}"><Name k={x.k} ink={x.c.ink}>{#if x.ic}<Icon name={x.ic} />{/if}{x.s}</Name> +{x.n}</span>{/each}
         {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
         {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>

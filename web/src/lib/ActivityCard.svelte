@@ -6,6 +6,7 @@
   import { SOUND as NAMES, soundName, videoName as video, fromMBs, SHORTLY, layout } from './names.js';
   import Flag from './Flag.svelte';
   import Comet from './Comet.svelte';
+  import Name from './Name.svelte';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -118,7 +119,7 @@
         {#each shown as p}<span><Comet pct={moving(p) && r.live && !pctOf(p) ? null : pctOf(p)} live={r.live && moving(p)} color={tone(p)} height={7} /><small>{short(p)}</small><em>{said(p)}</em></span>{/each}
       </span>
       {#each r.kind === 'check' && !open ? [] : shown as p}
-        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{#if p.lang && p.lang !== 'und'}<Flag lang={p.lang} quebec={p.quebec} /> {/if}{full(p)}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
+        <span class="pl"><span class="wn"><u style="background:{tone(p)}"></u>{#if p.lang && p.lang !== 'und'}<Flag lang={p.lang} quebec={p.quebec} /> {/if}{#if p.kind === 'audio' && p.cls}<Name k={p.cls}>{SHORTLY[p.cls] ?? p.cls}</Name> {layout(p.ch)}{:else}{full(p)}{/if}</span><span class="wv">{t(p.note)}</span><span class="pp">{said(p)}</span></span>
       {/each}
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}

@@ -19,7 +19,7 @@ import (
 // only small PNG files get here, one per format, kept in /config/logos as <format>.<light|dark>.png (what the drawing is made
 // of, so that the page puts the contrary behind it).
 var logoKeys = []string{"2160p", "1080p", "720p", "av1", "hevc", "h264", "dv_hdr10plus", "dv", "hdr10plus", "hdr10", "sdr",
-	"truehd_atmos", "ddp_atmos", "truehd", "ddp", "ac3", "dts_x", "dtshd_ma", "dtshd_hra", "dts", "flac", "aac", "opus"}
+	"atmos", "truehd_atmos", "ddp_atmos", "truehd", "ddp", "ac3", "dts_x", "dtshd_ma", "dtshd_hra", "dts", "flac", "aac", "opus"}
 
 const maxLogo = 300 << 10
 

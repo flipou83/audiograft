@@ -34,7 +34,12 @@ export const codecQ = (c) => rank(codecs, c, 0.38);
 export const sizeQ = (r) => rank(sizes, r, 0.42);
 const LIGHT = { dv_hdr10plus: 1, dv: 0.9, hdr10plus: 0.75, hdr10: 0.55, hdr: 0.5, hlg: 0.45, sdr: 0.06 };
 export const hdrQ = (h) => LIGHT[h] ?? 0.06;
-export const soundQ = (cls) => (points[cls] ?? 0) / Math.max(...Object.values(points));
+// The sound: its format and its number of channels. A mono AAC is far from a 7.1 AAC; TrueHD Atmos 7.1 is the best there is.
+const WIDTH = { 1: 0, 2: 0.3, 3: 0.4, 4: 0.5, 5: 0.65, 6: 0.75, 7: 0.85 };
+export const soundQ = (cls, ch = 0) => {
+  const q = (points[cls] ?? 0) / Math.max(...Object.values(points));
+  return ch > 0 ? 0.6 * q + 0.4 * (WIDTH[ch] ?? 1) : q;
+};
 
 // The bit rate is judged as a share of the Remux of the same film, in steps of 10 % up to 50, and with its codec: an AV1 at
 // 20-30 % is worth an HEVC at 30-40 % and an H.264 at 40-50 %. Without a known Remux, the usual one of that size is taken.

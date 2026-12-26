@@ -15,7 +15,7 @@
     <div class="scale" aria-hidden="true">{#each Array(12) as _, i}<i style="background:{f(i / 11).bg}"></i>{/each}</div>
     <div class="ends"><span>{ends[0]}</span><b>{t(name)}</b><span>{ends[1]}</span></div>
   {/each}
-  <p class="hint">{t('The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264.')}</p>
+  <p class="hint">{t('The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264. The colour of a sound counts its format and its channels: 7.1 is worth more than 5.1, stereo or mono.')}</p>
   <div class="g">
     {#each LEGEND as [title, items]}
       <div>

@@ -1,14 +1,16 @@
 <script>
-  // The name of a format, or the picture the owner chose for it.
-  import { logoOf } from './logos.svelte.js';
-  let { k, children } = $props();
-  const logo = $derived(logoOf(k));
+  // The name of a format, or the picture the owner chose for it; two of them for a pair (TrueHD and Atmos).
+  // ink: the colour of the text there ('#000' on a light pill, '#fff' on a dark one).
+  import { logoOf, partsOf, filterOn } from './logos.svelte.js';
+  import { SHORTLY, HDR } from './names.js';
+  let { k, ink = '#fff', children } = $props();
+  const parts = $derived(partsOf(k));
+  const word = (x) => (x === 'atmos' ? 'Atmos' : SHORTLY[x] ?? HDR[x] ?? x);
 </script>
 
-{#if logo}<img class="logo {logo.tone}" src={logo.src} alt={k} />{:else}{@render children()}{/if}
+{#if parts}<span class="ls">{#each parts as p}{@const l = logoOf(p)}{#if l}<img class="logo" src={l.src} alt={word(p)} style:filter={filterOn(l, ink) || null} />{:else}<span>{word(p)}</span>{/if}{/each}</span>{:else}{@render children()}{/if}
 
 <style>
-  /* what is drawn in light stands on black, and the contrary: a picture is read on any pill */
-  .logo { display: block; height: 1.5em; width: auto; max-width: 9em; object-fit: contain; padding: .15em .5em; border-radius: 99px; background: #fff; margin: 0 -.45em; }
-  .light { background: #000; }
+  .ls { display: inline-flex; align-items: center; gap: .55em; vertical-align: middle; }
+  .logo { display: block; height: 1.3em; width: auto; max-width: 8em; object-fit: contain; }
 </style>
