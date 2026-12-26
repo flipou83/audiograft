@@ -456,6 +456,13 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	return nw, nil
 }
 
+// fromYourFile: the picture of the plan is the one of the file of the library, which is not known to be damaged.
+func (c *Ctx) fromYourFile(key string) bool {
+	it := c.DB.GetItem(key)
+	var p StoredPlan
+	return it != nil && json.Unmarshal([]byte(it.Plan), &p) == nil && p.Base.ID == "existing" && !c.Damaged(*it)
+}
+
 // lookAtYourFile: what the file of the library gave did not come out the same. It is read whole at once: known to be
 // damaged, it lends nothing at the next try, which would otherwise fail in the same way with the same downloads.
 func (c *Ctx) lookAtYourFile(key string) {
@@ -1358,7 +1365,7 @@ func (c *Ctx) RunGuarded(key string, fn func(string) error) {
 			cause := VerifyCause(e.Msg)
 			fields["fail_count"] = tries
 			c.DB.AddHistory(key, "verify_retry", fmt.Sprintf("try %d, cause: %s", tries, cause))
-			if strings.Contains(e.Msg, "kept track") && tries < VerifyQuick {
+			if strings.Contains(e.Msg, "kept track") && c.fromYourFile(key) && tries < VerifyQuick {
 				// a track of YOUR file came out different: building it again the same way (and downloading again) cannot
 				// change that, so no quick tries: it waits, then tries again later
 				tries = VerifyQuick

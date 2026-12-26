@@ -76,3 +76,24 @@ func TestADubOutOfStepWithItsOwnPictureIsNotKept(t *testing.T) {
 		}
 	}
 }
+
+// Another version is tried at once when the track that changed came with a downloaded one, or from a file now known to be damaged.
+func TestATrackLostByADownloadedVersionIsNotWaitedFor(t *testing.T) {
+	c, dir := newTestCtx(t)
+	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"library": true}})
+	for _, x := range []struct {
+		base, state, want string
+	}{{"g", "", "wanted"}, {"existing", "", "failed"}, {"existing", "damaged", "wanted"}} {
+		sp := &StoredPlan{}
+		sp.Base.ID = x.base
+		film := filepath.Join(dir, "f.mkv")
+		write(t, film, "film")
+		storePlan(t, c, "radarr-1", "radarr", film, sp)
+		c.DB.UpdateItem("radarr-1", F{"size": 1, "mtime": 2, "fail_count": 0})
+		c.DB.CareSet(CareRow{ID: careID(1, 2), State: x.state})
+		c.RunGuarded("radarr-1", func(string) error { return skipf("verification failed (kept track 0 changed)") })
+		if it := c.DB.GetItem("radarr-1"); it.Status != x.want {
+			t.Errorf("picture of %q, file %q: %s", x.base, x.state, it.Status)
+		}
+	}
+}
