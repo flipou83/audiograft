@@ -275,8 +275,8 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 			}
 			if o.Sound != nil && why == "" {
 				o.Sound(math.Float64frombits(listened.Load()))
-			} else if cb != nil && why == "" {
-				cb(0.99)
+			} else if cb != nil && why == "" { // the last percent follows the sound: a check that goes on is never seen as stopped
+				cb(0.99 + 0.0099*math.Float64frombits(listened.Load()))
 			}
 		}
 	}
