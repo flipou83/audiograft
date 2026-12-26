@@ -60,3 +60,7 @@ label.inline { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; m
 [data-c=gray] { --cf: #b3b3b3; --c4: #878787; }
 [data-c=blue] { --cf: #85b7eb; --c4: #378add; }
 [data-c=pink] { --cf: #ed93b1; --c4: #d4537e; }
+
+/* a word that explains itself when it is touched */
+[data-why] { cursor: help; -webkit-tap-highlight-color: transparent; }
+[data-why][role=button]:focus-visible { outline: 2px solid #6cc4f5; outline-offset: 3px; border-radius: 6px; }

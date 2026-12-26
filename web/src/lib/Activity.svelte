@@ -229,11 +229,11 @@
 {#if act}
   <!-- one list for everything: what is running, what waits, what just finished -->
   <div class="strip">
-    <span style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
-    <span style="--c: var(--c-dl)">{t('Download')} <b>{lane('process').running ?? 0} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
-    <span style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length}</b></span>
-    <span style="--c: var(--c-check)">{t('Video check')} <b>{finals.filter((j) => j.line?.line === 'check').length}</b></span>
-    {#if finals.some((j) => j.line?.line === 'sound')}<span style="--c: var(--c-check)">{t('Sound check')} <b>{finals.filter((j) => j.line?.line === 'sound').length}</b></span>{/if}
+    <span data-why="prep" role="button" tabindex="0" style="--c: var(--c-prep)">{t('Preparation')} <b>{lane('prepare').running ?? 0} / {act.worker.workers.prepare}</b></span>
+    <span data-why="dl" role="button" tabindex="0" style="--c: var(--c-dl)">{t('Download')} <b>{lane('process').running ?? 0} / {act.worker.workers.process}</b>{#if act.worker.queues?.auto && act.worker.queues.downloads} <i>· {t('now')} {act.worker.queues.downloads}</i>{/if}</span>
+    <span data-why="asm" role="button" tabindex="0" style="--c: var(--c-asm)">{t('Assembly')} <b>{finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length}</b></span>
+    <span data-why="check" role="button" tabindex="0" style="--c: var(--c-check)">{t('Video check')} <b>{finals.filter((j) => j.line?.line === 'check').length}</b></span>
+    {#if finals.some((j) => j.line?.line === 'sound')}<span data-why="sound" role="button" tabindex="0" style="--c: var(--c-check)">{t('Sound check')} <b>{finals.filter((j) => j.line?.line === 'sound').length}</b></span>{/if}
     {#if act.worker.queues?.auto}<em>{t('chosen by the server')}</em>{/if}
   </div>
   <div class="now">

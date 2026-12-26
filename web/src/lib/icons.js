@@ -61,6 +61,7 @@ export const ICONS = {
   'photo-plus': '<svg viewBox="0 0 24 24"><path d="M15 8h.01"/> <path d="M12.5 21h-6.5a3 3 0 0 1 -3 -3v-12a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v6.5"/> <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l4 4"/> <path d="M14 14l1 -1c.67 -.644 1.45 -.824 2.182 -.54"/> <path d="M16 19h6"/> <path d="M19 16v6"/></svg>',
   'player-pause': '<svg viewBox="0 0 24 24"><path d="M6 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/> <path d="M14 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/></svg>',
   'player-play': '<svg viewBox="0 0 24 24"><path d="M7 4v16l13 -8z"/></svg>',
+  'player-stop': '<svg viewBox="0 0 24 24"><path d="M5 5m0 2a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z"/></svg>',
   'plug-connected': '<svg viewBox="0 0 24 24"><path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5z"/> <path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5z"/> <path d="M3 21l2.5 -2.5"/> <path d="M18.5 5.5l2.5 -2.5"/> <path d="M10 11l-2 2"/> <path d="M13 14l-2 2"/></svg>',
   'plus': '<svg viewBox="0 0 24 24"><path d="M12 5l0 14"/> <path d="M5 12l14 0"/></svg>',
   'power': '<svg viewBox="0 0 24 24"><path d="M7 6a7.75 7.75 0 1 0 10 0"/> <path d="M12 4l0 8"/></svg>',

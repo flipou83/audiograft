@@ -159,8 +159,8 @@
   }
   // ---- what was won: the picture in warm colours, the sound in cold ones ----
   const won = $derived(!bilan ? [] : [
-    ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0 } : CODEC[k] ? { q: codecQ(k), s: codecName(k), n, o: 1 } : HDR[k] && k !== 'sdr' ? { q: hdrQ(k), s: HDR[k], n, o: 2, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
-    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
+    ...Object.entries(bilan.pictures ?? {}).map(([k, n]) => (/^\d+p$/.test(k) ? { q: sizeQ(k), s: k === '2160p' ? '4K' : k, n, o: 0, w: k } : CODEC[k] ? { q: codecQ(k), s: codecName(k), n, o: 1, w: { h265: 'hevc' }[k] ?? k } : HDR[k] && k !== 'sdr' ? { q: hdrQ(k), s: HDR[k], n, o: 2, w: k, ic: LIGHT[k] } : null)).filter(Boolean).map((x) => ({ ...x, c: warm(x.q) })).sort((a, b) => a.o - b.o || b.q - a.q),
+    ...Object.entries(bilan.audio_added ?? {}).map(([k, n]) => { const c = KIND[k] ?? 'ac3'; return { q: soundQ(c), s: familyName(k), n, ic: SOUND[c] ?? 'sound-bars', w: SOUND[c] ?? 'sound-bars', c: cold(soundQ(c)) }; }).sort((a, b) => b.q - a.q),
   ]);
   const KIND = { Atmos: 'truehd_atmos', TrueHD: 'truehd', 'DTS-HD': 'dtshd_ma', 'DTS:X': 'dts_x', 'DD+': 'ddp', DTS: 'dts', FLAC: 'flac', AAC: 'aac', AC3: 'ac3' };
   // ---- the space, part by part ----
@@ -206,16 +206,16 @@
 {#if bilan}
   <div class="top">
     <div class="box">
-      <h3><span><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}>{big(Math.abs(net))}</b></h3>
+      <h3><span data-why="saved" role="button" tabindex="0"><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}>{big(Math.abs(net))}</b></h3>
       <div class="cols">
         {#each days as d}<button class:on={!bar || bar.from === d.from} aria-pressed={bar?.from === d.from} aria-label="{said(d, true)} · {d.files} {t('file|files', d.files)}" onclick={() => (bar = bar?.from === d.from ? null : d)}><i style="height:{d.files ? 6 + (d.files / high) * 50 : 2}px"></i><small>{said(d)}</small></button>{/each}
       </div>
       <p class="hint" aria-live="polite">{#if bar}{said(bar, true)} · {bar.files} {t('file|files', bar.files)}{:else}{big(bilan.size_before)} → {big(bilan.size_after)} · {bilan.files} {t('file|files', bilan.files)}{/if}</p>
     </div>
     <div class="box">
-      <h3><span><Icon name="sparkles" />{t('What was won')}</span></h3>
+      <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each won as x}<span class="w" style="background:{x.c.bg};color:{x.c.ink}">{#if x.ic}<Icon name={x.ic} />{/if}{x.s} +{x.n}</span>{/each}
+        {#each won as x}<span class="w" data-why={x.w} style="background:{x.c.bg};color:{x.c.ink}">{#if x.ic}<Icon name={x.ic} />{/if}{x.s} +{x.n}</span>{/each}
         {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
         {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>

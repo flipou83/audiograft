@@ -17,5 +17,8 @@
   i { flex: none; width: 1.5em; height: 1.1em; border-radius: 3px; background-size: cover; background-position: center; }
   /* only as wide as the name it shows, where the browser can do it */
   select { width: auto; field-sizing: content; border: 0; background: transparent; color: var(--dim); color-scheme: dark; padding: .3em .2em .3em 0; min-height: 36px; cursor: pointer; }
+  @media (max-width: 899px) { /* the flag alone: touching it opens the list */
+    .lang { position: relative; padding: 0; width: 44px; height: 40px; justify-content: center; } select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+  }
   option { background: #111; color: var(--text); }
 </style>
