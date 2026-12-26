@@ -211,6 +211,24 @@ func TestABrokenChipDoesNotShortenTheCheck(t *testing.T) {
 	if s := state(""); s != "quick" {
 		t.Errorf("no chip at all: %s", s)
 	}
+	// a chip that works, but cannot read this kind of film: it says so on the film itself, then it is known
+	fake, was := filepath.Join(dir, "ffmpeg"), media.SystemFFmpeg
+	defer func() { media.SystemFFmpeg = was }()
+	media.SystemFFmpeg = fake
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\ncase \"$*\" in *color=*) exit 0;; esac\necho 'Failed setup for format vaapi: hwaccel initialisation returned error.' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chip := filepath.Join(dir, "renderD128")
+	write(t, chip, "")
+	for i := 0; i < 2; i++ {
+		if s := state(chip); s != "quick" {
+			t.Errorf("a chip that cannot read it, time %d: %s", i+1, s)
+		}
+	}
+	c.DB.DeleteItem("other")
+	if s := state(chip); s != "whole" {
+		t.Errorf("nothing else waits: %s", s)
+	}
 }
 
 func TestAWorkUndoneByRadarrIsCounted(t *testing.T) {

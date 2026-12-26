@@ -198,6 +198,7 @@ type CheckOptions struct {
 	ChipFree func()        // called once the chip has done its part (what is left is for the processor)
 	Sound    func(float64) // called after that, with how far the reading of the sound is (0..1)
 	Quiet    bool          // the processor reads a picture the chip cannot: slowly, but without being starved
+	Refusal  bool          // when the chip cannot read this kind of film: say so (ErrNotForChip) instead of leaving it all to the processor
 	Beside   bool          // (inside) the sound of a film whose picture the chip is reading
 	Audio    []int         // only these audio tracks, and no picture (nil = everything)
 	Stop     func() bool
@@ -329,6 +330,9 @@ func decodeAll(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityRes
 		why = strings.TrimPrefix(err.Error(), ErrMedia.Error()+": ")
 		if pic.soft != "" {
 			chipRefused(o.Device, mi.Video)
+			if o.Refusal {
+				return IntegrityResult{}, ErrNotForChip
+			}
 		}
 	}
 	if o.ChipFree != nil { // what follows is for the processor: the next film can have the chip
@@ -561,6 +565,9 @@ func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 
 // stallAfter: a decoder that shows no new picture for so long is stopped, so that it never holds the line.
 var stallAfter = 15 * time.Minute
+
+// ErrNotForChip: the graphics chip cannot read this kind of film.
+var ErrNotForChip = fmt.Errorf("%w: not for this graphics chip", ErrMedia)
 
 // ErrStopped means the check was interrupted on purpose: nothing is known of the file.
 var ErrStopped = fmt.Errorf("%w: stopped", ErrMedia)

@@ -355,9 +355,10 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if it := c.DB.GetItem(key); it != nil {
 			title = it.Title
 		}
-		// always the whole film, however long the line is. Only AV1 (when no graphics chip reads it) has its start and
-		// its end read while other films wait, unless damage was already met (or any film, when no graphics chip is set up; one that is set up but does not answer is replaced by the processor); the rest is read later.
-		if dev == "" && !plan.Doubt && c.Worker != nil && c.Worker.Improving(key) && (nw.Video != nil && strings.EqualFold(nw.Video.Codec, "av1") || c.noChip()) {
+		// Always the whole film when a graphics chip reads it, however long the line is. What no chip reads (your choice)
+		// has its start and its end read by the processor while other films wait, unless damage was already met: the rest is
+		// read once the library has been gone through. A chip that is set up but does not answer is replaced by the processor.
+		quick := func() []string {
 			c.part(key, "Quick video check: start and end", partCheck, 10, "Checking")
 			r, err := media.QuickCheck(tmp, nw)
 			if err != nil { // not looked at: it does not take the place of a film that works
@@ -371,6 +372,10 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 			c.Log(key, "Integrity: start and end checked for now, the whole film is read later")
 			c.part(key, "Quick video check: start and end", partCheck, 100, "Checked")
 			return nil
+		}
+		enough := func() bool { return !plan.Doubt && c.Worker != nil && c.Worker.Improving(key) }
+		if dev == "" && (c.noChip() || c.gpuDevice() != "") && enough() {
+			return quick()
 		}
 		c.part(key, waitText("the video check", 1, 1), partCheck, 0, "In the queue")
 		c.mu.Lock()
@@ -386,13 +391,16 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		t0 := time.Now()
 		r, err := func() (media.IntegrityResult, error) {
 			defer line.free(key) // also when the work is cancelled
-			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: dev != "" || c.noChip(), Quiet: line == &c.slow, ChipFree: func() { line.free(key) }, Sound: func(p float64) {
+			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: dev != "" || c.noChip(), Quiet: line == &c.slow, Refusal: enough(), ChipFree: func() { line.free(key) }, Sound: func(p float64) {
 				c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
 			}, Rate: func(r media.Rate) {
 				line.speed(key, r)
 				last = r
 			}}, say)
 		}()
+		if errors.Is(err, media.ErrNotForChip) {
+			return quick()
+		}
 		if secs := time.Since(t0).Seconds(); err == nil && secs > 1 {
 			who := "the processor"
 			if r.GPU {
