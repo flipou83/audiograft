@@ -199,6 +199,6 @@
     .brand strong, .scan, .fine, .ctl button span { display: none; } .ctl button { min-width: 44px; justify-content: center; }
     .ctl { flex-wrap: nowrap; } .right { width: auto !important; }
   }
-  @media (max-width: 360px) { .state { font-size: 0 !important; padding: .5rem !important; } .state .dot { width: 10px; height: 10px; } }
+  @media (max-width: 360px) { .brand .pill { display: none; } .state { font-size: 0 !important; padding: .5rem !important; } .state .dot { width: 10px; height: 10px; } }
   main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>
