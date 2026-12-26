@@ -88,10 +88,10 @@
 </div>
 
 <style>
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1em; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1em; }
   .col { display: flex; flex-direction: column; gap: .4em; }
   label { display: flex; justify-content: space-between; gap: .6em; align-items: center; }
-  input { width: 10em; }
+  label { flex-wrap: wrap; } input { flex: 0 1 10em; min-width: 0; }
   .pts { width: 100%; border-collapse: collapse; margin: .5em 0; }
   .pts th, .pts td { text-align: left; padding: .2em .4em; border-bottom: 1px solid var(--line, #2a2a2a); }
   .n { text-align: right; font-variant-numeric: tabular-nums; }
