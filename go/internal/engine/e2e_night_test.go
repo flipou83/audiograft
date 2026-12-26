@@ -4,6 +4,8 @@ package engine
 
 import (
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,4 +148,34 @@ func hurt(t *testing.T, p string, size int, places ...int) {
 		r.Read(b[len(b)*i/20 : len(b)*i/20+size])
 	}
 	write(t, p, string(b))
+}
+
+// SABnzbd in trouble answers with an error page: no version is to blame.
+func TestAnErrorPageOfSabIsNotHeldAgainstTheVersion(t *testing.T) {
+	c, _ := newTestCtx(t)
+	for name, x := range map[string]struct {
+		code int
+		body string
+		well bool // it answers the other questions
+		away bool
+	}{
+		"500 everywhere":        {500, "oops", false, true},
+		"a page of the proxy":   {200, "<html>", false, true},
+		"only this one refused": {500, "oops", true, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if x.well && r.URL.Query().Get("mode") != "addurl" {
+				_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+				return
+			}
+			w.WriteHeader(x.code)
+			_, _ = w.Write([]byte(x.body))
+		}))
+		_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k", "category": "audiograft"}})
+		_, err := c.StartDownload(Rel{Protocol: "usenet", DownloadURL: "http://x/a.nzb"}, Item{Key: "radarr-1"}, "F.2000", "t", "g")
+		srv.Close()
+		if err == nil || AsAway(err) != x.away {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

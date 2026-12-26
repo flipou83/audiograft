@@ -435,7 +435,7 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 					}
 				}
 				if id == "" {
-					return Handle{}, awayOr("SABnzbd", err)
+					return Handle{}, c.sabTrouble(err)
 				}
 				err = nil
 			}
@@ -444,7 +444,7 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 			id, err = c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
 		}
 		if err != nil {
-			return Handle{}, awayOr("SABnzbd", err)
+			return Handle{}, c.sabTrouble(err)
 		}
 		c.wentWell(item.Key)
 		h := Handle{Client: "sab", ID: id}
@@ -507,6 +507,18 @@ var magnetWait = 3 * time.Minute
 
 // listedWait is how long a torrent just added may take to show up (shortened by tests).
 var listedWait = 2 * time.Minute
+
+// sabTrouble: an error page or rubbish in place of an answer is only held against the version when SABnzbd answers the
+// other questions. Otherwise each version of each film in line would be refused for good within seconds.
+func (c *Ctx) sabTrouble(err error) error {
+	if e := awayOr("SABnzbd", err); AsAway(e) {
+		return e
+	}
+	if errors.Is(err, clients.ErrRefused) || c.ping("SABnzbd") {
+		return err
+	}
+	return &Away{"SABnzbd", short(err.Error(), 160)}
+}
 
 // errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
 // downloaded. The pack is good: this episode asks for it again later.
