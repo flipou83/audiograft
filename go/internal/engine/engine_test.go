@@ -28,6 +28,7 @@ func newTestCtx(t *testing.T) (*Ctx, string) {
 	if err := cfg.Update(config.AllOn()); err != nil { // (a new installation starts with the automations off)
 		t.Fatal(err)
 	}
+	_ = cfg.Update(config.Map{"chapters": config.Map{"library": false}}) // (it would come after each check, in every test of the quiet line)
 	c := NewCtx(cfg, db, nil)
 	c.Sleep = func(time.Duration) {}
 	return c, dir

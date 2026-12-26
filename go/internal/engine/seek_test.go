@@ -176,12 +176,12 @@ func TestSlowAndBrokenTorrents(t *testing.T) {
 		t.Error("slowed down on purpose:", got)
 	}
 	k := &queued{Seen: true, Moved: Now()}
-	for i := 1; i <= 4; i++ {
-		if got := c.badTorrent(q, "radarr", have, k, at("error", .1), true, false); (got != "") != (i == 4) {
+	for i := 1; i <= 7; i++ { // three starts, then a check of what was received, two starts again
+		if got := c.badTorrent(q, "radarr", have, k, at("error", .1), true, false); (got != "") != (i == 7) {
 			t.Error("started again first:", i, got)
 		}
 	}
-	if resumed != 4-1 {
+	if resumed != 5 {
 		t.Error(resumed)
 	}
 	files = `[{"name":"A/A.mkv.lnk","priority":1}]`

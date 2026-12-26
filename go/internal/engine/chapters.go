@@ -565,7 +565,7 @@ func (w *Worker) chaptersOne(it Item) bool {
 	own, err := media.Chapters(path)
 	if err != nil {
 		c.noteChapterState(it.Key, path, "none")
-		return false
+		return true // (one film at a time, whatever comes out of it)
 	}
 	if media.Titled(own) {
 		c.noteChapterState(it.Key, path, "titled")
