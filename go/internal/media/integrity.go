@@ -221,6 +221,7 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 		err error
 	}
 	sound := make(chan heard, 1)
+	var listened atomic.Uint64 // how far the sound is (0-1), as the bits of a float64
 	if len(mi.Audio) > 0 {
 		so := o
 		so.Device, so.Stop, so.Rate, so.Audio = "", nil, nil, nil
@@ -228,7 +229,7 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 			so.Audio = append(so.Audio, i)
 		}
 		go func() {
-			p, err := decode(ctx, path, mi, so, "", nil)
+			p, err := decode(ctx, path, mi, so, "", func(x float64) { listened.Store(math.Float64bits(x)) })
 			sound <- heard{p, err}
 		}()
 	} else {
@@ -254,8 +255,8 @@ func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (Integri
 			if o.Stop != nil && o.Stop() {
 				return IntegrityResult{}, ErrStopped
 			}
-			if cb != nil && why == "" {
-				cb(0.99)
+			if cb != nil && why == "" { // the last percent follows the sound: a check that goes on is never seen as stopped
+				cb(0.99 + 0.0099*math.Float64frombits(listened.Load()))
 			}
 		}
 	}
