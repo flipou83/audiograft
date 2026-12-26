@@ -11,6 +11,7 @@
 {#if parts}<span class="ls">{#each parts as p}{@const l = logoOf(p)}{#if l}<img class="logo" src={l.src} alt={word(p)} style:filter={filterOn(l, ink) || null} />{:else}<span>{word(p)}</span>{/if}{/each}</span>{:else}{@render children()}{/if}
 
 <style>
-  .ls { display: inline-flex; align-items: center; gap: .55em; vertical-align: middle; }
-  .logo { display: block; height: 1.3em; width: auto; max-width: 8em; object-fit: contain; }
+  .ls { display: inline-flex; align-items: center; gap: .55em; vertical-align: middle; min-width: 0; }
+  /* side by side in a narrow place, they get smaller rather than run over */
+  .logo { display: block; height: 1.3em; width: auto; max-width: 8em; min-width: 0; flex: 0 1 auto; object-fit: contain; }
 </style>

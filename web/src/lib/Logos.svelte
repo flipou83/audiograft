@@ -48,7 +48,7 @@
   .n { display: block; font-size: .8em; color: #bbb; margin-bottom: .3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .b { display: flex; align-items: center; justify-content: center; gap: .4em; height: 52px; border: 1px dashed #4a4a4a; border-radius: 12px; font-size: .85em; color: #8fd3f5; }
   .has .b { border-style: solid; border-color: #333; background: #141414; }
-  img { max-width: 80%; height: 30px; object-fit: contain; }
+  img { max-width: calc(100% - 92px); height: 30px; object-fit: contain; }
   input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   button { all: unset; position: absolute; right: 0; bottom: 0; width: 44px; height: 52px; display: grid; place-items: center; cursor: pointer; color: #ff8fa0; z-index: 1; }
   .bad { font-size: .8em; }
