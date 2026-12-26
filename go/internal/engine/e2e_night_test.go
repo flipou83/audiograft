@@ -23,7 +23,7 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 	target := swapReady(t, c, dir, "")
 	_ = c.Cfg.Update(config.Map{"integrity": config.Map{"new": true, "library": true, "gpu_device": ""}})
 	NewWorker(c, Hooks{})
-	makeFilm(t, target, "120", "1")
+	makeFilm(t, target, "1800", "1") // (read in an instant, a shorter one has no time to tell its damaged places apart)
 	b, _ := os.ReadFile(target)
 	r := rand.New(rand.NewSource(1))
 	for i := 1; i < 12; i++ {
@@ -39,7 +39,8 @@ func TestAFailureThatComesFromYourFileSaysItIsDamaged(t *testing.T) {
 		t.Fatal("a damaged copy was accepted")
 	}
 	if it := c.DB.GetItem("radarr-1"); !c.Damaged(*it) {
-		t.Fatal("the next try would do the same again")
+		id, _ := fileCareID(target)
+		t.Fatalf("the next try would do the same again: %q %q %d %+v", id, careID(it.Size, it.MTime), it.Size, c.DB.CareGet(careID(it.Size, it.MTime)))
 	}
 }
 
