@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "映画はチャプターなしのままです。",
   "Their interval": "その間隔",
   "Minutes between two of these chapters": "このチャプター同士の間隔（分）",
-  "Starts of versions read only for their chapters, at most, per day": "チャプターのためだけに読むバージョン冒頭の上限（1 日）"
+  "Starts of versions read only for their chapters, at most, per day": "チャプターのためだけに読むバージョン冒頭の上限（1 日）",
+  "What they cannot find": "見つけられないもの",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Radarr と Sonarr が何も見つけられないとき、Audiograft は拒否されたものすべての中から探し、ある版の映像と別の版の音声のように、最も良い部分を組み合わせます。",
+  "What they cannot find stays missing.": "見つけられないものは、欠けたままになります。",
+  "Let them try first": "先に探させる回数",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Radarr または Sonarr が何回見つけられなかったら、Audiograft が自分で探すか。",
+  "Smallest picture accepted": "許可する最小の画質",
+  "For a film you do not have at all. It is improved later when better comes out.": "まったく持っていない映画の場合。後でより良いものが出たら改善されます。",
+  "Languages it must hold": "必須の言語",
+  "Without them the film stays missing. Your other languages are added when they exist.": "これがなければ映画は欠けたままです。ほかの言語は存在すれば追加されます。",
+  "Even under their score": "スコアが足りなくても",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Radarr や Sonarr が弱いと判断した版でも、映画がないよりは良いです。",
+  "Under the lowest score of the profile, the film stays missing.": "プロファイルの最低スコアを下回ると、映画は欠けたままです。",
+  "The original one": "オリジナル言語",
+  "All of mine": "自分の言語すべて",
+  "One of mine is enough": "自分の言語のうち一つで十分"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

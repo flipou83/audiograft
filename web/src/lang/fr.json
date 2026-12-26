@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "Le film reste sans chapitres.",
   "Their interval": "Leur intervalle",
   "Minutes between two of these chapters": "Minutes entre deux de ces chapitres",
-  "Starts of versions read only for their chapters, at most, per day": "Débuts de versions lus seulement pour leurs chapitres, au plus, par jour"
+  "Starts of versions read only for their chapters, at most, per day": "Débuts de versions lus seulement pour leurs chapitres, au plus, par jour",
+  "What they cannot find": "Introuvables pour Radarr et Sonarr",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Quand Radarr et Sonarr ne trouvent rien, Audiograft cherche dans tout ce qu'ils refusent et réunit les meilleurs morceaux : l'image d'une version, le son d'une autre.",
+  "What they cannot find stays missing.": "Ce qu'ils ne trouvent pas reste manquant.",
+  "Let them try first": "Les laisser essayer d'abord",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Combien de fois Radarr ou Sonarr cherche en vain avant qu'Audiograft cherche lui-même.",
+  "Smallest picture accepted": "Plus petite image acceptée",
+  "For a film you do not have at all. It is improved later when better comes out.": "Pour un film que tu n'as pas du tout. Il est amélioré plus tard quand mieux sort.",
+  "Languages it must hold": "Langues obligatoires",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Sans elles, le film reste manquant. Tes autres langues sont ajoutées quand elles existent.",
+  "Even under their score": "Même sous leur score",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Une version que Radarr ou Sonarr juge trop faible vaut mieux que pas de film.",
+  "Under the lowest score of the profile, the film stays missing.": "Sous le score minimum du profil, le film reste manquant.",
+  "The original one": "L'originale",
+  "All of mine": "Toutes les miennes",
+  "One of mine is enough": "Une des miennes suffit"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -2790,6 +2805,12 @@
   "'%s' stopped on an error: qBittorrent checks what it has received before it is given up": "« {1} » s'est arrêté sur une erreur : qBittorrent vérifie ce qu'il a reçu avant qu'on l'abandonne",
   "Video comes from another version": "La vidéo vient d'une autre version",
   "The voices are not the same in '%s' and '%s': compared by the music and the noises alone, they line up (%d places)": "Les voix ne sont pas les mêmes dans « {1} » et « {2} » : comparés par la musique et les bruits seulement, ils sont calés ({3} endroits)",
-  "The settings of the programs could not be listed: %v": "Les réglages des logiciels n'ont pas pu être lus : {1}"
+  "The settings of the programs could not be listed: %v": "Les réglages des logiciels n'ont pas pu être lus : {1}",
+  "%s cannot find it: Audiograft looks for it itself, among all the versions": "{1} ne le trouve pas : Audiograft le cherche lui-même, parmi toutes les versions",
+  "%s cannot find %s: Audiograft looks for it itself": "{1} ne trouve pas {2} : Audiograft le cherche lui-même",
+  "%s found it meanwhile: nothing was put in its place": "{1} l'a trouvé entre-temps : rien n'a été mis à sa place",
+  "would not hold the language that is asked for": "n'aurait pas la langue demandée",
+  "No file that can be read: every good version is an improvement": "Aucun fichier lisible : toute bonne version est une amélioration",
+  "Audiograft is looking for %s. This file goes away by itself.": "Audiograft cherche {1}. Ce fichier s'en va tout seul."
  }
 }

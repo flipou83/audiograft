@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "Film zostaje bez rozdziałów.",
   "Their interval": "Ich odstęp",
   "Minutes between two of these chapters": "Minuty między dwoma takimi rozdziałami",
-  "Starts of versions read only for their chapters, at most, per day": "Początki wersji czytane tylko dla rozdziałów, najwyżej, na dzień"
+  "Starts of versions read only for their chapters, at most, per day": "Początki wersji czytane tylko dla rozdziałów, najwyżej, na dzień",
+  "What they cannot find": "Czego nie znajdują",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Gdy Radarr i Sonarr nic nie znajdą, Audiograft szuka wśród wszystkiego, co odrzucają, i łączy najlepsze części: obraz z jednej wersji, dźwięk z innej.",
+  "What they cannot find stays missing.": "Czego nie znajdą, tego nadal brakuje.",
+  "Let them try first": "Najpierw niech spróbują",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Ile razy Radarr lub Sonarr szuka na próżno, zanim Audiograft poszuka sam.",
+  "Smallest picture accepted": "Najmniejszy dopuszczalny obraz",
+  "For a film you do not have at all. It is improved later when better comes out.": "Dla filmu, którego w ogóle nie masz. Zostanie ulepszony później, gdy pojawi się coś lepszego.",
+  "Languages it must hold": "Wymagane języki",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Bez nich filmu nadal brakuje. Pozostałe języki są dodawane, gdy istnieją.",
+  "Even under their score": "Nawet poniżej ich wyniku",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Wersja, którą Radarr lub Sonarr uważa za słabą, jest lepsza niż brak filmu.",
+  "Under the lowest score of the profile, the film stays missing.": "Poniżej najniższego wyniku profilu filmu nadal brakuje.",
+  "The original one": "Oryginalny",
+  "All of mine": "Wszystkie moje",
+  "One of mine is enough": "Wystarczy jeden z moich"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

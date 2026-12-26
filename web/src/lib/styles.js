@@ -9,7 +9,7 @@ export const POWERS = [
   { id: 'films', title: 'Your films', icon: 'movie', c: '#ff7a4d', items: [
     ['preferences.video.keep_mine', 2], ['auto_search', 2], ['integrity.new', 1, 'Tdarr', 'reads'], ['integrity.library', 1, 'Tdarr', 'reads'], ['clean.library', 3, 'Tdarr']] },
   { id: 'downloads', title: 'Downloads', icon: 'download', c: '#3fe0c5', items: [
-    ['queue.stalled', 3, 'Cleanuparr'], ['queue.useless', 3, 'Cleanuparr'], ['queue.not_better', 3, 'Cleanuparr'], ['queue.too_heavy', 3], ['download.pause_torrents', 2], ['search.news', 3], ['seek.on', 3, 'Huntarr']] },
+    ['queue.stalled', 3, 'Cleanuparr'], ['queue.useless', 3, 'Cleanuparr'], ['queue.not_better', 3, 'Cleanuparr'], ['queue.too_heavy', 3], ['download.pause_torrents', 2], ['search.news', 3], ['seek.on', 3, 'Huntarr'], ['seek.own', 3]] },
   { id: 'arrs', title: 'Radarr, Sonarr and Prowlarr', icon: 'plug-connected', c: '#9b8cff', items: [
     ['queue.import_waiting', 3], ['after.tag_manage', 3, 'Profilarr'], ['after.track_points', 3, 'Profilarr'], ['compare.on', 0, '', 'reads'], ['prowlarr.care', 4], ['prowlarr.offers', 4], ['prowlarr.delete_dead', 4, '', 'deletes']] },
   { id: 'subs', title: 'Subtitles', icon: 'badge-cc', c: '#ffd24d', items: [['bazarr.sync', 3, 'Bazarr'], ['bazarr.free_sites', 4, 'Bazarr'], ['seerr.reports', 3, 'Seerr']] },

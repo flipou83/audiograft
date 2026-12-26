@@ -1012,6 +1012,11 @@ type Options struct {
 	// CurrentBad: the current file is damaged. It lends nothing and any version of the same rank is an improvement; the
 	// rules on resolution, codec and HDR still hold.
 	CurrentBad bool
+	// NoFile: there is no film yet, or nothing can be read in it.
+	NoFile bool
+	// MustSpeak: the languages without which a result is no use, for a film that is not there at all; OneIsEnough: any of them.
+	MustSpeak   []string
+	OneIsEnough bool
 	// CurrentAside: the current file runs unlike the versions found, which agree with each other. It gives neither its picture
 	// nor its sound: the whole film is replaced, or nothing is. What it has must still be kept, and be beaten.
 	CurrentAside bool
@@ -1064,6 +1069,7 @@ type poolEntry struct {
 }
 
 type info struct {
+	noFile  bool
 	vreason map[string]string
 	okV     map[string]bool
 	pool    []poolEntry
@@ -1078,7 +1084,7 @@ type info struct {
 // beats the current file (or nil and the reason).
 func Plan(p Prefs, orig string, current *Source, candidates []*Source, o Options) (*Combo, string) {
 	channelsFirst.Store(p.Audio.First == "channels")
-	in := &info{vreason: map[string]string{}, okV: map[string]bool{}}
+	in := &info{noFile: o.NoFile, vreason: map[string]string{}, okV: map[string]bool{}}
 	nAll := len(candidates)
 	candidates = Dedupe(candidates)
 	in.nDupes = nAll - len(candidates)
@@ -1125,6 +1131,9 @@ func explain(current *Source, candidates []*Source, in *info, best *Combo, why s
 		codec = "?"
 	}
 	line := "Your file: " + codec + " " + noneIfEmpty(cv.Res) + " " + noneIfEmpty(cv.HDR)
+	if in.noFile {
+		line = "No file that can be read: every good version is an improvement"
+	}
 	if in.curArr != nil {
 		line += fmt.Sprintf(", Radarr/Sonarr score %d", *in.curArr)
 	}

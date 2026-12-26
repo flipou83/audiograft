@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "La película queda sin capítulos.",
   "Their interval": "Su intervalo",
   "Minutes between two of these chapters": "Minutos entre dos de estos capítulos",
-  "Starts of versions read only for their chapters, at most, per day": "Inicios de versiones leídos solo por sus capítulos, como máximo, al día"
+  "Starts of versions read only for their chapters, at most, per day": "Inicios de versiones leídos solo por sus capítulos, como máximo, al día",
+  "What they cannot find": "Lo que no encuentran",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Cuando Radarr y Sonarr no encuentran nada, Audiograft busca entre todo lo que rechazan y reúne las mejores partes: la imagen de una versión, el sonido de otra.",
+  "What they cannot find stays missing.": "Lo que no encuentran sigue faltando.",
+  "Let them try first": "Dejarles probar primero",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Cuántas veces buscan en vano Radarr o Sonarr antes de que Audiograft busque por su cuenta.",
+  "Smallest picture accepted": "Imagen mínima aceptada",
+  "For a film you do not have at all. It is improved later when better comes out.": "Para una película que no tienes en absoluto. Se mejora más tarde cuando sale algo mejor.",
+  "Languages it must hold": "Idiomas obligatorios",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Sin ellos la película sigue faltando. Tus otros idiomas se añaden cuando existen.",
+  "Even under their score": "Incluso por debajo de su puntuación",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Una versión que Radarr o Sonarr considera floja es mejor que no tener la película.",
+  "Under the lowest score of the profile, the film stays missing.": "Por debajo de la puntuación mínima del perfil, la película sigue faltando.",
+  "The original one": "El original",
+  "All of mine": "Todos los míos",
+  "One of mine is enough": "Basta con uno de los míos"
  },
  "server": {
   "%s: answers": "{1}: responde",

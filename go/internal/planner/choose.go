@@ -497,6 +497,10 @@ func (ch *chooser) judge(V *Source, m *mix) *Combo {
 		return nil
 	}
 	isVFQ := ch.quebec.in(tracks)
+	if !V.Perhaps && !speaks(tracks, o.MustSpeak, o.OneIsEnough) { // ("MULTI": it is read before anything is downloaded)
+		ch.note(V, "would not hold the language that is asked for")
+		return nil
+	}
 	if !ch.keepsWhatItHas(V, tracks, isVFQ) {
 		ch.note(V, "would lose something your file already has")
 		return nil
@@ -560,6 +564,17 @@ func (ch *chooser) judge(V *Source, m *mix) *Combo {
 		}
 	}
 	return c
+}
+
+// speaks says whether the languages asked for are there (one of them, or all).
+func speaks(tracks []media.AudioTrack, must []string, one bool) bool {
+	n := 0
+	for _, l := range must {
+		if slices.ContainsFunc(tracks, func(t media.AudioTrack) bool { return t.Lang == l && !extra(&t) }) {
+			n++
+		}
+	}
+	return n == len(must) || one && n > 0
 }
 
 // keepsWhatItHas: nothing the file has today is lost (a wish it meets, a language, channels in lossless, the Québec voices).

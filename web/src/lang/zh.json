@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "影片保持没有章节。",
   "Their interval": "它们的间隔",
   "Minutes between two of these chapters": "两个此类章节之间的分钟数",
-  "Starts of versions read only for their chapters, at most, per day": "每天最多仅为章节而读取的版本开头数"
+  "Starts of versions read only for their chapters, at most, per day": "每天最多仅为章节而读取的版本开头数",
+  "What they cannot find": "它们找不到的",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "当 Radarr 和 Sonarr 找不到时，Audiograft 会在它们拒绝的所有版本中查找，并组合最好的部分：一个版本的画面，另一个版本的声音。",
+  "What they cannot find stays missing.": "它们找不到的仍然缺失。",
+  "Let them try first": "先让它们尝试",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Radarr 或 Sonarr 搜索失败多少次后，由 Audiograft 自己查找。",
+  "Smallest picture accepted": "可接受的最低画质",
+  "For a film you do not have at all. It is improved later when better comes out.": "适用于您完全没有的电影。以后有更好的版本时会再改进。",
+  "Languages it must hold": "必须包含的语言",
+  "Without them the film stays missing. Your other languages are added when they exist.": "没有这些语言，电影仍然缺失。您的其他语言存在时会被添加。",
+  "Even under their score": "即使低于它们的分数",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Radarr 或 Sonarr 认为较差的版本也比没有电影好。",
+  "Under the lowest score of the profile, the film stays missing.": "低于配置的最低分数时，电影仍然缺失。",
+  "The original one": "原始语言",
+  "All of mine": "我的全部语言",
+  "One of mine is enough": "有我的一种语言即可"
  },
  "server": {
   "%s: answers": "{1}：有响应",

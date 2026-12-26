@@ -554,6 +554,9 @@ func (w *Worker) run(t tag) {
 		if journal && !again {
 			c.DB.JobDone(t.Kind, t.Key)
 		}
+		if lane {
+			c.endAbsent(t.Key) // a missing film: over, whatever came out of it
+		}
 	}()
 	switch t.Kind {
 	case "preflight":

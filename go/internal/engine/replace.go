@@ -24,6 +24,11 @@ var errBusyFile = errors.New("this file is being worked on")
 type asked struct {
 	ID  string `json:"id"` // the exact file: once it is replaced, the wish is fulfilled
 	Why string `json:"why"`
+	// for a missing film (see absent.go)
+	Mins  int     `json:"mins,omitempty"`  // its announced length
+	Place string  `json:"place,omitempty"` // the small file that holds its place
+	Made  bool    `json:"made,omitempty"`  // its folder was created for it
+	At    float64 `json:"at,omitempty"`
 }
 
 // AskReplacement notes the wish and puts the file at the front of the line.
@@ -40,7 +45,7 @@ func (c *Ctx) AskReplacement(key, why, note string) error {
 		return err
 	}
 	mtime := float64(fi.ModTime().UnixNano()) / 1e9
-	c.DB.KVSet("replace:"+key, asked{careID(fi.Size(), mtime), why})
+	c.DB.KVSet("replace:"+key, asked{ID: careID(fi.Size(), mtime), Why: why})
 	c.WantAgain(key, note, F{"size": fi.Size(), "mtime": mtime, "last_names": 0})
 	c.DB.AddHistory(key, "replace_asked", note)
 	c.Log(key, note)
@@ -62,20 +67,27 @@ func (c *Ctx) replaceAsked(it Item) string {
 // readCurrent reads the file of the library. One that cannot be read at all, and whose replacement was asked, is
 // described by the length Radarr/Sonarr announce: enough to recognise the film.
 func (c *Ctx) readCurrent(item Item, path string, o media.Options) (*media.Info, error) {
-	mi, err := media.Probe(path, o)
-	if err == nil && (mi.Duration > 0 || c.replaceAsked(item) != whyUnreadable) {
-		return mi, nil
-	}
-	if c.replaceAsked(item) != whyUnreadable {
-		return mi, err
+	var mi *media.Info
+	if !c.isMissing(item) {
+		var err error
+		if mi, err = media.Probe(path, o); err == nil && (mi.Duration > 0 || !c.unreadable(item)) {
+			return mi, nil
+		}
+		if !c.unreadable(item) {
+			return mi, err
+		}
 	}
 	fi, e := os.Stat(path)
 	if e != nil {
 		return nil, e
 	}
-	mins, e := c.Arr(item.App).Runtime(item.Arr())
-	if e != nil {
-		return nil, awayOr(capital(item.App), e)
+	var a asked
+	c.DB.KVGet("replace:"+item.Key, &a)
+	mins := a.Mins
+	if mins == 0 {
+		if mins, e = c.Arr(item.App).Runtime(item.Arr()); e != nil {
+			return nil, awayOr(capital(item.App), e)
+		}
 	}
 	if mins <= 0 {
 		return nil, skipf("no version can be compared: %s does not know the length of this film", capital(item.App))
@@ -85,7 +97,11 @@ func (c *Ctx) readCurrent(item Item, path string, o media.Options) (*media.Info,
 }
 
 // aboutTheLength compares a version with an announced length, which is only a round number of minutes.
+// For an episode it is often the time on the air, with the advertisements: "30 minutes" lasts 21, "60" lasts 42.
 func aboutTheLength(announced, real float64) string {
+	if announced <= 70*60 && real < announced && real >= 0.62*announced {
+		return ""
+	}
 	if math.Abs(announced-real) > math.Max(180, 0.07*announced) {
 		return fmt.Sprintf("durations too different (about %.0f min announced, %.0f min): another cut?", announced/60, real/60)
 	}

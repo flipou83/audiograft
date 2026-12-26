@@ -191,7 +191,8 @@
  "search_confirmed": false,
  "search_order": "worth",
  "seek": {
-  "on": false
+  "on": false,
+  "own": false
  },
  "seerr": {
   "reports": false

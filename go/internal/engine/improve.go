@@ -495,11 +495,12 @@ func (w *improving) giveUpOn(plan *planner.Combo, g string, cd *Cand, why string
 	c.DB.AddHistory(key, "download_failed", fmt.Sprintf("%s: %s (this version is ignored from now on)", short(cd.S.Title, 80), why))
 	c.DB.MarkRelease(key, g, "failed")
 	w.failed[g] = true
-	if strings.Contains(why, "not found in SABnzbd") {
+	refused := strings.Contains(why, "unwanted extension") // the same files hold the same forbidden one: 46 GB twice, on 26 December 2026
+	if refused || strings.Contains(why, "not found in SABnzbd") {
 		// SABnzbd threw the job away (usually its duplicate detection): the same release offered by another
 		// indexer would be thrown away too, so none of its copies is tried again for this file
 		for _, o := range w.cands {
-			if o.S.ID != g && sameRelease(o.S.Title, cd.S.Title) && !w.failed[o.S.ID] {
+			if o.S.ID != g && !w.failed[o.S.ID] && (refused && sameFiles(o.S.Title, o.S.SizeGB, cd.S.Title, cd.S.SizeGB) || !refused && sameRelease(o.S.Title, cd.S.Title)) {
 				c.DB.MarkRelease(key, o.S.ID, "failed")
 				c.DB.AddAttempt(key, o.S.ID, o.S.Title, "failed", why)
 				w.failed[o.S.ID] = true

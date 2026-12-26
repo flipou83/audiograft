@@ -182,6 +182,8 @@ type Source struct {
 	DVUnverified bool
 	// HDRUnverified: a 4K whose name does not say HDR; the real file will say if it is HDR (else it is an upscale).
 	HDRUnverified bool
+	// Perhaps: its name promises several languages without saying which, and nothing was read in it yet.
+	Perhaps bool
 	// Here: already downloaded. It costs nothing more, whatever its size.
 	Here bool
 }

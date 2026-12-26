@@ -175,6 +175,9 @@ func (a *assembly) checkPlan() error {
 	if a.st.Size() != a.plan.TargetSize || absf(float64(a.st.ModTime().UnixNano())/1e9-a.plan.TargetMTime) > 1 {
 		return skipf("the file changed since the plan was made - search again")
 	}
+	if c.isMissing(a.item) && c.arrivedMeanwhile(a.item) {
+		return skipf("%s found it meanwhile: nothing was put in its place", capital(a.item.App))
+	}
 	c.DB.UpdateItem(a.key, F{"status": "running", "progress": 0})
 	a.before = c.arrView(a.item)
 	a.requireNotLower = config.At(a.cfg, "after.require_score_not_lower") != false && !a.plan.Lighter && !c.Damaged(a.item) // a damaged file, or one over the limit, is never put back for its rating
@@ -443,9 +446,7 @@ func (a *assembly) expected(spec mux.Spec) *media.Info {
 		expected.Audio[o].Lang = l
 	}
 	expected.NSub = spec.Clean.Expected(a.baseInfo.NSub)
-	if spec.Clean.Any() {
-		expected.NCover -= spec.Clean.DropPosters
-	}
+	expected.NCover, expected.NAttach = spec.Clean.Left(a.baseInfo.NCover, a.baseInfo.NAttach)
 	if spec.Chapters != "" {
 		expected.NChapters = a.nChapters
 	}

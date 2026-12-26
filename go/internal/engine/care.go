@@ -246,9 +246,7 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 	}
 	expected := *base
 	expected.NSub = spec.Clean.Expected(base.NSub)
-	if spec.Clean.Any() {
-		expected.NCover -= spec.Clean.DropPosters
-	}
+	expected.NCover, expected.NAttach = spec.Clean.Left(base.NCover, base.NAttach)
 	nw, e := c.verifyCleaned(key, plan, &expected, target, tmp)
 	if e != nil {
 		fail(e)

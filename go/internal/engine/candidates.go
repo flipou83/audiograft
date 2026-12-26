@@ -512,7 +512,8 @@ func (l *shortlist) sources() []*Cand {
 			view.Audio = []media.AudioTrack{}
 		}
 		src := &planner.Source{ID: r.GUID, Kind: "release", Title: r.Title, Video: v, Tracks: announcedVFQ(r.Title, k.row.Probed, view.Audio), SizeGB: float64(r.Size) / GB,
-			Penalty: pen, Here: cache != nil, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending}
+			Penalty: pen, Here: cache != nil, VideoBlocked: blocked, CFScore: &cf, DVUnverified: dvPending, HDRUnverified: hdrPending,
+			Perhaps: view.Multi && measuredLevel(k.row.Probed, view) < reallyRead}
 		if l.cur != nil && !r.FullSeason {
 			if e := estimateKbps(r.Size, l.cur.Duration, view.Audio); e != nil {
 				src.EstKBPS = *e

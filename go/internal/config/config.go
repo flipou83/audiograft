@@ -148,11 +148,11 @@ func Open(path string) *Settings {
 // installation starts with all of them off: the person says which ones are wanted. They were on for everybody until 2.27.
 var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.delete_dead",
 	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on",
-	"clean.join", "update.auto", "chapters.library"}
+	"clean.join", "update.auto", "chapters.library", "seek.own"}
 
 // since says with which step of the defaults an automation came, when it came after the others: installations older than
 // that get it switched on, a new one starts without.
-var since = map[string]float64{"chapters.library": 15}
+var since = map[string]float64{"chapters.library": 15, "seek.own": 16}
 
 // keepOn writes down, for an installation older than the choice, what was on without being said.
 func keepOn(saved Map) {
@@ -328,10 +328,13 @@ func migrate(d Map) {
 	if v() < 15 { // the chapters of the films that are already there
 		search["_defaults_v"] = 15.0
 	}
+	if v() < 16 { // what Radarr and Sonarr cannot find
+		search["_defaults_v"] = 16.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 15.0
+const defaultsVersion = 16.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {
@@ -543,7 +546,7 @@ type limits struct{ min, max float64 }
 // deleted within the hour), leaves the setting as it was; a value too small or too big is brought back to the limit.
 var ranges = map[string]limits{
 	"chapters.looks": {0, 500}, "chapters.minutes": {1, 60},
-	"after.retry_days": {0, 3650}, "after.frozen_hours": {0, 240}, "queue.searches": {0, 100}, "seek.minutes": {5, 1440},
+	"after.retry_days": {0, 3650}, "after.frozen_hours": {0, 240}, "queue.searches": {0, 100}, "seek.minutes": {5, 1440}, "seek.own_after": {0, 20},
 	"after.backup_days": {1, 3650}, "after.points_truehd_atmos": {0, 20000}, "after.points_dts_x": {0, 20000}, "after.points_ddp_atmos": {0, 20000}, "after.points_truehd": {0, 20000}, "after.points_dtshd_ma": {0, 20000}, "after.points_flac": {0, 20000}, "after.points_pcm": {0, 20000},
 	"after.points_dtshd_hra": {0, 20000}, "after.points_ddp": {0, 20000}, "after.points_dts": {0, 20000}, "after.points_aac": {0, 20000}, "after.points_ac3": {0, 20000}, "after.points_mp3": {0, 20000}, "after.points_opus": {0, 20000}, "after.points_other_languages": {0, 100}, "queue.stalled_hours": {0.5, 240}, "queue.slow_hours": {0, 2000}, "orphans.delete_days": {0, 3650}, "recheck_days": {7, 3650}, "concurrency": {1, 8}, "prepare_workers": {1, 6}, "finalize_workers": {0, 50},
 	"download.max_hours": {1, 720}, "download.stall_minutes": {10, 10080}, "download.parallel": {1, 20}, "download.torrent_start_minutes": {0, 100000},
@@ -562,6 +565,7 @@ var choices = map[string][]string{
 	"mode": {"semi", "auto"}, "search.protocol_priority": {"arr", "usenet", "torrent", "usenet_only", "torrent_only"},
 	"search.source": {"auto", "prowlarr", "arr"}, "search.grab_via": {"direct", "auto", "prowlarr"}, "search.probe_mode": {"none", "header", "full"},
 	"preferences.video.kbps_pick": {"highest", "lowest", "middle"}, "preferences.audio.first": {"codec", "channels"}, "preferences.video.damaged_min": {"2160p", "1080p", "720p", "480p"},
+	"seek.own_min": {"1080p", "720p", "480p"}, "seek.own_languages": {"original", "wanted", "one"},
 }
 
 func withinLimits(nw Map, at string, old Map) {

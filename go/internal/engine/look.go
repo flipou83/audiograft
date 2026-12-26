@@ -485,7 +485,7 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 		by := viewOf(row)
 		c.DB.SetReleaseInfo(key, g, v, 2)
 		why := c.refusedCut(key, v.Length)
-		if c.replaceAsked(item) != whyUnreadable && wrongLength(duration, v.Length) { // (an unreadable file has only a rough length)
+		if !c.unreadable(item) && wrongLength(duration, v.Length) { // (an unreadable file has only a rough length)
 			why = fmt.Sprintf("durations too different (%.0fs vs %.0fs): another cut?", duration, v.Length)
 		}
 		if why != "" {
@@ -496,7 +496,9 @@ func (c *Ctx) lookBefore(key string, item Item, cands []*Cand, need []string, lo
 			continue
 		}
 		nv := vidOfGuess(v.Video)
-		if len(releases.Mismatch(by, v)) == 0 && tracksText(cd.S.Tracks) == tracksText(v.Audio) {
+		perhaps := cd.S.Perhaps
+		cd.S.Perhaps = false
+		if !perhaps && len(releases.Mismatch(by, v)) == 0 && tracksText(cd.S.Tracks) == tracksText(v.Audio) {
 			continue
 		}
 		c.Logf(key, "Read before downloading: '%s' really has: %s %s %s, %s", short(row.Title, 70), v.Video.Codec, v.Video.Res, v.Video.HDR, tracksText(v.Audio))

@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "Фильм остаётся без глав.",
   "Their interval": "Их промежуток",
   "Minutes between two of these chapters": "Минут между двумя такими главами",
-  "Starts of versions read only for their chapters, at most, per day": "Начал версий, читаемых только ради глав, не больше, в день"
+  "Starts of versions read only for their chapters, at most, per day": "Начал версий, читаемых только ради глав, не больше, в день",
+  "What they cannot find": "Что они не находят",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Когда Radarr и Sonarr ничего не находят, Audiograft ищет среди всего, что они отклоняют, и собирает лучшие части: изображение из одной версии, звук из другой.",
+  "What they cannot find stays missing.": "То, что они не находят, остаётся отсутствующим.",
+  "Let them try first": "Сначала пусть попробуют они",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Сколько раз Radarr или Sonarr ищет впустую, прежде чем Audiograft поищет сам.",
+  "Smallest picture accepted": "Минимальное изображение",
+  "For a film you do not have at all. It is improved later when better comes out.": "Для фильма, которого у тебя совсем нет. Позже он улучшается, когда выходит что-то лучше.",
+  "Languages it must hold": "Обязательные языки",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Без них фильм остаётся отсутствующим. Другие твои языки добавляются, когда они есть.",
+  "Even under their score": "Даже ниже их оценки",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Версия, которую Radarr или Sonarr считает слабой, лучше, чем никакого фильма.",
+  "Under the lowest score of the profile, the film stays missing.": "Ниже минимальной оценки профиля фильм остаётся отсутствующим.",
+  "The original one": "Оригинальный",
+  "All of mine": "Все мои",
+  "One of mine is enough": "Достаточно одного из моих"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

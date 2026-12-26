@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "Filmen förblir utan kapitel.",
   "Their interval": "Deras mellanrum",
   "Minutes between two of these chapters": "Minuter mellan två av dessa kapitel",
-  "Starts of versions read only for their chapters, at most, per day": "Början på versioner som läses bara för kapitlen, högst, per dag"
+  "Starts of versions read only for their chapters, at most, per day": "Början på versioner som läses bara för kapitlen, högst, per dag",
+  "What they cannot find": "Det de inte hittar",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "När Radarr och Sonarr inte hittar något letar Audiograft bland allt de avvisar och sätter ihop de bästa delarna: bilden från en version, ljudet från en annan.",
+  "What they cannot find stays missing.": "Det de inte hittar fortsätter att saknas.",
+  "Let them try first": "Låt dem försöka först",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Hur många gånger Radarr eller Sonarr söker förgäves innan Audiograft letar själv.",
+  "Smallest picture accepted": "Minsta bild som godtas",
+  "For a film you do not have at all. It is improved later when better comes out.": "För en film du inte har alls. Den förbättras senare när något bättre kommer.",
+  "Languages it must hold": "Språk som krävs",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Utan dem fortsätter filmen att saknas. Dina andra språk läggs till när de finns.",
+  "Even under their score": "Även under deras poäng",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "En version som Radarr eller Sonarr tycker är för svag är bättre än ingen film.",
+  "Under the lowest score of the profile, the film stays missing.": "Under profilens lägsta poäng fortsätter filmen att saknas.",
+  "The original one": "Originalspråket",
+  "All of mine": "Alla mina",
+  "One of mine is enough": "Ett av mina räcker"
  },
  "server": {
   "%s: answers": "{1}: svarar",

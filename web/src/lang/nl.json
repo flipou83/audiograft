@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "De film blijft zonder hoofdstukken.",
   "Their interval": "Hun afstand",
   "Minutes between two of these chapters": "Minuten tussen twee van deze hoofdstukken",
-  "Starts of versions read only for their chapters, at most, per day": "Beginstukken van versies die alleen voor hun hoofdstukken worden gelezen, hoogstens per dag"
+  "Starts of versions read only for their chapters, at most, per day": "Beginstukken van versies die alleen voor hun hoofdstukken worden gelezen, hoogstens per dag",
+  "What they cannot find": "Wat ze niet vinden",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Als Radarr en Sonarr niets vinden, zoekt Audiograft in alles wat ze weigeren en voegt de beste delen samen: het beeld van de ene versie, het geluid van een andere.",
+  "What they cannot find stays missing.": "Wat ze niet vinden, blijft ontbreken.",
+  "Let them try first": "Hen eerst laten proberen",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Hoe vaak Radarr of Sonarr tevergeefs zoekt voordat Audiograft zelf zoekt.",
+  "Smallest picture accepted": "Kleinste beeld dat mag",
+  "For a film you do not have at all. It is improved later when better comes out.": "Voor een film die je helemaal niet hebt. Hij wordt later verbeterd als er iets beters uitkomt.",
+  "Languages it must hold": "Verplichte talen",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Zonder deze blijft de film ontbreken. Je andere talen worden toegevoegd als ze bestaan.",
+  "Even under their score": "Ook onder hun score",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Een versie die Radarr of Sonarr te zwak vindt, is beter dan geen film.",
+  "Under the lowest score of the profile, the film stays missing.": "Onder de laagste score van het profiel blijft de film ontbreken.",
+  "The original one": "De originele",
+  "All of mine": "Al mijn talen",
+  "One of mine is enough": "Eén van de mijne is genoeg"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

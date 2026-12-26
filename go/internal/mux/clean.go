@@ -16,6 +16,7 @@ type Clean struct {
 	KeepVideo   []int // ids of the real pictures (used when a poster is stored as a video track)
 	KeepAttach  []int // ids of the attachments that stay: fonts, mostly
 	DropPosters int   // posters taken out, however they are stored
+	OddPosters  int   // among them, the ones that ffmpeg sees as plain attachments (image/jpg, image/webp)
 	posterTrack bool
 	posterFile  bool
 }
@@ -54,6 +55,17 @@ func (c *Clean) Expected(subs int) int {
 	}
 	return min(subs, c.Subs) - c.DropSubs
 }
+
+// Left is what must be found of a file's posters and attachments in the new one.
+func (c *Clean) Left(posters, attached int) (int, int) {
+	if !c.Any() {
+		return posters, attached
+	}
+	return posters - (c.DropPosters - c.OddPosters), attached - c.OddPosters
+}
+
+// ffmpegPicture: the attachments that ffmpeg shows as pictures; it compares the types letter by letter.
+var ffmpegPicture = map[string]bool{"image/gif": true, "image/jpeg": true, "image/png": true, "image/tiff": true}
 
 // PlanClean reads a file and works out what to leave out. languages: the subtitles that stay (nil = all of them).
 // Subtitles without a language always stay; those of a commentary go.
@@ -117,6 +129,9 @@ func planClean(raw []byte, languages []string, posters bool) (*Clean, error) {
 		if posters && strings.HasPrefix(strings.ToLower(a.Type), "image/") {
 			c.DropPosters++
 			c.posterFile = true
+			if !ffmpegPicture[a.Type] {
+				c.OddPosters++
+			}
 		} else {
 			c.KeepAttach = append(c.KeepAttach, a.ID)
 		}

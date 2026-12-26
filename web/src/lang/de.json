@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "Der Film bleibt ohne Kapitel.",
   "Their interval": "Ihr Abstand",
   "Minutes between two of these chapters": "Minuten zwischen zwei dieser Kapitel",
-  "Starts of versions read only for their chapters, at most, per day": "Anfänge von Versionen, die nur für ihre Kapitel gelesen werden, höchstens pro Tag"
+  "Starts of versions read only for their chapters, at most, per day": "Anfänge von Versionen, die nur für ihre Kapitel gelesen werden, höchstens pro Tag",
+  "What they cannot find": "Was sie nicht finden",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Wenn Radarr und Sonarr nichts finden, sucht Audiograft in allem, was sie ablehnen, und fügt die besten Teile zusammen: das Bild der einen Version, den Ton einer anderen.",
+  "What they cannot find stays missing.": "Was sie nicht finden, fehlt weiterhin.",
+  "Let them try first": "Zuerst sie versuchen lassen",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Wie oft Radarr oder Sonarr vergeblich sucht, bevor Audiograft selbst sucht.",
+  "Smallest picture accepted": "Kleinstes erlaubtes Bild",
+  "For a film you do not have at all. It is improved later when better comes out.": "Für einen Film, den du gar nicht hast. Er wird später verbessert, wenn etwas Besseres erscheint.",
+  "Languages it must hold": "Pflichtsprachen",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Ohne sie fehlt der Film weiterhin. Deine anderen Sprachen kommen dazu, wenn es sie gibt.",
+  "Even under their score": "Auch unter ihrer Punktzahl",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Eine Version, die Radarr oder Sonarr zu schwach findet, ist besser als kein Film.",
+  "Under the lowest score of the profile, the film stays missing.": "Unter der Mindestpunktzahl des Profils fehlt der Film weiterhin.",
+  "The original one": "Die Originalsprache",
+  "All of mine": "Alle meine",
+  "One of mine is enough": "Eine von meinen genügt"
  },
  "server": {
   "%s: answers": "{1}: antwortet",

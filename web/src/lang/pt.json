@@ -1434,7 +1434,22 @@
   "The film stays without chapters.": "O filme fica sem capítulos.",
   "Their interval": "O intervalo deles",
   "Minutes between two of these chapters": "Minutos entre dois desses capítulos",
-  "Starts of versions read only for their chapters, at most, per day": "Inícios de versões lidos só pelos capítulos, no máximo, por dia"
+  "Starts of versions read only for their chapters, at most, per day": "Inícios de versões lidos só pelos capítulos, no máximo, por dia",
+  "What they cannot find": "O que eles não encontram",
+  "When Radarr and Sonarr find nothing, Audiograft looks among everything they refuse and puts the best parts together: the picture of one version, the sound of another.": "Quando o Radarr e o Sonarr não encontram nada, o Audiograft procura em tudo o que eles recusam e junta as melhores partes: a imagem de uma versão, o som de outra.",
+  "What they cannot find stays missing.": "O que eles não encontram continua em falta.",
+  "Let them try first": "Deixá-los tentar primeiro",
+  "How many times Radarr or Sonarr searches in vain before Audiograft looks by itself.": "Quantas vezes o Radarr ou o Sonarr procura em vão antes de o Audiograft procurar sozinho.",
+  "Smallest picture accepted": "Menor imagem aceite",
+  "For a film you do not have at all. It is improved later when better comes out.": "Para um filme que não tens de todo. É melhorado mais tarde quando sair melhor.",
+  "Languages it must hold": "Idiomas obrigatórios",
+  "Without them the film stays missing. Your other languages are added when they exist.": "Sem eles o filme continua em falta. Os teus outros idiomas são adicionados quando existem.",
+  "Even under their score": "Mesmo abaixo da pontuação deles",
+  "A version that Radarr or Sonarr finds too weak is better than no film.": "Uma versão que o Radarr ou o Sonarr acha fraca é melhor do que filme nenhum.",
+  "Under the lowest score of the profile, the film stays missing.": "Abaixo da pontuação mínima do perfil, o filme continua em falta.",
+  "The original one": "O original",
+  "All of mine": "Todos os meus",
+  "One of mine is enough": "Basta um dos meus"
  },
  "server": {
   "%s: answers": "{1}: responde",

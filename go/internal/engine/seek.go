@@ -36,6 +36,7 @@ type Seek struct {
 	Missing map[string]int     `json:"missing"` // per application, at the last look
 	Resting map[string]int     `json:"resting"`
 	Tries   map[string]*tried  `json:"tries"`
+	Own     map[string]*tried  `json:"own"`  // what Audiograft looked for itself (see absent.go)
 	Open    map[string]float64 `json:"open"` // searches whose result is not known yet
 	Lines   []TidyLine         `json:"lines"`
 }
@@ -52,6 +53,9 @@ func (c *Ctx) SeekState() (s Seek) {
 		if *m == nil {
 			*m = map[string]int{}
 		}
+	}
+	if s.Own == nil {
+		s.Own = map[string]*tried{}
 	}
 	if s.Tries == nil {
 		s.Tries = map[string]*tried{}
@@ -245,6 +249,7 @@ func (w *Worker) seekRound() {
 			}
 		}
 		s.Missing[app] = len(list)
+		w.seekAbsent(&s, app, list, func(id int) bool { return coming[id] || taken[id] > 0 })
 		if len(can) == 0 {
 			continue
 		}
