@@ -577,7 +577,7 @@ type pass struct {
 	trouble bool // a disk or network error
 }
 
-var refused = regexp.MustCompile(`(?i)failed setup for format|hwaccel initiali[sz]ation|no support for codec|no usable (encoding|decoding)|impossible to convert between|device creation failed`)
+var refused = regexp.MustCompile(`(?i)failed setup for format|hwaccel initiali[sz]ation|no support for codec|no usable (encoding|decoding)|impossible to convert between|device creation failed|support hardware accelerated`)
 
 // read takes one line of ffmpeg. true = it says how far the reading is.
 func (p *pass) read(line string) bool {
@@ -622,7 +622,11 @@ func decode(parent context.Context, path string, mi *Info, o CheckOptions, devic
 	switch {
 	case chip: // it needs very little of the processor, but at once: when it had to give way, the chip slept
 		args = []string{"-n", "0", SystemFFmpeg}
-		args = append(args, chipArgs(device)...)
+		codec := ""
+		if mi.Video != nil {
+			codec = mi.Video.Codec
+		}
+		args = append(args, chipArgs(device, codec)...)
 	case o.Beside: // the sound of a film the chip is reading: starved, it would be last by far and hold the film back
 		args = []string{"-n", "2", Exe("ffmpeg"), "-threads", "2"}
 	case o.Quiet || device == "picture":

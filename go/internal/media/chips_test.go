@@ -2,6 +2,7 @@ package media
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,5 +108,18 @@ func TestTheFilmsOfTheTestsAreWhatTheySay(t *testing.T) {
 	}
 	if v, err := ProcessorSpeed(1); err != nil || v <= 0 {
 		t.Error(v, err)
+	}
+}
+
+// ffmpeg 5 reads AV1 with the processor when it is asked for the chip: the decoder that only works with a chip is named.
+func TestAChipThatCannotReadAV1SaysSo(t *testing.T) {
+	a := strings.Join(chipArgs("/dev/dri/renderD128", "av1"), " ")
+	if !strings.HasSuffix(a, "-c:v av1") || strings.Contains(strings.Join(chipArgs("/dev/dri/renderD128", "hevc"), " "), "-c:v") {
+		t.Fatal(a)
+	}
+	// without any chip at all, this decoder gives no picture, and its complaint is understood
+	out, err := exec.Command(Exe("ffmpeg"), "-v", "error", "-nostdin", "-c:v", "av1", "-i", "chips/av1_10.mkv", "-map", "0:v:0", "-f", "null", "-").CombinedOutput()
+	if err == nil && framesRead.Match(out) || !refused.Match(out) {
+		t.Fatalf("%v %s", err, out)
 	}
 }

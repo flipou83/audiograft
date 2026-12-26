@@ -186,7 +186,8 @@ func chipReads(device string) map[string]bool {
 var chipTry = func(device, film string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	args := append(chipArgs(device), "-v", "error", "-nostdin", "-progress", "pipe:1", "-i", film, "-map", "0:v:0", "-f", "null", "-")
+	codec, _, _ := strings.Cut(filepath.Base(film), "_")
+	args := append(chipArgs(device, codec), "-v", "error", "-nostdin", "-progress", "pipe:1", "-i", film, "-map", "0:v:0", "-f", "null", "-")
 	out, err := exec.CommandContext(ctx, SystemFFmpeg, args...).CombinedOutput()
 	m := framesRead.FindAllStringSubmatch(string(out), -1)
 	if err != nil || refused.Match(out) || len(m) == 0 {
@@ -198,12 +199,18 @@ var chipTry = func(device, film string) bool {
 
 var framesRead = regexp.MustCompile(`(?m)^frame=\s*(\d+)`)
 
-// chipArgs makes ffmpeg decode with this chip, and leave the pictures there.
-func chipArgs(device string) []string {
+// chipArgs makes ffmpeg decode this codec with this chip, and leave the pictures there. For AV1, ffmpeg 5 takes libdav1d, a
+// decoder for the processor, without a word: every chip passed the test, and a 4K film held the line of the chip for hours.
+// Its own decoder of AV1 only works with a chip, and says so when there is none.
+func chipArgs(device, codec string) []string {
+	args := []string{"-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"}
 	if device == nvidia {
-		return []string{"-hwaccel", "cuda", "-hwaccel_output_format", "cuda"}
+		args = []string{"-hwaccel", "cuda", "-hwaccel_output_format", "cuda"}
 	}
-	return []string{"-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"}
+	if codec == "av1" {
+		args = append(args, "-c:v", "av1")
+	}
+	return args
 }
 
 // ProcessorSpeed says how many times faster than normal the processor reads a 1080p film (HEVC, 10 bits), with one core or
