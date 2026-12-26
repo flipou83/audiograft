@@ -44,13 +44,13 @@
           <div class="st">{#each steps as x}<span class:w={x.wait}><b>{x.n}</b> {t(x.name)}</span>{/each}</div>
         {/if}
         <div class="lab">{t('Details')}</div>
-        <div class="kv"><span>{t('Processor')}</span><b>{pct(s.cpu)} · {s.cores} {t('core|cores', s.cores)}</b></div>
+        <div class="kv"><span data-why="cpu" role="button" tabindex="0">{t('Processor')}</span><b>{pct(s.cpu)} · {s.cores} {t('core|cores', s.cores)}</b></div>
         <div class="kv"><span>{t('Time lost waiting for the disks')}</span><b>{pct(s.iowait)}</b></div>
         <div class="kv"><span>{t('Memory')}</span><b>{dec(s.mem_used, 1)} / {dec(s.mem_total, 0)} {unit('GB')}</b></div>
         <div class="kv"><span>{t('SABnzbd receives')}</span><b>{s.down == null ? '–' : mbps(s.down)}</b></div>
-        {#if s.lib_read != null}<div class="kv"><span>{t('Library over the network')}</span><b>↓ {mbps(s.lib_read)} · ↑ {mbps(s.lib_write)}</b></div>{/if}
-        {#if disk}<div class="kv"><span>{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
-        <div class="kv"><span>{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.fps ? ` · ${Math.round(s.check.fps)} ${t('frames/s')} (${dec(s.check.speed, 1)}×)` : '') + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
+        {#if s.lib_read != null}<div class="kv"><span data-why="net" role="button" tabindex="0">{t('Library over the network')}</span><b>↓ {mbps(s.lib_read)} · ↑ {mbps(s.lib_write)}</b></div>{/if}
+        {#if disk}<div class="kv"><span data-why="disk" role="button" tabindex="0">{t('Download drive')}</span><b>{t('{a} GB free of {b}, limit {c}').replace('{a}', Math.round(disk.free_gb)).replace('{b}', Math.round(disk.total_gb)).replace('{c}', Math.round(disk.keep_gb))}</b></div>{/if}
+        <div class="kv"><span data-why="check" role="button" tabindex="0">{t('Video check')}</span><b>{s.check.busy ? s.check.title + ' · ' + Math.round(s.check.pct) + ' %' + (s.check.fps ? ` · ${Math.round(s.check.fps)} ${t('frames/s')} (${dec(s.check.speed, 1)}×)` : '') + (s.check.gpu ? ' · ' + t('Graphics chip') : ' · ' + t('Processor')) : t('Idle')}{s.check.waiting ? ` · ${s.check.waiting} ${t('in the queue')}` : ''}</b></div>
       </div>
     {/if}
   </section>

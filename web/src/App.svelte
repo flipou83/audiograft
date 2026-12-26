@@ -7,6 +7,8 @@
   import Shell from './lib/Shell.svelte';
   import Login from './lib/Login.svelte';
   import { paint, wishes } from './lib/quality.js';
+  import Icon from './lib/Icon.svelte';
+  import Bubble from './lib/Bubble.svelte';
   import { loadLogos } from './lib/logos.svelte.js';
   import { applyColors, setAccent } from './lib/colors.js';
   applyColors();
@@ -152,8 +154,8 @@
   {#if wk}
     <div class="ctl" role="group" aria-label={t('Work controls')}>
       <span class="state {mode}" aria-live="polite"><i class="dot"></i>{mode === 'paused' ? t('Paused') : mode === 'running' ? t('Running') : t('Idle')}</span>
-      <button onclick={togglePause} disabled={ctlBusy}>{wk.paused ? '▶ ' + t('Resume') : '⏸ ' + t('Pause')}</button>
-      <button class="stop" onclick={stopAll} disabled={ctlBusy}>⏹ {t('Stop')}</button>
+      <button onclick={togglePause} disabled={ctlBusy} aria-label={wk.paused ? t('Resume') : t('Pause')}><Icon name={wk.paused ? 'player-play' : 'player-pause'} /><span>{wk.paused ? t('Resume') : t('Pause')}</span></button>
+      <button class="stop" onclick={stopAll} disabled={ctlBusy} aria-label={t('Stop')}><Icon name="player-stop" /><span>{t('Stop')}</span></button>
     </div>
   {/if}
   <div class="right">
@@ -161,10 +163,10 @@
     {#if updMsg}<span class="pill gold">{updMsg}</span>
     {:else if upd?.auto_state}<span class="pill gold">{t(upd.auto_state)}</span>
     {:else if upd?.newer}<button class="primary" onclick={install} title={upd.published}>{t('Update')} → {upd.published}</button>
-    {:else if upd && !upd.error}<span class="pill">{t('Up to date')}</span>{/if}
+    {:else if upd && !upd.error}<span class="pill fine">{t('Up to date')}</span>{/if}
     {#if upd?.refused}<span class="bad" title={upd.refused}>{t('A new version kept stopping and was put aside')}</span>{/if}
     {#if snap?.scan?.running}<span class="pill gold">{snap.scan.note}</span>{/if}
-    <button class="primary" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
+    <button class="primary scan" onclick={scan} disabled={snap?.scan?.running}>{t('Scan library')}</button>
     <LangMenu />
   </div>
 </header>
@@ -176,6 +178,7 @@
     <Shell bind:this={shell} {snap} {upd} />
   {/if}
 </main>
+<Bubble />
 {/if}
 
 <style>
@@ -184,11 +187,18 @@
   .ctl .dot { width: .6em; height: .6em; border-radius: 50%; background: #888; display: inline-block; }
   .ctl .running .dot { background: #7ddc8a; }
   .ctl .paused .dot { background: #f0b24a; }
+  .ctl button { display: inline-flex; align-items: center; gap: .4em; }
   .ctl .stop { color: #f09595; }
   header { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: 1px solid var(--line);
     background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: .6em; color: var(--gold2); }
   .right { display: flex; align-items: center; gap: .6em; margin-left: auto; flex-wrap: wrap; }
-  @media (max-width: 899px) { header { position: static; } } /* the bar at the bottom goes everywhere: the part you open has the whole screen */
+  @media (max-width: 899px) {
+    header { position: static; gap: .5em; } /* the bar at the bottom goes everywhere: the part you open has the whole screen */
+    /* one line: what is said in the settings (reading the library, up to date) is not said here too */
+    .brand strong, .scan, .fine, .ctl button span { display: none; } .ctl button { min-width: 44px; justify-content: center; }
+    .ctl { flex-wrap: nowrap; } .right { width: auto !important; }
+  }
+  @media (max-width: 360px) { .brand .pill { display: none; } .state { font-size: 0 !important; padding: .5rem !important; } .state .dot { width: 10px; height: 10px; } }
   main { padding: 1.2em 1.6em; max-width: none; margin: 0; }
 </style>

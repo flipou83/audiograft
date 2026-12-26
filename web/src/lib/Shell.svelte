@@ -66,19 +66,20 @@
 
   // ---- the dock: under the finger the icons grow, the nearest most, and it tells its name; it is chosen when the finger goes ----
   let bar = $state(), near = $state(''), grow = $state({}), held = false;
-  function feel(x) {
+  function feel(e) {
+    const all = bar.getBoundingClientRect(), side = all.height > all.width; // (a phone on its side: the dock is upright)
     let best = 1e9;
     for (const b of bar.querySelectorAll('button')) {
-      const r = b.getBoundingClientRect(), far = Math.abs(x - (r.left + r.width / 2));
+      const r = b.getBoundingClientRect(), far = side ? Math.abs(e.clientY - (r.top + r.height / 2)) : Math.abs(e.clientX - (r.left + r.width / 2));
       if (moves()) grow[b.dataset.id] = 1 + 0.45 * Math.max(0, 1 - far / 110);
       if (far < best) { best = far; near = b.dataset.id; }
     }
   }
   const rest = () => { grow = {}; near = ''; held = false; };
   const dock = {
-    onpointerdown(e) { if (e.button) return; held = true; try { bar.setPointerCapture(e.pointerId); } catch { /* the finger already left */ } feel(e.clientX); },
-    onpointermove(e) { if (held || e.pointerType === 'mouse') feel(e.clientX); },
-    onpointerup(e) { if (held && near && e.clientY > bar.getBoundingClientRect().top - 60) go(near); rest(); }, // (slid far above: nothing)
+    onpointerdown(e) { if (e.button) return; held = true; try { bar.setPointerCapture(e.pointerId); } catch { /* the finger already left */ } feel(e); },
+    onpointermove(e) { if (held || e.pointerType === 'mouse') feel(e); },
+    onpointerup(e) { if (held && near && e.clientY > bar.getBoundingClientRect().top - 60 && e.clientX > bar.getBoundingClientRect().left - 60) go(near); rest(); }, // (slid far above: nothing)
     onpointercancel: rest,
     onpointerleave() { if (!held) rest(); },
   };

@@ -595,6 +595,9 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 	var failed []Handle
 	for _, h := range handles {
+		if h.Client == libraryFile { // a file of the library that lends something is no download: it never goes this way
+			continue
+		}
 		c.noteRemoval(h, why)
 		var err error
 		if h.Client == stashClient {

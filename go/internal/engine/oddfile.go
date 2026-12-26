@@ -568,7 +568,8 @@ func (c *Ctx) moveSubtitles(key, film string, st []Stretch) {
 			continue
 		}
 		part := p + ".audiograft-part"
-		if err := os.WriteFile(part, []byte(retimed(string(b), st)), fi.Mode()); err == nil {
+		err = os.WriteFile(part, []byte(retimed(string(b), st)), fi.Mode())
+		if err == nil {
 			err = os.Rename(part, p)
 		}
 		if err != nil {
