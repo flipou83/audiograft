@@ -1598,6 +1598,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "映像のビットレートが {1} から {2} Mbps に変わりました：ファイルサイズに最も影響します",
   "video data is not identical (%s)": "映像データが同一ではありません（{1}）",
   "added audio '%s' is not identical to the source": "追加した音声「{1}」が元と同一ではありません",
-  "Reasoning": "判断の理由"
+  "Reasoning": "判断の理由",
+  "file not found - check path mapping": "ファイルが見つかりません：フォルダーの対応を確認してください"
  }
 }

@@ -1598,6 +1598,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "视频码率从 {1} 变为 {2} Mbps：这对文件大小影响最大",
   "video data is not identical (%s)": "视频数据不一致（{1}）",
   "added audio '%s' is not identical to the source": "添加的音轨“{1}”与来源不一致",
-  "Reasoning": "判断理由"
+  "Reasoning": "判断理由",
+  "file not found - check path mapping": "找不到文件：请检查文件夹对应关系"
  }
 }

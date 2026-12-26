@@ -1598,6 +1598,7 @@
   "The video bit rate changed from %.1f to %.1f Mbps: this is what changes the file size most": "O débito do vídeo passou de {1} para {2} Mbps: é o que mais muda o tamanho do ficheiro",
   "video data is not identical (%s)": "os dados de vídeo não são idênticos ({1})",
   "added audio '%s' is not identical to the source": "o áudio adicionado «{1}» não é idêntico ao de origem",
-  "Reasoning": "Raciocínio"
+  "Reasoning": "Raciocínio",
+  "file not found - check path mapping": "ficheiro não encontrado: verifica a correspondência das pastas"
  }
 }
