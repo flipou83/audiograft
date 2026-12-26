@@ -28,6 +28,8 @@ type outageBoard struct {
 	mu  sync.Mutex
 	now *outage
 	tor *outage // qBittorrent alone is away: only the torrents wait
+	// apps: Radarr or Sonarr alone is away: its files wait, those of the other go on
+	apps map[string]*outage
 	// again: files whose search left out versions that are only away for now -> when to look again (seconds)
 	again map[string]float64
 	err   map[string]error // file key -> what stopped its search
@@ -54,6 +56,19 @@ func (c *Ctx) serviceAway(e *Away) {
 		}
 		c.out.tor = &outage{e.Service, e.Why, t, t.Add(awayPause)}
 		c.Warn("", "qBittorrent does not answer (%s): the torrents wait, the work goes on with Usenet", e.Why)
+		c.DB.AddHistory("", "service_away", short(e.Error(), 200))
+		return
+	}
+	if other := otherApp(e.Service); other != "" && config.Bool(c.Config(), other+".enabled") {
+		if o := c.out.apps[e.Service]; o != nil {
+			o.why, o.until = e.Why, t.Add(awayPause)
+			return
+		}
+		if c.out.apps == nil {
+			c.out.apps = map[string]*outage{}
+		}
+		c.out.apps[e.Service] = &outage{e.Service, e.Why, t, t.Add(awayPause)}
+		c.Warn("", "%s does not answer (%s): its files wait, the work goes on with %s", e.Service, e.Why, capital(other))
 		c.DB.AddHistory("", "service_away", short(e.Error(), 200))
 		return
 	}
@@ -356,6 +371,58 @@ func (c *Ctx) TorrentsAway() bool {
 	return false
 }
 
+func otherApp(service string) string {
+	return map[string]string{"Radarr": "sonarr", "Sonarr": "radarr"}[service]
+}
+
+// AppsAway says which of Radarr and Sonarr do not answer ("radarr", "sonarr"). Each is asked again every two minutes.
+func (c *Ctx) AppsAway() map[string]bool {
+	out := map[string]bool{}
+	for _, service := range []string{"Radarr", "Sonarr"} {
+		app := strings.ToLower(service)
+		c.out.mu.Lock()
+		o := c.out.apps[service]
+		if o != nil && !config.Bool(c.Config(), app+".enabled") {
+			delete(c.out.apps, service)
+			o = nil
+		}
+		ask := o != nil && !time.Now().Before(o.until)
+		if ask {
+			o.until = time.Now().Add(awayPause) // one question at a time
+		}
+		c.out.mu.Unlock()
+		if o == nil {
+			continue
+		}
+		if !ask || !c.ping(service) {
+			out[app] = true
+			continue
+		}
+		c.out.mu.Lock()
+		back := c.out.apps[service] == o
+		if back {
+			delete(c.out.apps, service)
+		}
+		c.out.mu.Unlock()
+		if back {
+			c.Logf("", "%s answers again after %d min: the work goes on", o.service, int(time.Since(o.since).Minutes()))
+			if c.Worker != nil {
+				c.Worker.Submit("scan", "") // what changed there meanwhile
+			}
+		}
+	}
+	return out
+}
+
+// withoutAwayApps leaves out the files of Radarr (or Sonarr) while it does not answer.
+func (c *Ctx) withoutAwayApps(l []Item) []Item {
+	away := c.AppsAway()
+	if len(l) == 0 || len(away) == 0 {
+		return l
+	}
+	return slices.DeleteFunc(l, func(i Item) bool { return away[i.App] })
+}
+
 // protocols is UsableProtocols, without the torrents while qBittorrent is away.
 func (c *Ctx) protocols(item Item) []string {
 	cfg := c.Config()
@@ -397,6 +464,9 @@ func (c *Ctx) WaitingFor() string {
 	}
 	c.out.mu.Unlock()
 	if o == nil {
+		if away := c.AppsAway(); len(away) == 2 { // (each one alone only holds its own files)
+			return "Radarr"
+		}
 		return ""
 	}
 	if time.Now().Before(until) {

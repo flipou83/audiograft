@@ -1259,6 +1259,8 @@
   "Send the journal": "Envoyer le journal"
  },
  "server": {
+  "%s does not answer (%s): its files wait, the work goes on with %s": "{1} ne répond pas ({2}) : ses fichiers attendent, le travail continue avec {3}",
+  "Its files wait, those of the other program go on.": "Ses fichiers attendent, ceux de l'autre logiciel continuent.",
   "%s: answers": "{1} : répond",
   "%s: reads a release name and gives its score": "{1} : lit un nom de version et donne son score",
   "%s did not give a score for a sample release name": "{1} n'a pas donné de score pour un nom de version d'exemple",

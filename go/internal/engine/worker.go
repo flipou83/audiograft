@@ -783,11 +783,15 @@ func (w *Worker) autoRetry(cfg config.Map) {
 		return
 	}
 	now, started := Now(), 0
+	away := w.c.AppsAway()
 	wave := map[string]bool{}
 	for _, x := range w.c.Waves() {
 		wave[x.Class] = true
 	}
 	for _, it := range w.c.DB.ItemsWithStatus("failed", "no_source") {
+		if away[it.App] {
+			continue
+		}
 		at := NextTry(it, now)
 		if at == 0 && it.Status == "failed" && !LeftByOwner(it) && it.Updated > 0 && now-it.Updated > givenUpDays*86400 {
 			w.c.Logf(it.Key, "Given up %d days ago: looked at again, once", givenUpDays)
@@ -931,7 +935,7 @@ func (c *Ctx) interests() map[string]float64 {
 func (w *Worker) DueItems() []Item {
 	cfg := w.c.Config()
 	w.c.rescueStarts(cfg)
-	return w.order(w.c.DB.DueItems(Now()-recheckDays(cfg)*86400), true)
+	return w.order(w.c.withoutAwayApps(w.c.DB.DueItems(Now()-recheckDays(cfg)*86400)), true)
 }
 
 // order sorts files in the chosen order (search_order), movies or series first if wished (search_priority); "search this
@@ -1122,7 +1126,7 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		}
 	}
 	w.mu.Unlock()
-	ready := w.order(w.c.withoutFullLine(w.c.withoutTorrentWaits(w.c.DB.ReadyItems())), false)
+	ready := w.order(w.c.withoutFullLine(w.c.withoutTorrentWaits(w.c.withoutAwayApps(w.c.DB.ReadyItems()))), false)
 	freeP := 2*w.prepareWorkers() - nPrep
 	if len(ready)+nPrep >= w.readyAhead() {
 		freeP = 0
@@ -1171,6 +1175,9 @@ func (w *Worker) feed(cfg config.Map) Feeder {
 		loadDue()
 	}
 	if loaded && len(due) == 0 && len(ready) == 0 && nPrep+nDown+nFin == 0 {
+		for app := range w.c.AppsAway() {
+			return Feeder{Why: "away", Text: fmt.Sprintf("Waiting for %s, which does not answer", capital(app))}
+		}
 		days := config.Int(cfg, "recheck_days")
 		if days <= 0 {
 			days = 90
@@ -1532,18 +1539,29 @@ func (c *Ctx) RunPreflight() bool {
 			return p, nil
 		})
 	}
-	ok := true
+	ok, down := true, map[string]string{} // Radarr or Sonarr -> what it did not do
 	for _, r := range rows {
+		if app, _, _ := strings.Cut(r.ID, "."); !r.OK && on == 2 && (app == "radarr" || app == "sonarr") {
+			down[app] = r.Detail
+			continue
+		}
 		ok = ok && r.OK
+	}
+	if len(down) == 2 {
+		ok = false
+	} else if ok {
+		for app, why := range down { // one of the two is enough to begin: the files of the other wait
+			c.serviceAway(&Away{capital(app), why})
+		}
 	}
 	state := "failed"
 	if ok {
 		state = "ok"
 	}
 	c.setPreflight(Preflight{State: state, Checks: rows, Finished: Now()})
-	if ok {
+	if ok && len(down) == 0 {
 		c.Log("", "Start-up checks: all good")
-	} else {
+	} else if !ok {
 		var bad []string
 		for _, r := range rows {
 			if !r.OK {

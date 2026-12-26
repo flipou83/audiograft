@@ -259,10 +259,23 @@ func migrate(d Map) {
 		}
 		search["_defaults_v"] = 12.0
 	}
+	if v() < 13 { // two formats of Sonarr punish what the owner wants (small modern pictures, French beside the original): he asked for it
+		if su, _ := d["surveillance"].(Map); su["enabled"] == true {
+			after := section(d, "after")
+			l, _ := after["zero_formats"].([]any)
+			for _, name := range []any{"x265", "Not Original Language"} {
+				if !slices.Contains(l, name) {
+					l = append(slices.Clone(l), name)
+				}
+			}
+			after["zero_formats"] = l
+		}
+		search["_defaults_v"] = 13.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 12.0
+const defaultsVersion = 13.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {

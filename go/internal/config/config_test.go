@@ -151,7 +151,7 @@ func TestStepTenAndFirstChoices(t *testing.T) {
 	// someone who used 1.82
 	os.WriteFile(p, []byte(`{"auto_search":false,"surveillance":{"enabled":true},"search":{"_defaults_v":9}}`), 0o600)
 	c = Open(p).Get()
-	if l, _ := At(c, "after.zero_formats").([]any); len(l) != 1 || l[0] != "No Audio" {
+	if l, _ := At(c, "after.zero_formats").([]any); len(l) != 3 || l[0] != "No Audio" || l[1] != "x265" {
 		t.Errorf("zero_formats: %v", l)
 	}
 	if !Bool(c, "integrity.new") || !Bool(c, "integrity.library") || !Bool(c, "clean.subtitles") || !Bool(c, "clean.posters") || !Bool(c, "clean.commentary") || Bool(c, "auto_search") {
