@@ -90,6 +90,12 @@ func TestTheModelSaysWhatToExpect(t *testing.T) {
 	if ChipFor(&Video{Codec: "av1", PixFmt: "yuv420p"}, node) != "" {
 		t.Error("the test wins over the model")
 	}
+	old := readsAgain
+	readsAgain, chipTry = 0, func(_, _ string) bool { return true } // it had only been a busy moment
+	defer func() { readsAgain = old }()
+	if ChipFor(&Video{Codec: "av1", PixFmt: "yuv420p"}, node) != node {
+		t.Error("what its maker says it reads is tried again")
+	}
 }
 
 func TestTheFilmsOfTheTestsAreWhatTheySay(t *testing.T) {

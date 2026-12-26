@@ -68,3 +68,22 @@ printf 'frame=500\nout_time_us=20000000\nprogress=end\n' >&2`)
 		t.Error("the refusal must be remembered")
 	}
 }
+
+// A test that failed at a busy moment is made again later; one the maker confirms is not.
+func TestAFailedChipTestIsMadeAgain(t *testing.T) {
+	oldTry, oldAgain := chipTry, readsAgain
+	defer func() {
+		chipTry, readsAgain = oldTry, oldAgain
+		delete(reads, "/dev/busy")
+		delete(readsAt, "/dev/busy")
+	}()
+	busy, asked := true, 0
+	chipTry = func(_, _ string) bool { asked++; return !busy }
+	if r := chipReads("/dev/busy"); len(r) != 0 || asked != len(Kinds) {
+		t.Fatal(r, asked)
+	}
+	busy, readsAgain = false, 0
+	if chipReads("/dev/busy"); asked != len(Kinds) {
+		t.Fatal("nobody says that an unknown chip should read more: asked again for nothing")
+	}
+}
