@@ -165,22 +165,18 @@ func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack, gap int
 	return max(bonusStep, min(n, bonusMax)), why, true
 }
 
-// replacedScore is the best score of the files that Audiograft has replaced for this film: their releases are still online,
-// and Radarr would take one back if the new file were worth less. (All the President's Men, 26 December 2026: 3965, then 2550.)
+// replacedScore is the best score of the files that this one takes the place of. Their releases are still online and Radarr
+// would take one back if the new file were worth less (All the President's Men, 26 December 2026: 3965, then 2550). Those made
+// here count too: a score never goes down (A Minecraft Movie, the same day: 7940, then 5440).
 func (c *Ctx) replacedScore(item Item) int {
 	best := 0
-	if item.ArrScore != nil && !markRx(c.Config()).MatchString(filepath.Base(item.Path)) && !c.builtHere(item) { // about to be replaced
+	if item.ArrScore != nil && !newsFor(item) { // about to be replaced
 		best = *item.ArrScore
 	}
-	var last *int
 	for _, ch := range c.DB.ChangesOf(item.Key) {
-		if ch.ScoreBefore == nil || ch.ScoreAfter == nil {
-			continue
-		}
-		if last == nil || *last != *ch.ScoreBefore { // (else it was made here: nobody offers it)
+		if ch.ScoreBefore != nil && ch.ScoreAfter != nil {
 			best = max(best, *ch.ScoreBefore)
 		}
-		last = ch.ScoreAfter
 	}
 	return best
 }

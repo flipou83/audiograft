@@ -221,12 +221,20 @@ func TestTheFileThatWasReplacedIsWorthLess(t *testing.T) {
 	if c.replacedScore(it) != 3965 {
 		t.Fatal("the file about to be replaced")
 	}
-	for _, x := range [][2]int{{3965, 2550}, {2550, 4250}, {5000, 5250}} { // built here twice, then Radarr brought another one, worth 5000
+	it.Path, it.ArrScore = "/m/Film.2020.AudioGraft5000-GRP.mkv", n(7940)
+	if c.replacedScore(it) != 7940 {
+		t.Fatal("made here, and about to be replaced")
+	}
+	for _, x := range [][2]int{{3965, 2550}, {2550, 4250}, {5000, 5250}} {
 		c.DB.AddChange("radarr-1", "applied", Change{ScoreBefore: n(x[0]), ScoreAfter: n(x[1]), SizeAfter: &five})
 	}
 	it.Path, it.ArrScore, it.Status = "/m/Film.2020.AudioGraft250-GRP.mkv", n(5250), "done"
-	if got := c.replacedScore(it); got != 5000 {
+	if got := c.replacedScore(it); got != 5000 { // finished: its own score does not count
 		t.Fatal(got)
+	}
+	c.DB.AddChange("radarr-1", "applied", Change{ScoreBefore: n(7940), ScoreAfter: n(5440), SizeAfter: &five})
+	if got := c.replacedScore(it); got != 7940 {
+		t.Fatal("a file made here was worth more", got)
 	}
 }
 

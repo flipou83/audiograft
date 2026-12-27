@@ -26,3 +26,12 @@ func TestTheTwoFrenchSoundsHaveTheirNames(t *testing.T) {
 		t.Fatal(spec.BaseNames, spec.Donors[0].Name)
 	}
 }
+
+// The history tells a Québec track from one of France: it is another sound, not the same one kept.
+func TestTheHistoryNamesTheQuebecSound(t *testing.T) {
+	a := media.AudioTrack{Lang: "fra", Cls: "ddp", Channels: 6, Title: "Français (Québec) DD+ 5.1"}
+	b := media.AudioTrack{Lang: "fra", Cls: "ddp", Channels: 6, Title: "Français (France) DD+ 5.1"}
+	if labTrack(a) != "fra ddp 5.1 VFQ" || labTrack(b) != "fra ddp 5.1" {
+		t.Fatal(labTrack(a), labTrack(b))
+	}
+}

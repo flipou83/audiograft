@@ -130,7 +130,11 @@ func labTrack(t media.AudioTrack) string {
 	if ch == "" && t.Channels != 0 {
 		ch = fmt.Sprint(t.Channels)
 	}
-	return strings.TrimSpace(fmt.Sprintf("%s %s %s", or(t.Lang, "?"), or(t.Cls, "?"), ch))
+	s := strings.TrimSpace(fmt.Sprintf("%s %s %s", or(t.Lang, "?"), or(t.Cls, "?"), ch))
+	if t.Lang == "fra" && t.IsVFQ() { // the history shows the flag of Québec
+		s += " VFQ"
+	}
+	return s
 }
 
 func labVideo(v *media.Video) string {
