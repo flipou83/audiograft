@@ -613,8 +613,10 @@ func (w *Worker) chaptersOne(it Item) bool {
 		known.State = "" // read again from start to end
 	}
 	c.DB.UpdateItem(it.Key, F{"size": fi.Size(), "mtime": float64(fi.ModTime().UnixNano()) / 1e9})
+	old := known.ID
 	known.ID, known.Key, known.Title = careID(fi.Size(), float64(fi.ModTime().Unix())), it.Key, it.Title
 	c.DB.CareSet(known)
+	c.fileMarked(it.Key, or(old, careID(it.Size, it.MTime)), known.ID, it.Size, fi.Size())
 	if err != nil {
 		c.Warn(it.Key, "The chapters could not be written: %v", err)
 		c.noteChapterState(it.Key, path, "plain")

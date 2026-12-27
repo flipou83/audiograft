@@ -102,3 +102,16 @@ func lastLine(s string) string {
 	l := strings.Split(strings.TrimSpace(s), "\n")
 	return l[len(l)-1]
 }
+
+// MarkForced marks subtitles (by the number of their track) as the lines a dub does not translate.
+func MarkForced(path string, numbers []int) error {
+	args := []string{path}
+	for _, n := range numbers {
+		args = append(args, "--edit", fmt.Sprintf("track:@%d", n), "--set", "flag-forced=1")
+	}
+	out, se, err := run(10*time.Minute, "mkvpropedit", args...)
+	if err != nil {
+		return fmt.Errorf("mkvpropedit: %v %s", err, strings.TrimSpace(lastLine(out+"\n"+se)))
+	}
+	return nil
+}

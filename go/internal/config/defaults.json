@@ -197,6 +197,9 @@
  "seerr": {
   "reports": false
  },
+ "signs": {
+  "library": false
+ },
  "sonarr": {
   "api_key": "",
   "enabled": false,

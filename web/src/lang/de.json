@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Jede Tonspur einer Datei wird über die gemeinsame Musik und die Geräusche mit dem Original verglichen. Nichts wird geändert: Es wird nur nach und nach gemessen.",
   "out of time": "versetzt",
   "in time": "richtig",
-  "too different to be sure": "zu verschieden, um sicher zu sein",
   "{n} s late": "{n} s zu spät",
   "{n} s early": "{n} s zu früh",
   "{n} s late from a scene on": "{n} s zu spät ab einer Szene",
   "{n} s early from a scene on": "{n} s zu früh ab einer Szene",
   "Sounds in time": "Ton im Takt",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Die Tonspuren deiner Filme werden mit dem Original verglichen, um zu späte oder zu frühe zu finden. Nichts wird geändert.",
-  "Only the sounds that are added are compared.": "Nur hinzugefügte Tonspuren werden verglichen."
+  "Only the sounds that are added are compared.": "Nur hinzugefügte Tonspuren werden verglichen.",
+  "Lines in another language": "Sätze in einer anderen Sprache",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Wenn jemand im Film eine Fremdsprache spricht, werden diese wenigen Zeilen eingeblendet. Sie stammen aus den Versionen, die ihren Ton leihen, oder werden von Bazarr gesucht.",
+  "Only those your file already has are kept.": "Nur die, die deine Datei schon hat, bleiben.",
+  "Films already there too": "Auch vorhandene Filme",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Hat ein Film diese Zeilen, sagt es aber nicht, wird er markiert: Dein Player zeigt sie dann von selbst.",
+  "Only the films that are improved are marked.": "Nur verbesserte Filme werden markiert.",
+  "uncertain": "unsicher"
  },
  "server": {
   "%s: answers": "{1}: antwortet",

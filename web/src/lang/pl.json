@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Każda ścieżka pliku jest porównywana z oryginalną na podstawie wspólnej muzyki i odgłosów. Nic się nie zmienia: to tylko stopniowy pomiar.",
   "out of time": "przesunięte",
   "in time": "na czas",
-  "too different to be sure": "zbyt różne, by mieć pewność",
   "{n} s late": "{n} s opóźnienia",
   "{n} s early": "{n} s za wcześnie",
   "{n} s late from a scene on": "{n} s opóźnienia od pewnej sceny",
   "{n} s early from a scene on": "{n} s za wcześnie od pewnej sceny",
   "Sounds in time": "Dźwięk na czas",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Dźwięk twoich filmów jest porównywany z oryginałem, aby znaleźć opóźnione lub przyspieszone ścieżki. Nic się nie zmienia.",
-  "Only the sounds that are added are compared.": "Porównywane są tylko dodane ścieżki."
+  "Only the sounds that are added are compared.": "Porównywane są tylko dodane ścieżki.",
+  "Lines in another language": "Kwestie w innym języku",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Gdy ktoś w filmie mówi w obcym języku, te kilka kwestii jest tłumaczonych na ekranie. Pochodzą z wersji, które użyczają dźwięku, albo szuka ich Bazarr.",
+  "Only those your file already has are kept.": "Zostają tylko te, które twój plik już ma.",
+  "Films already there too": "Także filmy, które już są",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Gdy film ma te kwestie, ale tego nie mówi, zostaje oznaczony: odtwarzacz pokaże je sam.",
+  "Only the films that are improved are marked.": "Oznaczane są tylko ulepszone filmy.",
+  "uncertain": "niepewne"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

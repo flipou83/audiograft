@@ -93,6 +93,8 @@ export const GROUPS = [
       { k: 'clean.subtitles', kind: 'bool', i: 'filter', n: 'Only my languages', on: 'The subtitles in other languages are removed. Those without a language are kept.', off: 'Everything stays in the file.' },
       { k: 'clean.subtitle_languages', kind: 'langs', i: 'language', n: 'Subtitles to keep', what: 'The languages of the subtitles that stay in the file.' },
       { k: 'clean.keep_my_subtitles', kind: 'bool', def: true, i: 'copy', n: 'Bring mine along', on: 'The subtitles of your old file go into the new one when they are in time with it.', off: 'Only those of the new version are kept.' },
+      { k: 'signs.on', kind: 'bool', def: true, i: 'language', n: 'Lines in another language', on: 'When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.', off: 'Only those your file already has are kept.' },
+      { k: 'signs.library', kind: 'bool', def: true, when: 'signs.on', i: 'movie', n: 'Films already there too', on: 'When a film has these lines but does not say so, it is marked: your player then shows them by itself.', off: 'Only the films that are improved are marked.' },
       { k: 'bazarr.sync', kind: 'bool', def: true, i: 'clock-check', n: 'In time with the sound', on: 'Bazarr sets the subtitles right on the sound.', off: 'They stay as they came.' },
       { k: 'bazarr.free_sites', kind: 'bool', def: true, i: 'gift', n: 'Free sites', on: 'Bazarr also looks on the free sites that need no account.', off: 'Only the sites you chose in Bazarr are used.' },
     ] }] },

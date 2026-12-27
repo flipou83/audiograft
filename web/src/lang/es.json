@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Cada sonido de un archivo se compara con el original, por la música y los ruidos que comparten. No se cambia nada: solo se mide, poco a poco.",
   "out of time": "desfasado|desfasados",
   "in time": "a tiempo",
-  "too different to be sure": "demasiado distintos para estar seguro",
   "{n} s late": "{n} s de retraso",
   "{n} s early": "{n} s de adelanto",
   "{n} s late from a scene on": "{n} s de retraso desde una escena",
   "{n} s early from a scene on": "{n} s de adelanto desde una escena",
   "Sounds in time": "Sonidos a tiempo",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Los sonidos de tus películas se comparan con el original para encontrar los atrasados o adelantados. No se cambia nada.",
-  "Only the sounds that are added are compared.": "Solo se comparan los sonidos añadidos."
+  "Only the sounds that are added are compared.": "Solo se comparan los sonidos añadidos.",
+  "Lines in another language": "Frases en otro idioma",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Cuando alguien habla un idioma extranjero en la película, esas pocas frases se traducen en pantalla. Vienen de las versiones que prestan su sonido, o las busca Bazarr.",
+  "Only those your file already has are kept.": "Solo se conservan las que tu archivo ya tiene.",
+  "Films already there too": "También las películas que ya están",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Cuando una película tiene estas frases pero no lo indica, se marca: tu reproductor las muestra entonces solo.",
+  "Only the films that are improved are marked.": "Solo se marcan las películas mejoradas.",
+  "uncertain": "inciertos"
  },
  "server": {
   "%s: answers": "{1}: responde",

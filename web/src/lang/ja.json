@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "ファイル内の各音声を、共通する音楽と物音で元の音声と比べます。何も変更せず、少しずつ測るだけです。",
   "out of time": "ずれあり",
   "in time": "ずれなし",
-  "too different to be sure": "違いが大きく確定できない",
   "{n} s late": "{n} 秒遅れ",
   "{n} s early": "{n} 秒早い",
   "{n} s late from a scene on": "ある場面から {n} 秒遅れ",
   "{n} s early from a scene on": "ある場面から {n} 秒早い",
   "Sounds in time": "音声のタイミング",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "映画の音声を元の音声と比べ、遅れや早まりを見つけます。何も変更しません。",
-  "Only the sounds that are added are compared.": "追加した音声だけを比べます。"
+  "Only the sounds that are added are compared.": "追加した音声だけを比べます。",
+  "Lines in another language": "外国語のせりふ",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "映画の中で誰かが外国語を話すとき、その数行が画面に訳されます。音声を提供する版から取るか、Bazarr が探します。",
+  "Only those your file already has are kept.": "ファイルにすでにあるものだけを残します。",
+  "Films already there too": "すでにある映画も",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "映画にこの数行があるのに示されていない場合は印を付け、プレーヤーが自動で表示します。",
+  "Only the films that are improved are marked.": "改善した映画だけに印を付けます。",
+  "uncertain": "不確か"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

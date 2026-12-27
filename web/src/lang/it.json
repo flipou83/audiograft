@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Ogni audio di un file viene confrontato con l'originale, tramite la musica e i rumori in comune. Non cambia nulla: si misura soltanto, poco a poco.",
   "out of time": "fuori tempo",
   "in time": "a tempo",
-  "too different to be sure": "troppo diversi per esserne certi",
   "{n} s late": "{n} s in ritardo",
   "{n} s early": "{n} s in anticipo",
   "{n} s late from a scene on": "{n} s in ritardo da una scena in poi",
   "{n} s early from a scene on": "{n} s in anticipo da una scena in poi",
   "Sounds in time": "Audio a tempo",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Gli audio dei tuoi film sono confrontati con l'originale per trovare quelli in ritardo o in anticipo. Non cambia nulla.",
-  "Only the sounds that are added are compared.": "Si confrontano solo gli audio aggiunti."
+  "Only the sounds that are added are compared.": "Si confrontano solo gli audio aggiunti.",
+  "Lines in another language": "Battute in un'altra lingua",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Quando qualcuno parla una lingua straniera nel film, quelle poche battute sono tradotte sullo schermo. Vengono dalle versioni che prestano l'audio, o le cerca Bazarr.",
+  "Only those your file already has are kept.": "Si tengono solo quelle già nel tuo file.",
+  "Films already there too": "Anche i film già presenti",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Quando un film ha queste battute ma non lo dice, viene segnato: il lettore le mostra da solo.",
+  "Only the films that are improved are marked.": "Si segnano solo i film migliorati.",
+  "uncertain": "incerti"
  },
  "server": {
   "%s: answers": "{1}: risponde",

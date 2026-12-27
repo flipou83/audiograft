@@ -126,6 +126,7 @@ type Spec struct {
 	BaseNames map[int]string
 	BaseLangs map[int]string // tracks of the base whose language is corrected
 	Subs      []SubDonor
+	Forced    []int  // subtitles of the base to be marked as the lines a dub does not translate
 	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
 	Chapters  string // file with the chapters of the new file ("" = those of the base)
 }
@@ -199,6 +200,9 @@ func BuildCommand(s Spec) ([]string, error) {
 		}
 	}
 	cmd = append(cmd, s.Clean.args()...)
+	for _, id := range s.Forced {
+		cmd = append(cmd, "--forced-display-flag", fmt.Sprintf("%d:1", id))
+	}
 	if s.Chapters != "" {
 		cmd = append(cmd, "--no-chapters")
 	}

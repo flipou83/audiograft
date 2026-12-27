@@ -22,7 +22,7 @@
     <div class="grid">
       <div><b class:bad={s.off}><Count n={s.off} /></b><span>{t('out of time', s.off)}</span></div>
       <div><b class="good">{s.good}</b><span>{t('in time', s.good)}</span></div>
-      <div><b>{s.unsure}</b><span>{t('too different to be sure')}</span></div>
+      <div><b>{s.unsure}</b><span>{t('uncertain')}</span></div>
     </div>
     {#each s.rows.slice(0, all ? 200 : 8) as x}
       <div class="r"><b>{x.title}</b><span class="w"><Flag lang={x.track.audio.lang} quebec={x.track.audio.quebec} /><Track cls={x.track.audio.cls} ch={x.track.audio.channels} /><em>{said(x.track)}</em></span></div>
@@ -35,7 +35,7 @@
   .bar { height: .6em; border-radius: 99px; background: #161616; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--gold); }
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6em; margin: .6em 0; }
   .grid div { display: grid; align-content: start; gap: .1em; padding: .6em .7em; border: 1px solid var(--line); border-radius: 10px; background: #0b0b0b; }
-  .grid b { font-size: 1.5em; } .grid span { font-size: .8em; color: var(--dim); } .good { color: var(--ok); } .bad { color: var(--c-dl); }
+  .grid b { font-size: 1.5em; } .grid span { font-size: .8em; color: var(--dim); } .good { color: var(--ok); } .bad { color: var(--c-ready); }
   .r { display: grid; gap: .4em; padding: .6em 0; border-top: 1px solid var(--line); }
   .w { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; } em { font-style: normal; color: var(--dim); font-variant-numeric: tabular-nums; }
 </style>

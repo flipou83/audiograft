@@ -148,11 +148,11 @@ func Open(path string) *Settings {
 // installation starts with all of them off: the person says which ones are wanted. They were on for everybody until 2.27.
 var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.delete_dead",
 	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on",
-	"clean.join", "update.auto", "chapters.library", "seek.own"}
+	"clean.join", "update.auto", "chapters.library", "seek.own", "signs.library"}
 
 // since says with which step of the defaults an automation came, when it came after the others: installations older than
 // that get it switched on, a new one starts without.
-var since = map[string]float64{"chapters.library": 15, "seek.own": 16}
+var since = map[string]float64{"chapters.library": 15, "seek.own": 16, "signs.library": 17}
 
 // keepOn writes down, for an installation older than the choice, what was on without being said.
 func keepOn(saved Map) {
@@ -331,10 +331,13 @@ func migrate(d Map) {
 	if v() < 16 { // what Radarr and Sonarr cannot find
 		search["_defaults_v"] = 16.0
 	}
+	if v() < 17 { // the lines a dub does not translate
+		search["_defaults_v"] = 17.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 16.0
+const defaultsVersion = 17.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {

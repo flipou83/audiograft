@@ -99,6 +99,7 @@ type StoredPlan struct {
 	ArrScoreCur *int                `json:"arr_score_cur"`
 	NewTitle    string              `json:"new_title"`
 	Subs        *PlanSubs           `json:"subs,omitempty"`
+	Signs       []PlanSigns         `json:"signs,omitempty"` // the lines a dub does not translate, from the other versions
 	Whole       *WholeFilm          `json:"whole,omitempty"` // your file runs unlike all the others: see oddfile.go
 	// CleanOnly: nothing is added, the file only loses what is not wanted (see care.go). Was is the state it goes back to.
 	CleanOnly bool   `json:"clean_only,omitempty"`
@@ -868,6 +869,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		}
 		subs = c.keepSubs(key, orig, curPath, srcPath(baseID), cur, baseMI, known)
 	}
+	signs := c.lendSigns(key, srcPath(baseID), curPath, subs, donorsOut)
 	keep := plan.KeepBase
 	if keep == nil {
 		keep = []int{}
@@ -923,7 +925,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	if cur.Size > 0 && cur.ModTime > 0 && (st.Size() != cur.Size || absf(float64(st.ModTime().UnixNano())/1e9-cur.ModTime) > 1) {
 		return nil, false, skipf("the file in your library changed during the download - it is looked at again before anything is done")
 	}
-	sp := &StoredPlan{Lighter: plan.Lighter, Whole: whole, Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
+	sp := &StoredPlan{Lighter: plan.Lighter, Whole: whole, Subs: subs, Signs: signs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
 	sp.Parts = planParts(cur, baseMI, baseID, keep, donorsOut, func(id string) []media.AudioTrack {

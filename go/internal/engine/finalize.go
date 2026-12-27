@@ -1102,6 +1102,9 @@ func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newA
 			best, bestTitle, have = r.CFScore, r.Title, true
 		}
 	}
+	if bs != nil && (!have || *bs > best) { // its release is still online
+		best, bestTitle, have = *bs, "the file it replaces", true
+	}
 	if !have || *after.Score > best {
 		if have {
 			c.Logf(key, "The new file (%d) is rated above the best release found online (%d): Radarr will not replace it", *after.Score, best)

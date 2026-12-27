@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Varje ljudspår i en fil jämförs med originalet genom musiken och ljuden de delar. Inget ändras: det mäts bara, lite i taget.",
   "out of time": "förskjutet|förskjutna",
   "in time": "i takt",
-  "too different to be sure": "för olika för att vara säker",
   "{n} s late": "{n} s för sent",
   "{n} s early": "{n} s för tidigt",
   "{n} s late from a scene on": "{n} s för sent från en scen",
   "{n} s early from a scene on": "{n} s för tidigt från en scen",
   "Sounds in time": "Ljud i takt",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Ljudet i dina filmer jämförs med originalet för att hitta det som är för sent eller för tidigt. Inget ändras.",
-  "Only the sounds that are added are compared.": "Bara tillagda ljudspår jämförs."
+  "Only the sounds that are added are compared.": "Bara tillagda ljudspår jämförs.",
+  "Lines in another language": "Repliker på ett annat språk",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "När någon talar ett främmande språk i filmen översätts de få replikerna på skärmen. De tas från versionerna som lånar ut sitt ljud, eller söks av Bazarr.",
+  "Only those your file already has are kept.": "Bara de som din fil redan har behålls.",
+  "Films already there too": "Även filmer som redan finns",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "När en film har dessa repliker men inte säger det märks den: din spelare visar dem då av sig själv.",
+  "Only the films that are improved are marked.": "Bara förbättrade filmer märks.",
+  "uncertain": "osäkra"
  },
  "server": {
   "%s: answers": "{1}: svarar",

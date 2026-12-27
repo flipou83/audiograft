@@ -586,8 +586,8 @@ func (w *Worker) careOnce() bool {
 	check := config.Bool(cfg, "integrity.library")
 	clean := config.Bool(cfg, "clean.library") && (config.Bool(cfg, "clean.subtitles") || config.Bool(cfg, "clean.posters") || config.Bool(cfg, "clean.commentary"))
 	marks := config.At(cfg, "chapters.on") != false && config.Bool(cfg, "chapters.library")
-	dubs := c.dubsOn()
-	if !(check || clean || marks || dubs) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
+	dubs, signs := c.dubsOn(), c.signsOn() && config.Bool(cfg, "signs.library")
+	if !(check || clean || marks || dubs || signs) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
 		return false
 	}
 	c.careBaseline()
@@ -602,7 +602,10 @@ func (w *Worker) careOnce() bool {
 	}
 	known := c.DB.CareAll()
 	improving := w.Improving("")
-	var notes map[string]string
+	var notes, shown map[string]string
+	if signs {
+		shown = c.DB.KVPrefix("signs:")
+	}
 	if marks {
 		notes = c.DB.KVPrefix("chapters:")
 	}
@@ -634,6 +637,9 @@ func (w *Worker) careOnce() bool {
 			if w.cleanOne(it) {
 				return true
 			}
+		}
+		if signs && k.State != "damaged" && finished && strings.EqualFold(filepath.Ext(it.Path), ".mkv") && w.signsOne(it, shown["signs:"+it.Key]) {
+			return true
 		}
 		if marks && k.State != "damaged" && finished && strings.EqualFold(filepath.Ext(it.Path), ".mkv") {
 			var n chapterNote

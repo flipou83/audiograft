@@ -416,4 +416,5 @@
     .sz { flex: none; }
   }
   .link { background: transparent; border: 0; color: var(--accent, var(--c-dl)); padding: 0 0 .5em; }
+  @media (max-width: 500px) { .box :global(.cap) { font-size: 12px; flex: none; } .box :global(.ce) { padding: 0 .4em; } .box td :global(.au) { flex-wrap: wrap; } .box th:first-child { width: 17%; } .box th:last-child { width: 48%; } }
 </style>

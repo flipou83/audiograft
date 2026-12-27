@@ -200,3 +200,21 @@ func TestOldFilesGetTheirPoints(t *testing.T) {
 		t.Fatal("a new name would un-monitor the film")
 	}
 }
+
+// All the President's Men, 26 December 2026: 3965 points before, 2550 after. Radarr would have taken the old release back.
+func TestTheFileThatWasReplacedIsWorthLess(t *testing.T) {
+	c, _ := newTestCtx(t)
+	n := func(i int) *int { return &i }
+	five := int64(5)
+	it := Item{Key: "radarr-1", Path: "/m/Film.2020-GRP.mkv", ArrScore: n(3965), Status: "running", Size: 5}
+	if c.replacedScore(it) != 3965 {
+		t.Fatal("the file about to be replaced")
+	}
+	for _, x := range [][2]int{{3965, 2550}, {2550, 4250}, {5000, 5250}} { // built here twice, then Radarr brought another one, worth 5000
+		c.DB.AddChange("radarr-1", "applied", Change{ScoreBefore: n(x[0]), ScoreAfter: n(x[1]), SizeAfter: &five})
+	}
+	it.Path, it.ArrScore, it.Status = "/m/Film.2020.AudioGraft250-GRP.mkv", n(5250), "done"
+	if got := c.replacedScore(it); got != 5000 {
+		t.Fatal(got)
+	}
+}

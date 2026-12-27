@@ -375,6 +375,7 @@ func (a *assembly) spec() (mux.Spec, error) {
 			spec.Subs[0].Fonts = mux.Fonts(a.target)
 		}
 	}
+	a.signs(&spec)
 	return spec, nil
 }
 

@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Elk geluidsspoor van een bestand wordt met het origineel vergeleken, via de muziek en de geluiden die ze delen. Er verandert niets: er wordt alleen beetje bij beetje gemeten.",
   "out of time": "verschoven",
   "in time": "op tijd",
-  "too different to be sure": "te verschillend om zeker te zijn",
   "{n} s late": "{n} s te laat",
   "{n} s early": "{n} s te vroeg",
   "{n} s late from a scene on": "{n} s te laat vanaf een scène",
   "{n} s early from a scene on": "{n} s te vroeg vanaf een scène",
   "Sounds in time": "Geluid op tijd",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Het geluid van je films wordt met het origineel vergeleken om te laat of te vroeg geluid te vinden. Er verandert niets.",
-  "Only the sounds that are added are compared.": "Alleen toegevoegd geluid wordt vergeleken."
+  "Only the sounds that are added are compared.": "Alleen toegevoegd geluid wordt vergeleken.",
+  "Lines in another language": "Zinnen in een andere taal",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Als iemand in de film een vreemde taal spreekt, worden die paar zinnen op het scherm vertaald. Ze komen uit de versies die hun geluid lenen, of worden door Bazarr gezocht.",
+  "Only those your file already has are kept.": "Alleen wat je bestand al heeft, blijft.",
+  "Films already there too": "Ook films die er al zijn",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Als een film deze zinnen heeft maar dat niet zegt, wordt hij gemarkeerd: je speler toont ze dan vanzelf.",
+  "Only the films that are improved are marked.": "Alleen verbeterde films worden gemarkeerd.",
+  "uncertain": "onzeker"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

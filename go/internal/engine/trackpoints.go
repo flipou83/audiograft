@@ -144,6 +144,9 @@ func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack) (n int,
 			floor, from = r.CFScore+bonusAbove, r.Title
 		}
 	}
+	if s := c.replacedScore(item); s+bonusAbove > floor { // whatever its points, the file that was replaced was no better
+		floor, from = s+bonusAbove, "the file it takes the place of"
+	}
 	if total < floor {
 		total = floor
 		if from != "" {
@@ -155,6 +158,26 @@ func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack) (n int,
 		n += bonusStep
 	}
 	return max(bonusStep, min(n, bonusMax)), why, true
+}
+
+// replacedScore is the best score of the files that Audiograft has replaced for this film: their releases are still online,
+// and Radarr would take one back if the new file were worth less. (All the President's Men, 26 December 2026: 3965, then 2550.)
+func (c *Ctx) replacedScore(item Item) int {
+	best := 0
+	if item.ArrScore != nil && !markRx(c.Config()).MatchString(filepath.Base(item.Path)) && !c.builtHere(item) { // about to be replaced
+		best = *item.ArrScore
+	}
+	var last *int
+	for _, ch := range c.DB.ChangesOf(item.Key) {
+		if ch.ScoreBefore == nil || ch.ScoreAfter == nil {
+			continue
+		}
+		if last == nil || *last != *ch.ScoreBefore { // (else it was made here: nobody offers it)
+			best = max(best, *ch.ScoreBefore)
+		}
+		last = ch.ScoreAfter
+	}
+	return best
 }
 
 // bonusRx recognises the numbers that contain one step (its bit), and nothing else.
@@ -372,7 +395,7 @@ func (c *Ctx) needsPoints(it Item) bool {
 			return true
 		}
 	}
-	return false
+	return c.replacedScore(it) >= *it.ArrScore
 }
 
 // pointsLoop keeps the points in place, and gives them little by little to the files made before.

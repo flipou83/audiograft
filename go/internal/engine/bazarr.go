@@ -219,6 +219,14 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 			return slices.ContainsFunc(all, func(x any) bool { i, _ := x.(map[string]any); return i["language"] == w && i["forced"] != "True" })
 		}
 		if !slices.ContainsFunc(want, func(w string) bool { return !asks(w) }) {
+			if !c.signsOn() || !strings.HasPrefix(jstr(p, "name"), "Audiograft ") || slices.ContainsFunc(all, func(x any) bool { i, _ := x.(map[string]any); return i["forced"] == "True" }) {
+				return jint(p, "profileId"), nil // (the profiles of the person are never changed)
+			}
+			p["items"] = append(all, signsItems(want, len(all))...)
+			if err := saveProfiles(b, l, nil); err != nil {
+				return 0, err
+			}
+			s.say(c, "Bazarr: the lines in another language are now looked for too")
 			return jint(p, "profileId"), nil
 		}
 	}
@@ -239,6 +247,27 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 	for i, w := range want {
 		items = append(items, map[string]any{"id": i + 1, "language": w, "forced": "False", "hi": "False", "audio_exclude": "False", "audio_only_include": "False"})
 	}
+	if c.signsOn() {
+		items = append(items, signsItems(want, len(items))...)
+	}
+	name := "Audiograft " + strings.ToUpper(strings.Join(want, "+"))
+	l = append(l, map[string]any{"profileId": top + 1, "name": name, "cutoff": nil, "items": items, "mustContain": []any{}, "mustNotContain": []any{}, "originalFormat": nil, "tag": nil})
+	if err := saveProfiles(b, l, on); err != nil {
+		return 0, err
+	}
+	s.say(c, "Bazarr: a language profile was created: %s", name)
+	return top + 1, nil
+}
+
+// signsItems ask for the lines a dub does not translate, in the languages the film speaks.
+func signsItems(want []string, after int) (out []any) {
+	for i, w := range want {
+		out = append(out, map[string]any{"id": after + i + 1, "language": w, "forced": "True", "hi": "False", "audio_exclude": "False", "audio_only_include": "True"})
+	}
+	return out
+}
+
+func saveProfiles(b *clients.Bazarr, l []map[string]any, enabled []string) error {
 	for _, p := range l { // the others are sent back as they are: Bazarr forgets those that are not in the list
 		for k, v := range map[string]any{"mustContain": []any{}, "mustNotContain": []any{}, "originalFormat": nil, "tag": nil} {
 			if _, ok := p[k]; !ok {
@@ -246,14 +275,12 @@ func (c *Ctx) subProfile(b *clients.Bazarr, s *Subs, want []string) (int, error)
 			}
 		}
 	}
-	name := "Audiograft " + strings.ToUpper(strings.Join(want, "+"))
-	l = append(l, map[string]any{"profileId": top + 1, "name": name, "cutoff": nil, "items": items, "mustContain": []any{}, "mustNotContain": []any{}, "originalFormat": nil, "tag": nil})
 	js, _ := json.Marshal(l)
-	if err := b.Do("POST", "system/settings", nil, url.Values{"languages-enabled": on, "languages-profiles": {string(js)}}, 300*time.Second, nil); err != nil {
-		return 0, err
+	v := url.Values{"languages-profiles": {string(js)}}
+	if enabled != nil {
+		v["languages-enabled"] = enabled
 	}
-	s.say(c, "Bazarr: a language profile was created: %s", name)
-	return top + 1, nil
+	return b.Do("POST", "system/settings", nil, v, 300*time.Second, nil)
 }
 
 // subAssign gives the profile to the films and series that have none, and counts what is missing.
@@ -300,7 +327,8 @@ func (c *Ctx) subMissing(b *clients.Bazarr, kind string) (map[string]int, error)
 	var l struct {
 		Data []struct {
 			Missing []struct {
-				Code string `json:"code2"`
+				Code   string `json:"code2"`
+				Forced bool   `json:"forced"` // (most films have none: that is nothing missing)
 			} `json:"missing_subtitles"`
 		} `json:"data"`
 	}
@@ -311,7 +339,7 @@ func (c *Ctx) subMissing(b *clients.Bazarr, kind string) (map[string]int, error)
 	for _, x := range l.Data {
 		seen := map[string]bool{}
 		for _, m := range x.Missing {
-			if !seen[m.Code] {
+			if !seen[m.Code] && !m.Forced {
 				seen[m.Code] = true
 				out[m.Code]++
 			}

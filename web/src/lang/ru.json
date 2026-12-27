@@ -1463,14 +1463,20 @@
   "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Каждая дорожка файла сравнивается с оригинальной по общей музыке и шумам. Ничего не меняется: это только постепенное измерение.",
   "out of time": "сдвинуто",
   "in time": "вовремя",
-  "too different to be sure": "слишком разные, чтобы быть уверенным",
   "{n} s late": "отстаёт на {n} с",
   "{n} s early": "опережает на {n} с",
   "{n} s late from a scene on": "отстаёт на {n} с с некоторой сцены",
   "{n} s early from a scene on": "опережает на {n} с с некоторой сцены",
   "Sounds in time": "Звук вовремя",
   "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Звук твоих фильмов сравнивается с оригиналом, чтобы найти отстающий или опережающий. Ничего не меняется.",
-  "Only the sounds that are added are compared.": "Сравниваются только добавленные дорожки."
+  "Only the sounds that are added are compared.": "Сравниваются только добавленные дорожки.",
+  "Lines in another language": "Реплики на другом языке",
+  "When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.": "Когда в фильме говорят на иностранном языке, эти несколько строк переводятся на экране. Они берутся из версий, дающих звук, или их ищет Bazarr.",
+  "Only those your file already has are kept.": "Остаются только те, что уже есть в файле.",
+  "Films already there too": "И фильмы, которые уже есть",
+  "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Если в фильме есть эти строки, но он об этом не сообщает, он помечается: плеер покажет их сам.",
+  "Only the films that are improved are marked.": "Помечаются только улучшенные фильмы.",
+  "uncertain": "неясно"
  },
  "server": {
   "%s: answers": "{1}: отвечает",
