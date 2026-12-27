@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "Under profilens lägsta poäng fortsätter filmen att saknas.",
   "The original one": "Originalspråket",
   "All of mine": "Alla mina",
-  "One of mine is enough": "Ett av mina räcker"
+  "One of mine is enough": "Ett av mina räcker",
+  "replaced by better": "ersatt av något bättre",
+  "commentary": "kommentarspår",
+  "a language you do not keep": "ett språk du inte behåller",
+  "kept from your file": "från din fil, behålls"
  },
  "server": {
   "%s: answers": "{1}: svarar",

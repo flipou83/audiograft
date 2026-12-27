@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "Poniżej najniższego wyniku profilu filmu nadal brakuje.",
   "The original one": "Oryginalny",
   "All of mine": "Wszystkie moje",
-  "One of mine is enough": "Wystarczy jeden z moich"
+  "One of mine is enough": "Wystarczy jeden z moich",
+  "replaced by better": "zastąpione czymś lepszym",
+  "commentary": "komentarz",
+  "a language you do not keep": "język, którego nie zachowujesz",
+  "kept from your file": "z twojego pliku, zostaje"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

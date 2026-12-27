@@ -1,4 +1,5 @@
 <script>
+  import PlanParts from './PlanParts.svelte';
   import Count from './Count.svelte';
   import { still } from './still.js';
   import Icon from './Icon.svelte';
@@ -421,10 +422,16 @@
 </div>
 
 {#snippet more(j)}
+  {@const coming = (j.job?.downloads?.items ?? []).filter((i) => i.state !== 'fail').flatMap((i) => (i.gives ?? []).map((g) => ({ act: 'added', from: i.title, video: g.video, audio: g.audio && { ...g.audio, channels: g.audio.ch } })))}
+  {#if !j.plan && coming.length}
+    <div class="lab">{t('Why this choice')}</div>
+    <PlanParts parts={coming} />
+  {/if}
   {#if j.plan}
     <div class="lab">{t('Why this choice')}</div>
     {#if j.plan.arr_score != null && j.plan.arr_score_cur != null}<div class="hint">{t('Radarr/Sonarr score')}{colon}{j.plan.arr_score_cur} → {j.plan.arr_score}</div>{/if}
-    {#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}
+    {#if j.plan.parts?.length}<PlanParts parts={j.plan.parts} />
+    {:else}{#each j.plan.explain ?? [] as line}<div class="hint">• {line}</div>{/each}{/if}
   {/if}
   {#each j.job?.stages ?? [] as st}
     <div class="hint">{st.state === 'done' ? '✓' : st.state === 'run' ? '⟳' : '·'} {t(st.name)}{st.detail ? colon + st.detail : ''}</div>

@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "プロファイルの最低スコアを下回ると、映画は欠けたままです。",
   "The original one": "オリジナル言語",
   "All of mine": "自分の言語すべて",
-  "One of mine is enough": "自分の言語のうち一つで十分"
+  "One of mine is enough": "自分の言語のうち一つで十分",
+  "replaced by better": "より良いものに置き換え",
+  "commentary": "解説",
+  "a language you do not keep": "残さない言語",
+  "kept from your file": "今のファイルから保持"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

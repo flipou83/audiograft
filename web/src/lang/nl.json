@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "Onder de laagste score van het profiel blijft de film ontbreken.",
   "The original one": "De originele",
   "All of mine": "Al mijn talen",
-  "One of mine is enough": "Eén van de mijne is genoeg"
+  "One of mine is enough": "Eén van de mijne is genoeg",
+  "replaced by better": "vervangen door iets beters",
+  "commentary": "commentaar",
+  "a language you do not keep": "een taal die je niet bewaart",
+  "kept from your file": "uit je bestand, blijft"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "Ниже минимальной оценки профиля фильм остаётся отсутствующим.",
   "The original one": "Оригинальный",
   "All of mine": "Все мои",
-  "One of mine is enough": "Достаточно одного из моих"
+  "One of mine is enough": "Достаточно одного из моих",
+  "replaced by better": "заменено лучшим",
+  "commentary": "комментарии",
+  "a language you do not keep": "язык, который ты не сохраняешь",
+  "kept from your file": "из твоего файла, остаётся"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

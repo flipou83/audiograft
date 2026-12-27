@@ -1449,7 +1449,11 @@
   "Under the lowest score of the profile, the film stays missing.": "低于配置的最低分数时，电影仍然缺失。",
   "The original one": "原始语言",
   "All of mine": "我的全部语言",
-  "One of mine is enough": "有我的一种语言即可"
+  "One of mine is enough": "有我的一种语言即可",
+  "replaced by better": "已换成更好的",
+  "commentary": "评论音轨",
+  "a language you do not keep": "您不保留的语言",
+  "kept from your file": "来自您的文件，保留"
  },
  "server": {
   "%s: answers": "{1}：有响应",

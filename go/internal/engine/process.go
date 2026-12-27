@@ -91,6 +91,7 @@ type StoredPlan struct {
 	TargetSize  int64               `json:"target_size"`
 	TargetMTime float64             `json:"target_mtime"`
 	Explain     []string            `json:"explain"`
+	Parts       []PlanPart          `json:"parts,omitempty"` // the same thing, for the page
 	ScoreNew    float64             `json:"score_new"`
 	ScoreCur    float64             `json:"score_cur"`
 	Order       []planner.OrderItem `json:"order"`
@@ -925,6 +926,17 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 	sp := &StoredPlan{Lighter: plan.Lighter, Whole: whole, Subs: subs, Keep: keep, Donors: donorsOut, Sources: sources, TargetSize: st.Size(),
 		TargetMTime: float64(st.ModTime().UnixNano()) / 1e9, Explain: exp, ScoreNew: plan.ScoreNew, ScoreCur: plan.ScoreCur, Order: plan.Order,
 		ArrScore: plan.ArrScore, ArrScoreCur: plan.ArrScoreCur, NewTitle: c.newTitle(item, plan, baseMI.Video)}
+	sp.Parts = planParts(cur, baseMI, baseID, keep, donorsOut, func(id string) []media.AudioTrack {
+		if mi := srcMI(id); mi != nil {
+			return media.MarkFrench(donorTitle(id, nameOf(id, cands), curPath), mi.Audio)
+		}
+		return nil
+	}, func(id string) string {
+		if cd := findCand(cands, id); cd != nil {
+			return cd.S.Title
+		}
+		return id
+	})
 	if donorsOut == nil {
 		sp.Donors = []PlanDonor{}
 	}

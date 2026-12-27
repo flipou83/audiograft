@@ -708,7 +708,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		if it.Plan != "" {
 			var p engine.StoredPlan
 			if json.Unmarshal([]byte(it.Plan), &p) == nil {
-				x.Plan = map[string]any{"explain": p.Explain, "score_new": p.ScoreNew, "score_cur": p.ScoreCur,
+				x.Plan = map[string]any{"explain": p.Explain, "parts": p.Parts, "score_new": p.ScoreNew, "score_cur": p.ScoreCur,
 					"arr_score": p.ArrScore, "arr_score_cur": p.ArrScoreCur, "target_size": p.TargetSize, "new_title": p.NewTitle}
 			}
 		}
