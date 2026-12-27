@@ -1458,7 +1458,19 @@
   "To add": "Toe te voegen",
   "nothing yet": "nog niets",
   "{n}× the film": "{n}× de film",
-  "Comparison": "Vergelijking"
+  "Comparison": "Vergelijking",
+  "Sounds out of time": "Verschoven geluid",
+  "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Elk geluidsspoor van een bestand wordt met het origineel vergeleken, via de muziek en de geluiden die ze delen. Er verandert niets: er wordt alleen beetje bij beetje gemeten.",
+  "out of time": "verschoven",
+  "in time": "op tijd",
+  "too different to be sure": "te verschillend om zeker te zijn",
+  "{n} s late": "{n} s te laat",
+  "{n} s early": "{n} s te vroeg",
+  "{n} s late from a scene on": "{n} s te laat vanaf een scène",
+  "{n} s early from a scene on": "{n} s te vroeg vanaf een scène",
+  "Sounds in time": "Geluid op tijd",
+  "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Het geluid van je films wordt met het origineel vergeleken om te laat of te vroeg geluid te vinden. Er verandert niets.",
+  "Only the sounds that are added are compared.": "Alleen toegevoegd geluid wordt vergeleken."
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

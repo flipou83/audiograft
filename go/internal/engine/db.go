@@ -255,7 +255,7 @@ func (d *DB) SetStep(key, step string, pct float64) {
 func (d *DB) DeleteItem(key string) { _ = d.x("DELETE FROM items WHERE key=?", key) }
 
 // perFile are the notes of the kv table that belong to one file: they follow its key, and go with it.
-var perFile = []string{atlasPrefix, rescueKey}
+var perFile = []string{atlasPrefix, rescueKey, "dubs:"}
 
 // Rekey gives a file its new key, with everything known about it (the new key must be free).
 func (d *DB) Rekey(old, nw string) {

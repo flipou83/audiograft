@@ -19,6 +19,7 @@
   import Activity from './Activity.svelte';
   import Library from './Library.svelte';
   import Programs from './Programs.svelte';
+  import Dubs from './Dubs.svelte';
   import Atlas from './Atlas.svelte';
 
   let { snap = null } = $props();
@@ -177,7 +178,7 @@
           {#each a.try_first ?? [] as h}<p>→ {h}</p>{/each}{#each (a.examples ?? []).slice(0, 2) as x}<p class="hint">{x}</p>{/each}
           {#if a.tried}<p class="hint">{t('Audiograft tries again by itself.')}</p>{/if}</details>{/each}</div>{/if}
         {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
-        {:else if c.part === 'media'}<Library {snap} /><Atlas />
+        {:else if c.part === 'media'}<Library {snap} /><Dubs /><Atlas />
         {:else if c.part === 'programs'}<Programs /><h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}

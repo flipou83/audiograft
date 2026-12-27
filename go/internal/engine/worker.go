@@ -54,6 +54,7 @@ type Worker struct {
 	tune     tuneState         // what the server chose for the lines (see tuning.go)
 	warned   map[string]bool
 	lone     map[string]bool // files marked as busy that no job was working on at the last look (see strays)
+	dubTurn  bool            // the turn of the dubs in the quiet line (used by its loop only)
 	care     *CareNow        // what the quiet line is doing (see care.go)
 	pinned   []string
 	paused   bool

@@ -1458,7 +1458,19 @@
   "To add": "Läggs till",
   "nothing yet": "inget än",
   "{n}× the film": "{n}× filmen",
-  "Comparison": "Jämförelse"
+  "Comparison": "Jämförelse",
+  "Sounds out of time": "Förskjutet ljud",
+  "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Varje ljudspår i en fil jämförs med originalet genom musiken och ljuden de delar. Inget ändras: det mäts bara, lite i taget.",
+  "out of time": "förskjutet|förskjutna",
+  "in time": "i takt",
+  "too different to be sure": "för olika för att vara säker",
+  "{n} s late": "{n} s för sent",
+  "{n} s early": "{n} s för tidigt",
+  "{n} s late from a scene on": "{n} s för sent från en scen",
+  "{n} s early from a scene on": "{n} s för tidigt från en scen",
+  "Sounds in time": "Ljud i takt",
+  "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Ljudet i dina filmer jämförs med originalet för att hitta det som är för sent eller för tidigt. Inget ändras.",
+  "Only the sounds that are added are compared.": "Bara tillagda ljudspår jämförs."
  },
  "server": {
   "%s: answers": "{1}: svarar",

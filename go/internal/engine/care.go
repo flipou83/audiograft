@@ -586,10 +586,14 @@ func (w *Worker) careOnce() bool {
 	check := config.Bool(cfg, "integrity.library")
 	clean := config.Bool(cfg, "clean.library") && (config.Bool(cfg, "clean.subtitles") || config.Bool(cfg, "clean.posters") || config.Bool(cfg, "clean.commentary"))
 	marks := config.At(cfg, "chapters.on") != false && config.Bool(cfg, "chapters.library")
-	if !(check || clean || marks) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
+	dubs := c.dubsOn()
+	if !(check || clean || marks || dubs) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
 		return false
 	}
 	c.careBaseline()
+	if w.dubTurn = dubs && !w.dubTurn; w.dubTurn && w.nextDub() { // every other time: the files to check are many
+		return true
+	}
 	if clean {
 		c.cleanWishes()
 	}
@@ -639,7 +643,7 @@ func (w *Worker) careOnce() bool {
 			}
 		}
 	}
-	return false
+	return dubs && w.nextDub()
 }
 
 // careBaseline: the files that were on the disk when the integrity check arrived (1.83) are taken as good, because Tdarr

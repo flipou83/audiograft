@@ -63,6 +63,7 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, out)
 	})
+	mux.HandleFunc("GET /api/dubs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.Dubs()) })
 	mux.HandleFunc("GET /api/atlas", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Engine.AtlasState()) })
 	mux.HandleFunc("POST /api/compare", func(w http.ResponseWriter, r *http.Request) {
 		s.Engine.Worker.CompareNow()

@@ -7,7 +7,7 @@ export const ROWS = Object.fromEntries(GROUPS.flatMap((g) => g.cards).flatMap((c
 // [setting, from which level on, the program known for it, 'deletes' | 'reads']
 export const POWERS = [
   { id: 'films', title: 'Your films', icon: 'movie', c: '#ff7a4d', items: [
-    ['preferences.video.keep_mine', 2], ['auto_search', 2], ['integrity.new', 1, 'Tdarr', 'reads'], ['integrity.library', 1, 'Tdarr', 'reads'], ['clean.library', 3, 'Tdarr']] },
+    ['preferences.video.keep_mine', 2], ['auto_search', 2], ['integrity.new', 1, 'Tdarr', 'reads'], ['integrity.library', 1, 'Tdarr', 'reads'], ['dubs.on', 0, '', 'reads'], ['clean.library', 3, 'Tdarr']] },
   { id: 'downloads', title: 'Downloads', icon: 'download', c: '#3fe0c5', items: [
     ['queue.stalled', 3, 'Cleanuparr'], ['queue.useless', 3, 'Cleanuparr'], ['queue.not_better', 3, 'Cleanuparr'], ['queue.too_heavy', 3], ['download.pause_torrents', 2], ['search.news', 3], ['seek.on', 3, 'Huntarr'], ['seek.own', 3]] },
   { id: 'arrs', title: 'Radarr, Sonarr and Prowlarr', icon: 'plug-connected', c: '#9b8cff', items: [

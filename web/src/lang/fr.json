@@ -1458,7 +1458,19 @@
   "To add": "À ajouter",
   "nothing yet": "rien encore",
   "{n}× the film": "{n}× le film",
-  "Comparison": "Comparaison"
+  "Comparison": "Comparaison",
+  "Sounds out of time": "Sons décalés",
+  "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Chaque son d'un fichier est comparé avec l'original, par la musique et les bruits qu'ils partagent. Rien n'est changé : c'est seulement mesuré, peu à peu.",
+  "out of time": "décalé|décalés",
+  "in time": "bien placé|bien placés",
+  "too different to be sure": "trop différents pour être sûr",
+  "{n} s late": "{n} s en retard",
+  "{n} s early": "{n} s en avance",
+  "{n} s late from a scene on": "{n} s en retard à partir d'une scène",
+  "{n} s early from a scene on": "{n} s en avance à partir d'une scène",
+  "Sounds in time": "Sons bien placés",
+  "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Les sons de tes films sont comparés avec l'original, pour trouver ceux qui sont en retard ou en avance. Rien n'est changé.",
+  "Only the sounds that are added are compared.": "Seuls les sons ajoutés sont comparés."
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -2820,6 +2832,7 @@
   "%s found it meanwhile: nothing was put in its place": "{1} l'a trouvé entre-temps : rien n'a été mis à sa place",
   "would not hold the language that is asked for": "n'aurait pas la langue demandée",
   "No file that can be read: every good version is an improvement": "Aucun fichier lisible : toute bonne version est une amélioration",
-  "Audiograft is looking for %s. This file goes away by itself.": "Audiograft cherche {1}. Ce fichier s'en va tout seul."
+  "Audiograft is looking for %s. This file goes away by itself.": "Audiograft cherche {1}. Ce fichier s'en va tout seul.",
+  "%s is %.2f s away from the original sound (measured only, nothing is changed)": "{1} est à {2} s du son original (seulement mesuré, rien n'est changé)"
  }
 }

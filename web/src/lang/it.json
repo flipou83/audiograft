@@ -1458,7 +1458,19 @@
   "To add": "Da aggiungere",
   "nothing yet": "ancora niente",
   "{n}× the film": "{n}× il film",
-  "Comparison": "Confronto"
+  "Comparison": "Confronto",
+  "Sounds out of time": "Audio fuori tempo",
+  "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "Ogni audio di un file viene confrontato con l'originale, tramite la musica e i rumori in comune. Non cambia nulla: si misura soltanto, poco a poco.",
+  "out of time": "fuori tempo",
+  "in time": "a tempo",
+  "too different to be sure": "troppo diversi per esserne certi",
+  "{n} s late": "{n} s in ritardo",
+  "{n} s early": "{n} s in anticipo",
+  "{n} s late from a scene on": "{n} s in ritardo da una scena in poi",
+  "{n} s early from a scene on": "{n} s in anticipo da una scena in poi",
+  "Sounds in time": "Audio a tempo",
+  "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "Gli audio dei tuoi film sono confrontati con l'originale per trovare quelli in ritardo o in anticipo. Non cambia nulla.",
+  "Only the sounds that are added are compared.": "Si confrontano solo gli audio aggiunti."
  },
  "server": {
   "%s: answers": "{1}: risponde",

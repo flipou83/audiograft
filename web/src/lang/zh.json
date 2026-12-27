@@ -1458,7 +1458,19 @@
   "To add": "将添加",
   "nothing yet": "暂无",
   "{n}× the film": "影片的 {n} 倍速",
-  "Comparison": "比较"
+  "Comparison": "比较",
+  "Sounds out of time": "不同步的声音",
+  "Each sound of a file is compared with the original one, by the music and the noises they share. Nothing is changed: it is only measured, little by little.": "通过共有的音乐和声响，将文件中的每条音轨与原始音轨比较。不做任何更改，只是逐步测量。",
+  "out of time": "不同步",
+  "in time": "同步",
+  "too different to be sure": "差异太大，无法确定",
+  "{n} s late": "晚 {n} 秒",
+  "{n} s early": "早 {n} 秒",
+  "{n} s late from a scene on": "从某个场景起晚 {n} 秒",
+  "{n} s early from a scene on": "从某个场景起早 {n} 秒",
+  "Sounds in time": "声音同步",
+  "The sounds of your films are compared with the original one, to find those that are late or early. Nothing is changed.": "将您影片的音轨与原始音轨比较，找出过晚或过早的。不做任何更改。",
+  "Only the sounds that are added are compared.": "只比较新增的音轨。"
  },
  "server": {
   "%s: answers": "{1}：有响应",
