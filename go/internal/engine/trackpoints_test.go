@@ -27,6 +27,7 @@ type ratingRadarr struct {
 	dir     string
 	rescans int
 	unmon   bool
+	less    int // what a file is worth less than its name
 }
 
 func (f *ratingRadarr) score(name string) int {
@@ -78,7 +79,7 @@ func (f *ratingRadarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"customFormatScore": f.score(r.URL.Query().Get("title")), "movie": map[string]any{"id": 1}})
 	case p == "moviefile":
 		l, _ := filepath.Glob(filepath.Join(f.dir, "*.mkv"))
-		send([]any{map[string]any{"customFormatScore": f.score(filepath.Base(l[0]))}})
+		send([]any{map[string]any{"customFormatScore": f.score(filepath.Base(l[0])) - f.less}})
 	case p == "config/mediamanagement":
 		send(map[string]any{"autoUnmonitorPreviouslyDownloadedMovies": f.unmon})
 	case p == "command":
@@ -145,26 +146,26 @@ func TestEveryTrackCounts(t *testing.T) {
 	if n, d := c.trackPoints(it, four); n != 10750 || len(d) != 4 {
 		t.Fatal(n, d)
 	}
-	name, score, why := c.pointedName(it, "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft-GRP", four)
+	name, score, why := c.pointedName(it, "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft-GRP", four, 0)
 	if name != "Film.2020.2160p.WEB-DL.TrueHD.7.1.AudioGraft20750-GRP" || score != 12750 { // 2000 for the picture + 10750; the -10000 of the name is made up for
 		t.Fatal(name, score, why)
 	}
 	// AV1 is what you want: the profile that punishes it does not count
-	if _, s, w := c.pointedName(it, "Film.2020.2160p.AV1.DDP.5.1.AudioGraft-GRP", four[2:3]); s < 5000 || s >= 5250 {
+	if _, s, w := c.pointedName(it, "Film.2020.2160p.AV1.DDP.5.1.AudioGraft-GRP", four[2:3], 0); s < 5000 || s >= 5250 {
 		t.Fatal(s, w)
 	}
 	// a version seen online is rated higher and was judged no better: the file stays above it
 	c.DB.SaveRelease(it.Key, Rel{GUID: "g", Title: "Film.2020.2160p.BIG", CFScore: 19000})
-	if _, s, w := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four); s < 19250 || s >= 19500 || !strings.Contains(w, "BIG") {
+	if _, s, w := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four, 0); s < 19250 || s >= 19500 || !strings.Contains(w, "BIG") {
 		t.Fatal(s, w)
 	}
 	// never a year in the name
 	it.Key = "radarr:2"
-	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", []media.AudioTrack{tr("aac", "eng", ""), tr("aac", "fra", "")}); !strings.Contains(n, "AudioGraft2250") {
+	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", []media.AudioTrack{tr("aac", "eng", ""), tr("aac", "fra", "")}, 0); !strings.Contains(n, "AudioGraft2250") {
 		t.Fatal(n)
 	}
 	_ = c.Cfg.Update(config.Map{"after": config.Map{"track_points": false}})
-	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four); n != "" {
+	if n, _, _ := c.pointedName(it, "Film.2020.2160p.AudioGraft-GRP", four, 0); n != "" {
 		t.Fatal("it can be switched off", n)
 	}
 }
@@ -195,6 +196,16 @@ func TestOldFilesGetTheirPoints(t *testing.T) {
 	if !c.needsPoints(it) || !w.retag("radarr:1") || !strings.Contains(c.DB.GetItem("radarr:1").Path, "AudioGraft11250-") {
 		t.Fatal("above a new version that was judged no better", c.DB.GetItem("radarr:1").Path)
 	}
+	// Radarr may give the file less than its name is worth: the points make up for that too, once
+	f.less = 1500
+	low := f.score(filepath.Base(c.DB.GetItem("radarr:1").Path)) - f.less
+	c.DB.UpdateItem("radarr:1", F{"arr_score": low})
+	if it = *c.DB.GetItem("radarr:1"); !c.needsPoints(it) || !w.retag("radarr:1") {
+		t.Fatal("worth less than the version online")
+	}
+	if it = *c.DB.GetItem("radarr:1"); *it.ArrScore <= 2800 || c.needsPoints(it) || w.retag("radarr:1") {
+		t.Fatal(it.Path, *it.ArrScore)
+	}
 	f.unmon = true
 	if !unmonitorsMissing(c, "radarr") {
 		t.Fatal("a new name would un-monitor the film")
@@ -216,5 +227,16 @@ func TestTheFileThatWasReplacedIsWorthLess(t *testing.T) {
 	it.Path, it.ArrScore, it.Status = "/m/Film.2020.AudioGraft250-GRP.mkv", n(5250), "done"
 	if got := c.replacedScore(it); got != 5000 {
 		t.Fatal(got)
+	}
+}
+
+// A profile that gives -10000 to a name without sound hid the points of every track (26 December 2026: AudioGraft500 for a DTS:X).
+func TestTheNameWithoutSoundIsPunished(t *testing.T) {
+	c, f := rating(t)
+	f.add("No Audio", `^Film.2020.2160p-GRP$`, -10000)
+	it := Item{Key: "radarr-1", App: "radarr", ProfileID: 1, OrigLang: "eng"}
+	n, why, ok := c.bonusOf(it, "Film.2020.2160p.DDP.5.1.AudioGraft-GRP", []media.AudioTrack{{Cls: "dtshd_ma", Lang: "eng", Channels: 6}}, 0)
+	if !ok || n < 2000 {
+		t.Fatal(n, why)
 	}
 }

@@ -772,6 +772,13 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 	if st.Path != nil {
 		sp = *st.Path
 	}
+	for try := 0; try < 24 && strings.TrimSpace(sp) == ""; try++ { // "completed", but where the file is comes a moment later
+		progress(100, "Waiting for the finished folder")
+		c.sleep(5 * time.Second)
+		if now, err := c.sab().Status(h.ID); err == nil && now.Path != nil {
+			sp = *now.Path
+		}
+	}
 	root := resolveFolder(c.DownloadLocal(sp))
 	// For a single-file job SABnzbd can give the path of the FILE itself, not of a folder: that file is the answer.
 	if isVideo(root) {

@@ -112,14 +112,19 @@ func (c *Ctx) nameScore(item Item, name string) (int, bool) {
 	return 0, false
 }
 
-// bonusOf is the number that goes in the name of a file, and how it was worked out.
-func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack) (n int, why string, ok bool) {
+// bonusOf is the number that goes in the name of a file, and how it was worked out. gap: what Radarr/Sonarr give to the
+// file is so much less than what they give to its name.
+func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack, gap int) (n int, why string, ok bool) {
 	plain := withoutMark(c.Config(), name)
 	seen, ok1 := c.nameScore(item, plain)
 	silent := titles.ComposeTitle(plain, nil, 0)
 	rest, ok2 := c.nameScore(item, silent)
 	if !ok1 || !ok2 {
 		return 0, "", false
+	}
+	// a name without any sound may be punished for that ("No Audio" -10000), which hid all the points of the tracks
+	if s, k := c.nameScore(item, titles.ComposeTitle(plain, []titles.Track{{Cls: "aac", Channels: 2}}, 1)); k {
+		rest = max(rest, s)
 	}
 	if reAV1.MatchString(silent) { // you want AV1: a profile that punishes it does not count here
 		if s, k := c.nameScore(item, reAV1.ReplaceAllString(silent, "")); k {
@@ -153,7 +158,7 @@ func (c *Ctx) bonusOf(item Item, name string, tracks []media.AudioTrack) (n int,
 			why += fmt.Sprintf(", raised to %d: above '%s', which was judged and is no better", floor, short(from, 70))
 		}
 	}
-	n = (total - seen + bonusStep - 1) / bonusStep * bonusStep
+	n = (total - seen + gap + bonusStep - 1) / bonusStep * bonusStep
 	if n == 2000 { // Radarr would read a year in it
 		n += bonusStep
 	}
@@ -281,13 +286,13 @@ func (c *Ctx) putBonus(app string) (reset bool, err error) {
 
 // pointedName puts the number in a name that carries the tag, once Radarr/Sonarr have confirmed that they count it as
 // planned. "" = keep the name as it is.
-func (c *Ctx) pointedName(item Item, name string, tracks []media.AudioTrack) (string, int, string) {
+func (c *Ctx) pointedName(item Item, name string, tracks []media.AudioTrack, gap int) (string, int, string) {
 	cfg := c.Config()
 	rx := markRx(cfg)
 	if !TrackPointsOn(cfg) || item.ProfileID == 0 || !rx.MatchString(name) {
 		return "", 0, ""
 	}
-	n, why, ok := c.bonusOf(item, name, tracks)
+	n, why, ok := c.bonusOf(item, name, tracks, gap)
 	if !ok {
 		return "", 0, ""
 	}
@@ -335,7 +340,14 @@ func (w *Worker) retag(key string) (done bool) {
 			from = body + "." + MarkTag(c.Config())
 		}
 	}
-	name, score, why := c.pointedName(*it, from, mi.Audio)
+	gap := 0
+	if from == stem && pointed(c.Config(), it.Path) { // what it is really worth, which its name alone does not always tell
+		p, err := c.Arr(it.App).Parse(stem)
+		if fs := c.Arr(it.App).FileScoreOf(it.Arr(), it.Path); err == nil && p != nil && p.Score != nil && fs.Score != nil {
+			gap = max(0, *p.Score-*fs.Score)
+		}
+	}
+	name, score, why := c.pointedName(*it, from, mi.Audio, gap)
 	if name == "" || name == stem || len(name+ext) > 240 || !keepsEpisode(*it, name, local) {
 		return false
 	}
@@ -461,7 +473,7 @@ func (w *Worker) pointsLoop() {
 				if n >= 25 || w.Draining() || w.scanPending() {
 					return
 				}
-				if seen := book.Seen[it.Key]; ready[it.App] && (Now()-seen > 86400 && c.needsPoints(it) || seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
+				if seen := book.Seen[it.Key]; ready[it.App] && ((Now()-seen > 86400 || it.LastModified > seen) && c.needsPoints(it) || seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
 					book.Seen[it.Key] = Now()
 					if w.retag(it.Key) {
 						n++

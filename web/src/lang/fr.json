@@ -2846,6 +2846,7 @@
   "The subtitles of the lines in another language are now shown by themselves: %s": "Les sous-titres des passages en langue étrangère s'affichent maintenant tout seuls : {1}",
   "Bazarr: the lines in another language are now looked for too": "Bazarr : les passages en langue étrangère sont maintenant cherchés aussi",
   "the file it replaces": "le fichier qu'il remplace",
-  "the file it takes the place of": "le fichier dont il prend la place"
+  "the file it takes the place of": "le fichier dont il prend la place",
+  "A release is rated %d, the new file %d: its points are raised within the hour": "Une version vaut {1}, le nouveau fichier {2} : ses points sont remontés dans l'heure"
  }
 }

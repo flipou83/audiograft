@@ -475,7 +475,7 @@ func (a *assembly) newName() string {
 		if nm, _, note := c.bestName(a.item, title, strings.TrimSuffix(filepath.Base(a.target), filepath.Ext(a.target)), a.built.Audio, a.plan); note != "" {
 			title, a.nameNote = nm, note
 			c.Logf(a.key, "%s", note)
-			if nm, _, why := c.pointedName(a.item, title, a.built.Audio); nm != "" {
+			if nm, _, why := c.pointedName(a.item, title, a.built.Audio, 0); nm != "" {
 				title, a.nameNote = nm, note+"\n"+why
 				c.Logf(a.key, "%s", why)
 			}

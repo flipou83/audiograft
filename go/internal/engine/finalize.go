@@ -1125,6 +1125,9 @@ func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newA
 		if err != nil {
 			c.Warn(key, "Could not raise the Audiograft tag: %v", err)
 		}
+	} else if pointed(c.Config(), newArrPath) {
+		c.Logf(key, "A release is rated %d, the new file %d: its points are raised within the hour", best, *after.Score)
+		return
 	} else {
 		c.Warn(key, "A release found online is rated %d, as high as the new file (%d), and the Audiograft tag is not managed: Radarr could replace it", best, *after.Score)
 	}

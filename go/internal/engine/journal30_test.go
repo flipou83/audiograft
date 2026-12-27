@@ -3,11 +3,17 @@
 package engine
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/flipou83/audiograft/internal/clients"
+	"github.com/flipou83/audiograft/internal/config"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/mux"
 	"github.com/flipou83/audiograft/internal/planner"
@@ -72,5 +78,35 @@ func TestTheSameForbiddenFileTwice(t *testing.T) {
 	w.giveUpOn(&planner.Combo{}, "a", w.cands[0], "SABnzbd: Aborted, unwanted extension detected")
 	if !w.failed["a"] || !w.failed["b"] || w.failed["c"] || w.failed["d"] {
 		t.Fatal(w.failed)
+	}
+}
+
+// The West Wing and Air Force One, 26 December 2026: "Completed" without its folder, for a few seconds. 21 GB were thrown away.
+func TestTheFolderComesAMomentLater(t *testing.T) {
+	c, dir := newTestCtx(t)
+	c.Sleep = func(time.Duration) {}
+	film := filepath.Join(dir, "Film.2020", "Film.2020.mkv")
+	_ = os.MkdirAll(filepath.Dir(film), 0o755)
+	_ = os.WriteFile(film, make([]byte, 1<<20), 0o644)
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("mode") {
+		case "history":
+			asked++
+			where := ""
+			if asked > 2 {
+				where = filepath.Dir(film)
+			}
+			fmt.Fprintf(w, `{"history":{"slots":[{"nzo_id":"j","status":"Completed","storage":%q}]}}`, where)
+		default:
+			fmt.Fprint(w, `{"queue":{"slots":[]}}`)
+		}
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	none := ""
+	got, err := c.sabFile(Handle{Client: "sabnzbd", ID: "j"}, Item{Key: "radarr-1", App: "radarr"}, clients.JobStatus{State: "completed", Path: &none}, func(float64, string) {})
+	if err != nil || got != film {
+		t.Fatal(got, err)
 	}
 }
