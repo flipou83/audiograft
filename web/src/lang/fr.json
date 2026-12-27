@@ -1454,9 +1454,7 @@
   "commentary": "commentaires du film",
   "a language you do not keep": "une langue que tu ne gardes pas",
   "kept from your file": "de ton fichier, gardé",
-  "You have": "Tu as",
   "To add": "À ajouter",
-  "nothing yet": "rien encore",
   "{n}× the film": "{n}× le film",
   "Comparison": "Comparaison",
   "Sounds out of time": "Sons décalés",
@@ -1476,7 +1474,10 @@
   "Films already there too": "Aussi les films déjà là",
   "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Quand un film a ces lignes mais ne le dit pas, il est marqué : ton lecteur les affiche alors tout seul.",
   "Only the films that are improved are marked.": "Seuls les films améliorés sont marqués.",
-  "uncertain": "incertains"
+  "uncertain": "incertains",
+  "France too when it sounds better": "La France aussi si c'est meilleur",
+  "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Le meilleur son de France reste après celui du Québec, seulement quand il est de meilleure qualité.",
+  "The voices of Québec take its place, whatever the quality.": "Les voix du Québec prennent sa place, peu importe la qualité."
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

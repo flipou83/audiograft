@@ -2,6 +2,7 @@ package media
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flipou83/audiograft/internal/langs"
@@ -21,17 +22,37 @@ var (
 )
 
 // IsVFQ is true for a French track voiced in Québec (see MarkFrench).
-func (t AudioTrack) IsVFQ() bool {
-	m := frenchVariant.FindStringSubmatch(t.Title)
-	return langs.Norm(t.Lang) == "fra" && m != nil && strings.EqualFold(m[2], "vfq")
-}
+func (t AudioTrack) IsVFQ() bool { return t.FrenchVoice() == "VFQ" }
 
-// FrenchVoice is the mark of a French track (VFQ, VFF, VFI, VF2), "" without one.
+// FrenchVoice is the mark of a French track (VFQ, VFF, VFI, VF2), "" without one. "Français (Québec)" and "Français
+// (France)" are the names Audiograft writes.
 func (t AudioTrack) FrenchVoice() string {
-	if m := frenchVariant.FindStringSubmatch(t.Title); langs.Norm(t.Lang) == "fra" && m != nil {
+	if langs.Norm(t.Lang) != "fra" {
+		return ""
+	}
+	if m := frenchVariant.FindStringSubmatch(t.Title); m != nil {
 		return strings.ToUpper(m[2])
 	}
+	switch {
+	case strings.Contains(t.Title, "Français (Québec)"):
+		return "VFQ"
+	case strings.Contains(t.Title, "Français (France)"):
+		return "VFF"
+	}
 	return ""
+}
+
+// TellFrench marks as the voices of France the French tracks without a mark that stand beside the Québec ones: the new
+// file must tell them apart.
+func TellFrench(tracks []AudioTrack) {
+	if !slices.ContainsFunc(tracks, AudioTrack.IsVFQ) {
+		return
+	}
+	for i := range tracks {
+		if t := &tracks[i]; langs.Norm(t.Lang) == "fra" && t.FrenchVoice() == "" {
+			t.Title = strings.TrimSpace(t.Title + " VFF")
+		}
+	}
 }
 
 // NameSaysVFQ: the name of the release announces the Québec voices, and no other French ones.
@@ -60,12 +81,12 @@ func MarkFrench(name string, tracks []AudioTrack) []AudioTrack {
 			continue
 		}
 		film = append(film, i)
-		if !frenchVariant.MatchString(t.Title) && quebecTitle.MatchString(t.Title) {
+		if t.FrenchVoice() == "" && quebecTitle.MatchString(t.Title) {
 			out[i].Title += " VFQ"
 		}
 	}
 	if len(film) == 1 && NameSaysVFQ(name) {
-		if t := &out[film[0]]; !frenchVariant.MatchString(t.Title) && t.Title != t.StandardName() {
+		if t := &out[film[0]]; t.FrenchVoice() == "" && t.Title != t.StandardName() {
 			t.Title = strings.TrimSpace(t.Title + " VFQ")
 		}
 	}
@@ -96,8 +117,14 @@ func (t AudioTrack) StandardName() string {
 	if t.Channels != 0 {
 		name += " " + Layout(t.Channels)
 	}
-	if m := frenchVariant.FindStringSubmatch(t.Title); french && m != nil {
-		name += " (" + strings.ToUpper(m[2]) + ")"
+	switch v := t.FrenchVoice(); v {
+	case "":
+	case "VFQ":
+		name = strings.Replace(name, "Français", "Français (Québec)", 1)
+	case "VFF":
+		name = strings.Replace(name, "Français", "Français (France)", 1)
+	default:
+		name += " (" + v + ")"
 	}
 	low := strings.ToLower(t.Title)
 	note := ""

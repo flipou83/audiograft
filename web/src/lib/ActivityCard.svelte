@@ -8,6 +8,8 @@
   import Comet from './Comet.svelte';
   import Track from './Track.svelte';
   import Pills from './Pills.svelte';
+  import Change from './Change.svelte';
+  import { withChange } from './left.js';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -109,13 +111,15 @@
     if (!newVideo && !added.length && !size) return t('Known once the plan is ready');
     return [video(newVideo ?? j.current?.video), size, ...added.map((a) => (gives.length ? '+ ' : '') + a)].filter(Boolean).join(' · ');
   });
-  // the file as it is, then what comes to it: from the plan once it is made, before that from what is being downloaded
-  let mine = $derived({ video: j.current?.video, audio: (j.current?.audio ?? []).map((a) => ({ ...a, channels: a.ch ?? a.channels })) });
-  let coming = $derived.by(() => {
-    const plan = (j.plan?.parts ?? []).filter((p) => p.act === 'added');
-    if (plan.length) return { video: plan.find((p) => p.video)?.video, audio: plan.filter((p) => p.audio).map((p) => p.audio) };
-    const got = gives.length ? gives.filter((g) => g.audio).map((g) => g.audio) : parts.filter((p) => p.kind === 'audio');
-    return { video: gives.find((g) => g.video)?.video, audio: got.map((a) => ({ ...a, channels: a.ch })) };
+  // the film, one thing per line: what stays, what goes away (-), then what comes (+). From the plan once it is
+  // made; before that, the file as it is and what is being downloaded
+  let lines = $derived.by(() => {
+    if (j.plan?.parts?.length) return withChange(j.plan.parts);
+    const flat = (a) => ({ ...a, channels: a.ch ?? a.channels });
+    const got = gives.length ? gives.filter((g) => g.audio).map((g) => g.audio) : parts.filter((p) => p.kind === 'audio' && p.note !== 'Kept');
+    const own = j.current?.video?.codec ? j.current.video : null, next = gives.find((g) => g.video)?.video;
+    return withChange([...(own ? [{ act: next ? 'removed' : 'kept', video: own }] : []), ...(j.current?.audio ?? []).map((a) => ({ act: 'kept', audio: flat(a) })),
+      ...(next ? [{ act: 'added', video: next }] : []), ...got.map((a) => ({ act: 'added', audio: flat(a) }))]);
   });
   const stepTime = (i) => {
     const s = j.times?.[KEYS[i]];
@@ -132,12 +136,11 @@
       <span class="chev" class:up={open} aria-hidden="true">▾</span>
     </span>
     {#if r.job}
-      <small class="lb">{t('You have')}</small>
-      <span class="hv">{#if mine.video || mine.audio.length}<Pills tight video={mine.video} audio={mine.audio} />{:else}{t('nothing yet')}{/if}</span>
-      {#if coming.video || coming.audio.length}
-        <small class="lb plus">+ {t('To add')}</small>
-        <span class="hv"><Pills tight video={coming.video} audio={coming.audio} /></span>
-      {/if}
+      <span class="ls">
+        {#each lines as l}
+          <span class="ln" class:plus={l.act === 'added'} class:gone={l.act === 'removed'}><b aria-label={l.act === 'added' ? t('To add') : l.act === 'removed' ? t('removed', 1) : undefined}>{l.act === 'added' ? '+' : l.act === 'removed' ? '−' : ''}</b>{#if l.act === 'change'}<Change was={l.was} now={l.now} />{:else}<Pills tight video={l.video} audio={l.audio ? [l.audio] : []} />{/if}</span>
+        {/each}
+      </span>
     {/if}
     <span class="go">
       <span class="badge">{r.stage}</span>
@@ -187,9 +190,11 @@
   .top:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .hl { display: flex; align-items: center; gap: .7em; }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
-  .lb { display: block; color: var(--dim); font-size: .8em; margin: .7em 0 .35em; } .plus { color: var(--c-done); }
-  .hv { display: flex; flex-wrap: wrap; gap: .45em; align-items: center; color: var(--dim); font-size: .9em; }
-  .hv :global(.cap) { font-size: 13px; } .hv :global(.ce) { padding: 0 .5em; }
+  .ls { display: grid; gap: .45em; margin-top: .7em; }
+  .ln { display: grid; grid-template-columns: 1.1em minmax(0, 1fr); align-items: center; }
+  .ln b { font-size: 1.15em; font-weight: 600; color: var(--dim); } .plus b { color: var(--c-done); } .gone b { color: #ff6b6b; }
+  .gone :global(.cap) { --l: #ff6b6b !important; color: #b5b5b5; } .gone :global(.ce) { text-decoration: line-through; text-decoration-color: #ff6b6b; } .gone :global(.flag) { opacity: .55; }
+  .ln :global(.cap) { font-size: 13px; justify-self: start; } .ln :global(.ce) { padding: 0 .5em; }
   @media (max-width: 360px) { .go { flex-wrap: wrap; } .bar { order: 3; flex-basis: 100% !important; } .pc { margin-left: auto; } }
   .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
   .badge { background: var(--c); color: #000; font-weight: 600; font-size: .78em; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }

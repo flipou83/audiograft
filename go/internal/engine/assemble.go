@@ -15,6 +15,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/langs"
 	"github.com/flipou83/audiograft/internal/media"
 	"github.com/flipou83/audiograft/internal/mux"
 )
@@ -369,6 +370,7 @@ func (a *assembly) spec() (mux.Spec, error) {
 		}
 	}
 	a.nameTracks(&spec)
+	a.tellFrench(&spec)
 	if a.plan.Subs != nil && a.plan.Base.ID != "existing" {
 		spec.Subs = []mux.SubDonor{{Path: a.target, IDs: a.plan.Subs.IDs, DelayMs: a.plan.Subs.DelayMS, Scale: a.plan.Subs.Scale}}
 		if a.plan.Subs.Styled {
@@ -400,6 +402,42 @@ func (a *assembly) nameTracks(spec *mux.Spec) {
 		spec.BaseNames[t.Ordinal] = t.StandardName()
 		if t.Lang != a.baseInfo.Audio[i].Lang { // the new file says what the old one did not
 			spec.BaseLangs[t.Ordinal] = t.Lang
+		}
+	}
+}
+
+// tellFrench: with the Québec voices in the new file, every other French track says that it is the one of France.
+func (a *assembly) tellFrench(spec *mux.Spec) {
+	type place struct {
+		donor, i int // donor -1: the base
+	}
+	var all []media.AudioTrack
+	var where []place
+	for _, o := range a.plan.Keep {
+		if o < len(a.baseInfo.Audio) {
+			t := a.baseInfo.Audio[o]
+			if l := spec.BaseLangs[t.Ordinal]; l != "" {
+				t.Lang = l
+			}
+			t.Title = spec.BaseNames[t.Ordinal]
+			all, where = append(all, t), append(where, place{-1, t.Ordinal})
+		}
+	}
+	for k, d := range a.plan.Donors {
+		for i, t := range d.Tracks {
+			all = append(all, media.AudioTrack{Lang: t.Lang, Cls: t.Cls, Channels: at(a.donorCh[k], t.Ordinal), Title: spec.Donors[k].Name[i]})
+			where = append(where, place{k, i})
+		}
+	}
+	media.TellFrench(all)
+	for n, t := range all {
+		if langs.Norm(t.Lang) != "fra" {
+			continue
+		}
+		if p := where[n]; p.donor < 0 {
+			spec.BaseNames[p.i] = t.StandardName()
+		} else {
+			spec.Donors[p.donor].Name[p.i] = t.StandardName()
 		}
 	}
 }

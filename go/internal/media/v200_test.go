@@ -21,7 +21,7 @@ func TestMarkFrench(t *testing.T) {
 		{"Film.2020.VFQ.1080p", []AudioTrack{fr(""), fr("")}, "/"},
 		{"Film.2020.VFQ.1080p", []AudioTrack{fr("VFF")}, "VFF"},
 		{"Film.2020.VFQ.1080p", []AudioTrack{fr("Français DD 5.1")}, ""}, // named by Audiograft, without a mark
-		{"Film.2020.1080p", []AudioTrack{fr("Français (Canada)"), fr("Français (France)")}, "VFQ/"},
+		{"Film.2020.1080p", []AudioTrack{fr("Français (Canada)"), fr("Français (France)")}, "VFQ/VFF"},
 		{"Film.2020.TRUEFRENCH.1080p", []AudioTrack{fr("")}, ""},
 	} {
 		var l []string
@@ -32,7 +32,7 @@ func TestMarkFrench(t *testing.T) {
 			t.Errorf("%s %v: %q, wanted %q", x.name, x.tracks, got, x.want)
 		}
 	}
-	if n := MarkFrench("x", []AudioTrack{fr("Français (Canada)")})[0].StandardName(); n != "Français DD 5.1 (VFQ)" {
+	if n := MarkFrench("x", []AudioTrack{fr("Français (Canada)")})[0].StandardName(); n != "Français (Québec) DD 5.1" {
 		t.Error(n)
 	}
 }

@@ -74,7 +74,6 @@ func planParts(cur, base *media.Info, baseID string, keep []int, donors []PlanDo
 			add(d.ID, t.Ordinal)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b PlanPart) int { return partRank(a) - partRank(b) })
 	if v := partVideo(cur.Video); v != nil && !own {
 		out = append(out, PlanPart{Act: "removed", Video: v, Why: "better"})
 	}
@@ -90,15 +89,15 @@ func planParts(cur, base *media.Info, baseID string, keep []int, donors []PlanDo
 		}
 		out = append(out, PlanPart{Act: "removed", Audio: &PartAudio{t.Cls, t.Channels, t.Lang, t.IsVFQ()}, Why: why})
 	}
+	slices.SortStableFunc(out, func(a, b PlanPart) int { return partRank(a) - partRank(b) })
 	return out
 }
 
+// partRank: your file first, what stays of it then what goes away, and below what is added.
 func partRank(p PlanPart) int {
-	switch {
-	case p.Video != nil:
-		return 0
-	case p.Act == "kept":
-		return 1
+	n := map[string]int{"kept": 0, "removed": 2, "added": 4}[p.Act]
+	if p.Video == nil {
+		n++
 	}
-	return 2
+	return n
 }

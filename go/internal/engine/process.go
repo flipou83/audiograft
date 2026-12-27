@@ -130,7 +130,8 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	P.Audio.DropOtherLanguages = config.At(cfg, "preferences.audio.keep_other_languages") != true
 	P.Video.VideoFirst = config.At(cfg, "preferences.video.video_first") != false // on unless you turn it off
 	P.Audio.AnySound = config.At(cfg, "preferences.audio.any_sound") != false     // a missing language is added even in ordinary sound
-	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false   // "only the VFQ when it exists"
+	P.Audio.KeepBetterVFF = config.At(cfg, "preferences.audio.keep_better_vff") != false
+	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false // "only the VFQ when it exists"
 	if c.isMissing(item) {
 		absentPrefs(cfg, &P)
 	}

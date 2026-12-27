@@ -1454,9 +1454,7 @@
   "commentary": "comentários",
   "a language you do not keep": "um idioma que não guardas",
   "kept from your file": "do teu ficheiro, fica",
-  "You have": "Tens",
   "To add": "A adicionar",
-  "nothing yet": "ainda nada",
   "{n}× the film": "{n}× o filme",
   "Comparison": "Comparação",
   "Sounds out of time": "Sons desfasados",
@@ -1476,7 +1474,10 @@
   "Films already there too": "Também os filmes que já lá estão",
   "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Quando um filme tem estas falas mas não o diz, é marcado: o teu leitor mostra-as então sozinho.",
   "Only the films that are improved are marked.": "Só os filmes melhorados são marcados.",
-  "uncertain": "incertos"
+  "uncertain": "incertos",
+  "France too when it sounds better": "França também se soar melhor",
+  "The best sound of France stays after the one of Québec, only when it is of a better quality.": "O melhor som de França fica depois do do Quebeque, só quando tem melhor qualidade.",
+  "The voices of Québec take its place, whatever the quality.": "As vozes do Quebeque tomam o seu lugar, seja qual for a qualidade."
  },
  "server": {
   "%s: answers": "{1}: responde",

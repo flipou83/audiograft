@@ -1,6 +1,8 @@
 <script>
   // The result, piece by piece: the picture, then each sound, what happens to it and the release it comes from.
   // parts: [{act: kept|added|removed, video, audio, from, why}]
+  import Change from './Change.svelte';
+  import { withChange } from './left.js';
   import Pills from './Pills.svelte';
   import { t } from './i18n.svelte.js';
   let { parts = [] } = $props();
@@ -8,11 +10,11 @@
   // the sounds that share the same fate and the same release go on one line
   const rows = $derived.by(() => {
     const out = [];
-    for (const p of parts) {
-      const id = [p.act, p.video ? 'v' : 'a', p.from, p.why].join('|');
+    for (const p of withChange(parts)) {
+      const id = [p.act, p.video || p.was ? 'v' : 'a', p.from, p.why].join('|');
       const last = out.at(-1);
       if (last?.id === id && p.audio) last.audio.push(p.audio);
-      else out.push({ id, act: p.act, video: p.video, audio: p.audio ? [p.audio] : [], from: p.from || (p.act === 'removed' ? t(WHY[p.why] ?? '') : t('kept from your file')) });
+      else out.push({ id, act: p.act, video: p.video, was: p.was, now: p.now, audio: p.audio ? [p.audio] : [], from: p.from || (p.act === 'removed' ? t(WHY[p.why] ?? '') : t('kept from your file')) });
     }
     return out;
   });
@@ -20,8 +22,8 @@
 
 {#each rows as r (r.id)}
   <div class="pp" class:plus={r.act === 'added'} class:gone={r.act === 'removed'}>
-    <b>{r.act === 'added' ? '+ ' : r.act === 'removed' ? '− ' : ''}{r.video ? t('Picture') : t('Sound')}</b>
-    <span class="pi"><Pills video={r.video} audio={r.audio} /></span>
+    <b>{r.act === 'added' ? '+ ' : r.act === 'removed' ? '− ' : ''}{r.video || r.was ? t('Picture') : t('Sound')}</b>
+    <span class="pi">{#if r.was}<Change was={r.was} now={r.now} />{:else}<Pills video={r.video} audio={r.audio} />{/if}</span>
     <small>{r.from}</small>
   </div>
 {/each}

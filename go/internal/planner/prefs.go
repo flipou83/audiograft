@@ -128,6 +128,8 @@ type AudioPrefs struct {
 	DropOtherLanguages bool `json:"drop_other_languages"`
 	// PreferVFQ: only the Québec French voices when a version has them (set by the server).
 	PreferVFQ bool `json:"-"`
+	// KeepBetterVFF: beside them, the best other French track stays when it sounds better than they do.
+	KeepBetterVFF bool `json:"-"`
 	// AnySound: a wanted language the file lacks is added whatever the kind of sound (set by the server).
 	AnySound bool `json:"-"`
 }

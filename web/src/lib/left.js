@@ -21,3 +21,13 @@ export const about = (s) => {
   const m = Math.max(1, Math.round(s / 60));
   return '~' + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''));
 };
+
+// The pieces of a plan: your file first (what stays, what goes away), then what is added.
+const TURN = { kept: 0, removed: 2, added: 4 };
+const inOrder = (parts) => parts.map((p, i) => [TURN[p.act] + (p.video ? 0 : 1), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+// When the picture changes, the old one and the new one are one thing to show: {act: 'change', was, now, from}.
+export function withChange(parts) {
+  const was = parts.find((p) => p.act === 'removed' && p.video), now = parts.find((p) => p.act === 'added' && p.video);
+  const l = inOrder(parts);
+  return was && now ? [{ act: 'change', was: was.video, now: now.video, from: now.from }, ...l.filter((p) => !p.video)] : l;
+}

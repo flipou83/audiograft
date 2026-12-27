@@ -1454,9 +1454,7 @@
   "commentary": "комментарии",
   "a language you do not keep": "язык, который ты не сохраняешь",
   "kept from your file": "из твоего файла, остаётся",
-  "You have": "У тебя есть",
   "To add": "Добавить",
-  "nothing yet": "пока ничего",
   "{n}× the film": "{n}× фильм",
   "Comparison": "Сравнение",
   "Sounds out of time": "Сдвинутый звук",
@@ -1476,7 +1474,10 @@
   "Films already there too": "И фильмы, которые уже есть",
   "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Если в фильме есть эти строки, но он об этом не сообщает, он помечается: плеер покажет их сам.",
   "Only the films that are improved are marked.": "Помечаются только улучшенные фильмы.",
-  "uncertain": "неясно"
+  "uncertain": "неясно",
+  "France too when it sounds better": "Франция тоже, если звучит лучше",
+  "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Лучший звук Франции остаётся после квебекского, только если он лучшего качества.",
+  "The voices of Québec take its place, whatever the quality.": "Голоса Квебека занимают его место при любом качестве."
  },
  "server": {
   "%s: answers": "{1}: отвечает",

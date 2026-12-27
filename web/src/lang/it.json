@@ -1454,9 +1454,7 @@
   "commentary": "commento",
   "a language you do not keep": "una lingua che non tieni",
   "kept from your file": "dal tuo file, resta",
-  "You have": "Hai",
   "To add": "Da aggiungere",
-  "nothing yet": "ancora niente",
   "{n}× the film": "{n}× il film",
   "Comparison": "Confronto",
   "Sounds out of time": "Audio fuori tempo",
@@ -1476,7 +1474,10 @@
   "Films already there too": "Anche i film già presenti",
   "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Quando un film ha queste battute ma non lo dice, viene segnato: il lettore le mostra da solo.",
   "Only the films that are improved are marked.": "Si segnano solo i film migliorati.",
-  "uncertain": "incerti"
+  "uncertain": "incerti",
+  "France too when it sounds better": "Anche la Francia se suona meglio",
+  "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Il miglior audio di Francia resta dopo quello del Québec, solo quando è di qualità migliore.",
+  "The voices of Québec take its place, whatever the quality.": "Le voci del Québec prendono il suo posto, qualunque sia la qualità."
  },
  "server": {
   "%s: answers": "{1}: risponde",

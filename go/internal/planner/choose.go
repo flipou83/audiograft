@@ -70,6 +70,7 @@ func plan(p Prefs, orig string, current *Source, candidates []*Source, o Options
 			if !ch.tidy(V, m, remove) {
 				continue
 			}
+			ch.betterFrench(V, m)
 			if c := ch.judge(V, m); c != nil {
 				found = append(found, c)
 			}
@@ -552,7 +553,7 @@ func (ch *chooser) judge(V *Source, m *mix) *Combo {
 	}
 	if len(p.Audio.Languages) > 0 {
 		c.Order = []OrderItem{}
-		for _, pr := range OrderTracks(p, orig, final) {
+		for _, pr := range ch.quebec.first(OrderTracks(p, orig, final)) {
 			c.Order = append(c.Order, OrderItem{pr.Src.ID, pr.T.Ordinal})
 		}
 	}

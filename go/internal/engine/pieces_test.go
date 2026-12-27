@@ -41,13 +41,13 @@ func TestThePiecesOfAPlan(t *testing.T) {
 		return x
 	}
 	got := say(planParts(cur, cur, "existing", []int{1}, []PlanDonor{d("a", 1), d("b", 0)}, tracksOf, name))
-	want := "kept video; kept ac3 fra Q; added dtshd_ma eng R.a; added ddp eng R.b; removed ac3 eng better; removed aac eng commentary; removed ac3 spa language"
+	want := "kept video; kept ac3 fra Q; removed ac3 eng better; removed aac eng commentary; removed ac3 spa language; added dtshd_ma eng R.a; added ddp eng R.b"
 	if got != want {
 		t.Errorf("your picture stays:\n%s\n%s", got, want)
 	}
 	base := &media.Info{Video: &media.Video{Codec: "av1", Res: "2160p"}, Audio: files["a"]}
 	got = say(planParts(cur, base, "a", []int{1}, []PlanDonor{d("existing", 1)}, tracksOf, name))
-	want = "added video R.a; kept ac3 fra Q; added dtshd_ma eng R.a; removed video better; removed ac3 eng better; removed aac eng commentary; removed ac3 spa language"
+	want = "kept ac3 fra Q; removed video better; removed ac3 eng better; removed aac eng commentary; removed ac3 spa language; added video R.a; added dtshd_ma eng R.a"
 	if got != want {
 		t.Errorf("another picture:\n%s\n%s", got, want)
 	}

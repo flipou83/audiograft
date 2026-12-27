@@ -1454,9 +1454,7 @@
   "commentary": "commentaar",
   "a language you do not keep": "een taal die je niet bewaart",
   "kept from your file": "uit je bestand, blijft",
-  "You have": "Je hebt",
   "To add": "Toe te voegen",
-  "nothing yet": "nog niets",
   "{n}× the film": "{n}× de film",
   "Comparison": "Vergelijking",
   "Sounds out of time": "Verschoven geluid",
@@ -1476,7 +1474,10 @@
   "Films already there too": "Ook films die er al zijn",
   "When a film has these lines but does not say so, it is marked: your player then shows them by itself.": "Als een film deze zinnen heeft maar dat niet zegt, wordt hij gemarkeerd: je speler toont ze dan vanzelf.",
   "Only the films that are improved are marked.": "Alleen verbeterde films worden gemarkeerd.",
-  "uncertain": "onzeker"
+  "uncertain": "onzeker",
+  "France too when it sounds better": "Ook Frankrijk als het beter klinkt",
+  "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Het beste geluid uit Frankrijk blijft na dat uit Québec, alleen als de kwaliteit beter is.",
+  "The voices of Québec take its place, whatever the quality.": "De stemmen uit Québec nemen zijn plaats in, ongeacht de kwaliteit."
  },
  "server": {
   "%s: answers": "{1}: antwoordt",
