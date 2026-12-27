@@ -118,29 +118,6 @@ func (c *Ctx) counsel() (out []Finding) {
 		}
 	}
 
-	if on("sabnzbd") && !silent["sabnzbd"] {
-		if m, err := c.sab().Settings(); err == nil {
-			var used, off []string
-			l, _ := m["servers"].([]any)
-			for _, x := range l {
-				s, _ := x.(map[string]any)
-				if s == nil {
-					continue
-				}
-				name := or(fmt.Sprint(s["displayname"]), fmt.Sprint(s["host"]))
-				if fmt.Sprint(s["enable"]) == "1" || s["enable"] == true {
-					used = append(used, name)
-				} else {
-					off = append(off, name)
-				}
-			}
-			if len(used) == 1 && len(off) > 0 {
-				add("one_server", "low", "Only one news server is switched on in SABnzbd", []string{strings.Join(off, ", ")},
-					"Another one, used last (a higher priority number), gives the pieces that are missing. Switch it on if you still have credit there.")
-			}
-		}
-	}
-
 	dead, plexSeen := map[string][]string{}, false
 	for _, app := range []string{"radarr", "sonarr"} {
 		if !on(app) || silent[app] {
@@ -193,21 +170,6 @@ func (c *Ctx) counsel() (out []Finding) {
 				}
 			}
 		}
-		if app == "radarr" {
-			var lists []map[string]any
-			if a.Req("GET", "importlist", nil, nil, wait, &lists) == nil {
-				var early []string
-				for _, l := range lists {
-					if m := l["minimumAvailability"]; l["enabled"] == true && l["enableAuto"] == true && l["searchOnAdd"] == true && (m == "inCinemas" || m == "announced") {
-						early = append(early, fmt.Sprint(l["name"]))
-					}
-				}
-				if len(early) > 0 {
-					add("early_lists", "low", "Some lists of Radarr look for films that are still in theatres", []string{strings.Join(early, ", ")},
-						"Choose 'Released' as Minimum Availability in these lists: before that, there is nothing good to download.")
-				}
-			}
-		}
 	}
 	if plexSeen && !on("plex") {
 		add("connect_plex", "medium", "Plex runs but is not connected to Audiograft", nil, "Type its address and its key below: a film somebody is watching there is then never replaced.")
@@ -233,19 +195,6 @@ func (c *Ctx) counsel() (out []Finding) {
 		}
 		if len(wait) > 0 {
 			add("restart_"+app, "low", fmt.Sprintf("%s must be started again to finish its updates", programNames[app]), []string{strings.Join(wait, ", ")})
-		}
-	}
-
-	if MarkTag(cfg) != "off" {
-		lost := 0
-		for _, it := range c.DB.ListItems() {
-			if c.lostTag(it) {
-				lost++
-			}
-		}
-		if lost >= 20 {
-			add("renamed", "high", fmt.Sprintf("Another program has renamed %d files made here", lost), nil,
-				"Their points are put back by themselves, but it happens again each time. Look for a task that renames the files (Profilarr, a script) and switch it off.")
 		}
 	}
 	return out

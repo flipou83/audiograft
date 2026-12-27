@@ -27,7 +27,8 @@ type ratingRadarr struct {
 	dir     string
 	rescans int
 	unmon   bool
-	less    int // what a file is worth less than its name
+	less    int               // what a file is worth less than its name
+	scene   map[string]string // the release name known for a file that was seen under this name on the disk
 }
 
 func (f *ratingRadarr) score(name string) int {
@@ -79,7 +80,19 @@ func (f *ratingRadarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"customFormatScore": f.score(r.URL.Query().Get("title")), "movie": map[string]any{"id": 1}})
 	case p == "moviefile":
 		l, _ := filepath.Glob(filepath.Join(f.dir, "*.mkv"))
-		send([]any{map[string]any{"customFormatScore": f.score(filepath.Base(l[0])) - f.less}})
+		name := filepath.Base(l[0])
+		if s := f.scene[l[0]]; s != "" {
+			name = s
+		}
+		send([]any{map[string]any{"id": 7.0, "path": l[0], "sceneName": f.scene[l[0]], "customFormatScore": f.score(name) - f.less}})
+	case p == "moviefile/editor":
+		var x struct{ SceneName string }
+		_ = json.Unmarshal(b, &x)
+		l, _ := filepath.Glob(filepath.Join(f.dir, "*.mkv"))
+		if !strings.Contains(x.SceneName, " ") && strings.Contains(x.SceneName, "-") {
+			f.scene = map[string]string{l[0]: x.SceneName}
+		}
+		send([]any{})
 	case p == "config/mediamanagement":
 		send(map[string]any{"autoUnmonitorPreviouslyDownloadedMovies": f.unmon})
 	case p == "command":

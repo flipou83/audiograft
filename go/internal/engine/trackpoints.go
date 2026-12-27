@@ -329,7 +329,7 @@ func (w *Worker) retag(key string) (done bool) {
 		return false
 	}
 	from := stem
-	if c.lostTag(*it) {
+	if c.noTag(*it) {
 		if body, group := splitGroup(stem); group != "" {
 			from = body + "." + MarkTag(c.Config()) + "-" + group
 		} else {
@@ -377,11 +377,14 @@ func (w *Worker) retag(key string) (done bool) {
 	return true
 }
 
-// lostTag: a file built here whose name no longer carries the tag. "Rename Files" in Radarr/Sonarr writes the names again
-// from what they know, and without its points the file could be replaced by any single version.
-func (c *Ctx) lostTag(it Item) bool {
+// noTag: a file built here whose name no longer carries the tag. "Rename Files" in Radarr/Sonarr writes the names again
+// from what they know.
+func (c *Ctx) noTag(it Item) bool {
 	return it.Status == "done" && !markRx(c.Config()).MatchString(filepath.Base(it.Path)) && c.builtHere(it)
 }
+
+// lostTag: and its points went with it: any single version could replace the file.
+func (c *Ctx) lostTag(it Item) bool { return c.noTag(it) && !c.anchored(it) }
 
 // needsPoints: a finished file with the old tag, or that Radarr/Sonarr could replace by a version already judged.
 func (c *Ctx) needsPoints(it Item) bool {
@@ -389,13 +392,13 @@ func (c *Ctx) needsPoints(it Item) bool {
 	if !newsFor(it) || it.ProfileID == 0 {
 		return false
 	}
-	if m == nil {
+	if m == nil && !(c.noTag(it) && c.anchored(it)) {
 		return c.lostTag(it)
 	}
-	if m[1] == "" {
+	if m != nil && m[1] == "" {
 		return true
 	}
-	if it.ArrScore == nil || m[1] == strconv.Itoa(bonusMax) {
+	if it.ArrScore == nil || m != nil && m[1] == strconv.Itoa(bonusMax) {
 		return false
 	}
 	for _, r := range c.DB.ListReleases(it.Key) {
@@ -464,6 +467,7 @@ func (w *Worker) pointsLoop() {
 				}
 				maps.DeleteFunc(book.Seen, func(k string, _ float64) bool { return !here[k] })
 			}
+			c.anchorAll(items, ready)
 			n := 0
 			for _, it := range items {
 				if n >= 25 || w.Draining() || w.scanPending() {

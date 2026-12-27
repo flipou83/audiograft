@@ -429,3 +429,35 @@ func (c *Client) FileRecordOf(it Item) (FileRecord, error) {
 	}
 	return fileRecordOf(f), nil
 }
+
+// SetSceneName tells Radarr/Sonarr the name under which a file was released: they rate the file by it, and keep it when the
+// file is renamed. taken = false: they do not see a release name in it, or the file is not there.
+func (c *Client) SetSceneName(it Item, path, name string) (taken bool, err error) {
+	page, q, ids := "moviefile", url.Values{"movieId": {strconv.Itoa(it.ArrID)}}, "movieFileIds"
+	if c.Kind != "radarr" {
+		page, q, ids = "episodefile", url.Values{"seriesId": {strconv.Itoa(it.SeriesID)}}, "episodeFileIds"
+	}
+	find := func() (map[string]any, error) {
+		var l []map[string]any
+		if err := c.Req("GET", page, q, nil, 0, &l); err != nil {
+			return nil, err
+		}
+		for _, f := range l {
+			if isStr(f["path"]) == path {
+				return f, nil
+			}
+		}
+		return nil, nil
+	}
+	f, err := find()
+	if err != nil || f == nil {
+		return false, err
+	}
+	if err := c.Req("PUT", page+"/editor", nil, map[string]any{ids: []any{f["id"]}, "sceneName": name}, 0, nil); err != nil {
+		return false, err
+	}
+	if f, err = find(); err != nil || f == nil {
+		return false, err
+	}
+	return isStr(f["sceneName"]) == name, nil
+}

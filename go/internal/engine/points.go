@@ -59,6 +59,16 @@ func (c *Ctx) PointsText() string {
 		}
 		rows[it.App] = append(rows[it.App], r)
 	}
+	if held := c.DB.KVPrefix(anchorKey); len(held) > 0 {
+		taken := 0
+		for k := range held {
+			var a anchor
+			if c.DB.KVGet(k, &a) && a.Score > 0 {
+				taken++
+			}
+		}
+		fmt.Fprintf(&b, "POINTS: %d files keep them whatever their name (scene name), %d refused\n", taken, len(held)-taken)
+	}
 	if len(lost) > 0 {
 		fmt.Fprintf(&b, "POINTS: %d files built here have lost the tag in their name (renamed by Radarr/Sonarr?), for example: %s\n", len(lost), strings.Join(lost[:min(3, len(lost))], " | "))
 	}

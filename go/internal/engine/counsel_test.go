@@ -31,8 +31,6 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 			x = []any{map[string]any{"name": "Plex", "implementation": "PlexServer", "fields": f(m)}, map[string]any{"name": "Old one", "implementation": "MediaBrowser", "fields": f(p)}}
 		case strings.HasSuffix(r.URL.Path, "/health"):
 			x = []any{map[string]any{"source": "ImportListStatusCheck", "message": "Lists unavailable due to failures: IMDb Top 250"}}
-		case strings.HasSuffix(r.URL.Path, "/importlist"):
-			x = []any{map[string]any{"name": "BoxOffice", "enabled": true, "enableAuto": true, "searchOnAdd": true, "minimumAvailability": "inCinemas"}, map[string]any{"name": "Top", "enabled": true, "enableAuto": true, "searchOnAdd": true, "minimumAvailability": "released"}}
 		case strings.HasSuffix(r.URL.Path, "/Plugins"):
 			x = []any{map[string]any{"Name": "Tweaks", "Status": "Superseded"}, map[string]any{"Name": "Tweaks", "Status": "Restart"}}
 		}
@@ -48,13 +46,10 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 	for _, f := range c.Advices() {
 		got[f.ID] = f
 	}
-	for _, id := range []string{"advice_connect_bazarr", "advice_connect_plex", "advice_dead_old one", "advice_lists_radarr", "advice_early_lists", "advice_restart_jellyfin", "advice_silent_emby"} {
+	for _, id := range []string{"advice_connect_bazarr", "advice_connect_plex", "advice_dead_old one", "advice_lists_radarr", "advice_restart_jellyfin", "advice_silent_emby"} {
 		if _, ok := got[id]; !ok {
 			t.Error("missing", id)
 		}
-	}
-	if e := got["advice_early_lists"].Examples; len(e) != 1 || e[0] != "BoxOffice" {
-		t.Error(e)
 	}
 	if _, ok := got["advice_silent_radarr"]; ok {
 		t.Error("Radarr answers")
@@ -62,7 +57,7 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 	// connected since, or put away
 	n := len(got)
 	_ = c.Cfg.Update(config.Map{"plex": config.Map{"enabled": true}})
-	c.HideAdvice("advice_early_lists")
+	c.HideAdvice("advice_lists_radarr")
 	if l := c.Advices(); len(l) != n-2 {
 		t.Error(n, len(l))
 	}
