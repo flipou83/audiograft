@@ -1475,7 +1475,8 @@
   "uncertain": "不确定",
   "France too when it sounds better": "音质更好时也保留法国版",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "仅当音质更好时，最好的法国版声音会保留在魁北克版之后。",
-  "The voices of Québec take its place, whatever the quality.": "无论音质如何，都由魁北克版取代。"
+  "The voices of Québec take its place, whatever the quality.": "无论音质如何，都由魁北克版取代。",
+  "Stop telling me": "不再提醒"
  },
  "server": {
   "%s: answers": "{1}：有响应",

@@ -1475,7 +1475,8 @@
   "uncertain": "incertains",
   "France too when it sounds better": "La France aussi si c'est meilleur",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Le meilleur audio de France reste après celui du Québec, seulement quand il est de meilleure qualité.",
-  "The voices of Québec take its place, whatever the quality.": "Les voix du Québec prennent sa place, peu importe la qualité."
+  "The voices of Québec take its place, whatever the quality.": "Les voix du Québec prennent sa place, peu importe la qualité.",
+  "Stop telling me": "Ne plus me le dire"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -2846,6 +2847,27 @@
   "Bazarr: the lines in another language are now looked for too": "Bazarr : les passages en langue étrangère sont maintenant cherchés aussi",
   "the file it replaces": "le fichier qu'il remplace",
   "the file it takes the place of": "le fichier dont il prend la place",
-  "A release is rated %d, the new file %d: its points are raised within the hour": "Une version vaut {1}, le nouveau fichier {2} : ses points sont remontés dans l'heure"
+  "A release is rated %d, the new file %d: its points are raised within the hour": "Une version vaut {1}, le nouveau fichier {2} : ses points sont remontés dans l'heure",
+  "Start it again on your server, or correct its address below.": "Redémarre-le sur ton serveur, ou corrige son adresse plus bas.",
+  "Bazarr is not connected: nobody looks for subtitles on the Internet": "Bazarr n'est pas branché : personne ne cherche de sous-titres sur Internet",
+  "Bazarr must run on your server. Type its address and its key below: Audiograft takes care of the rest.": "Bazarr doit être allumé sur ton serveur. Mets son adresse et sa clé plus bas : Audiograft s'occupe du reste.",
+  "Bazarr is connected but something is wrong": "Bazarr est branché, mais quelque chose ne va pas",
+  "Check its key below, then press Test.": "Vérifie sa clé plus bas, puis appuie sur Tester.",
+  "%s has no way out to the Internet": "{1} n'a plus accès à Internet",
+  "Its VPN is probably down: start qBittorrent and its VPN again.": "Son VPN est probablement tombé : redémarre qBittorrent et son VPN.",
+  "Until then, switch it off in Radarr and Sonarr (Settings > Download Clients): they still send it downloads that will never start.": "En attendant, désactive-le dans Radarr et Sonarr (Settings > Download Clients) : ils peuvent encore lui envoyer des téléchargements qui ne partiront jamais.",
+  "Only one news server is switched on in SABnzbd": "Un seul serveur Usenet est allumé dans SABnzbd",
+  "Another one, used last (a higher priority number), gives the pieces that are missing. Switch it on if you still have credit there.": "Un autre, utilisé en dernier (numéro de priorité plus élevé), peut fournir les morceaux manquants. Allume-le si tu y as encore du crédit.",
+  "Lists of %s no longer answer": "Des listes de {1} ne répondent plus",
+  "Take them out in Settings > Lists, or replace them.": "Enlève-les dans Settings > Lists, ou remplace-les.",
+  "Some lists of Radarr look for films that are still in theatres": "Des listes de Radarr cherchent des films encore au cinéma",
+  "Choose 'Released' as Minimum Availability in these lists: before that, there is nothing good to download.": "Choisis « Released » comme Minimum Availability dans ces listes : avant, il n'y a rien de bon à télécharger.",
+  "Plex runs but is not connected to Audiograft": "Plex est allumé, mais pas branché à Audiograft",
+  "Type its address and its key below: a film somebody is watching there is then never replaced.": "Mets son adresse et sa clé plus bas : un film que quelqu'un y regarde ne sera alors jamais remplacé.",
+  "%s call '%s', which does not answer": "{1} : « {2} » est appelé, mais ne répond pas",
+  "Start this player again, or take it out in Settings > Connect if you no longer use it.": "Redémarre ce lecteur, ou enlève-le dans Settings > Connect si tu ne t'en sers plus.",
+  "%s must be started again to finish its updates": "{1} doit être redémarré pour finir ses mises à jour",
+  "Another program has renamed %d files made here": "Un autre logiciel a renommé {1} fichiers faits ici",
+  "Their points are put back by themselves, but it happens again each time. Look for a task that renames the files (Profilarr, a script) and switch it off.": "Leurs points sont remis tout seuls, mais ça recommence chaque fois. Cherche une tâche qui renomme les fichiers (Profilarr, un script) et éteins-la."
  }
 }

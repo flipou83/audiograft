@@ -5,7 +5,7 @@
   import { slide } from 'svelte/transition';
   import { api } from './api.js';
   import { t, colon } from './i18n.svelte.js';
-  import { live, unsaved } from './live.svelte.js';
+  import { loadDoctor, live, unsaved } from './live.svelte.js';
   import { alertsOf } from './alerts.js';
   import { moves } from './motion.js';
   import { codecName, langName } from './names.js';
@@ -174,8 +174,9 @@
     <h3 class="g">{t(g.name)}</h3>
     {#each g.cards as c (c.id)}
       <Node nested id={c.id} glyph={c.icon} tint={c.c} title={t(c.title)} under={under(c.id)} alert={on(c.id).length} open={!!open[c.id]} ontoggle={() => toggle(c.id)}>
-        {#if on(c.id).length}<div class="al">{#each on(c.id) as a}<details><summary><b>{a.title}</b><span>{a.recent} {t('in 24 h')}</span></summary>
+        {#if on(c.id).length}<div class="al">{#each on(c.id) as a}<details><summary><b>{a.title}</b>{#if !a.advice}<span>{a.recent} {t('in 24 h')}</span>{/if}</summary>
           {#each a.try_first ?? [] as h}<p>→ {h}</p>{/each}{#each (a.examples ?? []).slice(0, 2) as x}<p class="hint">{x}</p>{/each}
+          {#if a.advice}<p><button class="small" onclick={async () => { await api(`/api/advice/${encodeURIComponent(a.id)}/hide`, 'POST', {}); loadDoctor(); }}>{t('Stop telling me')}</button></p>{/if}
           {#if a.tried}<p class="hint">{t('Audiograft tries again by itself.')}</p>{/if}</details>{/each}</div>{/if}
         {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
         {:else if c.part === 'media'}<Library {snap} /><Dubs /><Atlas />

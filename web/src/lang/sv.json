@@ -1475,7 +1475,8 @@
   "uncertain": "osäkra",
   "France too when it sounds better": "Frankrike också om det låter bättre",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Det bästa ljudet från Frankrike blir kvar efter det från Québec, bara när kvaliteten är bättre.",
-  "The voices of Québec take its place, whatever the quality.": "Rösterna från Québec tar dess plats, oavsett kvalitet."
+  "The voices of Québec take its place, whatever the quality.": "Rösterna från Québec tar dess plats, oavsett kvalitet.",
+  "Stop telling me": "Säg inte till mer"
  },
  "server": {
   "%s: answers": "{1}: svarar",

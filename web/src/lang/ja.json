@@ -1475,7 +1475,8 @@
   "uncertain": "不確か",
   "France too when it sounds better": "音が良ければフランス版も",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "品質が上のときだけ、フランス版の最良の音声をケベック版の後に残します。",
-  "The voices of Québec take its place, whatever the quality.": "品質に関係なく、ケベック版が置き換えます。"
+  "The voices of Québec take its place, whatever the quality.": "品質に関係なく、ケベック版が置き換えます。",
+  "Stop telling me": "今後は知らせない"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

@@ -1475,7 +1475,8 @@
   "uncertain": "inciertos",
   "France too when it sounds better": "También Francia si suena mejor",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "El mejor sonido de Francia se queda después del de Quebec, solo cuando es de mejor calidad.",
-  "The voices of Québec take its place, whatever the quality.": "Las voces de Quebec ocupan su lugar, sea cual sea la calidad."
+  "The voices of Québec take its place, whatever the quality.": "Las voces de Quebec ocupan su lugar, sea cual sea la calidad.",
+  "Stop telling me": "No avisarme más"
  },
  "server": {
   "%s: answers": "{1}: responde",

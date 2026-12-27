@@ -22,10 +22,11 @@ type Finding struct {
 	Hypotheses []string `json:"hypotheses"`
 	TryFirst   []string `json:"try_first"`
 	Examples   []string `json:"examples"`
-	Files      int      `json:"files"`           // different files
-	Healed     int      `json:"healed"`          // among them, those that are fine since
-	Tried      string   `json:"tried,omitempty"` // the remedies that were tried, with their successes
-	Wave       bool     `json:"wave,omitempty"`  // many files at once, right now
+	Files      int      `json:"files"`            // different files
+	Healed     int      `json:"healed"`           // among them, those that are fine since
+	Tried      string   `json:"tried,omitempty"`  // the remedies that were tried, with their successes
+	Wave       bool     `json:"wave,omitempty"`   // many files at once, right now
+	Advice     bool     `json:"advice,omitempty"` // about the other programs, not about a file (counsel.go)
 }
 
 // DoctorReport is everything the doctor knows at one moment.
@@ -279,6 +280,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 			Hypotheses: []string{"The same release is chosen again and again, or a cause that does not go away by itself (path, space, damaged donor)."},
 			TryFirst:   []string{"Look at one of them in History > card > Why, then at the first cause above."}})
 	}
+	rep.Findings = append(rep.Findings, c.Advices()...)
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]

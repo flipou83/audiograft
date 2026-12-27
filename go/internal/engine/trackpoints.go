@@ -469,7 +469,7 @@ func (w *Worker) pointsLoop() {
 				if n >= 25 || w.Draining() || w.scanPending() {
 					return
 				}
-				if seen := book.Seen[it.Key]; ready[it.App] && ((Now()-seen > 86400 || it.LastModified > seen) && c.needsPoints(it) || seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
+				if seen := book.Seen[it.Key]; ready[it.App] && ((Now()-seen > 86400 || it.LastModified > seen || Now()-seen > 3600 && c.lostTag(it)) && c.needsPoints(it) || seen < book.Since && newsFor(it) && pointed(cfg, it.Path)) {
 					book.Seen[it.Key] = Now()
 					if w.retag(it.Key) {
 						n++

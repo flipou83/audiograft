@@ -1475,7 +1475,8 @@
   "uncertain": "неясно",
   "France too when it sounds better": "Франция тоже, если звучит лучше",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Лучший звук Франции остаётся после квебекского, только если он лучшего качества.",
-  "The voices of Québec take its place, whatever the quality.": "Голоса Квебека занимают его место при любом качестве."
+  "The voices of Québec take its place, whatever the quality.": "Голоса Квебека занимают его место при любом качестве.",
+  "Stop telling me": "Больше не сообщать"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

@@ -72,6 +72,10 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		rep := e.Diagnose()
 		writeJSON(w, 200, map[string]any{"report": rep, "text": rep.Text(Version), "journal": e.DoctorJournal()})
 	})
+	mux.HandleFunc("POST /api/advice/{id}/hide", func(w http.ResponseWriter, r *http.Request) {
+		e.HideAdvice(r.PathValue("id"))
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("GET /api/doctor.txt", s.getDoctorTxt)
 	// Where the time goes: total and average duration of each step, measured since the beginning.
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
