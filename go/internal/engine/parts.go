@@ -163,6 +163,7 @@ func (c *Ctx) partRead(key, step string, i int, from, to float64, path string) m
 	}
 	return func(frac float64) {
 		c.part(key, step, i, from+(to-from)*frac, "Verifying")
+		c.going(key, step, "mbs", size*frac/1e6)
 		if el := time.Since(start).Seconds(); el > 3 && frac > 0.01 {
 			c.mu.Lock()
 			if p := c.parts[key]; p != nil {

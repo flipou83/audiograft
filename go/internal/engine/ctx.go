@@ -120,6 +120,7 @@ type Ctx struct {
 	story      *BoundedMap[string, []StoryLine]
 	dlplan     map[string]*DlOverview
 	parts      map[string]*partState
+	speeds     map[string]*speedometer
 	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
 	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
 	cancelled  map[string]bool
@@ -316,6 +317,7 @@ func (c *Ctx) ResetStages(key string) {
 	c.mu.Lock()
 	c.stages[key] = nil
 	delete(c.parts, key)
+	delete(c.speeds, key)
 	c.mu.Unlock()
 	c.story.Set(key, nil)
 }
@@ -513,12 +515,13 @@ type JobView struct {
 	Attempts  int         `json:"attempts"`
 	Parts     []Part      `json:"parts,omitempty"`
 	Reading   *Reading    `json:"reading,omitempty"`
+	Speed     *Speed      `json:"speed,omitempty"`
 }
 
 // JobOf describes the work on one file.
 func (c *Ctx) JobOf(it Item) JobView {
 	parts, reading := c.Parts(it.Key)
-	return JobView{Parts: parts, Reading: reading, Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
+	return JobView{Parts: parts, Reading: reading, Speed: c.speedNow(it.Key, it.Step), Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
 		Downloads: c.DlPlan(it.Key), Attempts: c.DB.AttemptCount(it.Key)}
 }
 

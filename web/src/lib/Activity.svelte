@@ -161,7 +161,7 @@
       const line = j.line;
       const check = line?.line === 'check' || line?.line === 'sound';
       const wait = (line?.place ?? 0) > 0;
-      const left = (line?.fps ? ' · ' + Math.round(line.fps) + ' ' + t('frames/s') : '') + (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
+      const left = (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
       out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t(line.line === 'sound' ? 'Sound check' : 'Video check') : t('Assembly'),
         sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
         wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
@@ -173,11 +173,12 @@
       if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
       const j = b.job;
       const dl = j.job?.downloads;
-      const st = dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
+      const over = !!dl?.items?.length && dl.items.every((i) => i.state === 'done' || i.state === 'fail'); // everything is here: it is being compared
+      const st = over ? { name: t('Comparison'), color: 'var(--c-asm)' } : dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
       const run = running(j);
-      const p = dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
+      const p = over ? pct(j.progress) : dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
-      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, ver].filter(Boolean).join(' · '), pct: p, time: clock(j.since),
+      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ver].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
         live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const j of [...preps].sort(steady)) {

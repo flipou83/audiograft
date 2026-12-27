@@ -31,6 +31,15 @@
   let items = $derived(j.job?.downloads?.items ?? []);
   // what comes in now, all the files of this film together
   let speed = $derived(items.reduce((s, i) => s + (i.state === 'run' && (i.phase ?? 'download') === 'download' ? i.speed ?? 0 : 0), 0));
+  // how fast the step goes: what comes in, the pictures read per second, the megabytes, or how many times faster than the film
+  let fast = $derived.by(() => {
+    if (speed) return fromMBs(speed);
+    if (r.wait || !r.live) return '';
+    const s = j.job?.speed;
+    if (j.line?.fps && j.step !== 'Check of the added sound') return Math.round(j.line.fps) + ' ' + t('frames/s');
+    if (!s) return '';
+    return s.unit === 'mbs' ? fromMBs(s.value) : t('{n}× the film').replace('{n}', s.value < 10 ? dec(s.value, 1) : Math.round(s.value));
+  });
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
   let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
@@ -82,7 +91,7 @@
   const full = (p) => (p.kind === 'video' ? t('Video') : p.kind === 'final' ? t('Final assembly') : p.kind === 'check' ? t(p.cls === 'audio' ? 'Check of the added sound' : 'Video check') : [SHORTLY[p.cls] ?? p.cls, layout(p.ch)].filter(Boolean).join(' '));
   // a film at the video check is already assembled: two pieces say it all, the others come back when the card is open
   let shown = $derived(r.kind === 'check' && !open ? [{ kind: 'final', pct: 100, note: 'Done' }, ...parts.filter((p) => p.kind === 'check')] : parts);
-  let total = $derived(r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(whole(parts)) : r.pct);
+  let total = $derived(r.over ? r.pct : r.kind === 'check' ? Math.round(parts.find((p) => p.kind === 'check')?.pct ?? r.pct ?? 0) : parts.length ? Math.round(whole(parts)) : r.pct);
   const mean = (l, f) => l.reduce((s, p) => s + f(p), 0) / l.length;
   // of the whole step: the download, then the assembly, each from 0 to 100
   function whole(l) {
@@ -132,7 +141,7 @@
     {/if}
     <span class="go">
       <span class="badge">{r.stage}</span>
-      <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} words={r.kind === 'dl' ? (speed ? fromMBs(speed) : '') : null} /></span>
+      <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} words={fast} /></span>
       <span class="pc">{total != null ? total + ' %' : ''}</span>
     </span>
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
@@ -181,6 +190,7 @@
   .lb { display: block; color: var(--dim); font-size: .8em; margin: .7em 0 .35em; } .plus { color: var(--c-done); }
   .hv { display: flex; flex-wrap: wrap; gap: .45em; align-items: center; color: var(--dim); font-size: .9em; }
   .hv :global(.cap) { font-size: 13px; } .hv :global(.ce) { padding: 0 .5em; }
+  @media (max-width: 360px) { .go { flex-wrap: wrap; } .bar { order: 3; flex-basis: 100% !important; } .pc { margin-left: auto; } }
   .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
   .badge { background: var(--c); color: #000; font-weight: 600; font-size: .78em; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }

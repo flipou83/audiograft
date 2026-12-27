@@ -702,7 +702,7 @@ func (c *Ctx) lateInItsFile(key, path string, ref, track int, dur float64) float
 	c.Step(key, "Checking that the dub is in step with the original", 0)
 	one := Ratio{1, 1}
 	r := c.syncer().Measure(path, ref, path, track, dur, dur, MeasureOpts{MaxShift: 5, TolMS: 40, Ratio: &one, Every: 600, Same: true,
-		Progress: func(p float64) { c.Step(key, "Checking that the dub is in step with the original", p) }})
+		Progress: c.listening(key, "Checking that the dub is in step with the original", dur)})
 	// from just under what the final check accepts: a gap it would refuse must be corrected here
 	if !r.OK || len(r.Points) < 5 || absf(r.DelayMS) < min(80, max(30, config.Float(c.Config(), "checks.sync_tolerance_ms")-5)) {
 		return 0
@@ -717,7 +717,7 @@ func (c *Ctx) stepLost(key, path string, ref, track int, dur float64) float64 {
 	one := Ratio{1, 1}
 	c.Step(key, "Checking that the dub is in step with the original", 0)
 	r := c.syncer().Measure(path, ref, path, track, dur, dur, MeasureOpts{MaxShift: 5, TolMS: 40, Ratio: &one, Every: 600, Same: true,
-		Progress: func(p float64) { c.Step(key, "Checking that the dub is in step with the original", p) }})
+		Progress: c.listening(key, "Checking that the dub is in step with the original", dur)})
 	for _, a := range r.Points {
 		n := 0
 		for _, b := range r.Points {
@@ -827,7 +827,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		}
 		c.Step(key, "Checking that the sound lines up", 0)
 		res := c.sameSound(soundOf{srcPath(baseID), bt.Ordinal, baseMI.Duration}, soundOf{srcPath(d.Source), dt.Ordinal, dmi.Duration},
-			func(p float64) { c.Step(key, "Checking that the sound lines up", p) })
+			c.listening(key, "Checking that the sound lines up", baseMI.Duration))
 		title := nameOf(d.Source, cands)
 		if sb, e := json.Marshal(res); e == nil {
 			c.DB.AddSync(key, title, res.OK, res.Reason, string(sb))

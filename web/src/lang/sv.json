@@ -1456,7 +1456,9 @@
   "kept from your file": "från din fil, behålls",
   "You have": "Du har",
   "To add": "Läggs till",
-  "nothing yet": "inget än"
+  "nothing yet": "inget än",
+  "{n}× the film": "{n}× filmen",
+  "Comparison": "Jämförelse"
  },
  "server": {
   "%s: answers": "{1}: svarar",

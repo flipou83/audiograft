@@ -409,6 +409,7 @@ var holes = regexp.MustCompile(`(?i)invalid data|error in the matroska file stru
 // build runs mkvmerge. When the subtitles of the present file cannot be added, they are taken out of the spec.
 func (a *assembly) build(spec *mux.Spec) error {
 	c := a.c
+	size := fileMB(spec.Base)
 	run := func() (warns []string, e error) {
 		cmd, e := mux.BuildCommand(*spec)
 		if e != nil {
@@ -416,6 +417,7 @@ func (a *assembly) build(spec *mux.Spec) error {
 		}
 		_, warns, e = mux.Run(cmd, func(p int) {
 			c.part(a.key, "Assembling the new file", -1, 0.95*float64(p), "Assembling")
+			c.going(a.key, "Assembling the new file", "mbs", size*float64(p)/100)
 		})
 		return warns, e
 	}

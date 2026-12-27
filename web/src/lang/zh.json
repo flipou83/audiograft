@@ -1456,7 +1456,9 @@
   "kept from your file": "来自您的文件，保留",
   "You have": "您已有",
   "To add": "将添加",
-  "nothing yet": "暂无"
+  "nothing yet": "暂无",
+  "{n}× the film": "影片的 {n} 倍速",
+  "Comparison": "比较"
  },
  "server": {
   "%s: answers": "{1}：有响应",

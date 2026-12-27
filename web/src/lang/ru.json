@@ -1456,7 +1456,9 @@
   "kept from your file": "из твоего файла, остаётся",
   "You have": "У тебя есть",
   "To add": "Добавить",
-  "nothing yet": "пока ничего"
+  "nothing yet": "пока ничего",
+  "{n}× the film": "{n}× фильм",
+  "Comparison": "Сравнение"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

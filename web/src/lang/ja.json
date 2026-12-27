@@ -1456,7 +1456,9 @@
   "kept from your file": "今のファイルから保持",
   "You have": "今あるもの",
   "To add": "追加するもの",
-  "nothing yet": "まだなし"
+  "nothing yet": "まだなし",
+  "{n}× the film": "映画の{n}倍速",
+  "Comparison": "比較"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

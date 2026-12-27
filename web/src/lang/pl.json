@@ -1456,7 +1456,9 @@
   "kept from your file": "z twojego pliku, zostaje",
   "You have": "Masz",
   "To add": "Do dodania",
-  "nothing yet": "jeszcze nic"
+  "nothing yet": "jeszcze nic",
+  "{n}× the film": "{n}× film",
+  "Comparison": "Porównanie"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

@@ -238,7 +238,10 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 	spec := mux.Spec{Out: tmp, Base: target, BaseKeep: plan.Keep, KeepAll: len(plan.Keep) == len(base.Audio), Clean: c.cleanFor(key, target)}
 	cmd, e := mux.BuildCommand(spec)
 	if e == nil {
-		_, _, e = mux.Run(cmd, func(p int) { c.Step(key, "Cleaning the file", 0.6*float64(p)) })
+		_, _, e = mux.Run(cmd, func(p int) {
+			c.Step(key, "Cleaning the file", 0.6*float64(p))
+			c.going(key, "Cleaning the file", "mbs", float64(base.Size)*float64(p)/1e8)
+		})
 	}
 	if e != nil {
 		fail(e)
@@ -343,6 +346,7 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 	say := func(p float64) {
 		line.move(key, p*100)
 		c.part(key, step, partCheck, p*100, "Checking")
+		c.going(key, step, "x", nw.Duration*p)
 	}
 	if plan.Base.ID != "existing" {
 		dev := c.gpuFor(nw.Video)
@@ -393,6 +397,7 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 			defer line.free(key) // also when the work is cancelled
 			return media.CheckIntegrity(tmp, nw, media.CheckOptions{Device: dev, Front: dev != "" || c.noChip(), Quiet: line == &c.slow, Refusal: enough(), ChipFree: func() { line.free(key) }, Sound: func(p float64) {
 				c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
+				c.going(key, "Check of the added sound", "x", nw.Duration*p)
 			}, Rate: func(r media.Rate) {
 				line.speed(key, r)
 				last = r
@@ -441,6 +446,7 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 	r, err := media.CheckIntegrity(tmp, nw, media.CheckOptions{Audio: added}, func(p float64) {
 		c.sounds.move(key, p*100)
 		c.part(key, "Check of the added sound", partCheck, p*100, "Checking")
+		c.going(key, "Check of the added sound", "x", nw.Duration*p)
 	})
 	if err == nil && r.State == "damaged" {
 		if problems = c.damagedSound(plan, nw, tmp, donorPos, fault, r.Detail); len(problems) == 0 {

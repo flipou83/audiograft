@@ -91,7 +91,7 @@ func (c *Ctx) keepSubs(key, orig, curPath, basePath string, cur, base *media.Inf
 		}
 		c.Step(key, "Checking that the subtitles line up", 0)
 		r := c.sameSound(soundOf{basePath, a.Ordinal, base.Duration}, soundOf{curPath, b.Ordinal, cur.Duration},
-			func(p float64) { c.Step(key, "Checking that the subtitles line up", p) })
+			c.listening(key, "Checking that the subtitles line up", base.Duration))
 		sync = &r
 	}
 	if !sync.OK {

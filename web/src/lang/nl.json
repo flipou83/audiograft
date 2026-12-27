@@ -1456,7 +1456,9 @@
   "kept from your file": "uit je bestand, blijft",
   "You have": "Je hebt",
   "To add": "Toe te voegen",
-  "nothing yet": "nog niets"
+  "nothing yet": "nog niets",
+  "{n}× the film": "{n}× de film",
+  "Comparison": "Vergelijking"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",
