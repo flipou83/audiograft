@@ -29,6 +29,8 @@
 
   let j = $derived(r.job ?? {});
   let items = $derived(j.job?.downloads?.items ?? []);
+  // what comes in now, all the files of this film together
+  let speed = $derived(items.reduce((s, i) => s + (i.state === 'run' && (i.phase ?? 'download') === 'download' ? i.speed ?? 0 : 0), 0));
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
   let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
@@ -130,7 +132,7 @@
     {/if}
     <span class="go">
       <span class="badge">{r.stage}</span>
-      <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} /></span>
+      <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} words={r.kind === 'dl' ? (speed ? fromMBs(speed) : '') : null} /></span>
       <span class="pc">{total != null ? total + ' %' : ''}</span>
     </span>
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
