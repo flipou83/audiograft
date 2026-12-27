@@ -1453,7 +1453,10 @@
   "replaced by better": "より良いものに置き換え",
   "commentary": "解説",
   "a language you do not keep": "残さない言語",
-  "kept from your file": "今のファイルから保持"
+  "kept from your file": "今のファイルから保持",
+  "You have": "今あるもの",
+  "To add": "追加するもの",
+  "nothing yet": "まだなし"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

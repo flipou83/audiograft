@@ -1453,7 +1453,10 @@
   "replaced by better": "remplacé par mieux",
   "commentary": "commentaires du film",
   "a language you do not keep": "une langue que tu ne gardes pas",
-  "kept from your file": "de ton fichier, gardé"
+  "kept from your file": "de ton fichier, gardé",
+  "You have": "Tu as",
+  "To add": "À ajouter",
+  "nothing yet": "rien encore"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

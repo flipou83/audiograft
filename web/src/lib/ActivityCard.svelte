@@ -7,6 +7,7 @@
   import Flag from './Flag.svelte';
   import Comet from './Comet.svelte';
   import Track from './Track.svelte';
+  import Pills from './Pills.svelte';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -97,6 +98,14 @@
     if (!newVideo && !added.length && !size) return t('Known once the plan is ready');
     return [video(newVideo ?? j.current?.video), size, ...added.map((a) => (gives.length ? '+ ' : '') + a)].filter(Boolean).join(' · ');
   });
+  // the file as it is, then what comes to it: from the plan once it is made, before that from what is being downloaded
+  let mine = $derived({ video: j.current?.video, audio: (j.current?.audio ?? []).map((a) => ({ ...a, channels: a.ch ?? a.channels })) });
+  let coming = $derived.by(() => {
+    const plan = (j.plan?.parts ?? []).filter((p) => p.act === 'added');
+    if (plan.length) return { video: plan.find((p) => p.video)?.video, audio: plan.filter((p) => p.audio).map((p) => p.audio) };
+    const got = gives.length ? gives.filter((g) => g.audio).map((g) => g.audio) : parts.filter((p) => p.kind === 'audio');
+    return { video: gives.find((g) => g.video)?.video, audio: got.map((a) => ({ ...a, channels: a.ch })) };
+  });
   const stepTime = (i) => {
     const s = j.times?.[KEYS[i]];
     if (i < step) return s != null ? fmt(s) : '✓';
@@ -109,11 +118,27 @@
   <button class="top" aria-expanded={open} onclick={ontoggle}>
     <span class="hl">
       <b class="title">{r.title}</b>
-      <span class="badge">{r.stage}</span>
-      <span class="pc">{total != null ? total + ' %' : ''}</span>
       <span class="chev" class:up={open} aria-hidden="true">▾</span>
     </span>
+    {#if r.job}
+      <small class="lb">{t('You have')}</small>
+      <span class="hv">{#if mine.video || mine.audio.length}<Pills tight video={mine.video} audio={mine.audio} />{:else}{t('nothing yet')}{/if}</span>
+      {#if coming.video || coming.audio.length}
+        <small class="lb plus">+ {t('To add')}</small>
+        <span class="hv"><Pills tight video={coming.video} audio={coming.audio} /></span>
+      {/if}
+    {/if}
+    <span class="go">
+      <span class="badge">{r.stage}</span>
+      <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} /></span>
+      <span class="pc">{total != null ? total + ' %' : ''}</span>
+    </span>
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
+    {#each work.filter((w) => w.bad) as w}<span class="wl bad"><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>{/each}
+  </button>
+  {#if open}
+    <div class="more" transition:slide={{ duration: reduce ? 0 : 180 }}>
+      <div>
     {#if parts.length}
       <span class="pseg" style="grid-template-columns: repeat({shown.length}, minmax(0, 1fr))">
         {#each shown as p}<span><Comet pct={moving(p) && r.live && !pctOf(p) ? null : pctOf(p)} live={r.live && moving(p)} color={tone(p)} height={7} /><small>{short(p)}</small><em>{said(p)}</em></span>{/each}
@@ -130,9 +155,7 @@
         <span class="wl" class:bad={w.bad}><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>
       {/each}
     {/if}
-  </button>
-  {#if open}
-    <div class="more" transition:slide={{ duration: reduce ? 0 : 180 }}>
+      </div>
       <div class="tl">
         {#each STEPS as name, i}
           <div class:done={i < step} class:cur={i === step} style="--s: {stepColor[i]}"><span>{t(name)}</span><small>{stepTime(i)}</small></div>
@@ -152,7 +175,11 @@
   .top { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer; padding: .5em 0 .4em; }
   .top:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .hl { display: flex; align-items: center; gap: .7em; }
-  .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
+  .lb { display: block; color: var(--dim); font-size: .8em; margin: .7em 0 .35em; } .plus { color: var(--c-done); }
+  .hv { display: flex; flex-wrap: wrap; gap: .45em; align-items: center; color: var(--dim); font-size: .9em; }
+  .hv :global(.cap) { font-size: 13px; } .hv :global(.ce) { padding: 0 .5em; }
+  .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
   .badge { background: var(--c); color: #000; font-weight: 600; font-size: .78em; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
   .chev { color: var(--dim); transition: transform .15s; }

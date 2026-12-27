@@ -1453,7 +1453,10 @@
   "replaced by better": "vervangen door iets beters",
   "commentary": "commentaar",
   "a language you do not keep": "een taal die je niet bewaart",
-  "kept from your file": "uit je bestand, blijft"
+  "kept from your file": "uit je bestand, blijft",
+  "You have": "Je hebt",
+  "To add": "Toe te voegen",
+  "nothing yet": "nog niets"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

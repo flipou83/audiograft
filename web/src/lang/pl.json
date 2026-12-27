@@ -1453,7 +1453,10 @@
   "replaced by better": "zastąpione czymś lepszym",
   "commentary": "komentarz",
   "a language you do not keep": "język, którego nie zachowujesz",
-  "kept from your file": "z twojego pliku, zostaje"
+  "kept from your file": "z twojego pliku, zostaje",
+  "You have": "Masz",
+  "To add": "Do dodania",
+  "nothing yet": "jeszcze nic"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

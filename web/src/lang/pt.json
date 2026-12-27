@@ -1453,7 +1453,10 @@
   "replaced by better": "substituído por melhor",
   "commentary": "comentários",
   "a language you do not keep": "um idioma que não guardas",
-  "kept from your file": "do teu ficheiro, fica"
+  "kept from your file": "do teu ficheiro, fica",
+  "You have": "Tens",
+  "To add": "A adicionar",
+  "nothing yet": "ainda nada"
  },
  "server": {
   "%s: answers": "{1}: responde",

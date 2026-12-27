@@ -1453,7 +1453,10 @@
   "replaced by better": "ersatt av något bättre",
   "commentary": "kommentarspår",
   "a language you do not keep": "ett språk du inte behåller",
-  "kept from your file": "från din fil, behålls"
+  "kept from your file": "från din fil, behålls",
+  "You have": "Du har",
+  "To add": "Läggs till",
+  "nothing yet": "inget än"
  },
  "server": {
   "%s: answers": "{1}: svarar",

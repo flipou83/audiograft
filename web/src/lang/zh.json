@@ -1453,7 +1453,10 @@
   "replaced by better": "已换成更好的",
   "commentary": "评论音轨",
   "a language you do not keep": "您不保留的语言",
-  "kept from your file": "来自您的文件，保留"
+  "kept from your file": "来自您的文件，保留",
+  "You have": "您已有",
+  "To add": "将添加",
+  "nothing yet": "暂无"
  },
  "server": {
   "%s: answers": "{1}：有响应",

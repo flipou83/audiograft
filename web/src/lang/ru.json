@@ -1453,7 +1453,10 @@
   "replaced by better": "заменено лучшим",
   "commentary": "комментарии",
   "a language you do not keep": "язык, который ты не сохраняешь",
-  "kept from your file": "из твоего файла, остаётся"
+  "kept from your file": "из твоего файла, остаётся",
+  "You have": "У тебя есть",
+  "To add": "Добавить",
+  "nothing yet": "пока ничего"
  },
  "server": {
   "%s: answers": "{1}: отвечает",
