@@ -1058,8 +1058,6 @@
   "French of Québec": "Francês do Quebec",
   "{n} % of the Remux": "{n}% do Remux",
   "Quality": "Qualidade",
-  "Picture": "Imagem",
-  "Sound": "Som",
   "The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264. The colour of a sound counts its format and its channels: 7.1 is worth more than 5.1, stereo or mono.": "Quanto mais intensa a cor, melhor. A cor da taxa de bits considera a sua parte do Remux e o codec: o AV1 precisa de menos que o HEVC, que precisa de menos que o H.264. A cor de um som conta o formato e os canais: 7.1 vale mais que 5.1, estéreo ou mono.",
   "Improved": "Melhorados",
   "Already perfect": "Já perfeitos",

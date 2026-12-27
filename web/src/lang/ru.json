@@ -1058,8 +1058,6 @@
   "French of Québec": "Французский (Квебек)",
   "{n} % of the Remux": "{n} % от Remux",
   "Quality": "Качество",
-  "Picture": "Изображение",
-  "Sound": "Звук",
   "The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264. The colour of a sound counts its format and its channels: 7.1 is worth more than 5.1, stereo or mono.": "Чем насыщеннее цвет, тем лучше. Цвет битрейта учитывает его долю от Remux и кодек: AV1 нужно меньше, чем HEVC, а HEVC меньше, чем H.264. Цвет звука учитывает формат и каналы: 7.1 ценится выше, чем 5.1, стерео или моно.",
   "Improved": "Улучшено",
   "Already perfect": "Уже идеальные",

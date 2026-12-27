@@ -11,7 +11,7 @@
 <div class="card">
   <h2>{t('Colours')}</h2>
   <h3>{t('Quality')}</h3>
-  {#each [[warm, 'Picture', ['H.264 720p', '4K AV1 Dolby Vision']], [cold, 'Sound', ['Opus, MP3', 'TrueHD Atmos']]] as [f, name, ends]}
+  {#each [[warm, 'Video', ['H.264 720p', '4K AV1 Dolby Vision']], [cold, 'Audio', ['Opus, MP3', 'TrueHD Atmos']]] as [f, name, ends]}
     <div class="scale" aria-hidden="true">{#each Array(12) as _, i}<i style="background:{f(i / 11).bg}"></i>{/each}</div>
     <div class="ends"><span>{ends[0]}</span><b>{t(name)}</b><span>{ends[1]}</span></div>
   {/each}

@@ -35,7 +35,7 @@ const SOUNDS = [['truehd_atmos', 5000, 'TrueHD Atmos'], ['dts_x', 4500, 'DTS:X']
 export const GROUPS = [
   { name: 'What it may do', cards: [{ id: 'may', title: 'What Audiograft may do', icon: 'robot', c: '#8fd3f5', part: 'powers' }] },
   { name: 'What you want', cards: [
-    { id: 'image', title: 'Picture', icon: 'photo', c: '#ff7a4d', sections: [{ rows: [
+    { id: 'image', title: 'Video', icon: 'photo', c: '#ff7a4d', sections: [{ rows: [
       { k: 'preferences.video.keep_mine', kind: 'bool', inv: true, def: false, i: 'arrow-up-circle', n: 'Better picture', on: 'The picture is replaced when a finer one is found.', off: 'Only the sound and the subtitles are improved. A damaged file is still replaced.' },
       { k: 'preferences.video.hdr_order', kind: 'order', of: 'hdr', all: ['dv_hdr10plus', 'dv', 'hdr10plus', 'hdr10', 'sdr'], i: 'sun', n: 'Light', what: 'The higher, the brighter the whites and the deeper the blacks. SDR is the ordinary picture.' },
       { k: 'preferences.video.codec_order', kind: 'order', of: 'codec', all: ['av1', 'hevc', 'h264'], i: 'cpu', n: 'Compression', what: 'For the same beauty, AV1 takes the least room and H.264 the most.' },

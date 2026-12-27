@@ -1058,8 +1058,6 @@
   "French of Québec": "魁北克法语",
   "{n} % of the Remux": "Remux 的 {n}%",
   "Quality": "质量",
-  "Picture": "画面",
-  "Sound": "声音",
   "The deeper the colour, the better. The colour of the bit rate counts its share of the Remux and the codec: AV1 needs less than HEVC, which needs less than H.264. The colour of a sound counts its format and its channels: 7.1 is worth more than 5.1, stereo or mono.": "颜色越深越好。码率的颜色取决于它占 Remux 的比例和编码：AV1 所需低于 HEVC，HEVC 低于 H.264。 声音的颜色取决于格式和声道数：7.1 高于 5.1、立体声或单声道。",
   "Improved": "已改进",
   "Already perfect": "已经完美",

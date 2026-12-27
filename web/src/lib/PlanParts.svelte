@@ -22,7 +22,7 @@
 
 {#each rows as r (r.id)}
   <div class="pp" class:plus={r.act === 'added'} class:gone={r.act === 'removed'}>
-    <b>{r.act === 'added' ? '+ ' : r.act === 'removed' ? '− ' : ''}{r.video || r.was ? t('Picture') : t('Sound')}</b>
+    <b>{r.act === 'added' ? '+ ' : r.act === 'removed' ? '− ' : ''}{r.video || r.was ? t('Video') : t('Audio')}</b>
     <span class="pi">{#if r.was}<Change was={r.was} now={r.now} />{:else}<Pills video={r.video} audio={r.audio} />{/if}</span>
     <small>{r.from}</small>
   </div>
