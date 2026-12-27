@@ -70,12 +70,12 @@
   });
 
   // what was changed, ready to send
-  function changes() {
+  function changes(only = '') {
     const body = {};
     let n = 0;
     for (const f of STORED) {
       let v = vals[f.k];
-      if (v === was[f.k]) continue;
+      if (v === was[f.k] || !f.k.startsWith(only)) continue;
       if (f.kind === 'int' || f.kind === 'num') {
         if (v === '' || v == null) continue; // an emptied box is not a zero: the value stays
         v = f.kind === 'int' ? Math.round(Number(v)) : Number(v);
@@ -89,13 +89,13 @@
   }
   const touched = $derived(vals ? STORED.filter((f) => vals[f.k] !== was[f.k]).length : 0);
   $effect(() => { const waiting = () => touched > 0; unsaved.add(waiting); return () => unsaved.delete(waiting); }); // the page must not reload itself on them
-  async function save() {
+  async function save(only = '') {
     busy = true;
     msg = '';
     try {
-      const c = changes();
+      const c = changes(only);
       if (c.n) await api('/api/settings', 'POST', c.body);
-      await read();
+      await read(!!only);
       dispatchEvent(new Event('ag-settings'));
       const done = (msg = t('Saved'));
       setTimeout(() => { if (msg === done) msg = ''; }, 2500);
@@ -113,6 +113,10 @@
     try {
       const r = await api(`/api/test/${k}`, 'POST', { url: x('url'), api_key: x('api_key'), username: x('username'), password: x('password'), repo: x('repo'), token: x('token') }, 60000);
       tests[k] = (r.ok ? '✓ ' : '✗ ') + r.message;
+      if (r.ok && k !== 'usenet' && k + '.url' in vals && k + '.enabled' in vals) { // a program that answers is kept, and used: nobody should have to press Save as well
+        vals[k + '.enabled'] = true;
+        if (changes(k + '.').n) { await save(k + '.'); tests[k] += ' · ' + t('Saved'); }
+      }
     } catch (e) { tests[k] = '✗ ' + e.message; }
   }
   function toggle(id) {
@@ -193,7 +197,7 @@
   {/each}
   {#if touched || msg}
     <div class="save" transition:slide={{ duration: moves() ? 200 : 0 }}>
-      {#if touched}<button class="primary" disabled={busy} onclick={save}>{t('Save')} ({touched})</button><button disabled={busy} onclick={undo}>{t('Cancel')}</button>{/if}
+      {#if touched}<button class="primary" disabled={busy} onclick={() => save()}>{t('Save')} ({touched})</button><button disabled={busy} onclick={undo}>{t('Cancel')}</button>{/if}
       {#if msg}<span class="hint" role="status">{msg}</span>{/if}
     </div>
   {/if}

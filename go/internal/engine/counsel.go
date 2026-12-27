@@ -109,10 +109,11 @@ func (c *Ctx) counsel() (out []Finding) {
 
 	if torrentsOn := TorrentClients(cfg); len(torrentsOn) > 0 {
 		for _, q := range torrentsOn {
-			if silent[q] || c.qbitFor(q).Connected() {
+			app := map[bool]string{false: "qbittorrent", true: "qbittorrent2"}[q == torrentBackup]
+			if silent[app] || c.qbitFor(q).Connected() {
 				continue
 			}
-			add("vpn_"+q, "high", fmt.Sprintf("%s has no way out to the Internet", programNames[q]), nil,
+			add("vpn_"+app, "high", fmt.Sprintf("%s has no way out to the Internet", programNames[app]), nil,
 				"Its VPN is probably down: start qBittorrent and its VPN again.",
 				"Until then, switch it off in Radarr and Sonarr (Settings > Download Clients): they still send it downloads that will never start.")
 		}
@@ -153,8 +154,14 @@ func (c *Ctx) counsel() (out []Finding) {
 				if open && n.Impl == "PlexServer" {
 					plexSeen = true
 				}
-				if !open && !unsure && !slices.Contains(dead[n.Name], programNames[app]) {
-					dead[n.Name] = append(dead[n.Name], programNames[app])
+				who := n.Name
+				for k := range dead { // "Plex" here, "plex" there: the same one
+					if strings.EqualFold(k, who) {
+						who = k
+					}
+				}
+				if !open && !unsure && !slices.Contains(dead[who], programNames[app]) {
+					dead[who] = append(dead[who], programNames[app])
 				}
 			}
 		}

@@ -29,6 +29,8 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/notification"):
 			x = []any{map[string]any{"name": "Plex", "implementation": "PlexServer", "fields": f(m)}, map[string]any{"name": "Old one", "implementation": "MediaBrowser", "fields": f(p)}}
+		case strings.HasSuffix(r.URL.Path, "/transfer/info"):
+			x = map[string]any{"connection_status": "disconnected"}
 		case strings.HasSuffix(r.URL.Path, "/health"):
 			x = []any{map[string]any{"source": "ImportListStatusCheck", "message": "Lists unavailable due to failures: IMDb Top 250"}}
 		case strings.HasSuffix(r.URL.Path, "/Plugins"):
@@ -38,7 +40,7 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 	}))
 	defer srv.Close()
 	if err := c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "jellyfin": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"},
-		"sonarr": config.Map{"enabled": false}, "emby": config.Map{"enabled": true, "url": "http://127.0.0.1:" + port}}); err != nil {
+		"qbittorrent": config.Map{"enabled": true, "url": srv.URL}, "sonarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "emby": config.Map{"enabled": true, "url": "http://127.0.0.1:" + port}}); err != nil {
 		t.Fatal(err)
 	}
 	c.DB.KVSet(counselKey, c.counsel())
@@ -46,10 +48,13 @@ func TestTheAdviceSaysWhatIsNotConnected(t *testing.T) {
 	for _, f := range c.Advices() {
 		got[f.ID] = f
 	}
-	for _, id := range []string{"advice_connect_bazarr", "advice_connect_plex", "advice_dead_old one", "advice_lists_radarr", "advice_restart_jellyfin", "advice_silent_emby"} {
+	for _, id := range []string{"advice_connect_bazarr", "advice_connect_plex", "advice_vpn_qbittorrent", "advice_dead_old one", "advice_lists_radarr", "advice_restart_jellyfin", "advice_silent_emby"} {
 		if _, ok := got[id]; !ok {
 			t.Error("missing", id)
 		}
+	}
+	if got["advice_vpn_qbittorrent"].Title != "qBittorrent has no way out to the Internet" || got["advice_dead_old one"].Title != "Radarr, Sonarr call 'Old one', which does not answer" {
+		t.Error(got["advice_vpn_qbittorrent"].Title, got["advice_dead_old one"].Title)
 	}
 	if _, ok := got["advice_silent_radarr"]; ok {
 		t.Error("Radarr answers")
