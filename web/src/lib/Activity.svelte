@@ -96,7 +96,7 @@
     { id: 'asm', why: 'asm', name: 'Assembly', icon: 'puzzle', c: 'var(--c-asm)', n: finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length },
     { id: 'check', why: 'check', name: 'Video check', icon: 'shield-check', c: 'var(--c-check)', n: finals.filter((j) => ['check', 'sound'].includes(j.line?.line)).length },
   ]);
-  let torrents = $derived(jobs.filter((j) => j.torrent).sort((a, b) => b.progress - a.progress));
+  let torrents = $derived(jobs.filter((j) => j.torrent));
   const speedOf = (j) => (j.job?.downloads?.items ?? []).find((i) => i.state === 'run')?.speed;
   // one box per download worker; the files being unpacked, which no longer hold a worker, come after
   let boxes = $derived.by(() => {
@@ -110,15 +110,6 @@
     return out;
   });
   const KEYS = ['prepare', 'ready', 'download', 'assemble'];
-  // a card never changes place while you read it: cards stay in the order they arrived, and a new one goes at the end
-  const seen = new Map();
-  let arrived = 0;
-  const steady = (a, b) => seen.get(a.key) - seen.get(b.key);
-  function remember(list) {
-    const here = new Set(list.map((j) => j.key));
-    for (const k of [...seen.keys()]) if (!here.has(k)) seen.delete(k);
-    for (const j of list) if (!seen.has(j.key)) seen.set(j.key, arrived++);
-  }
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
   async function retryLang() {
@@ -164,12 +155,9 @@
       const left = (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
       out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t(line.line === 'sound' ? 'Sound check' : 'Video check') : t('Assembly'),
         sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
-        wait, order: check ? 1000 + (line.place ?? 0) : line?.place ?? 0, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
+        wait, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
-    out.sort((a, b) => a.order - b.order); // those at work, then the ones that wait, then the video check in its order
-    remember(jobs);
-    const busy = boxes.filter((b) => b.job).sort((a, b) => steady(a.job, b.job));
-    for (const b of [...busy, ...boxes.filter((b) => !b.job)]) {
+    for (const b of boxes) {
       if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
       const j = b.job;
       const dl = j.job?.downloads;
@@ -181,7 +169,7 @@
       out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ver].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
         live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
-    for (const j of [...preps].sort(steady)) {
+    for (const j of preps) {
       out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
         live: true, warn: warnOf(j), job: j });
     }
@@ -206,7 +194,11 @@
   const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
   const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
   const n = (v) => (v ?? 0).toLocaleString(locale());
-  let nowRows = $derived(rows.filter((r) => r.kind === 'asm' || r.kind === 'check' || r.kind === 'dl'));
+  // a card never changes place while you read it, whatever step it goes on to: the server gives the films in the order they came
+  let nowRows = $derived.by(() => {
+    const at = new Map(jobs.map((j, i) => [j.key, i]));
+    return rows.filter((r) => r.kind === 'asm' || r.kind === 'check' || r.kind === 'dl').sort((a, b) => at.get(a.key) - at.get(b.key));
+  });
   let readyN = $derived(act?.worker?.ready ?? 0);
   let nextN = $derived(act?.worker?.next_total ?? 0);
   let readyList = $derived((act?.ready ?? []).slice(0, 8));

@@ -734,6 +734,17 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, mk(it, true))
 		}
 	}
+	// what is prepared, what is worked on and what waits for a torrent are three lists: a film is new in each one
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Stage < rows[j].Stage }) // (finalize, prepare, process: the furthest ones first when all are new)
+	inPlace(&s.places, rows, func(x row) string {
+		switch {
+		case x.Torrent:
+			return "torrent|" + x.Key
+		case x.Stage == "prepare":
+			return "prepare|" + x.Key
+		}
+		return x.Key
+	}, time.Now())
 	next := []row{}
 	upNext, _ := st0["next"].([]string)
 	for _, k := range upNext { // the preparation queue

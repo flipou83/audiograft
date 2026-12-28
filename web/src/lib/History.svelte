@@ -20,6 +20,7 @@
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
   let period = $state('week');
   let since = $state(0); // the beginning of the period, as the server counted it
+  let counted = $state(''); // the period it was counted for
   let bar = $state(null); // the part of the period that was touched
   let bilan = $state(null);
   let repair = $state([]);
@@ -64,13 +65,13 @@
     try {
       const r = await api(`/api/history-bilan?period=${period}&tz=${new Date().getTimezoneOffset()}`, 'GET', undefined, 30000);
       if (r.period !== period) return; // (another one was chosen meanwhile)
-      bilan = r.bilan; since = r.since; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
-    } catch { /* keep what is shown */ }
+      bilan = r.bilan; since = r.since; counted = r.period; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
+    } catch { if (counted !== period) { since = 0; counted = period; } }
   }
   $effect(() => { void period; bar = null; loadBilan(); return every(loadBilan, 30000); });
   // what is asked for the list: the kind, the words looked for and the moment
   const ask = (offset) => { const p = { outcome: view, q: query, limit: String(PAGE), offset: String(offset) }; const a = bar?.from ?? since; if (a) p.since = String(a); if (bar) p.until = String(bar.to); return new URLSearchParams(p); };
-  const moment = $derived(bar?.from ?? (period === 'hour' ? 1 : since)); // (the last hour slides: the list follows by itself)
+  const moment = $derived(bar?.from ?? counted); // (the beginning of a period slides with the clock: the list follows by itself, see fresh)
 
   async function load(append) {
     if (view === 'repair') { rows = []; total = repair.length; return; }
@@ -82,7 +83,7 @@
       const here = new Set(append ? rows.map((x) => x.id) : []);
       rows = append ? rows.concat((r.rows ?? []).filter((x) => !here.has(x.id))) : (r.rows ?? []);
       total = r.total ?? 0;
-      if (!append) { sel = rows[0] ?? null; selG = ''; }
+      if (!append && !sheet) { sel = rows[0] ?? null; selG = ''; } // an open sheet stays on its film
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
   // while the section is open, what has just been finished joins the list; the file being looked at stays
@@ -98,7 +99,7 @@
   }
   $effect(() => every(fresh, 30000));
   $effect(() => { void [view, query, cause, period, bar]; limit = STEP; sheet = false; });
-  $effect(() => { void [view, query, moment]; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
+  $effect(() => { void [view, query, moment]; if (!counted) return; const id = setTimeout(() => load(false), 250); return () => clearTimeout(id); });
 
   let shown = $derived(view === 'repair' ? repair.filter((r) => (!cause || r.cause === cause) && (!query || r.title.toLowerCase().includes(query.toLowerCase()))) : rows);
   let count_ = $derived(view === 'repair' ? shown.length : groups.length);
