@@ -16,9 +16,9 @@
   import { tidy, mbps, HDR, LIGHTS, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
 
   const PAGE = 200;
-  const PERIODS = [['hour', '1 h'], ['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
+  const PERIODS = [['hour', '1 h'], ['day', '24 h'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
-  let period = $state('week');
+  let period = $state('day');
   let since = $state(0); // the beginning of the period, as the server counted it
   let counted = $state(''); // the period it was counted for
   let bar = $state(null); // the part of the period that was touched

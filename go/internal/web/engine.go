@@ -412,9 +412,7 @@ func (s *Server) getHistoryBilan(w http.ResponseWriter, r *http.Request) {
 	case "hour":
 		since = float64(now.Add(-time.Hour).Unix())
 	case "day":
-		t := now.UTC().Add(time.Duration(-tzMin) * time.Minute)
-		start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-		since = float64(start.Add(time.Duration(tzMin) * time.Minute).Unix())
+		since = float64(now.Add(-24 * time.Hour).Unix())
 	case "week":
 		since = float64(now.AddDate(0, 0, -7).Unix())
 	case "month":
@@ -446,8 +444,8 @@ func barsOf(period string, here time.Time, back time.Duration) []time.Time {
 			at = append(at, here.Add(-time.Duration(i)*5*time.Minute))
 		}
 	case "day":
-		for i := 0; i <= 8; i++ {
-			at = append(at, day.Add(time.Duration(i)*3*time.Hour))
+		for i := 8; i >= 0; i-- { // the last 24 hours, not the day of the calendar
+			at = append(at, here.Add(-time.Duration(i)*3*time.Hour))
 		}
 	case "week":
 		for i := 6; i >= -1; i-- {
