@@ -93,6 +93,23 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"items": e.Harmony()})
 	})
 	mux.HandleFunc("POST /api/harmony/{id}/{what}", s.postHarmony)
+	// Lists of films and series to add to Radarr and Sonarr, by taste.
+	mux.HandleFunc("GET /api/lists", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, e.Lists(r.URL.Query().Get("fresh") != ""))
+	})
+	mux.HandleFunc("GET /api/lists/people", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"people": e.People(r.URL.Query().Get("q"))})
+	})
+	mux.HandleFunc("POST /api/lists/{what}", s.postLists)
+	mux.HandleFunc("GET /api/list/{token}/{n}/{owner}/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.PathValue("n"))
+		l, err := e.ListForArr(r.PathValue("token"), r.PathValue("owner")+"/"+r.PathValue("slug"), n)
+		if err != nil {
+			bad(w, 502, err.Error())
+			return
+		}
+		writeJSON(w, 200, l)
+	})
 	// Radarr and Sonarr call this themselves: the address holds a secret, there is no login.
 	mux.HandleFunc("POST /api/hook/{token}", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -142,12 +159,48 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/engine/logs", s.getEngineLogs)
 }
 
+// openedAt is the address this page is open at.
+func openedAt(r *http.Request) string {
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
+}
+
+// postLists answers POST /api/lists/{what}: count, add, remove.
+func (s *Server) postLists(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		engine.ListAsk
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 1<<18)).Decode(&q) != nil {
+		bad(w, 400, "unreadable request")
+		return
+	}
+	var err error
+	n := 0
+	switch r.PathValue("what") {
+	case "count":
+		writeJSON(w, 200, s.Engine.CountLists(q.ListAsk))
+		return
+	case "add":
+		n, err = s.Engine.AddLists(q.ListAsk, openedAt(r))
+	case "remove":
+		err = s.Engine.RemoveList(q.ID)
+	default:
+		bad(w, 404, "unknown request")
+		return
+	}
+	if err != nil {
+		bad(w, 502, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "added": n, "lists": s.Engine.Lists(true)})
+}
+
 // postHarmony answers POST /api/harmony/{id}/{what}: yes, no, back.
 func (s *Server) postHarmony(w http.ResponseWriter, r *http.Request) {
-	id, from := r.PathValue("id"), "http://"+r.Host
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		from = "https://" + r.Host
-	}
+	id, from := r.PathValue("id"), openedAt(r)
 	var err error
 	switch r.PathValue("what") {
 	case "yes":

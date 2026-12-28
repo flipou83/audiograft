@@ -66,6 +66,15 @@ func newFakeArr(t *testing.T) *fakeArr {
 		case r.Method == "GET" && id == "":
 			out(append([]map[string]any{}, f.rows[kind]...))
 		case r.Method == "POST":
+			if u, _ := fieldValue(body, "url").(string); kind == "importlist" && strings.Contains(u, "/api/list/") {
+				if resp, err := http.Get(u); err != nil || resp.StatusCode != 200 {
+					w.WriteHeader(400)
+					return
+				}
+			}
+			if u, _ := fieldValue(body, "baseUrl").(string); u != "" {
+				_, _ = http.Get(u)
+			}
 			if kind == "notification" { // it tries the address first
 				u, _ := fieldValue(body, "url").(string)
 				resp, err := http.Post(u, "application/json", strings.NewReader(`{"eventType":"Test"}`))

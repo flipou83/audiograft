@@ -110,6 +110,8 @@ type Ctx struct {
 	parsed     *BoundedMap[string, *arr.ParseResult]
 	profiles   map[string]profHit
 	hookSeen   atomic.Int64 // calls received from Radarr and Sonarr (see harmony.go)
+	listSeen   atomic.Int64 // lists they have read here (see lists.go)
+	lists      listCache
 	RelCache   *BoundedMap[string, []Rel]
 	steps      map[string]*stepInfo
 	seasonC    *BoundedMap[string, seasonHit]

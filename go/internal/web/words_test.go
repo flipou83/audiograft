@@ -559,7 +559,7 @@ var (
 	reports = regexp.MustCompile(`^(\w*Text|text|getReport|journal|verifyForensics|lookReason|StreamFacts|Unreadable|ComparePackets|migrate|ShowTrouble|EnsureMark|putBonus|explainPlan|StandardName|problem|readTrouble)$`)
 	query   = regexp.MustCompile(`(?i)^\s*(select|insert|update \w+ set|delete from|create|alter|pragma)\b| WHERE |^sqlite`)
 	// parts of sentences, known only once put together, and words that are looked for in the answers of other programs
-	parts = regexp.MustCompile(`^( \(moved|, raised to| and stays under|, Radarr/Sonarr score|; %d download|Bazarr: %d %s|None None|fr en$| \(updated copy)`)
+	parts = regexp.MustCompile(`^( \(moved|, raised to| and stays under|, Radarr/Sonarr score|; %d download|Bazarr: %d %s|^(Prime Video|James Bond|Wes Anderson|Rotten Tomatoes)$|None None|fr en$| \(updated copy)`)
 	// the lists of the words that Radarr, Sonarr and ffmpeg use
 	lists = regexp.MustCompile(`engine/queue\.go|media/progress\.go`)
 )

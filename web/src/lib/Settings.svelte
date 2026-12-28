@@ -185,6 +185,7 @@
         {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
         {:else if c.part === 'media'}<Library {snap} /><Dubs /><Atlas />
         {:else if c.part === 'programs'}<h3 class="g">{t('Getting along with your programs')}</h3>{@render later(import('./Harmony.svelte'))}<h3 class="g">{t('What they say')}</h3><Programs /><h3 class="g">{t('Addresses and keys')}</h3>
+        {:else if c.part === 'lists'}{@render later(import('./Lists.svelte'))}
         {:else if c.part === 'flow'}{@render later(import('./Flow.svelte'))}
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}

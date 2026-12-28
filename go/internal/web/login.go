@@ -210,7 +210,7 @@ func (s *Server) openSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case !strings.HasPrefix(r.URL.Path, "/api/"), r.URL.Path == "/api/health", r.URL.Path == "/api/login", r.URL.Path == "/api/session", strings.HasPrefix(r.URL.Path, "/api/hook/"):
+		case !strings.HasPrefix(r.URL.Path, "/api/"), r.URL.Path == "/api/health", r.URL.Path == "/api/login", r.URL.Path == "/api/session", strings.HasPrefix(r.URL.Path, "/api/hook/"), strings.HasPrefix(r.URL.Path, "/api/list/"):
 		case !s.inside(r):
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "login": true, "message": "Authentication required"})
 			return
