@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/flipou83/audiograft/internal/media"
@@ -16,6 +17,7 @@ type PlanPart struct {
 	Audio *PartAudio `json:"audio,omitempty"`
 	From  string     `json:"from,omitempty"` // the name of the release; empty: your own file
 	Why   string     `json:"why,omitempty"`  // of what is removed: better | commentary | language
+	Note  string     `json:"note,omitempty"` // why the picture gives its place, when it is not simply a better one
 }
 
 // PartVideo is a picture as the page draws it.
@@ -91,6 +93,28 @@ func planParts(cur, base *media.Info, baseID string, keep []int, donors []PlanDo
 	}
 	slices.SortStableFunc(out, func(a, b PlanPart) int { return partRank(a) - partRank(b) })
 	return out
+}
+
+// tooHeavyNote says that the picture of the file was over the share of the Remux allowed ("" = it was not).
+func (c *Ctx) tooHeavyNote(item Item, was, now *media.Video, length float64) string {
+	if was == nil || now == nil || was.Kbps == 0 {
+		return ""
+	}
+	ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: length}, c.EffectivePrefs(item), c.Config())[was.Res]
+	limit := c.remuxLimit()
+	if !ok || ci.Ref <= 0 || float64(was.Kbps) <= 1.02*ci.Ref*limit/100 {
+		return ""
+	}
+	how := "worked out from the size of the file"
+	if ci.Measured {
+		how = "read in the file itself"
+	}
+	s := fmt.Sprintf("Your video was refused: at %.1f Mbps it is at %.0f %% of the Remux, over your limit of %.0f %%.", float64(was.Kbps)/1000, float64(was.Kbps)/ci.Ref*100, limit)
+	s += fmt.Sprintf("\nThe largest Remux found: %.1f Mbps (%s).", ci.Ref/1000, how)
+	if now.Kbps > 0 && now.Res == was.Res {
+		s += fmt.Sprintf("\nThe new one is at %.0f %%.", float64(now.Kbps)/ci.Ref*100)
+	}
+	return s
 }
 
 // partRank: your file first, what stays of it then what goes away, and below what is added.

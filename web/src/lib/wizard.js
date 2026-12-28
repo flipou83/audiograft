@@ -49,10 +49,13 @@ export const STEPS = [
     { id: 'others', title: 'The other languages of a file', ask: 'And the other languages a file already has?', opts: [['keep', 'Keep them', ''], ['drop', 'Remove them', 'smaller files']] },
     { id: 'sound', title: 'Sound quality', ask: 'Which sound do you want?', opts: [['both', 'Lossless and a light track', 'best quality, and plays everywhere'], ['best', 'Lossless only', 'home theatre'], ['light', 'Light tracks only', 'small files'], ['missing', 'Only the missing languages', 'leaves the sound that is there']] },
   ] },
+  { id: 'flow', title: 'Treatment', c: '#c9a6ff', when: change, qs: [
+    { id: 'anime', title: 'Anime', ask: 'Do you watch anime?', opts: [['no', 'No', 'only films and series'], ['yes', 'Yes', 'they get choices of their own']] },
+    { id: 'flow', title: 'Treatment', ask: 'What shall I do with the files I improve? Nothing is encoded again.', part: 'flow', tip: 'Touch a box to see what it does. All of it can be changed later in the settings.' },
+  ] },
   { id: 'safe', title: 'Checks and safety', c: '#86efac', qs: [
     { id: 'way', when: change, title: 'Downloads', ask: 'How do you download?', opts: [['usenet_only', 'Usenet only', 'fastest'], ['usenet', 'Usenet, then torrents', ''], ['torrent_only', 'Torrents only', ''], ['arr', 'As in Radarr and Sonarr', '']] },
     { id: 'check', title: 'Check that films are not damaged', ask: 'Which files shall I check from start to end?', opts: [['new', 'Each new file', 'before it replaces yours'], ['all', 'The whole library too', 'slowly, in the background'], ['none', 'None', '']] },
-    { id: 'clean', when: change, title: 'Remove from the improved files', ask: 'What may I remove from the files I improve?', kind: 'many', opts: [['subs', 'Subtitles in other languages', ''], ['posters', 'Posters stuck to the file', ''], ['commentary', 'Commentary tracks', '']] },
     { id: 'after', when: change, title: 'Before replacing a file', ask: 'Do I ask you before replacing a file?', opts: [['semi', 'Ask me every time', 'safest to begin with'], ['auto', 'Do it by itself', '']] },
     { id: 'copy', when: change, title: 'Copy of the original', ask: 'Do I keep a copy of the original for 7 days?', opts: [['yes', 'Keep it 7 days', 'needs room'], ['no', 'No copy', 'it can be downloaded again']] },
   ] },
@@ -120,6 +123,7 @@ export function patchFrom(a, machine = null, fresh = false, bench = null) {
     if (a.after) set('mode', a.after);
     if (a.copy) { set('after.keep_backup', a.copy === 'yes'); if (a.copy === 'yes') set('after.backup_days', 7); }
   }
+  if (a.anime) set('anime.on', a.anime === 'yes');
   if (a.check) { set('integrity.new', a.check !== 'none'); set('integrity.library', a.check === 'all'); }
   if (a.goal === 'check') set('auto_search', false);
   if (fresh) {

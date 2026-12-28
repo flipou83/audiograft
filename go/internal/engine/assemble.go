@@ -49,6 +49,7 @@ type assembly struct {
 	built           *media.Info // what the new file contains, read while verifying it
 	finalPath       string
 	nameNote        string
+	flow            Flow   // the treatment of this file (see flow.go)
 	chapterState    string // what is known of the chapters of the new file
 	nChapters       int    // chapters written in it (0 = those of the picture)
 }
@@ -201,6 +202,7 @@ func (a *assembly) replaceFile() error {
 	if err := a.readSources(); err != nil {
 		return err
 	}
+	a.treat()
 	c.startParts(a.key, a.plan, a.baseInfo, a.donorCh)
 	c.Step(a.key, "Assembling the new file", c.partsMean(a.key))
 	spec, err := a.spec()
@@ -371,6 +373,15 @@ func (a *assembly) spec() (mux.Spec, error) {
 	}
 	a.nameTracks(&spec)
 	a.tellFrench(&spec)
+	if au := a.flow.Audio; au.set { // as chosen on the page of the treatment
+		spec.AsMarked = !au.On || au.Default == "file"
+		if !au.On || au.Names == "file" {
+			spec.BaseNames = nil
+			for n := range spec.Donors {
+				spec.Donors[n].Name = nil
+			}
+		}
+	}
 	if a.plan.Subs != nil && a.plan.Base.ID != "existing" {
 		spec.Subs = []mux.SubDonor{{Path: a.target, IDs: a.plan.Subs.IDs, DelayMs: a.plan.Subs.DelayMS, Scale: a.plan.Subs.Scale}}
 		if a.plan.Subs.Styled {
@@ -381,21 +392,27 @@ func (a *assembly) spec() (mux.Spec, error) {
 	return spec, nil
 }
 
+// baseName is the name of the version giving the picture.
+func (a *assembly) baseName() string {
+	if a.plan.Base.ID == "existing" {
+		return strings.TrimSuffix(filepath.Base(a.target), filepath.Ext(a.target))
+	}
+	name := ""
+	for _, s := range a.plan.Sources {
+		if s.GUID == a.plan.Base.ID {
+			name = s.Release
+		}
+	}
+	return name
+}
+
 // nameTracks gives the tracks of the base the names (and the languages, when they were heard) the new file will show.
 func (a *assembly) nameTracks(spec *mux.Spec) {
 	c := a.c
 	spec.BaseNames = map[int]string{}
 	heard := *a.baseInfo
 	heard.Audio = slices.Clone(a.baseInfo.Audio)
-	baseName := strings.TrimSuffix(filepath.Base(a.target), filepath.Ext(a.target))
-	if a.plan.Base.ID != "existing" {
-		baseName = ""
-		for _, s := range a.plan.Sources {
-			if s.GUID == a.plan.Base.ID {
-				baseName = s.Release
-			}
-		}
-	}
+	baseName := a.baseName()
 	c.applyHeard(a.basePath, &heard)
 	spec.BaseLangs = map[int]string{}
 	for i, t := range media.MarkFrench(baseName, heard.Audio) {
@@ -576,6 +593,7 @@ func (a *assembly) settle() error {
 	if a.plan.Lighter {
 		c.failTooHeavy(a.item)
 	}
+	c.sideSubs(a.key, a.finalPath)
 	c.archiveCopy(a.key, a.finalPath)
 	nw := *a.built // the very file that was verified, now under its final name
 	nw.Path = a.finalPath

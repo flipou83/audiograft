@@ -4,6 +4,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -174,8 +175,38 @@ func (w *Worker) signsOne(it Item, noted string) bool {
 	note := func(file string) {
 		c.DB.KVSet("signs:"+it.Key, signsNote{File: file, At: Now(), Has: strings.Join(has, ", ")})
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); len(numbers) == 0 || ok && st.Nlink > 1 { // a torrent still shares this very file: writing in it would break the torrent
+	if len(numbers) == 0 {
 		note(id)
+		return false
+	}
+	return w.editHeader(it, path, "signs", func() error { return media.MarkForced(path, numbers) }, func(file string, err error) {
+		note(file)
+		if errors.Is(err, errShared) {
+			return
+		}
+		if err != nil {
+			c.Warn(it.Key, "The subtitles could not be marked: %v", err)
+			return
+		}
+		c.DB.AddHistory(it.Key, "signs", strings.Join(has, ", "))
+		c.Logf(it.Key, "The subtitles of the lines in another language are now shown by themselves: %s", strings.Join(has, ", "))
+	})
+}
+
+// errShared: a torrent still shares this very file, writing in it would break the torrent.
+var errShared = errors.New("shared by a torrent")
+
+// editHeader changes one line of a film that is in place, without writing it again, and makes sure that nothing else moved.
+// done is told the new identity of the file. false = nothing was touched.
+func (w *Worker) editHeader(it Item, path, what string, edit func() error, done func(file string, err error)) bool {
+	c := w.c
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	id := careID(fi.Size(), float64(fi.ModTime().Unix()))
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
+		done(id, errShared)
 		return false
 	}
 	was, err := media.Probe(path, media.Options{})
@@ -192,9 +223,9 @@ func (w *Worker) signsOne(it Item, noted string) bool {
 	if cur := c.DB.GetItem(it.Key); cur == nil || busyStatus(cur.Status) || cur.Size != it.Size {
 		return false
 	}
-	w.setCare(&CareNow{Key: it.Key, Title: it.Title, What: "signs"})
+	w.setCare(&CareNow{Key: it.Key, Title: it.Title, What: what})
 	known := c.DB.CareGet(id)
-	err = media.MarkForced(path, numbers)
+	err = edit()
 	now, e := media.Probe(path, media.Options{})
 	fi, e2 := os.Stat(path)
 	if e != nil || e2 != nil {
@@ -209,13 +240,7 @@ func (w *Worker) signsOne(it Item, noted string) bool {
 	known.ID, known.Key, known.Title = careID(fi.Size(), float64(fi.ModTime().Unix())), it.Key, it.Title
 	c.DB.CareSet(known)
 	c.fileMarked(it.Key, id, known.ID, it.Size, fi.Size())
-	note(known.ID)
-	if err != nil {
-		c.Warn(it.Key, "The subtitles could not be marked: %v", err)
-		return true
-	}
-	c.DB.AddHistory(it.Key, "signs", strings.Join(has, ", "))
-	c.Logf(it.Key, "The subtitles of the lines in another language are now shown by themselves: %s", strings.Join(has, ", "))
+	done(known.ID, err)
 	return true
 }
 

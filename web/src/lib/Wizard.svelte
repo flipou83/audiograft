@@ -13,6 +13,7 @@
   import WizardPrograms from './WizardPrograms.svelte';
   import WizardServer from './WizardServer.svelte';
   import Harmony from './Harmony.svelte';
+  import Flow from './Flow.svelte';
 
   let { fresh = false, onclose } = $props();
 
@@ -94,6 +95,7 @@
     if (x.part === 'programs') return Object.entries(info?.programs ?? {}).filter(([, p]) => p.on).map(([k]) => NAMES[k]).join(', ') || t('None');
     if (x.part === 'server' || x.part === 'harmony') return 'OK';
     if (x.part === 'may') return a.may ? `${POWERS.slice(1).flatMap((g) => g.items).filter(([k]) => isOn(may, k)).length} / ${POWERS.slice(1).flatMap((g) => g.items).length}` : t('Not changed');
+    if (x.part === 'flow') return v ? t('Chosen') : t('Not changed');
     if (v == null) return t('Not changed');
     const one = (k) => (x.kind === 'list' && k !== 'original' ? langName(k) : t(x.opts.find((o) => o[0] === k)?.[1] ?? k));
     return Array.isArray(v) ? v.map(one).join(', ') || t('None') : one(v);
@@ -110,6 +112,7 @@
       const p = patchFrom($state.snapshot(a), machine, fresh, bench);
       if (fresh && info && !info.programs.qbittorrent.on) p.qbittorrent = { url: '' }; // the address every new installation begins with
       await api('/api/settings', 'POST', p);
+      for (const [k, l] of Object.entries($state.snapshot(a.flow ?? {}))) for (const [box, v] of Object.entries(l)) await api(`/api/flow/${k}/${box}`, 'POST', v);
       if (fresh && hasArr) {
         await api('/api/scoring/refresh', 'POST', {}).catch(() => {});
         await api('/api/preflight', 'POST', {}).catch(() => {});
@@ -159,6 +162,8 @@
     {:else if hasArr}<div class="bot">{t('For more results: two or three good Usenet indexers, one of them made for your language. Twenty slow ones add nothing.')}</div>{/if}
   {:else if x.part === 'harmony'}
     <Harmony one />
+  {:else if x.part === 'flow'}
+    <Flow held={a.flow ?? {}} onheld={(v) => (a.flow = v)} cleaned={a.clean ?? null} anime={a.anime ? a.anime === 'yes' : null} />
   {:else if x.part === 'may'}
     <Powers vals={may} put={(k, v) => (a.may = { ...(a.may ?? {}), [k]: v })} skip="films" />
   {:else if x.part === 'server'}

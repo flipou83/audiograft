@@ -79,6 +79,16 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/doctor.txt", s.getDoctorTxt)
 	// What Audiograft proposes to change in the connected programs, one yes at a time.
+	// The treatment of the files: a line of boxes for the films, the series, the anime.
+	mux.HandleFunc("GET /api/flow", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.Flows()) })
+	mux.HandleFunc("POST /api/flow/{kind}/{box}", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		if err := e.SaveFlow(r.PathValue("kind"), r.PathValue("box"), body); err != nil {
+			bad(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, e.Flows())
+	})
 	mux.HandleFunc("GET /api/harmony", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"items": e.Harmony()})
 	})

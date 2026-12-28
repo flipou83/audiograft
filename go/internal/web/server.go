@@ -273,9 +273,13 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"ok": false, "message": fmt.Sprintf("The address of %s changed: type its key or its password again", name)})
 		return
 	}
+	old := s.Cfg.Get()
 	if err := s.Cfg.Update(body); err != nil {
 		writeJSON(w, 500, map[string]any{"ok": false, "message": err.Error()})
 		return
+	}
+	if _, ok := body["clean"]; ok && s.Engine != nil {
+		s.Engine.FlowFollows(old)
 	}
 	if _, ok := body["auth"]; ok {
 		s.openSession(w, r) // whoever has just chosen the password does not have to type it again

@@ -125,6 +125,9 @@ func bestKey(t *media.AudioTrack) bk {
 	return bk{ClassRank[t.Cls], t.Channels, t.Bitrate}
 }
 
+// Better says whether a track sounds better than another one, by the rules in force.
+func Better(a, b *media.AudioTrack) bool { return bestKey(a).gt(bestKey(b)) }
+
 // wishKey ranks the tracks that meet one wish: the format, then the channels, then the bit rate. (With the channels first, they
 // are given by WidestPerLanguage afterwards: here the bit rate comes second.)
 func wishKey(t *media.AudioTrack) bk {

@@ -1,14 +1,19 @@
 package mux
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/flipou83/audiograft/internal/langs"
+	"github.com/flipou83/audiograft/internal/media"
 )
 
 // Sub is a subtitle track of a file.
@@ -133,4 +138,62 @@ func Subtitles(path string) ([]Sub, error) {
 	}
 	fewLines(out)
 	return out, nil
+}
+
+// TextSub is a subtitle that can be written as a simple text.
+type TextSub struct {
+	ID          int // as ffmpeg counts the subtitles
+	Lang        string
+	SDH, Forced bool
+}
+
+// TextSubtitles are the subtitles of a film that hold text (not pictures), without those of a commentary.
+func TextSubtitles(path string) (out []TextSub, err error) {
+	raw, err := identify(path)
+	if err != nil {
+		return nil, err
+	}
+	var j struct {
+		Tracks []struct {
+			Type string `json:"type"`
+			P    struct {
+				Lang   string `json:"language"`
+				Name   string `json:"track_name"`
+				Codec  string `json:"codec_id"`
+				Talk   bool   `json:"flag_commentary"`
+				SDH    bool   `json:"flag_hearing_impaired"`
+				Forced bool   `json:"forced_track"`
+			} `json:"properties"`
+		} `json:"tracks"`
+	}
+	if err := json.Unmarshal([]byte(raw), &j); err != nil {
+		return nil, fmt.Errorf("%w: unreadable description: %v", ErrMux, err)
+	}
+	n := -1
+	for _, t := range j.Tracks {
+		if t.Type != "subtitles" {
+			continue
+		}
+		n++
+		if !strings.HasPrefix(t.P.Codec, "S_TEXT") || t.P.Talk || commentName.MatchString(t.P.Name) {
+			continue
+		}
+		out = append(out, TextSub{ID: n, Lang: langs.Norm(t.P.Lang), SDH: t.P.SDH || sdhName.MatchString(t.P.Name), Forced: t.P.Forced || forcedName.MatchString(t.P.Name)})
+	}
+	return out, nil
+}
+
+// Extract writes subtitles in files of their own (.srt), all in one reading of the film.
+func Extract(path string, to map[int]string) error {
+	args := []string{"-nostdin", "-v", "error", "-n", "-i", path}
+	for _, id := range slices.Sorted(maps.Keys(to)) {
+		args = append(args, "-map", fmt.Sprintf("0:s:%d", id), "-c:s", "srt", "-f", "srt", to[id])
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, media.Exe("ffmpeg"), args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg: %v %s", err, trunc(strings.TrimSpace(string(b)), 200))
+	}
+	return nil
 }

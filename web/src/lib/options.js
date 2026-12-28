@@ -1,6 +1,7 @@
 // Every setting of the page, said once: where it stands (group > card > section), its icon, its short name, and what is
 // told when its name is touched: on / off for a switch, what for the rest. label is the long sentence it had before; the
 // rows marked adv wait behind "More options". The words are English: the page translates them.
+// The rows marked flow are chosen in the boxes of the treatment (Flow.svelte).
 //
 // kind: bool (inv: the switch says the contrary of what is stored) | int | num (step, unit) | sel (opts) | order (pills,
 //       best first) | many (pills, touched = refused) | langs (flags) | sounds (the points, as an order) | text | pass | list | json
@@ -88,16 +89,19 @@ export const GROUPS = [
       { k: 'preferences.audio.keep_other_languages', kind: 'bool', def: false, i: 'messages', n: 'Other languages', on: 'The languages you did not ask for stay when a version brings them.', off: 'They are removed: the file is lighter.' },
       { k: 'preferences.audio.remove_codecs', kind: 'many', of: 'sound', all: ['truehd_atmos', 'dts_x', 'ddp_atmos', 'truehd', 'dtshd_ma', 'flac', 'pcm', 'dtshd_hra', 'ddp', 'dts', 'aac', 'ac3', 'mp3', 'opus'], i: 'message-off', n: 'Sounds refused', what: 'These formats are taken out when another track of the same language stays. Touch one to refuse it.' },
       { k: 'preferences.audio.remove_languages', kind: 'langs', i: 'trash', n: 'Languages refused', what: 'Their tracks are always taken out.' },
-      { k: 'clean.commentary', kind: 'bool', i: 'message-off', n: 'No commentaries', on: 'The tracks where the director speaks over the film are removed.', off: 'They stay in the file.' },
+      { k: 'clean.commentary', flow: true, kind: 'bool', i: 'message-off', n: 'No commentaries', on: 'The tracks where the director speaks over the film are removed.', off: 'They stay in the file.' },
     ] }] },
     { id: 'subs', title: 'Subtitles', icon: 'badge-cc', c: '#ffd24d', sections: [{ rows: [
-      { k: 'clean.subtitles', kind: 'bool', i: 'filter', n: 'Only my languages', on: 'The subtitles in other languages are removed. Those without a language are kept.', off: 'Everything stays in the file.' },
+      { k: 'clean.subtitles', flow: true, kind: 'bool', i: 'filter', n: 'Only my languages', on: 'The subtitles in other languages are removed. Those without a language are kept.', off: 'Everything stays in the file.' },
       { k: 'clean.subtitle_languages', kind: 'langs', i: 'language', n: 'Subtitles to keep', what: 'The languages of the subtitles that stay in the file.' },
       { k: 'clean.keep_my_subtitles', kind: 'bool', def: true, i: 'copy', n: 'Bring mine along', on: 'The subtitles of your old file go into the new one when they are in time with it.', off: 'Only those of the new version are kept.' },
       { k: 'signs.on', kind: 'bool', def: true, i: 'language', n: 'Lines in another language', on: 'When somebody speaks a foreign language in the film, these few lines are translated on the screen. They are taken from the versions that lend their sound, or looked for by Bazarr.', off: 'Only those your file already has are kept.' },
       { k: 'signs.library', kind: 'bool', def: true, when: 'signs.on', i: 'movie', n: 'Films already there too', on: 'When a film has these lines but does not say so, it is marked: your player then shows them by itself.', off: 'Only the films that are improved are marked.' },
       { k: 'bazarr.sync', kind: 'bool', def: true, i: 'clock-check', n: 'In time with the sound', on: 'Bazarr sets the subtitles right on the sound.', off: 'They stay as they came.' },
       { k: 'bazarr.free_sites', kind: 'bool', def: true, i: 'gift', n: 'Free sites', on: 'Bazarr also looks on the free sites that need no account.', off: 'Only the sites you chose in Bazarr are used.' },
+    ] }] },
+    { id: 'flow', title: 'Treatment', icon: 'arrows-sort', c: '#c9a6ff', part: 'flow', sections: [{ rows: [
+      { k: 'anime.on', kind: 'bool', i: 'sparkles', n: 'I watch anime', on: 'The anime have boxes of their own.', off: 'They go with the films and the series.' },
     ] }] },
     { id: 'chap', title: 'Chapters', icon: 'list-numbers', c: '#ff9ed2', sections: [{ rows: [
       { k: 'chapters.on', kind: 'bool', def: true, i: 'tag', n: 'Real titles', on: 'The new file gets its chapters with their titles, taken from any version of the film that has them.', off: 'The chapters are those of the version giving the picture, if it has any.' },
@@ -202,7 +206,7 @@ export const GROUPS = [
     ] }] },
     { id: 'clean', title: 'Cleaning', icon: 'wash', c: '#7fd9ff', sections: [{ rows: [
       { k: 'clean.library', kind: 'bool', i: 'refresh', n: 'The whole library', on: 'Every file is cleaned, little by little.', off: 'A file is cleaned only when it is improved.' },
-      { k: 'clean.posters', kind: 'bool', i: 'photo-off', n: 'Stuck posters', on: 'The posters stuck inside the file are removed.', off: 'They stay in the file.' },
+      { k: 'clean.posters', flow: true, kind: 'bool', i: 'photo-off', n: 'Stuck posters', on: 'The posters stuck inside the file are removed.', off: 'They stay in the file.' },
       { k: 'clean.doubles', kind: 'bool', i: 'files', n: 'Doubles', on: 'When a folder holds the same film twice, the best one stays and the other is deleted for good.', off: 'Both stay.' },
       { k: 'clean.join', kind: 'bool', def: true, when: 'clean.doubles', i: 'stack-2', n: 'Join the doubles', on: 'When each of the two has a language the other lacks, one film is made with the best picture and both languages.', off: 'Both files stay.' },
       { k: 'clean.gone', kind: 'bool', i: 'ghost', n: 'Films that no longer exist', on: 'A film removed from TheMovieDB is looked for under another number; if it is nowhere after two looks, it is deleted.', off: 'It stays, and Radarr keeps complaining.' },

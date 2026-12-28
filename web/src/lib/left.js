@@ -29,5 +29,5 @@ const inOrder = (parts) => parts.map((p, i) => [TURN[p.act] + (p.video ? 0 : 1),
 export function withChange(parts) {
   const was = parts.find((p) => p.act === 'removed' && p.video), now = parts.find((p) => p.act === 'added' && p.video);
   const l = inOrder(parts);
-  return was && now ? [{ act: 'change', was: was.video, now: now.video, from: now.from }, ...l.filter((p) => !p.video)] : l;
+  return was && now ? [{ act: 'change', was: was.video, now: now.video, from: now.from, note: now.note }, ...l.filter((p) => !p.video)] : l;
 }

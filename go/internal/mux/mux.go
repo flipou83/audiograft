@@ -128,6 +128,7 @@ type Spec struct {
 	Subs      []SubDonor
 	Forced    []int  // subtitles of the base to be marked as the lines a dub does not translate
 	Clean     *Clean // what leaves the base file besides its sound (nil = nothing)
+	AsMarked  bool   // the "default" marks stay as they are in the files
 	Chapters  string // file with the chapters of the new file ("" = those of the base)
 }
 
@@ -216,7 +217,7 @@ func BuildCommand(s Spec) ([]string, error) {
 				sync += fmt.Sprintf(",%d/%d", d.Scale[0], d.Scale[1])
 			}
 			flag := 0
-			if len(s.Order) > 0 && s.Order[0] == [2]int{n + 1, tid} {
+			if len(s.Order) > 0 && !s.AsMarked && s.Order[0] == [2]int{n + 1, tid} {
 				flag = 1 // the best track comes first: the players that follow the "default" mark must start it
 			}
 			cmd = append(cmd, "--sync", sync, "--default-track-flag", fmt.Sprintf("%d:%d", tid, flag))
@@ -235,7 +236,30 @@ func BuildCommand(s Spec) ([]string, error) {
 	if s.Chapters != "" {
 		cmd = append(cmd, "--chapters", s.Chapters)
 	}
-	if len(s.Order) > 0 {
+	order := s.Order
+	if s.Clean != nil && len(s.Clean.SubOrder) > 0 {
+		if len(order) == 0 { // the sound keeps its place, before them
+			ids, err := baseAudio()
+			if err != nil {
+				return nil, err
+			}
+			for o, id := range ids {
+				if s.KeepAll || slices.Contains(s.BaseKeep, o) {
+					order = append(order, [2]int{0, id})
+				}
+			}
+			for n, d := range s.Donors {
+				for _, id := range d.IDs {
+					order = append(order, [2]int{n + 1, id})
+				}
+			}
+		}
+		order = slices.Clone(order)
+		for _, id := range s.Clean.SubOrder {
+			order = append(order, [2]int{0, id})
+		}
+	}
+	if len(order) > 0 {
 		vids, err := VideoIDs(s.Base)
 		if err != nil {
 			return nil, err
@@ -244,10 +268,13 @@ func BuildCommand(s Spec) ([]string, error) {
 		for _, v := range vids {
 			parts = append(parts, fmt.Sprintf("0:%d", v))
 		}
-		for _, o := range s.Order {
+		for _, o := range order {
 			parts = append(parts, fmt.Sprintf("%d:%d", o[0], o[1]))
 		}
 		cmd = append(cmd, "--track-order", strings.Join(parts, ","))
+		if s.AsMarked || len(s.Order) == 0 {
+			return cmd, nil
+		}
 		if first := s.Order[0]; first[0] == 0 {
 			at := -1
 			for i, a := range cmd {

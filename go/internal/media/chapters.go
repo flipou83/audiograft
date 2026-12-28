@@ -115,3 +115,12 @@ func MarkForced(path string, numbers []int) error {
 	}
 	return nil
 }
+
+// Untitle takes out the title written in a film, and the name of its picture (often the site it came from).
+func Untitle(path string) error {
+	out, se, err := run(10*time.Minute, "mkvpropedit", path, "--edit", "info", "--delete", "title", "--edit", "track:v1", "--delete", "name")
+	if err != nil {
+		return fmt.Errorf("mkvpropedit: %v %s", err, strings.TrimSpace(lastLine(out+"\n"+se)))
+	}
+	return nil
+}

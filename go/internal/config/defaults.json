@@ -1,4 +1,7 @@
 {
+ "anime": {
+  "on": false
+ },
  "after": {
   "archive_dir": "",
   "backup_days": 7,

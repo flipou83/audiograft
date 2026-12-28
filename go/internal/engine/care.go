@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,44 +118,20 @@ func (c *Ctx) gpuFor(v *media.Video) string { return media.ChipFor(v, c.gpuWishe
 
 // cleanFor is what must leave a file (nil = cleaning is off, or the file cannot be described).
 func (c *Ctx) cleanFor(key, path string) *mux.Clean {
-	cfg := c.Config()
-	var l []string
-	if config.Bool(cfg, "clean.subtitles") {
-		if v, ok := config.At(cfg, "clean.subtitle_languages").([]any); ok {
-			for _, x := range v {
-				if s, _ := x.(string); strings.TrimSpace(s) != "" {
-					l = append(l, s)
-				}
-			}
-		}
+	orig := ""
+	if it := c.DB.GetItem(key); it != nil {
+		orig = it.OrigLang
 	}
-	posters := config.Bool(cfg, "clean.posters")
-	if len(l) == 0 && !posters {
+	w := c.flowOfKey(key).treatment(orig)
+	if w == nil {
 		return nil
 	}
-	cl, err := mux.PlanClean(path, l, posters)
+	cl, err := mux.PlanTreat(path, *w)
 	if err != nil {
 		c.Warn(key, "The subtitles and posters could not be listed, they are left as they are: %v", err)
 		return nil
 	}
 	return cl
-}
-
-// commentaryFree is the list of sound tracks without the commentaries; the second value says how many go.
-func (c *Ctx) commentaryFree(a []media.AudioTrack) ([]int, int) {
-	var keep []int
-	for i := range a {
-		if !planner.IsCommentary(&a[i]) {
-			keep = append(keep, i)
-		}
-	}
-	if len(keep) == 0 || !config.Bool(c.Config(), "clean.commentary") {
-		keep = keep[:0]
-		for i := range a {
-			keep = append(keep, i)
-		}
-	}
-	return keep, len(a) - len(keep)
 }
 
 // planCleaning looks at one file; nil = there is nothing to take out.
@@ -163,9 +140,18 @@ func (c *Ctx) planCleaning(item Item, path string) (*StoredPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep, gone := c.commentaryFree(mi.Audio)
+	f := c.flowFor(item)
+	c.applyHeard(path, mi)
+	keep := f.arrange(media.MarkFrench(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), mi.Audio), item.OrigLang)
+	gone, talk := len(mi.Audio)-len(keep), 0
+	for i := range mi.Audio {
+		if !slices.Contains(keep, i) && planner.IsCommentary(&mi.Audio[i]) {
+			talk++
+		}
+	}
+	moved := !slices.IsSorted(keep)
 	cl := c.cleanFor(item.Key, path)
-	if gone == 0 && !cl.Any() {
+	if gone == 0 && !moved && !cl.Any() {
 		return nil, nil
 	}
 	sp := &StoredPlan{CleanOnly: true, Was: item.Status, Keep: keep, Donors: []PlanDonor{}, Sources: []PlanSource{}, Downloads: []PlanDownload{},
@@ -178,10 +164,21 @@ func (c *Ctx) planCleaning(item Item, path string) (*StoredPlan, error) {
 	if cl != nil && cl.DropPosters > 0 {
 		what = append(what, fmt.Sprintf("%d poster(s)", cl.DropPosters))
 	}
-	if gone > 0 {
-		what = append(what, fmt.Sprintf("%d commentary track(s)", gone))
+	if talk > 0 {
+		what = append(what, fmt.Sprintf("%d commentary track(s)", talk))
 	}
-	sp.Explain = []string{"Cleaned: " + strings.Join(what, ", ") + " removed"}
+	if gone > talk {
+		what = append(what, fmt.Sprintf("%d audio track(s)", gone-talk))
+	}
+	if cl != nil && cl.DropFonts > 0 {
+		what = append(what, fmt.Sprintf("%d font(s)", cl.DropFonts))
+	}
+	if len(what) > 0 {
+		sp.Explain = []string{"Cleaned: " + strings.Join(what, ", ") + " removed"}
+	}
+	if moved || cl != nil && cl.SubOrder != nil {
+		sp.Explain = append(sp.Explain, "Tracks put in the order wanted")
+	}
 	return sp, nil
 }
 
@@ -235,7 +232,20 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 		fail(e)
 		return nil
 	}
-	spec := mux.Spec{Out: tmp, Base: target, BaseKeep: plan.Keep, KeepAll: len(plan.Keep) == len(base.Audio), Clean: c.cleanFor(key, target)}
+	spec := mux.Spec{Out: tmp, Base: target, BaseKeep: plan.Keep, KeepAll: len(plan.Keep) == len(base.Audio), Clean: c.cleanFor(key, target), AsMarked: true}
+	if !slices.IsSorted(plan.Keep) {
+		ids, err := mux.AudioIDs(target)
+		if err != nil {
+			fail(err)
+			return nil
+		}
+		for _, o := range plan.Keep {
+			if o < len(ids) {
+				spec.Order = append(spec.Order, [2]int{0, ids[o]})
+			}
+		}
+		spec.AsMarked = c.flowFor(item).Audio.Default == "file"
+	}
 	cmd, e := mux.BuildCommand(spec)
 	if e == nil {
 		_, _, e = mux.Run(cmd, func(p int) {
@@ -282,6 +292,7 @@ func (c *Ctx) cleanItem(key string, item Item, plan StoredPlan) (err error) {
 	c.Logf(key, "%s (%.2f GB less)", strings.Join(plan.Explain, "; "), float64(st.Size()-fi.Size())/GB)
 	c.DB.UpdateItem(key, F{"current": string(nw.Summary()), "size": fi.Size(), "mtime": float64(fi.ModTime().UnixNano()) / 1e9})
 	back("")
+	c.sideSubs(key, target)
 	if id, e := c.Arr(item.App).Rescan(item.Arr()); e != nil {
 		c.Warn(key, "Could not notify %s: %v", item.App, e)
 	} else {
@@ -584,7 +595,7 @@ func (w *Worker) careOnce() bool {
 	c := w.c
 	cfg := c.Config()
 	check := config.Bool(cfg, "integrity.library")
-	clean := config.Bool(cfg, "clean.library") && (config.Bool(cfg, "clean.subtitles") || config.Bool(cfg, "clean.posters") || config.Bool(cfg, "clean.commentary"))
+	clean := config.Bool(cfg, "clean.library") && anyFlow(cfg)
 	marks := config.At(cfg, "chapters.on") != false && config.Bool(cfg, "chapters.library")
 	dubs, signs := c.dubsOn(), c.signsOn() && config.Bool(cfg, "signs.library")
 	if !(check || clean || marks || dubs || signs) || w.Paused() || w.scanPending() || c.PreflightView().State != "ok" {
@@ -681,7 +692,7 @@ func (c *Ctx) careBaseline() {
 // out are rebuilt.
 func (c *Ctx) cleanWishes() {
 	cfg := c.Config()
-	now := fmt.Sprint(config.Bool(cfg, "clean.subtitles"), config.At(cfg, "clean.subtitle_languages"), config.Bool(cfg, "clean.posters"), config.Bool(cfg, "clean.commentary"))
+	now := flowWishes(cfg)
 	var was string
 	if c.DB.KVGet("clean_wishes", &was) && was == now {
 		return
@@ -797,6 +808,18 @@ func (w *Worker) cleanOne(it Item) bool {
 			row.Cleaned = 2
 		}
 		c.DB.CareSet(row)
+		if err == nil {
+			c.sideSubs(it.Key, path)
+			if cl := c.cleanFor(it.Key, path); cl != nil && cl.NoTitle && cl.Titled { // one line in its header: the film is not written again
+				return w.editHeader(it, path, "cleaning", func() error { return media.Untitle(path) }, func(_ string, err error) {
+					if err == nil {
+						c.DB.AddHistory(it.Key, "cleaned", "Hidden title removed")
+					} else if !errors.Is(err, errShared) {
+						c.Warn(it.Key, "The hidden title could not be removed: %v", err)
+					}
+				})
+			}
+		}
 		return false
 	}
 	if x := c.DB.GetItem(it.Key); x == nil || busyStatus(x.Status) {

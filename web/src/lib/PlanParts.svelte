@@ -14,7 +14,7 @@
       const id = [p.act, p.video || p.was ? 'v' : 'a', p.from, p.why].join('|');
       const last = out.at(-1);
       if (last?.id === id && p.audio) last.audio.push(p.audio);
-      else out.push({ id, act: p.act, video: p.video, was: p.was, now: p.now, audio: p.audio ? [p.audio] : [], from: p.from || (p.act === 'removed' ? t(WHY[p.why] ?? '') : t('kept from your file')) });
+      else out.push({ id, act: p.act, note: p.note, video: p.video, was: p.was, now: p.now, audio: p.audio ? [p.audio] : [], from: p.from || (p.act === 'removed' ? t(WHY[p.why] ?? '') : t('kept from your file')) });
     }
     return out;
   });
@@ -25,6 +25,7 @@
     <b>{r.act === 'added' ? '+ ' : r.act === 'removed' ? '− ' : ''}{r.video || r.was ? t('Video') : t('Audio')}</b>
     <span class="pi">{#if r.was}<Change was={r.was} now={r.now} />{:else}<Pills video={r.video} audio={r.audio} />{/if}</span>
     <small>{r.from}</small>
+    {#if r.note}<small class="note">{r.note}</small>{/if}
   </div>
 {/each}
 
@@ -36,5 +37,6 @@
   .pi { display: flex; flex-wrap: wrap; gap: .5em; min-width: 0; }
   .gone .pi { opacity: .55; }
   .gone .pi :global(.cap) { text-decoration: line-through; }
+  .note { color: #ffc93c; white-space: pre-line; }
   small { grid-column: 2; color: var(--dim); font-size: .85em; overflow-wrap: anywhere; }
 </style>

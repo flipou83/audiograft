@@ -132,6 +132,7 @@ func (c *Ctx) EffectivePrefs(item Item) planner.Prefs {
 	P.Audio.AnySound = config.At(cfg, "preferences.audio.any_sound") != false     // a missing language is added even in ordinary sound
 	P.Audio.KeepBetterVFF = config.At(cfg, "preferences.audio.keep_better_vff") != false
 	P.Audio.PreferVFQ = config.At(cfg, "preferences.audio.prefer_vfq") != false // "only the VFQ when it exists"
+	flowPrefs(c.flowFor(item).Audio, &P)
 	if c.isMissing(item) {
 		absentPrefs(cfg, &P)
 	}
@@ -940,6 +941,16 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		}
 		return id
 	})
+	if note := ""; baseID != "existing" {
+		if note = c.tooHeavyNote(item, cur.Video, baseMI.Video, cur.Duration); note != "" {
+			sp.Explain = slices.Insert(slices.Clone(sp.Explain), min(1, len(sp.Explain)), strings.Split(note, "\n")...)
+			for i := range sp.Parts {
+				if p := &sp.Parts[i]; p.Video != nil && p.Act == "added" {
+					p.Note = note
+				}
+			}
+		}
+	}
 	if donorsOut == nil {
 		sp.Donors = []PlanDonor{}
 	}

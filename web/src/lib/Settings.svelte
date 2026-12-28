@@ -148,7 +148,7 @@
 </script>
 
 {#snippet rows(s, id)}
-  {#each s.rows.filter((f) => !f.adv && shown(f)) as f (f.k)}<Setting {f} {vals} {put} />{/each}
+  {#each s.rows.filter((f) => !f.adv && !f.flow && shown(f)) as f (f.k)}<Setting {f} {vals} {put} />{/each}
   {@const deep = s.rows.filter((f) => f.adv)}
   {#if deep.length}
     <button class="deep" aria-expanded={!!more[id]} onclick={() => (more[id] = !more[id])}>{more[id] ? t('Fewer options') : t('More options')} ({deep.length})</button>
@@ -185,6 +185,7 @@
         {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
         {:else if c.part === 'media'}<Library {snap} /><Dubs /><Atlas />
         {:else if c.part === 'programs'}<h3 class="g">{t('Getting along with your programs')}</h3>{@render later(import('./Harmony.svelte'))}<h3 class="g">{t('What they say')}</h3><Programs /><h3 class="g">{t('Addresses and keys')}</h3>
+        {:else if c.part === 'flow'}{@render later(import('./Flow.svelte'))}
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />
         {:else if c.part === 'tools'}{@render later(import('./Tools.svelte'))}
         {:else if c.part === 'look'}{@render later(import('./ScreenChoice.svelte'))}{@render later(import('./Colors.svelte'))}{/if}
