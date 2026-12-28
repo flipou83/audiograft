@@ -1682,7 +1682,9 @@
   "Starting from": "Od",
   "Up to": "Do",
   "the beginning": "początku",
-  "Checks": "Kontrole"
+  "Checks": "Kontrole",
+  "waiting": "czeka",
+  "waiting: touch a step to see them": "czeka: dotknij etapu, by je zobaczyć"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

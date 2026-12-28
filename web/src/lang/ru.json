@@ -1682,7 +1682,9 @@
   "Starting from": "Начиная с",
   "Up to": "До",
   "the beginning": "самого начала",
-  "Checks": "Проверки"
+  "Checks": "Проверки",
+  "waiting": "ждут",
+  "waiting: touch a step to see them": "ждут: коснитесь этапа, чтобы увидеть"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

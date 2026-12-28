@@ -1682,7 +1682,9 @@
   "Starting from": "从",
   "Up to": "到",
   "the beginning": "最早",
-  "Checks": "检查"
+  "Checks": "检查",
+  "waiting": "等待中",
+  "waiting: touch a step to see them": "个等待中：点按步骤查看"
  },
  "server": {
   "%s: answers": "{1}：有响应",

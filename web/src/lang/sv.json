@@ -1682,7 +1682,9 @@
   "Starting from": "Från och med",
   "Up to": "Fram till",
   "the beginning": "början",
-  "Checks": "Kontroller"
+  "Checks": "Kontroller",
+  "waiting": "väntar",
+  "waiting: touch a step to see them": "väntar: tryck på ett steg för att se dem"
  },
  "server": {
   "%s: answers": "{1}: svarar",

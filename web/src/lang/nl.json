@@ -1682,7 +1682,9 @@
   "Starting from": "Vanaf",
   "Up to": "Tot",
   "the beginning": "het begin",
-  "Checks": "Controles"
+  "Checks": "Controles",
+  "waiting": "wachtend",
+  "waiting: touch a step to see them": "wachtend: tik op een stap om ze te zien"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

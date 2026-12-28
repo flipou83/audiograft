@@ -1682,7 +1682,9 @@
   "Starting from": "Ab",
   "Up to": "Bis",
   "the beginning": "Anfang",
-  "Checks": "Prüfungen"
+  "Checks": "Prüfungen",
+  "waiting": "warten",
+  "waiting: touch a step to see them": "warten: tippe auf einen Schritt, um sie zu sehen"
  },
  "server": {
   "%s: answers": "{1}: antwortet",

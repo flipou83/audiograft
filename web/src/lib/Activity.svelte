@@ -84,17 +84,17 @@
   let shownLog = $derived(
     lines.filter((l) => (onlyProblems ? l.level === 'warning' || l.level === 'error' : allLog || quiet(l))).slice(0, allLog ? 200 : 6),
   );
-  const lane = (k) => act?.worker?.lanes?.[k] ?? {};
   let jobs = $derived(act?.jobs ?? []);
   let preps = $derived(jobs.filter((j) => j.stage === 'prepare'));
   let finals = $derived(jobs.filter((j) => j.stage === 'finalize' || j.status === 'awaiting_approval'));
   let dls = $derived(jobs.filter((j) => j.stage === 'process' && !j.torrent));
   // the files that only wait for a torrent have their own list: they can take days and hold no download worker
+  const count = (k) => nowAll.filter((r) => r.kind === k).length;
   const way = $derived([
-    { id: 'prep', why: 'prep', name: 'Preparation', icon: 'search', c: 'var(--c-prep)', n: lane('prepare').running ?? 0 },
-    { id: 'dl', why: 'dl', name: 'Download', icon: 'download', c: 'var(--c-dl)', n: Math.max(0, (lane('process').running ?? 0) - torrents.length) },
-    { id: 'asm', why: 'asm', name: 'Assembly', icon: 'puzzle', c: 'var(--c-asm)', n: finals.filter((j) => !['check', 'sound'].includes(j.line?.line)).length },
-    { id: 'check', why: 'check', name: 'Video check', icon: 'shield-check', c: 'var(--c-check)', n: finals.filter((j) => ['check', 'sound'].includes(j.line?.line)).length },
+    { id: 'prep', why: 'prep', name: 'Preparation', icon: 'search', c: 'var(--c-prep)', n: count('prep') },
+    { id: 'dl', why: 'dl', name: 'Download', icon: 'download', c: 'var(--c-dl)', n: count('dl') },
+    { id: 'asm', why: 'asm', name: 'Assembly', icon: 'puzzle', c: 'var(--c-asm)', n: count('asm') },
+    { id: 'check', why: 'check', name: 'Checks', icon: 'shield-check', c: 'var(--c-check)', n: count('check') },
   ]);
   let torrents = $derived(jobs.filter((j) => j.torrent));
   const speedOf = (j) => (j.job?.downloads?.items ?? []).find((i) => i.state === 'run')?.speed;
@@ -196,11 +196,23 @@
   const WINDOWS = [['hour', 1], ['day', 24], ['week', 168]];
   const WSUB = { hour: 'in the last hour', day: 'in the last 24 hours', week: 'in the last 7 days' };
   const n = (v) => (v ?? 0).toLocaleString(locale());
-  // a card never changes place while you read it, whatever step it goes on to: the server gives the films in the order they came
-  let nowRows = $derived.by(() => {
+  // Right now: only the films that something is being done to, the step nearest to the end first. Those that wait are behind the
+  // round button of their step: touched, it shows all the films of that step and nothing else.
+  let only = $state(''); // the step that was touched
+  const RANK = { check: 0, asm: 1, dl: 2, prep: 3 };
+  function waits(r) {
+    if (r.approve || r.warn) return false;
+    const it = r.job?.job?.downloads?.items ?? [];
+    if (r.kind !== 'dl') return !!(r.wait || r.job?.wait);
+    if (r.over) return !!r.job?.wait;
+    return it.length ? !it.some((i) => i.state === 'run' && i.phase !== 'queued') : !!r.job?.wait;
+  }
+  let nowAll = $derived.by(() => {
     const at = new Map(jobs.map((j, i) => [j.key, i]));
-    return rows.filter((r) => r.kind === 'asm' || r.kind === 'check' || r.kind === 'dl').sort((a, b) => at.get(a.key) - at.get(b.key));
+    return rows.filter((r) => r.kind in RANK && r.key).map((r) => ({ ...r, idle: waits(r) })).sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.idle - b.idle || (a.idle && b.idle && (a.job.line?.place ?? 0) - (b.job.line?.place ?? 0)) || at.get(a.key) - at.get(b.key));
   });
+  let nowRows = $derived(only ? nowAll.filter((r) => r.kind === only) : nowAll.filter((r) => r.kind !== 'prep' && !r.idle));
+  let hidden = $derived(only ? 0 : nowAll.filter((r) => r.idle && r.kind !== 'prep').length);
   let readyN = $derived(act?.worker?.ready ?? 0);
   let nextN = $derived(act?.worker?.next_total ?? 0);
   let readyList = $derived((act?.ready ?? []).slice(0, 8));
@@ -235,11 +247,13 @@
   <div class="way">
     {#each way as w, i (w.id)}
       {#if i}<i class="to" class:on={w.n && way[i - 1].n} aria-hidden="true"></i>{/if}
-      <span class="wy" class:none={!w.n} class:on={w.n} style="--c:{w.c}" data-why={w.why} role="button" tabindex="0" aria-label="{t(w.name)}{colon}{w.n}" title={t(w.name)}><Icon name={w.icon} size="23px" />{#if w.n}<b>{w.n}</b>{/if}</span>
+      <span class="wy" class:none={!w.n} class:on={w.n} class:sel={only === w.id} style="--c:{w.c}"><button aria-pressed={only === w.id} aria-label="{t(w.name)}{colon}{w.n}" title={t(w.name)} onclick={() => (only = only === w.id ? '' : w.id)}><Icon name={w.icon} size="23px" /></button>{#if w.n}<b>{w.n}</b>{/if}</span>
     {/each}
   </div>
   <div class="now">
-    <div class="gtitle">{t('Right now')}</div>
+    {#if only}{@const w = way.find((x) => x.id === only)}
+      <div class="gtitle one" style="--c:{w.c}"><b data-why={w.why} role="button" tabindex="0">{t(w.name)}</b> <span>{nowRows.filter((r) => !r.idle).length} {t('in progress')} · {nowRows.filter((r) => r.idle).length} {t('waiting')}</span><button class="small" onclick={() => (only = '')}>✕ {t('Back')}</button></div>
+    {:else}<div class="gtitle">{t('Right now')}{#if hidden}{' · '}{hidden} {t('waiting: touch a step to see them')}{/if}</div>{/if}
   <div class="list">
     {#each nowRows as r (r.id)}
       {#if r.kind === 'more'}
@@ -263,7 +277,7 @@
         </ActivityCard>
       {/if}
     {/each}
-    {#if nowRows.length === 0}<p class="hint">{t('Nothing is being downloaded or assembled right now.')}</p>{/if}
+    {#if nowRows.length === 0}<p class="hint">{only ? t('Nothing here yet.') : t('Nothing is being downloaded or assembled right now.')}</p>{/if}
   </div>
   </div>
 
@@ -439,11 +453,12 @@
   .page.one { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }
   .way { display: flex; align-items: center; justify-content: space-between; max-width: 26em; margin: .2em auto 1em; padding: 0 6px; }
-  .wy { position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; box-sizing: border-box; border: 2px solid var(--c); border-radius: 50%; color: var(--c); cursor: pointer; } .wy.none { opacity: .38; }
+  .wy { position: relative; flex: none; width: 48px; height: 48px; box-sizing: border-box; border: 2px solid var(--c); border-radius: 50%; color: var(--c); } .wy button { all: unset; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent; } .wy button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; } .wy.sel { background: var(--c); color: #000; opacity: 1; } .wy.sel b { background: #fff; } .wy.none { opacity: .38; }
   .wy b { position: absolute; top: -7px; right: -9px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 99px; background: var(--c); color: #000; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
   .to { flex: 1; height: 2px; margin: 0 6px; border-radius: 9px; background: #2b2b2b; } .to.on { background: #5a5a5a; }
   :global(html.mv) .wy.on { animation: beat 2.4s ease-in-out infinite; } @keyframes beat { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 22%, transparent); } }
   .hd:focus-visible, .gh:focus-visible, .li:focus-visible, .pb:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .gtitle.one { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; } .gtitle.one b { color: var(--c); font-size: 1.15em; } .gtitle.one button { margin-left: auto; }
   .gtitle { color: var(--dim); font-size: .8em; margin: 0 0 .2em .2em; letter-spacing: .03em; }
   .grp { border: 1px solid var(--c); border-radius: 14px; padding: .4em .9em .6em; margin-top: .7em; background: #000; }
   .gh { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: .8em; min-height: 3em; }

@@ -773,6 +773,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		Status   string             `json:"status"`
 		Step     string             `json:"step"`
 		Doing    string             `json:"doing,omitempty"` // the same in one word (see engine/doing.go)
+		Wait     bool               `json:"wait,omitempty"`  // it only waits (its turn, a place, room)
 		Progress float64            `json:"progress"`
 		Note     string             `json:"note"`
 		Size     int64              `json:"size"`
@@ -810,6 +811,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
 		x.Times = e.DB.StageTimes(it.Key)
+		x.Wait = it.Status == "running" && strings.HasPrefix(it.Step, "Waiting")
 		x.Line = e.LineOf(it.Key)
 		if x.Line == nil { // the graphics chip has done its part and serves the next film: the check goes on without it, it is no assembly
 			if l := map[string]string{"sound": "sound", "whole": "check", "ends": "check"}[x.Doing]; l != "" {

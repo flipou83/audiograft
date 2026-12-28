@@ -1682,7 +1682,9 @@
   "Starting from": "開始",
   "Up to": "終了",
   "the beginning": "最初から",
-  "Checks": "検証"
+  "Checks": "検証",
+  "waiting": "待機中",
+  "waiting: touch a step to see them": "件が待機中：段階をタップすると表示"
  },
  "server": {
   "%s: answers": "{1}：応答あり",
