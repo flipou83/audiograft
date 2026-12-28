@@ -1678,7 +1678,10 @@
   "Musical": "Musical",
   "Suspense": "Suspense",
   "Western": "Western",
-  "It is done. New titles that pass will enter by themselves.": "Está feito. Os novos títulos que passarem entram sozinhos."
+  "It is done. New titles that pass will enter by themselves.": "Está feito. Os novos títulos que passarem entram sozinhos.",
+  "Tag": "Etiqueta",
+  "Give its titles a tag of their own": "Dar aos seus títulos uma etiqueta própria",
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Para os encontrares todos no Radarr ou no Sonarr e apagá-los juntos. Os que já tinhas antes da lista não a recebem."
  },
  "server": {
   "%s: answers": "{1}: responde",

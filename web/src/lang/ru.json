@@ -1678,7 +1678,10 @@
   "Musical": "Мюзикл",
   "Suspense": "Саспенс",
   "Western": "Вестерн",
-  "It is done. New titles that pass will enter by themselves.": "Готово. Новые подходящие названия добавятся сами."
+  "It is done. New titles that pass will enter by themselves.": "Готово. Новые подходящие названия добавятся сами.",
+  "Tag": "Тег",
+  "Give its titles a tag of their own": "Дать её названиям свой тег",
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Чтобы найти их все в Radarr или Sonarr и удалить вместе. То, что было до списка, его не получает."
  },
  "server": {
   "%s: answers": "{1}: отвечает",

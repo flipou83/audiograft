@@ -1678,7 +1678,10 @@
   "Musical": "ミュージカル",
   "Suspense": "サスペンス",
   "Western": "西部劇",
-  "It is done. New titles that pass will enter by themselves.": "完了しました。条件に合う新作は自動で追加されます。"
+  "It is done. New titles that pass will enter by themselves.": "完了しました。条件に合う新作は自動で追加されます。",
+  "Tag": "タグ",
+  "Give its titles a tag of their own": "作品に専用のタグを付ける",
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Radarr や Sonarr でまとめて見つけ、一度に削除できます。リスト以前からある作品には付きません。"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

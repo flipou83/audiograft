@@ -44,9 +44,10 @@
   });
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
   // what it is doing exactly, beside the name of the step
-  const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
+  const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', sound: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
     listen: 'Which language?', extract: 'Takes the audio', clean: 'Cleans', whole: 'Whole film', ends: 'Start and end', room: 'Waits for room', watched: 'Being watched' };
-  let doing = $derived(r.live && !r.wait && DOING[j.doing] && (r.kind !== 'dl' || r.over) ? t(DOING[j.doing]) : '');
+  // (never nothing while a file is being made or checked: it waits, or the whole name of what it does is written)
+  let doing = $derived(r.kind === 'dl' && !r.over ? '' : r.wait ? t('Waiting its turn') : !r.live ? '' : DOING[j.doing] ? t(DOING[j.doing]) : (j.step ?? '').replace(/\s*[(:].*$/, ''));
   let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
 

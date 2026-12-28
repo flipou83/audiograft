@@ -247,7 +247,7 @@ func TestAListOfOnesOwnLives(t *testing.T) {
 	}
 	// the page
 	b, _ := json.Marshal(c.Lists(true))
-	if s := string(b); !strings.Contains(s, `"called":"Action whole"`) || strings.Contains(s, `"id":"radarr|101"`) || !strings.Contains(s, `"name":"The very best"`) || strings.Contains(s, `"given"`) || strings.Contains(s, `"gone"`) {
+	if s := string(b); !strings.Contains(s, `"called":"Action whole"`) || strings.Contains(s, `"id":"radarr|101"`) || !strings.Contains(s, `"name":"The very best"`) || strings.Contains(s, `"given"`) || strings.Contains(s, `"gone"`) || strings.Contains(s, `"lost"`) {
 		t.Fatal(s[:600])
 	}
 	if err := c.SetListAuto("radarr|1", true); err != nil || f.rows["importlist"][0]["enableAuto"] != true {
@@ -292,5 +292,93 @@ func TestTheFilmsOfAPerson(t *testing.T) {
 	}
 	if m := found(t, c, ListRule{Lists: []string{id}}); m["add"] != 1 {
 		t.Fatal(m)
+	}
+}
+
+func TestEachListHasItsTag(t *testing.T) {
+	for name, want := range map[string]string{"Horror + Drame ★ 6,0": "list-horror-drame-6-0", "Été à l'Œuvre!": "list-ete-a-l-uvre", "  --": "list", "映画": "list", strings.Repeat("ab ", 30): "list-" + strings.Trim(strings.Repeat("ab-", 13), "-") + "-a"} {
+		if got := tagLabel(name); got != want && name != "Été à l'Œuvre!" || !strings.HasPrefix(got, "list") || strings.Trim(got, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || strings.HasSuffix(got, "-") {
+			t.Error(name, got)
+		}
+	}
+	c, f, _ := listCtx(t)
+	me := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/list/"), "/")
+		l, err := c.ListForArr(p[0], p[1])
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(l)
+	}))
+	defer me.Close()
+	t.Setenv("AUDIOGRAFT_PORT", "1")
+	f.rows["tag"] = []map[string]any{{"id": 1.0, "label": "list-best"}} // somebody else's
+	r := ListRule{Name: "Best", Lists: []string{"snoak/action-movies"}, Public: 5.8, PubBy: []string{"imdb"}, Sort: "public", Search: true}
+	if c.SaveRule(r, "http://127.0.0.1:1") == nil || len(f.rows["tag"]) != 1 {
+		t.Fatal("a tag for nothing", f.rows["tag"])
+	}
+	if err := c.SaveRule(r, me.URL); err != nil {
+		t.Fatal(err)
+	}
+	tags := func() string { return fmt.Sprint(f.rows["importlist"][2]["tags"]) }
+	rule := c.rules()[0]
+	if rule.Label != "list-best-2" || len(f.rows["tag"]) != 2 || tags() != fmt.Sprintf("[%d]", rule.Tag) {
+		t.Fatal(rule.Label, f.rows["tag"], tags())
+	}
+	// one of its films has come; the list gets another name, and somebody has put a tag of his own on it
+	f.rows["movie"] = append(f.rows["movie"], map[string]any{"id": 77.0, "tmdbId": 60, "sizeOnDisk": 10 * GB}, map[string]any{"id": 78.0, "tmdbId": 59, "sizeOnDisk": 10 * GB})
+	f.rows["importlist"][2]["tags"] = []any{5, rule.Tag}
+	rule.Name = "Very best"
+	if err := c.SaveRule(rule, me.URL); err != nil {
+		t.Fatal(err)
+	}
+	if now := c.rules()[0]; now.Tag != rule.Tag || now.Label != "list-very-best" || f.rows["tag"][1]["label"] != "list-very-best" || tags() != fmt.Sprintf("[5 %d]", rule.Tag) {
+		t.Fatal(now, f.rows["tag"], tags())
+	}
+	if l := f.rows["movie"]; fmt.Sprint(l[10]["tags"]) != fmt.Sprintf("[%d]", rule.Tag) || l[0]["tags"] != nil {
+		t.Fatal("the films that came, and no other", l)
+	}
+	given := func() string {
+		x, err := c.ListForArr(c.hookToken(), rule.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []int{}
+		for _, y := range x {
+			if id := y["id"].(int); id > 10 {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		return fmt.Sprint(ids)
+	}
+	if s := given(); s != "[58 59 60]" {
+		t.Fatal(s)
+	}
+	// both are deleted there: they do not come back, and no other takes their place
+	f.rows["movie"] = f.rows["movie"][:10]
+	if s := given(); s != "[58]" {
+		t.Fatal(s)
+	}
+	if m := found(t, c, c.rules()[0]); m["add"] != 1 {
+		t.Fatal(m)
+	}
+	// added again by hand: it is like any other
+	f.rows["movie"] = append(f.rows["movie"], map[string]any{"id": 79.0, "tmdbId": 60, "sizeOnDisk": 10 * GB})
+	if s := given(); s != "[58 60]" || fmt.Sprint(c.rules()[0].Gone) != "[59]" {
+		t.Fatal(s, c.rules()[0].Gone)
+	}
+	// no tag wanted any more: his own stays
+	rule = c.rules()[0]
+	rule.NoTag = true
+	if err := c.SaveRule(rule, me.URL); err != nil || tags() != "[5]" {
+		t.Fatal(err, tags())
+	}
+	// a list made before there were tags gets one by itself
+	c.changeRule(rule.ID, func(o *ListRule) *ListRule { o.NoTag, o.Tag, o.Label = false, 0, ""; return o })
+	c.followRules()
+	if now := c.rules()[0]; now.Tag == 0 || now.Label != "list-very-best-2" || tags() != fmt.Sprintf("[5 %d]", now.Tag) {
+		t.Fatal(now, tags())
 	}
 }

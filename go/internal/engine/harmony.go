@@ -671,7 +671,11 @@ func (c *Ctx) setClassics(on bool) error {
 		if there[i] != nil {
 			continue
 		}
-		y := map[string]any{"name": w.name, "implementation": "RadarrListImport", "configContract": "RadarrListSettings", "tags": []any{},
+		tag, _, err := c.ownTag("radarr", w.name, 0)
+		if err != nil {
+			return err
+		}
+		y := map[string]any{"name": w.name, "implementation": "RadarrListImport", "configContract": "RadarrListSettings", "tags": []any{tag},
 			"fields": []any{map[string]any{"name": "url", "value": w.url}}}
 		for _, k := range []string{"enabled", "enableAuto", "monitor", "rootFolderPath", "qualityProfileId", "searchOnAdd", "minimumAvailability"} {
 			if v, ok := like[k]; ok {

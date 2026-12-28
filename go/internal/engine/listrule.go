@@ -27,7 +27,10 @@ import (
 // that passes enters by itself.
 //
 // Radarr and Sonarr may stop watching what is no longer in a list ("Clean Library Level"). So a title that was handed over
-// once always is, and so are those of the lists read that one had already.
+// once always is, and so are those of the lists read that one had already. The exception is a title that came and that was
+// then deleted in Radarr or Sonarr: it does not come back.
+//
+// Each list has its own tag there (see listtag.go).
 
 // ------------------------------------------------------------ the ratings
 
@@ -379,7 +382,12 @@ type ListRule struct {
 	Out    []int    `json:"out"`    // set aside by hand
 	Search bool     `json:"search"` // look for them at once
 	Given  []int    `json:"given,omitempty"`
-	Arr    int      `json:"arr,omitempty"` // its number in Radarr/Sonarr
+	Come   []int    `json:"come,omitempty"` // those of Given that arrived
+	Gone   []int    `json:"gone,omitempty"` // those that were deleted since: they keep their place, but are not asked for again
+	Arr    int      `json:"arr,omitempty"`  // its number in Radarr/Sonarr
+	NoTag  bool     `json:"no_tag"`         // its titles get no tag
+	Tag    int      `json:"tag,omitempty"`  // the number of its tag there
+	Label  string   `json:"label,omitempty"`
 }
 
 const rulesKey = "list_rules"
@@ -526,7 +534,10 @@ func (c *Ctx) workOut(r *ListRule) (*ruleResult, error) {
 	}
 	res.all = len(ids)
 	res.left, res.trouble = c.rate(app, ids)
-	given := map[int]bool{}
+	given, gone := map[int]bool{}, map[int]bool{}
+	for _, id := range r.Gone {
+		gone[id] = true
+	}
 	for _, id := range r.Given {
 		given[id] = true
 	}
@@ -569,7 +580,9 @@ func (c *Ctx) workOut(r *ListRule) (*ruleResult, error) {
 		if !slices.Contains(r.Out, x.ID) {
 			n++
 		}
-		res.take = append(res.take, x)
+		if !gone[x.ID] {
+			res.take = append(res.take, x)
+		}
 	}
 	return res, nil
 }
@@ -587,9 +600,9 @@ func (c *Ctx) FindTitles(r ListRule, rows int) (map[string]any, error) {
 	if !r.sound() || !c.arrOn(r.app()) {
 		return nil, errAccord
 	}
-	r.Given = nil
+	r.Given, r.Gone = nil, nil
 	if old := c.ruleOf(r.ID); old != nil {
-		r.Given = old.Given
+		r.Given, r.Gone = old.Given, old.Gone
 	}
 	res, err := c.workOut(&r)
 	if err != nil {
@@ -628,7 +641,7 @@ func (c *Ctx) FindTitles(r ListRule, rows int) (map[string]any, error) {
 		return count[a] > count[b] || count[a] == count[b] && a < b
 	})
 	out := map[string]any{"all": res.all, "pass": res.pass, "had": res.had, "fit": res.fit, "add": add, "rows": l, "long": long, "genres": genres, "totals": res.totals, "failed": res.failed, "left_to_read": res.left, "trouble": res.trouble,
-		"avg": roundTo(res.have.avgGB, 1)}
+		"avg": roundTo(res.have.avgGB, 1), "label": tagLabel(r.Name)}
 	if gb := float64(add) * res.have.avgGB; gb > 0 {
 		out["gb"] = roundTo(gb, 1)
 		if free := res.have.free; free > 0 {
@@ -687,6 +700,10 @@ func (r *ListRule) given() []int {
 // feed works a rule out again and keeps what it gives. A list that does not answer is an error: Radarr then keeps what it
 // has.
 func (c *Ctx) feed(r *ListRule) (*ruleResult, error) {
+	c.forgetLibrary(r.app()) // (a title deleted a moment ago must not be handed over)
+	if have, err := c.libraryNow(r.app(), false); err == nil {
+		r = c.noticeDeleted(r, have.ids)
+	}
 	var res *ruleResult
 	var err error
 	for i := 0; i < 20; i++ { // the ratings of the new titles
@@ -723,6 +740,45 @@ func (c *Ctx) feed(r *ListRule) (*ruleResult, error) {
 	return res, nil
 }
 
+// noticeDeleted: a title that came by this list and is no longer there was deleted by someone.
+func (c *Ctx) noticeDeleted(r *ListRule, there map[int]bool) *ListRule {
+	if len(there) == 0 { // an empty library is more likely a program that has just been put back
+		return r
+	}
+	var come, gone, back []int
+	for _, id := range r.Given {
+		if came := slices.Contains(r.Come, id); there[id] && !came {
+			come = append(come, id)
+		} else if !there[id] && came {
+			gone = append(gone, id)
+		}
+	}
+	for _, id := range r.Gone {
+		if there[id] { // added again by hand
+			back = append(back, id)
+		}
+	}
+	if len(come)+len(gone)+len(back) == 0 {
+		return r
+	}
+	c.changeRule(r.ID, func(o *ListRule) *ListRule {
+		if len(o.Lists) == 0 {
+			return nil // taken out meanwhile
+		}
+		without := func(l, out []int) []int {
+			return slices.DeleteFunc(slices.Clone(l), func(id int) bool { return slices.Contains(out, id) })
+		}
+		o.Come = append(without(without(o.Come, gone), come), come...)
+		o.Given = without(o.Given, gone)
+		o.Gone = append(without(without(o.Gone, back), gone), gone...)
+		return o
+	})
+	if now := c.ruleOf(r.ID); now != nil {
+		return now
+	}
+	return r
+}
+
 var ratingPause = 2 * time.Second
 
 // followRules looks for new titles that pass, and has them added.
@@ -734,6 +790,7 @@ func (c *Ctx) followRules() {
 		if _, err := c.feed(&r); err != nil {
 			continue
 		}
+		c.tagOlder(r.ID)
 		if now := c.ruleOf(r.ID); now != nil && len(now.Given) > len(r.Given) {
 			c.Logf("", "The list '%s' has %d new titles", r.Name, len(now.Given)-len(r.Given))
 			c.syncList(r.app(), r.Arr)
@@ -771,7 +828,7 @@ type RuleRow struct {
 	ListRule
 	Had  int  `json:"had"` // titles that have come
 	N    int  `json:"n"`
-	Gone bool `json:"gone,omitempty"` // it is no longer in Radarr/Sonarr
+	Lost bool `json:"lost,omitempty"` // it is no longer in Radarr/Sonarr
 }
 
 func isAuto(app string, x map[string]any) bool {
@@ -809,13 +866,13 @@ func (c *Ctx) Lists(fresh bool) map[string]any {
 		if n == nil {
 			continue
 		}
-		x := RuleRow{ListRule: r, N: len(r.Given), Gone: !slices.ContainsFunc(n.lists, func(x map[string]any) bool { return jint(x, "id") == r.Arr })}
+		x := RuleRow{ListRule: r, N: len(r.Given), Lost: !slices.ContainsFunc(n.lists, func(x map[string]any) bool { return jint(x, "id") == r.Arr })}
 		for _, id := range r.Given {
 			if n.ids[id] {
 				x.Had++
 			}
 		}
-		x.Given = nil
+		x.Given, x.Come, x.ListRule.Gone = nil, nil, nil
 		mine[r.app()+"|"+strconv.Itoa(r.Arr)] = true
 		rules = append(rules, x)
 	}
@@ -923,14 +980,19 @@ func (c *Ctx) SaveRule(r ListRule, from string) error {
 		return fmt.Errorf("%s has no folder for its titles yet", programNames[app])
 	}
 	old := c.ruleOf(r.ID)
-	r.Given, r.Arr = nil, 0
+	r.Given, r.Come, r.Gone, r.Arr, r.Tag, r.Label = nil, nil, nil, 0, 0, ""
 	if old == nil {
 		r.ID = strconv.FormatInt(time.Now().UnixNano(), 36)
 	} else {
-		r.Given, r.Arr = old.Given, old.Arr
+		r.Given, r.Come, r.Gone, r.Arr, r.Tag, r.Label = old.Given, old.Come, old.Gone, old.Arr, old.Tag, old.Label
 	}
 	there := slices.IndexFunc(n.lists, func(x map[string]any) bool { return r.Arr > 0 && jint(x, "id") == r.Arr })
 	r.Name = freeListName(r.Name, n.lists, max(r.Arr, 0))
+	if !r.NoTag {
+		if r.Tag, r.Label, err = c.ownTag(app, r.Name, r.Tag); err != nil {
+			return err
+		}
+	}
 	keep := func(x ListRule) {
 		c.changeRule(r.ID, func(o *ListRule) *ListRule { // (Radarr may have read it since)
 			for _, id := range o.Given {
@@ -944,6 +1006,9 @@ func (c *Ctx) SaveRule(r ListRule, from string) error {
 	keep(r)
 	undo := func() {
 		c.changeRule(r.ID, func(*ListRule) *ListRule { return old })
+		if r.Tag > 0 && (old == nil || old.Tag != r.Tag) {
+			c.dropTag(app, r.Tag)
+		}
 	}
 	if there >= 0 {
 		x := n.lists[there]
@@ -956,12 +1021,15 @@ func (c *Ctx) SaveRule(r ListRule, from string) error {
 			}
 		}
 		setSearch(x, app, r.Search)
+		x["tags"] = withTag(x["tags"], r.Tag, !r.NoTag)
 		if err := c.Arr(app).Req("PUT", "importlist/"+strconv.Itoa(r.Arr), url.Values{"forceSave": {"true"}}, x, 2*time.Minute, nil); err != nil {
 			undo()
 			return fmt.Errorf("the list '%s' was refused by %s: %w", r.Name, programNames[app], err)
 		}
 	} else {
-		made, err := c.postList(app, r.ID, listBody(n, app, r.Name, r.Search), from)
+		y := listBody(n, app, r.Name, r.Search)
+		y["tags"] = withTag(nil, r.Tag, !r.NoTag)
+		made, err := c.postList(app, r.ID, y, from)
 		if err != nil {
 			undo()
 			return fmt.Errorf("the list '%s' was refused by %s: %w", r.Name, programNames[app], err)
@@ -969,6 +1037,11 @@ func (c *Ctx) SaveRule(r ListRule, from string) error {
 		r.Arr = jint(made, "id")
 		keep(r)
 		c.Logf("", "The list '%s' was added to %s", r.Name, programNames[app])
+	}
+	if !r.NoTag && len(r.Given) > 0 {
+		if err := c.tagTitles(app, r.Tag, r.Given); err != nil {
+			return err
+		}
 	}
 	// it takes the place of those it reads: they stay there, but no longer add everything
 	for _, x := range n.lists {

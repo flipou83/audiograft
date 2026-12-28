@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
 
   const THIS = new Date().getFullYear(), FIRST = 1920;
-  const blank = () => ({ id: '', name: '', lists: [], pub: 6, pub_by: ['imdb'], crit: 0, crit_by: ['tomato', 'meta'], fame: 0, from: FIRST, to: THIS + 1, genres: [], no: [], sort: 'public', part: 100, out: [], search: true });
+  const blank = () => ({ id: '', name: '', lists: [], pub: 6, pub_by: ['imdb'], crit: 0, crit_by: ['tomato', 'meta'], fame: 0, from: FIRST, to: THIS + 1, genres: [], no: [], sort: 'public', part: 100, out: [], search: true, no_tag: false });
 
   let d = $state(null);
   let tab = $state('');
@@ -65,7 +65,7 @@
   function other(k) { tab = k; open = ''; r = blank(); c = null; msg = ''; }
   function change(x) { r = { ...blank(), ...x, from: x.from || FIRST, to: x.to || THIS + 1, part: x.part || 100, pub_by: x.pub_by ?? ['imdb'], crit_by: x.crit_by ?? ['tomato', 'meta'], genres: x.genres ?? [], no: x.no ?? [], out: x.out ?? [] }; rows = 10; msg = ''; }
 
-  const ask = (x) => ({ id: x.id, name: x.name.trim() || usual, show, lists: x.lists, pub: x.pub, pub_by: x.pub_by, crit: show ? 0 : x.crit, crit_by: x.crit_by, fame: x.fame, from: x.from <= FIRST ? 0 : x.from, to: x.to > THIS ? 0 : x.to, genres: x.genres, no: x.no, sort: x.sort, part: x.part, out: x.out, search: x.search });
+  const ask = (x) => ({ id: x.id, name: x.name.trim() || usual, show, lists: x.lists, pub: x.pub, pub_by: x.pub_by, crit: show ? 0 : x.crit, crit_by: x.crit_by, fame: x.fame, from: x.from <= FIRST ? 0 : x.from, to: x.to > THIS ? 0 : x.to, genres: x.genres, no: x.no, sort: x.sort, part: x.part, out: x.out, search: x.search, no_tag: x.no_tag });
 
   $effect(() => {
     if (open !== 'people') return;
@@ -112,7 +112,7 @@
     {#if mine.length}
       <div class="c"><h4>{t('Your lists')}</h4>
         {#each mine as x (x.id)}
-          <div class="r"><span>{x.name}<small>{x.gone ? t('It is no longer in your programs: save it again.') : `${n(x.had)} / ${n(x.n)} ${t('have arrived')}`}{sums(x) ? ' · ' + sums(x) : ''}</small></span>
+          <div class="r"><span>{x.name}<small>{x.lost ? t('It is no longer in your programs: save it again.') : `${n(x.had)} / ${n(x.n)} ${t('have arrived')}`}{sums(x) ? ' · ' + sums(x) : ''}{#if x.label && !x.no_tag}<br />{t('Tag')} : {x.label}{/if}</small></span>
             <button class="small" disabled={!!busy} onclick={() => change(x)}>{t('Change')}</button><button class="small x" disabled={!!busy} aria-label="{t('Take out')} {x.name}" onclick={() => send('remove', { id: x.id }, () => { if (r.id === x.id) r = blank(); })}>{busy === x.id ? '…' : '✕'}</button></div>
         {/each}
       </div>
@@ -197,6 +197,8 @@
           {#each [[true, 'Look for the titles at once', 'They are downloaded little by little.'], [false, 'Only show them', 'They appear in Radarr and Sonarr, but nothing is downloaded before you follow them.']] as [v, a, b]}
             <button class="o" class:on={r.search === v} aria-pressed={r.search === v} onclick={() => (r.search = v)}><span>{t(a)}<small>{t(b)}</small></span></button>
           {/each}
+          <div class="r"><span>{t('Give its titles a tag of their own')}<small>{r.no_tag ? '' : c.label}</small></span><button class="k" class:y={!r.no_tag} aria-pressed={!r.no_tag} aria-label={t('Give its titles a tag of their own')} onclick={() => (r.no_tag = !r.no_tag)}>{r.no_tag ? '' : '✓'}</button></div>
+          {#if !r.no_tag}<small>{t('To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.')}</small>{/if}
           {#if r.lists.some((id) => all.find((x) => x.id === id)?.auto)}<small>{t('The lists you took from your programs stay there, but no longer add everything: this one takes their place.')}</small>{/if}
           <button class="primary go" disabled={!!busy || looking || !!c.left_to_read || r.from > r.to || (!r.id && !chosen)} onclick={save}>{busy === 'save' || (r.id && busy === r.id) ? '…' : r.id ? t('Save') : `${t('Add')} (${n(c.add)})`}</button>
           <button class="more" onclick={() => { r = blank(); c = null; }}>{t('Cancel')}</button>

@@ -1678,7 +1678,10 @@
   "Musical": "Musikal",
   "Suspense": "Spänning",
   "Western": "Western",
-  "It is done. New titles that pass will enter by themselves.": "Klart. Nya titlar som klarar sig kommer in av sig själva."
+  "It is done. New titles that pass will enter by themselves.": "Klart. Nya titlar som klarar sig kommer in av sig själva.",
+  "Tag": "Tagg",
+  "Give its titles a tag of their own": "Ge titlarna en egen tagg",
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "För att hitta alla i Radarr eller Sonarr och ta bort dem tillsammans. De du hade före listan får den inte."
  },
  "server": {
   "%s: answers": "{1}: svarar",

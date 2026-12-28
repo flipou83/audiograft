@@ -40,6 +40,17 @@ func newFakeArr(t *testing.T) *fakeArr {
 		if r.Method != "GET" {
 			f.calls = append(f.calls, r.Method+" "+p)
 		}
+		if kind, ok := strings.CutSuffix(p, "/editor"); ok {
+			for _, x := range f.rows[kind] {
+				for _, id := range append(body["movieIds"].([]any), []any{}...) {
+					if jint(x, "id") == int(id.(float64)) {
+						have, _ := x["tags"].([]any)
+						x["tags"] = append(have, body["tags"].([]any)...)
+					}
+				}
+			}
+			return
+		}
 		if p == "importlist/testall" {
 			res, code := []any{}, 200
 			for _, x := range f.rows["importlist"] {
@@ -358,7 +369,7 @@ func TestTheClassicsAreAdded(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := f.rows["importlist"]
-	if n := l[len(l)-1]; len(l) != 7 || n["name"] != "Classics 1990s" || n["rootFolderPath"] != "/films" || n["qualityProfileId"] != 35.0 || n["searchOnAdd"] != true || len(n["tags"].([]any)) != 0 {
+	if n := l[len(l)-1]; len(l) != 7 || n["name"] != "Classics 1990s" || n["rootFolderPath"] != "/films" || n["qualityProfileId"] != 35.0 || n["searchOnAdd"] != true || fmt.Sprint(n["tags"]) != fmt.Sprintf("[%v]", f.rows["tag"][len(f.rows["tag"])-1]["id"]) || f.rows["tag"][0]["label"] != "list-classics-1970s" {
 		t.Fatal(l)
 	}
 	if a := accord(c, classicsID); a.State != "done" || !a.Back {
