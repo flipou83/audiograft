@@ -181,7 +181,7 @@ func (c *Ctx) counsel() (out []Finding) {
 			for _, h := range health {
 				if strings.HasPrefix(h.Source, "ImportListStatus") {
 					_, which, _ := strings.Cut(h.Message, ": ")
-					add("lists_"+app, "low", fmt.Sprintf("Lists of %s no longer answer", programNames[app]), []string{which}, "Audiograft can replace those it knows a copy of: see the list below. Take the others out in Settings > Lists.")
+					add("lists_"+app, "low", fmt.Sprintf("Lists of %s no longer answer", programNames[app]), []string{which}, "Audiograft can replace those it knows a copy of: see the list below. Take the others out in Settings > Import Lists.")
 				}
 			}
 		}

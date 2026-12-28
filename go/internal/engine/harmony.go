@@ -517,7 +517,7 @@ func (c *Ctx) lookLists(app string) *Accord {
 			can++
 			a.Lines = append(a.Lines, fmt.Sprintf("'%s' can be replaced by a living copy", x["name"]))
 		} else {
-			a.Lines = append(a.Lines, fmt.Sprintf("'%s' does not answer and no copy is known: take it out in Settings > Lists", x["name"]))
+			a.Lines = append(a.Lines, fmt.Sprintf("'%s' does not answer and no copy is known: take it out in Settings > Import Lists", x["name"]))
 		}
 	}
 	for _, x := range chk.Empty {
