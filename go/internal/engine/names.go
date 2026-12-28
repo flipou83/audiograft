@@ -139,6 +139,16 @@ func titlesOf(owner map[string]any) map[string]bool {
 	return out
 }
 
+var reChannel = regexp.MustCompile(`(?i)^(bbc|itv|pbs|nhk|arte)[ ._-]+`)
+
+func cutChannel(name string) (string, bool) {
+	at := reChannel.FindStringIndex(name)
+	if at == nil {
+		return name, false
+	}
+	return name[at[1]:], true
+}
+
 // nameSays compares a name with a film: 1 = it is this one, -1 = it is another one, 0 = it does not say.
 func nameSays(app string, owner map[string]any, name string) int {
 	titles := titlesOf(owner)
@@ -151,6 +161,18 @@ func nameSays(app string, owner map[string]any, name string) int {
 			return 1
 		}
 		return 0
+	}
+	if app == "sonarr" { // releases leave out the subtitle of a series, or put the channel before its name
+		for _, t := range []string{jstr(owner, "title"), jstr(owner, "originalTitle")} {
+			if head, _, cut := strings.Cut(t, ": "); cut && len(strings.Fields(head)) >= 3 {
+				for _, k := range bothKeys(head) {
+					titles[k] = true
+				}
+			}
+		}
+		if rest, found := cutChannel(name); found && nameSays(app, owner, rest) == 1 {
+			return 1
+		}
 	}
 	for _, k := range keys {
 		n, rest, _ := strings.Cut(k, "|")

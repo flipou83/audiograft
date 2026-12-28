@@ -22,6 +22,7 @@ type lineArr struct {
 	says  map[string]any              // download -> what the second look answers
 	log   []string
 	busy  bool
+	cards map[string]map[string]any // "series/5" -> the whole card
 }
 
 func (f *lineArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +39,12 @@ func (f *lineArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			send([]any{})
 		}
+	case strings.HasPrefix(p, "movie/") || strings.HasPrefix(p, "series/"):
+		if card := f.cards[p]; card != nil {
+			send(card)
+			return
+		}
+		send(map[string]any{})
 	case p == "queue":
 		send(map[string]any{"records": f.queue})
 	case strings.HasPrefix(p, "queue/") && r.Method == "DELETE":
@@ -277,5 +284,30 @@ func TestEpisodesAreImportedByHandToo(t *testing.T) {
 	f.files["S1"][0]["path"] = "/d/The.Office.S02E06.1080p.mkv"
 	if ok, why := c.importByHand("sonarr", p); ok || !strings.Contains(why, "not the episode") {
 		t.Fatal(ok, why)
+	}
+}
+
+// The card of a line has one title only: a version named by another of its titles is imported, not blocked.
+func TestAnotherNameOfTheSeriesIsNotAnotherSeries(t *testing.T) {
+	for _, x := range [][2]string{{"Fighting Spirit", "Hajime.no.Ippo.2000.S01E02.1080p.WEB-DL"},
+		{"One Night in Idaho: The College Murders", "One.Night.in.Idaho.S01E02.1080p.WEB"}, {"Life", "BBC.Life.S01E02.1080p.BluRay"}} {
+		c, f, w := lineWorld(t)
+		_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": false}, "sonarr": config.Map{"enabled": true, "url": c.Config()["radarr"].(map[string]any)["url"], "api_key": "k"}})
+		f.cards = map[string]map[string]any{"series/5": {"id": 5, "title": x[0], "alternateTitles": []any{map[string]any{"title": "Hajime no Ippo"}}}}
+		f.queue = []map[string]any{{"id": 1, "downloadId": "U", "title": x[1], "status": "completed", "protocol": "usenet", "sizeleft": 0,
+			"series": map[string]any{"id": 5, "title": x[0]}, "episode": map[string]any{"id": 11, "seasonNumber": 1, "episodeNumber": 2},
+			"statusMessages": []any{map[string]any{"title": x[1], "messages": []any{"Found matching series via grab history, but release was matched to series by ID"}}}}}
+		f.files["U"] = []map[string]any{{"path": "/d/" + x[1] + ".mkv", "size": 2e9}}
+		f.says["U"] = map[string]any{"customFormatScore": 10}
+		w.queueRound()
+		later(c, .1)
+		w.queueRound()
+		got := strings.Join(f.log, " ")
+		if strings.Contains(got, "drop") || !strings.Contains(got, "ManualImport /d/"+x[1]) {
+			t.Error(x, got)
+		}
+	}
+	if got := nameSays("sonarr", map[string]any{"title": "Life"}, "Still.Life.S01E02"); got != -1 {
+		t.Error("another series", got)
 	}
 }

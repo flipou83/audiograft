@@ -837,12 +837,22 @@ func (c *Ctx) secondLook(app string, one, f map[string]any) map[string]any {
 func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[string]int) (one map[string]any, why string, wait bool) {
 	id := jint(p.owner, "id")
 	stem := strings.TrimSuffix(filepath.Base(jstr(f, "path")), filepath.Ext(jstr(f, "path")))
-	says := nameSays(app, p.owner, stem)
-	if says == 0 { // a file name that means nothing: the name of the download tells
-		says = nameSays(app, p.owner, p.title)
+	saysWhat := func() int {
+		says := nameSays(app, p.owner, stem)
+		if says == 0 { // a file name that means nothing: the name of the download tells
+			says = nameSays(app, p.owner, p.title)
+		}
+		if says == 0 {
+			says = nameSays(app, p.owner, jstr(f, "folderName"))
+		}
+		return says
 	}
-	if says == 0 {
-		says = nameSays(app, p.owner, jstr(f, "folderName"))
+	says := saysWhat()
+	if says != 1 { // the line gives a short card: its other names are read before anything is thrown away
+		if !c.otherNames(app, p.owner) {
+			return nil, "", true
+		}
+		says = saysWhat()
 	}
 	if says != 1 {
 		return nil, fmt.Sprintf("its name ('%s') is not the one of %s", short(stem, 90), jstr(p.owner, "title")), false
@@ -895,6 +905,25 @@ func (c *Ctx) judgeByHand(app string, p pull, f map[string]any, expected map[str
 		return nil, fmt.Sprintf("its score is negative (%d)", score), false
 	}
 	return one, fmt.Sprintf("it is the right one, its score is %d", score), false
+}
+
+// otherNames completes the card of a line with the names Radarr/Sonarr knows the film or the series by (original and
+// alternative titles). false = no answer.
+func (c *Ctx) otherNames(app string, owner map[string]any) bool {
+	path := "movie/"
+	if app == "sonarr" {
+		path = "series/"
+	}
+	var full map[string]any
+	if c.Arr(app).Req("GET", path+strconv.Itoa(jint(owner, "id")), nil, nil, 60*time.Second, &full) != nil {
+		return false
+	}
+	for _, k := range []string{"originalTitle", "alternateTitles"} {
+		if full[k] != nil {
+			owner[k] = full[k]
+		}
+	}
+	return true
 }
 
 // QueueLimits are the limits in force, learned from the torrents of this server (nil = fixed by the person).
