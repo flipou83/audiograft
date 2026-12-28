@@ -1682,7 +1682,8 @@
   "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "För att hitta alla i Radarr eller Sonarr och ta bort dem tillsammans. De du hade före listan får den inte.",
   "Starting from": "Från och med",
   "Up to": "Fram till",
-  "the beginning": "början"
+  "the beginning": "början",
+  "Checks": "Kontroller"
  },
  "server": {
   "%s: answers": "{1}: svarar",

@@ -1682,7 +1682,8 @@
   "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Om ze allemaal in Radarr of Sonarr te vinden en samen te verwijderen. Wat je vóór de lijst had, krijgt hem niet.",
   "Starting from": "Vanaf",
   "Up to": "Tot",
-  "the beginning": "het begin"
+  "the beginning": "het begin",
+  "Checks": "Controles"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

@@ -1682,7 +1682,8 @@
   "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Radarr や Sonarr でまとめて見つけ、一度に削除できます。リスト以前からある作品には付きません。",
   "Starting from": "開始",
   "Up to": "終了",
-  "the beginning": "最初から"
+  "the beginning": "最初から",
+  "Checks": "検証"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

@@ -44,10 +44,10 @@
   });
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
   // what it is doing exactly, beside the name of the step
-  const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', sound: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
+  const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
     listen: 'Which language?', extract: 'Takes the audio', clean: 'Cleans', whole: 'Whole film', ends: 'Start and end', room: 'Waits for room', watched: 'Being watched' };
   // (never nothing while a file is being made or checked: it waits, or the whole name of what it does is written)
-  let doing = $derived(r.kind === 'dl' && !r.over ? '' : r.wait ? t('Waiting its turn') : !r.live ? '' : DOING[j.doing] ? t(DOING[j.doing]) : (j.step ?? '').replace(/\s*[(:].*$/, ''));
+  let doing = $derived(r.what ?? (r.kind === 'dl' && !r.over ? '' : r.wait ? t('Waiting its turn') : !r.live ? '' : DOING[j.doing] ? t(DOING[j.doing]) : (j.step ?? '').replace(/\s*[(:].*$/, '')));
   let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
 
@@ -149,7 +149,7 @@
     {/if}
     <span class="go">
       <span class="badge">{r.stage}</span>
-      {#if doing}<span class="do">{doing}</span>{/if}
+      {#if doing}<span class="do" class:num={/^\d/.test(doing)}>{doing}</span>{/if}
       <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} words={fast} /></span>
       <span class="pc">{total != null ? total + ' %' : ''}</span>
     </span>
@@ -202,8 +202,9 @@
   .gone :global(.cap) { --l: #ff6b6b !important; color: #b5b5b5; } .gone :global(.ce) { text-decoration: line-through; text-decoration-color: #ff6b6b; } .gone :global(.flag) { opacity: .55; }
   .ln :global(.cap) { font-size: 13px; justify-self: start; } .ln :global(.ce) { padding: 0 .5em; }
   .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
-  .badge { background: var(--c); color: #000; font-weight: 600; font-size: .78em; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
-  .do { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--c); color: var(--c); font-size: .78em; padding: .05em .75em; border-radius: 99px; }
+  .badge { background: var(--c); color: #000; font-weight: 600; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
+  .do { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--c); color: var(--c); padding: .05em .75em; border-radius: 99px; }
+  .badge, .do { font-size: .84em; } .do.num { font-size: 1em; font-weight: 600; padding: 0 .8em; font-variant-numeric: tabular-nums; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) { .go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5em .6em; } .do { grid-area: 1 / 2; justify-self: start; max-width: 100%; box-sizing: border-box; } .pc { grid-area: 1 / 3; min-width: 0; } .bar { grid-area: 2 / 1 / 3 / 4; } }
   .chev { color: var(--dim); transition: transform .15s; }

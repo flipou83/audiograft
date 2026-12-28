@@ -1682,7 +1682,8 @@
   "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "便于在 Radarr 或 Sonarr 中找到全部并一起删除。列表之前已有的作品不会添加。",
   "Starting from": "从",
   "Up to": "到",
-  "the beginning": "最早"
+  "the beginning": "最早",
+  "Checks": "检查"
  },
  "server": {
   "%s: answers": "{1}：有响应",

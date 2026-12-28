@@ -1682,7 +1682,8 @@
   "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Aby znaleźć je wszystkie w Radarr lub Sonarr i usunąć razem. Te, które były przed listą, go nie dostają.",
   "Starting from": "Od",
   "Up to": "Do",
-  "the beginning": "początku"
+  "the beginning": "początku",
+  "Checks": "Kontrole"
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

@@ -153,8 +153,8 @@
       const check = line?.line === 'check' || line?.line === 'sound';
       const wait = (line?.place ?? 0) > 0;
       const left = (line?.eta ? ' · ' + t('about {n} left').replace('{n}', clock(line.eta)) : '');
-      out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t(line.line === 'sound' ? 'Sound check' : 'Video check') : t('Assembly'),
-        sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t('Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
+      out.push({ id: j.key, kind: check ? 'check' : 'asm', key: j.key, title: j.title, color: check ? 'var(--c-check)' : 'var(--c-asm)', stage: ap ? t('to approve') : check ? t('Checks') : t('Assembly'), what: !ap && check ? t(line.line === 'sound' ? 'Audio' : 'Video') : undefined,
+        sub: wait ? t('In the queue: {a} of {b}').replace('{a}', line.place).replace('{b}', line.of) : check ? t({ whole: 'Whole film', ends: 'Start and end' }[j.doing] ?? 'Under way') + left : stepText(j), pct: pct(j.progress), time: wait ? '' : clock(j.since),
         wait, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const b of boxes) {
@@ -165,8 +165,10 @@
       const st = over ? { name: t('Comparison'), color: 'var(--c-asm)' } : dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
       const run = running(j);
       const p = over ? pct(j.progress) : dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
-      const ver = dl && dl.total > 1 ? t('version') + ' ' + Math.min(dl.done + 1, dl.total) + ' / ' + dl.total : '';
-      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: st.name, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ver].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
+      // left the step, right what it is at: which file of how many, and the unpacking when it comes
+      const nth = dl?.items?.length ? Math.min((dl.done ?? 0) + 1, dl.total) + ' / ' + dl.total : '';
+      const what = over ? undefined : !nth ? stepText(j) : st.color === 'var(--c-dl)' ? nth : `${st.name} · ${nth}`;
+      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: over ? st.name : t('Download'), what, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ''].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
         live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const j of preps) {
