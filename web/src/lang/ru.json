@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "Коснитесь блока, чтобы узнать, что он делает. Всё можно изменить позже в настройках.",
   "Chosen": "Выбрано",
   "Yes": "Да",
-  "Stays": "Остаётся"
+  "Stays": "Остаётся",
+  "Merges the tracks": "Сборка дорожек",
+  "Puts it in place": "Установка",
+  "Reads the file": "Чтение файла",
+  "Compares the video": "Сверка видео",
+  "Compares the audio": "Сверка звука",
+  "Audio in time": "Синхрон звука",
+  "Subtitles in time": "Синхрон субтитров",
+  "Same film?": "Тот же фильм?",
+  "Which language?": "Какой язык?",
+  "Takes the audio": "Берёт звук",
+  "Cleans": "Чистка",
+  "Whole film": "Весь фильм",
+  "Start and end": "Начало и конец",
+  "Waits for room": "Ждёт места",
+  "Being watched": "Кто-то смотрит"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

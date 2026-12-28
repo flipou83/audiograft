@@ -713,6 +713,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		Title    string             `json:"title"`
 		Status   string             `json:"status"`
 		Step     string             `json:"step"`
+		Doing    string             `json:"doing,omitempty"` // the same in one word (see engine/doing.go)
 		Progress float64            `json:"progress"`
 		Note     string             `json:"note"`
 		Size     int64              `json:"size"`
@@ -744,13 +745,18 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		onTorrent[k] = true
 	}
 	mk := func(it engine.Item, full bool) row {
-		x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Progress: it.Progress, Note: it.Note, Size: it.Size, Stage: stageOf[it.Key], Slot: slots[stageOf[it.Key]+"|"+it.Key]}
+		x := row{Key: it.Key, Title: it.Title, Status: it.Status, Step: it.Step, Doing: engine.Doing(it.Step), Progress: it.Progress, Note: it.Note, Size: it.Size, Stage: stageOf[it.Key], Slot: slots[stageOf[it.Key]+"|"+it.Key]}
 		if since, moved, ok := e.StepClock(it.Key); ok {
 			x.Since, x.Idle = time.Since(since).Seconds(), int(time.Since(moved).Seconds())
 		}
 		x.Stuck = int(e.Worker.StuckFor(x.Stage, it.Key).Minutes())
 		x.Times = e.DB.StageTimes(it.Key)
 		x.Line = e.LineOf(it.Key)
+		if x.Line == nil { // the graphics chip has done its part and serves the next film: the check goes on without it, it is no assembly
+			if l := map[string]string{"sound": "sound", "whole": "check", "ends": "check"}[x.Doing]; l != "" {
+				x.Line = &engine.LineNow{Line: l}
+			}
+		}
 		if !full {
 			return x
 		}

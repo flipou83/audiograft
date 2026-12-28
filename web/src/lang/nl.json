@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "Tik op een vak om te zien wat het doet. Alles kan later in de instellingen worden gewijzigd.",
   "Chosen": "Gekozen",
   "Yes": "Ja",
-  "Stays": "Blijft"
+  "Stays": "Blijft",
+  "Merges the tracks": "Voegt sporen samen",
+  "Puts it in place": "Zet op zijn plaats",
+  "Reads the file": "Leest het bestand",
+  "Compares the video": "Vergelijkt video",
+  "Compares the audio": "Vergelijkt audio",
+  "Audio in time": "Audiosync",
+  "Subtitles in time": "Ondertitelsync",
+  "Same film?": "Zelfde film?",
+  "Which language?": "Welke taal?",
+  "Takes the audio": "Haalt audio op",
+  "Cleans": "Ruimt op",
+  "Whole film": "Hele film",
+  "Start and end": "Begin en eind",
+  "Waits for room": "Wacht op ruimte",
+  "Being watched": "Wordt bekeken"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

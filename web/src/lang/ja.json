@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "枠に触れると内容が見られます。後から設定ですべて変更できます。",
   "Chosen": "選択済み",
   "Yes": "はい",
-  "Stays": "残す"
+  "Stays": "残す",
+  "Merges the tracks": "トラックを結合",
+  "Puts it in place": "配置中",
+  "Reads the file": "読み取り中",
+  "Compares the video": "映像を比較",
+  "Compares the audio": "音声を比較",
+  "Audio in time": "音声の同期",
+  "Subtitles in time": "字幕の同期",
+  "Same film?": "同じ映画？",
+  "Which language?": "言語の確認",
+  "Takes the audio": "音声を抽出",
+  "Cleans": "整理中",
+  "Whole film": "映画全体",
+  "Start and end": "最初と最後",
+  "Waits for room": "空き待ち",
+  "Being watched": "視聴中"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

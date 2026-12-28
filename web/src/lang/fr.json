@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "Touche une case pour voir ce qu'elle fait. Tout peut être changé plus tard dans les réglages.",
   "Chosen": "Choisi",
   "Yes": "Oui",
-  "Stays": "Gardé"
+  "Stays": "Gardé",
+  "Merges the tracks": "Fusion des pistes",
+  "Puts it in place": "Mise en place",
+  "Reads the file": "Lecture du fichier",
+  "Compares the video": "Compare la vidéo",
+  "Compares the audio": "Compare l'audio",
+  "Audio in time": "Synchro audio",
+  "Subtitles in time": "Sync sous-titres",
+  "Same film?": "Même film ?",
+  "Which language?": "Quelle langue ?",
+  "Takes the audio": "Extrait l'audio",
+  "Cleans": "Ménage",
+  "Whole film": "Film complet",
+  "Start and end": "Début et fin",
+  "Waits for room": "Attend de la place",
+  "Being watched": "Quelqu'un regarde"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -2972,6 +2987,7 @@
   "read in the file itself": "lu dans le fichier lui-même",
   "The new one is at %s %%.": "La nouvelle est à {1} %.",
   "%s audio track(s)": "{1} piste(s) audio",
-  "shared by a torrent": "partagé par un torrent"
+  "shared by a torrent": "partagé par un torrent",
+  "Keeping only the sound": "Extraction de l'audio"
  }
 }

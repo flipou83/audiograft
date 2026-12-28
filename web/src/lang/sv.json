@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "Tryck på en ruta för att se vad den gör. Allt kan ändras senare i inställningarna.",
   "Chosen": "Valt",
   "Yes": "Ja",
-  "Stays": "Stannar"
+  "Stays": "Stannar",
+  "Merges the tracks": "Slår ihop spår",
+  "Puts it in place": "Sätter på plats",
+  "Reads the file": "Läser filen",
+  "Compares the video": "Jämför video",
+  "Compares the audio": "Jämför ljud",
+  "Audio in time": "Ljudsynk",
+  "Subtitles in time": "Undertextsynk",
+  "Same film?": "Samma film?",
+  "Which language?": "Vilket språk?",
+  "Takes the audio": "Hämtar ljudet",
+  "Cleans": "Rensar",
+  "Whole film": "Hela filmen",
+  "Start and end": "Början och slut",
+  "Waits for room": "Väntar på plats",
+  "Being watched": "Någon tittar"
  },
  "server": {
   "%s: answers": "{1}: svarar",

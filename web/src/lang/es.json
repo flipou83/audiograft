@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "Toca una casilla para ver qué hace. Todo se puede cambiar luego en los ajustes.",
   "Chosen": "Elegido",
   "Yes": "Sí",
-  "Stays": "Se queda"
+  "Stays": "Se queda",
+  "Merges the tracks": "Une las pistas",
+  "Puts it in place": "Lo coloca",
+  "Reads the file": "Lee el archivo",
+  "Compares the video": "Compara el vídeo",
+  "Compares the audio": "Compara el audio",
+  "Audio in time": "Sincronía del audio",
+  "Subtitles in time": "Sincronía subtítulos",
+  "Same film?": "¿Misma película?",
+  "Which language?": "¿Qué idioma?",
+  "Takes the audio": "Extrae el audio",
+  "Cleans": "Limpia",
+  "Whole film": "Película entera",
+  "Start and end": "Inicio y final",
+  "Waits for room": "Espera espacio",
+  "Being watched": "Alguien la ve"
  },
  "server": {
   "%s: answers": "{1}: responde",

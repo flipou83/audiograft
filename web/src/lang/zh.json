@@ -1538,7 +1538,22 @@
   "Touch a box to see what it does. All of it can be changed later in the settings.": "点按方框查看其作用。以后都可在设置中更改。",
   "Chosen": "已选择",
   "Yes": "是",
-  "Stays": "保留"
+  "Stays": "保留",
+  "Merges the tracks": "合并音轨",
+  "Puts it in place": "放置到位",
+  "Reads the file": "读取文件",
+  "Compares the video": "比对视频",
+  "Compares the audio": "比对音频",
+  "Audio in time": "音频同步",
+  "Subtitles in time": "字幕同步",
+  "Same film?": "同一部电影？",
+  "Which language?": "哪种语言？",
+  "Takes the audio": "提取音频",
+  "Cleans": "清理",
+  "Whole film": "整部电影",
+  "Start and end": "开头和结尾",
+  "Waits for room": "等待空间",
+  "Being watched": "有人在看"
  },
  "server": {
   "%s: answers": "{1}：有响应",

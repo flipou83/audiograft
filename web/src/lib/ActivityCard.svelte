@@ -38,11 +38,15 @@
     if (speed) return fromMBs(speed);
     if (r.wait || !r.live) return '';
     const s = j.job?.speed;
-    if (j.line?.fps && j.step !== 'Check of the added sound') return Math.round(j.line.fps) + ' ' + t('frames/s');
+    if (j.line?.fps && j.doing !== 'sound') return Math.round(j.line.fps) + ' ' + t('frames/s');
     if (!s) return '';
     return s.unit === 'mbs' ? fromMBs(s.value) : t('{n}× the film').replace('{n}', s.value < 10 ? dec(s.value, 1) : Math.round(s.value));
   });
   let gives = $derived(items.flatMap((i) => i.gives ?? []));
+  // what it is doing exactly, beside the name of the step
+  const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
+    listen: 'Which language?', extract: 'Takes the audio', clean: 'Cleans', whole: 'Whole film', ends: 'Start and end', room: 'Waits for room', watched: 'Being watched' };
+  let doing = $derived(r.live && !r.wait && DOING[j.doing] && (r.kind !== 'dl' || r.over) ? t(DOING[j.doing]) : '');
   let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
 
@@ -144,6 +148,7 @@
     {/if}
     <span class="go">
       <span class="badge">{r.stage}</span>
+      {#if doing}<span class="do">{doing}</span>{/if}
       <span class="bar"><Comet pct={r.live && !total ? null : total ?? 0} live={r.live} color="var(--c)" height={7} words={fast} /></span>
       <span class="pc">{total != null ? total + ' %' : ''}</span>
     </span>
@@ -195,10 +200,11 @@
   .ln b { font-size: 1.15em; font-weight: 600; color: var(--dim); } .plus b { color: var(--c-done); } .gone b { color: #ff6b6b; }
   .gone :global(.cap) { --l: #ff6b6b !important; color: #b5b5b5; } .gone :global(.ce) { text-decoration: line-through; text-decoration-color: #ff6b6b; } .gone :global(.flag) { opacity: .55; }
   .ln :global(.cap) { font-size: 13px; justify-self: start; } .ln :global(.ce) { padding: 0 .5em; }
-  @media (max-width: 360px) { .go { flex-wrap: wrap; } .bar { order: 3; flex-basis: 100% !important; } .pc { margin-left: auto; } }
   .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
   .badge { background: var(--c); color: #000; font-weight: 600; font-size: .78em; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
+  .do { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--c); color: var(--c); font-size: .78em; padding: .05em .75em; border-radius: 99px; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 560px) { .go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5em .6em; } .do { grid-area: 1 / 2; justify-self: start; max-width: 100%; box-sizing: border-box; } .pc { grid-area: 1 / 3; min-width: 0; } .bar { grid-area: 2 / 1 / 3 / 4; } }
   .chev { color: var(--dim); transition: transform .15s; }
   .chev.up { transform: rotate(180deg); }
   .meta { display: block; color: var(--dim); font-size: .82em; margin-top: .1em; }
