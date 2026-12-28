@@ -18,7 +18,10 @@
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', '24 h'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];
   const CAUSES = { video: 'Different video', sync: 'Sound out of sync', audio: 'Audio problem', flags: 'HDR/Atmos flags', other: 'Other' };
-  let period = $state('day');
+  // the last one chosen on this device comes back; the first time, the last 24 hours
+  const kept = () => { try { return localStorage.getItem('ag-period'); } catch { return null; } };
+  let period = $state(PERIODS.some(([k]) => k === kept()) ? kept() : 'day');
+  function choose(k) { period = k; try { localStorage.setItem('ag-period', k); } catch { /* private mode: until the page is closed */ } }
   let since = $state(0); // the beginning of the period, as the server counted it
   let counted = $state(''); // the period it was counted for
   let bar = $state(null); // the part of the period that was touched
@@ -199,7 +202,7 @@
 {#snippet track(s)}{@const a = readTrack(s)}{#if a}<span class="ps"><Pills audio={[a]} /></span>{:else}<span class="chip" style="--cc:{pill(s)};color:{inkOn(pill(s))}">{tidy(s)}</span>{/if}{/snippet}
 
 <div class="pick" role="group" aria-label={t('Summary over')}>
-  {#each PERIODS as [k, label]}<button class:on={period === k} aria-pressed={period === k} onclick={() => (period = k)}>{t(label)}</button>{/each}
+  {#each PERIODS as [k, label]}<button class:on={period === k} aria-pressed={period === k} onclick={() => choose(k)}>{t(label)}</button>{/each}
 </div>
 
 <div class="four">
