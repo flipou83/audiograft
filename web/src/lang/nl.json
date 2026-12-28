@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "Ook Frankrijk als het beter klinkt",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Het beste geluid uit Frankrijk blijft na dat uit Québec, alleen als de kwaliteit beter is.",
   "The voices of Québec take its place, whatever the quality.": "De stemmen uit Québec nemen zijn plaats in, ongeacht de kwaliteit.",
-  "Stop telling me": "Niet meer melden"
+  "Stop telling me": "Niet meer melden",
+  "Getting along with your programs": "Goed samenwerken met je programma’s",
+  "What they say": "Wat ze melden",
+  "Another program changed it back": "Een ander programma heeft het teruggezet",
+  "Do it again": "Opnieuw doen",
+  "Yes, do it": "Ja, doe het",
+  "Leave it so": "Zo laten",
+  "Put back as before": "Terugzetten zoals het was",
+  "May I change these settings in your programs, so that we do not work against each other?": "Mag ik deze instellingen in je programma’s wijzigen, zodat we elkaar niet tegenwerken?",
+  "Each yes is done at once, and can be put back as before in the settings.": "Elk ja wordt meteen uitgevoerd en kan in de instellingen worden teruggezet."
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

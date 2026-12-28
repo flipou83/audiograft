@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "音质更好时也保留法国版",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "仅当音质更好时，最好的法国版声音会保留在魁北克版之后。",
   "The voices of Québec take its place, whatever the quality.": "无论音质如何，都由魁北克版取代。",
-  "Stop telling me": "不再提醒"
+  "Stop telling me": "不再提醒",
+  "Getting along with your programs": "与您的程序和睦相处",
+  "What they say": "它们的信息",
+  "Another program changed it back": "另一个程序把它改回去了",
+  "Do it again": "重新执行",
+  "Yes, do it": "好，执行",
+  "Leave it so": "保持这样",
+  "Put back as before": "恢复原样",
+  "May I change these settings in your programs, so that we do not work against each other?": "我可以更改您程序中的这些设置，让我们不互相冲突吗？",
+  "Each yes is done at once, and can be put back as before in the settings.": "每个“是”会立即执行，并可在设置中恢复原样。"
  },
  "server": {
   "%s: answers": "{1}：有响应",

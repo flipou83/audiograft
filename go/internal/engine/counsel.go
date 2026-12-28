@@ -43,6 +43,10 @@ func (c *Ctx) Advices() (out []Finding) {
 
 // HideAdvice puts one away for good.
 func (c *Ctx) HideAdvice(id string) {
+	if what, ok := strings.CutPrefix(id, "advice_undone_"); ok {
+		c.RefuseAccord(what) // left as the other program wants it: it may be proposed and undone again later
+		return
+	}
 	hidden := map[string]bool{}
 	c.DB.KVGet(counselHidden, &hidden)
 	hidden[id] = true
@@ -113,9 +117,13 @@ func (c *Ctx) counsel() (out []Finding) {
 			if silent[app] || c.qbitFor(q).Connected() {
 				continue
 			}
+			until := "Until then, Radarr and Sonarr still send it downloads that will never start: Audiograft can set it aside, see the list below."
+			if c.accordNote("vpn").Agreed {
+				until = "Radarr and Sonarr send it nothing more until it returns."
+			}
 			add("vpn_"+app, "high", fmt.Sprintf("%s has no way out to the Internet", programNames[app]), nil,
 				"Its VPN is probably down: start qBittorrent and its VPN again.",
-				"Until then, switch it off in Radarr and Sonarr (Settings > Download Clients): they still send it downloads that will never start.")
+				until)
 		}
 	}
 
@@ -173,7 +181,7 @@ func (c *Ctx) counsel() (out []Finding) {
 			for _, h := range health {
 				if strings.HasPrefix(h.Source, "ImportListStatus") {
 					_, which, _ := strings.Cut(h.Message, ": ")
-					add("lists_"+app, "low", fmt.Sprintf("Lists of %s no longer answer", programNames[app]), []string{which}, "Take them out in Settings > Lists, or replace them.")
+					add("lists_"+app, "low", fmt.Sprintf("Lists of %s no longer answer", programNames[app]), []string{which}, "Audiograft can replace those it knows a copy of: see the list below. Take the others out in Settings > Lists.")
 				}
 			}
 		}
@@ -221,7 +229,7 @@ func (w *Worker) counselLoop() {
 					c.Warn("", "advice: %v", r)
 				}
 			}()
-			c.DB.KVSet(counselKey, c.counsel())
+			c.DB.KVSet(counselKey, append(c.counsel(), c.harmonyAdvice()...))
 		}()
 	}
 }

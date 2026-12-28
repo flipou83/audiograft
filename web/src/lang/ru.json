@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "Франция тоже, если звучит лучше",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Лучший звук Франции остаётся после квебекского, только если он лучшего качества.",
   "The voices of Québec take its place, whatever the quality.": "Голоса Квебека занимают его место при любом качестве.",
-  "Stop telling me": "Больше не сообщать"
+  "Stop telling me": "Больше не сообщать",
+  "Getting along with your programs": "Согласие с вашими программами",
+  "What they say": "Что они сообщают",
+  "Another program changed it back": "Другая программа вернула как было",
+  "Do it again": "Сделать снова",
+  "Yes, do it": "Да, сделать",
+  "Leave it so": "Оставить так",
+  "Put back as before": "Вернуть как было",
+  "May I change these settings in your programs, so that we do not work against each other?": "Можно изменить эти настройки в ваших программах, чтобы мы не мешали друг другу?",
+  "Each yes is done at once, and can be put back as before in the settings.": "Каждое «да» выполняется сразу, и его можно отменить в настройках."
  },
  "server": {
   "%s: answers": "{1}: отвечает",

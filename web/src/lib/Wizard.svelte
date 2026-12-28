@@ -12,6 +12,7 @@
   import Question from './Question.svelte';
   import WizardPrograms from './WizardPrograms.svelte';
   import WizardServer from './WizardServer.svelte';
+  import Harmony from './Harmony.svelte';
 
   let { fresh = false, onclose } = $props();
 
@@ -91,13 +92,13 @@
     const v = a[x.id];
     if (x.part === 'lang') return LANGS.find((l) => l[0] === i18n.lang)[1];
     if (x.part === 'programs') return Object.entries(info?.programs ?? {}).filter(([, p]) => p.on).map(([k]) => NAMES[k]).join(', ') || t('None');
-    if (x.part === 'server') return 'OK';
+    if (x.part === 'server' || x.part === 'harmony') return 'OK';
     if (x.part === 'may') return a.may ? `${POWERS.slice(1).flatMap((g) => g.items).filter(([k]) => isOn(may, k)).length} / ${POWERS.slice(1).flatMap((g) => g.items).length}` : t('Not changed');
     if (v == null) return t('Not changed');
     const one = (k) => (x.kind === 'list' && k !== 'original' ? langName(k) : t(x.opts.find((o) => o[0] === k)?.[1] ?? k));
     return Array.isArray(v) ? v.map(one).join(', ') || t('None') : one(v);
   }
-  const recap = $derived(flat.filter((x) => !['hello', 'ready', 'programs', 'server'].includes(x.step.id) && (fresh || asked(x, a))));
+  const recap = $derived(flat.filter((x) => !['hello', 'ready', 'programs', 'harmony', 'server'].includes(x.step.id) && (fresh || asked(x, a))));
 
   async function finish() {
     err = '';
@@ -156,6 +157,8 @@
     <WizardPrograms {info} {fresh} onchange={load} />
     {#if fresh && !hasArr}<div class="bot">{t('Radarr or Sonarr is needed: they hold the list of your files. For the best results: Prowlarr for the searches and SABnzbd for the downloads.')}</div>
     {:else if hasArr}<div class="bot">{t('For more results: two or three good Usenet indexers, one of them made for your language. Twenty slow ones add nothing.')}</div>{/if}
+  {:else if x.part === 'harmony'}
+    <Harmony one />
   {:else if x.part === 'may'}
     <Powers vals={may} put={(k, v) => (a.may = { ...(a.may ?? {}), [k]: v })} skip="films" />
   {:else if x.part === 'server'}

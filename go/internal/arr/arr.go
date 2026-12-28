@@ -20,6 +20,7 @@ import (
 type Error struct {
 	Msg  string
 	Code int // the HTTP status, 0 when there was no answer
+	Body []byte
 }
 
 func (e *Error) Error() string { return e.Msg }
@@ -85,7 +86,7 @@ func (c *Client) Req(method, path string, params url.Values, body any, timeout t
 		return &Error{Msg: fmt.Sprintf("%s: %v", c.Kind, err)}
 	}
 	if resp.StatusCode >= 400 {
-		return &Error{fmt.Sprintf("%s: %d %s for %s", c.Kind, resp.StatusCode, http.StatusText(resp.StatusCode), path), resp.StatusCode}
+		return &Error{fmt.Sprintf("%s: %d %s for %s", c.Kind, resp.StatusCode, http.StatusText(resp.StatusCode), path), resp.StatusCode, data}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {

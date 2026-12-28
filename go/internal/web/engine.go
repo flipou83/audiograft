@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -77,6 +78,20 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/doctor.txt", s.getDoctorTxt)
+	// What Audiograft proposes to change in the connected programs, one yes at a time.
+	mux.HandleFunc("GET /api/harmony", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"items": e.Harmony()})
+	})
+	mux.HandleFunc("POST /api/harmony/{id}/{what}", s.postHarmony)
+	// Radarr and Sonarr call this themselves: the address holds a secret, there is no login.
+	mux.HandleFunc("POST /api/hook/{token}", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if !e.HookCalled(r.PathValue("token"), body) {
+			bad(w, 404, "unknown address")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
 	// Where the time goes: total and average duration of each step, measured since the beginning.
 	mux.HandleFunc("GET /api/timings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, e.DB.Timings())
@@ -115,6 +130,31 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/activity", s.getActivity)
 	mux.HandleFunc("GET /api/tofix", s.getTofix)
 	mux.HandleFunc("GET /api/engine/logs", s.getEngineLogs)
+}
+
+// postHarmony answers POST /api/harmony/{id}/{what}: yes, no, back.
+func (s *Server) postHarmony(w http.ResponseWriter, r *http.Request) {
+	id, from := r.PathValue("id"), "http://"+r.Host
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		from = "https://" + r.Host
+	}
+	var err error
+	switch r.PathValue("what") {
+	case "yes":
+		err = s.Engine.SetAccord(id, true, from)
+	case "back":
+		err = s.Engine.SetAccord(id, false, from)
+	case "no":
+		s.Engine.RefuseAccord(id)
+	default:
+		bad(w, 404, "unknown request")
+		return
+	}
+	if err != nil {
+		bad(w, 502, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "items": s.Engine.Harmony()})
 }
 
 // postItemsSearch answers POST /api/items/{key}/search.

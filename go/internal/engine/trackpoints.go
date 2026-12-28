@@ -285,7 +285,7 @@ func (c *Ctx) putBonus(app string) (reset bool, err error) {
 func (c *Ctx) pointedName(item Item, name string, tracks []media.AudioTrack, gap int) (string, int, string) {
 	cfg := c.Config()
 	rx := markRx(cfg)
-	if !TrackPointsOn(cfg) || item.ProfileID == 0 || !rx.MatchString(name) {
+	if !TrackPointsOn(cfg) || c.Sealed(item.App) || item.ProfileID == 0 || !rx.MatchString(name) {
 		return "", 0, ""
 	}
 	n, why, ok := c.bonusOf(item, name, tracks, gap)
@@ -436,7 +436,7 @@ func (w *Worker) pointsLoop() {
 			}
 			ready := map[string]bool{}
 			for _, app := range []string{"radarr", "sonarr"} {
-				if !config.Bool(cfg, app+".enabled") {
+				if !config.Bool(cfg, app+".enabled") || c.stillSealed(app) {
 					continue
 				}
 				reset, err := c.putBonus(app)

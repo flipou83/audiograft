@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/arr"
@@ -108,6 +109,7 @@ type Ctx struct {
 	mu         sync.Mutex
 	parsed     *BoundedMap[string, *arr.ParseResult]
 	profiles   map[string]profHit
+	hookSeen   atomic.Int64 // calls received from Radarr and Sonarr (see harmony.go)
 	RelCache   *BoundedMap[string, []Rel]
 	steps      map[string]*stepInfo
 	seasonC    *BoundedMap[string, seasonHit]

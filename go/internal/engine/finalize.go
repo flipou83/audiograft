@@ -1023,7 +1023,7 @@ func (c *Ctx) protectAfterSwap(key string, item Item, cfg config.Map, before *ar
 		return
 	}
 	mode := or(config.Str(cfg, "after.protect"), "auto")
-	if mode == "never" {
+	if mode == "never" || mode == "auto" && c.Sealed(item.App) {
 		return
 	}
 	a := c.Arr(item.App)
@@ -1096,6 +1096,9 @@ func (c *Ctx) guardMovieScore(key string, item Item, before *arr.FileScore, newA
 		bs = before.Score
 	}
 	c.Logf(key, "Rating in Radarr: before %s, after %s", show(bs), show(after.Score))
+	if c.Sealed("radarr") {
+		return // it replaces nothing by itself
+	}
 	if after.Score == nil {
 		c.Warn(key, "Could not read the new rating from Radarr: cannot check that it beats the best release found online")
 		return

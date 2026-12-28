@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "Frankrike också om det låter bättre",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "Det bästa ljudet från Frankrike blir kvar efter det från Québec, bara när kvaliteten är bättre.",
   "The voices of Québec take its place, whatever the quality.": "Rösterna från Québec tar dess plats, oavsett kvalitet.",
-  "Stop telling me": "Säg inte till mer"
+  "Stop telling me": "Säg inte till mer",
+  "Getting along with your programs": "Komma överens med dina program",
+  "What they say": "Vad de säger",
+  "Another program changed it back": "Ett annat program har ändrat tillbaka",
+  "Do it again": "Gör om",
+  "Yes, do it": "Ja, gör det",
+  "Leave it so": "Låt det vara",
+  "Put back as before": "Återställ som förut",
+  "May I change these settings in your programs, so that we do not work against each other?": "Får jag ändra de här inställningarna i dina program, så att vi inte motarbetar varandra?",
+  "Each yes is done at once, and can be put back as before in the settings.": "Varje ja görs direkt och kan återställas i inställningarna."
  },
  "server": {
   "%s: answers": "{1}: svarar",

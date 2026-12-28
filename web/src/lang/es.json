@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "También Francia si suena mejor",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "El mejor sonido de Francia se queda después del de Quebec, solo cuando es de mejor calidad.",
   "The voices of Québec take its place, whatever the quality.": "Las voces de Quebec ocupan su lugar, sea cual sea la calidad.",
-  "Stop telling me": "No avisarme más"
+  "Stop telling me": "No avisarme más",
+  "Getting along with your programs": "Entenderse con tus programas",
+  "What they say": "Lo que dicen",
+  "Another program changed it back": "Otro programa lo ha deshecho",
+  "Do it again": "Hacerlo de nuevo",
+  "Yes, do it": "Sí, hazlo",
+  "Leave it so": "Dejarlo así",
+  "Put back as before": "Volver a como estaba",
+  "May I change these settings in your programs, so that we do not work against each other?": "¿Puedo cambiar estos ajustes en tus programas para que no trabajemos unos contra otros?",
+  "Each yes is done at once, and can be put back as before in the settings.": "Cada sí se aplica al momento y se puede deshacer en los ajustes."
  },
  "server": {
   "%s: answers": "{1}: responde",

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -60,6 +61,7 @@ type Worker struct {
 	paused   bool
 	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
 	lastScan time.Time
+	scanSoon atomic.Int64 // Radarr or Sonarr said that something changed: when to read the library (0 = nothing said)
 
 	resumeJobs   []Job
 	resumed      bool
@@ -129,6 +131,7 @@ func (w *Worker) Start() {
 	go w.paceLoop()
 	go w.reportsLoop()
 	go w.counselLoop()
+	go w.harmonyLoop()
 }
 
 // BackupDone tells when the last copy of the database was made (before Start).
@@ -1249,6 +1252,13 @@ func (w *Worker) schedule() {
 	lastScan := w.lastScan
 	w.mu.Unlock()
 	if iv := config.Int(cfg, "scan_interval_minutes"); iv > 0 && !lastScan.IsZero() && now.Sub(lastScan) > time.Duration(iv)*time.Minute && (!w.busyWithRound() || now.Sub(lastScan) > 2*time.Duration(iv)*time.Minute) {
+		w.mu.Lock()
+		w.lastScan = now
+		w.mu.Unlock()
+		w.Submit("scan", "")
+	}
+	if at := w.scanSoon.Load(); at > 0 && now.UnixNano() > at && !lastScan.IsZero() && now.Sub(lastScan) > 5*time.Minute && !w.scanPending() {
+		w.scanSoon.Store(0)
 		w.mu.Lock()
 		w.lastScan = now
 		w.mu.Unlock()

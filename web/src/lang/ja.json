@@ -1476,7 +1476,16 @@
   "France too when it sounds better": "音が良ければフランス版も",
   "The best sound of France stays after the one of Québec, only when it is of a better quality.": "品質が上のときだけ、フランス版の最良の音声をケベック版の後に残します。",
   "The voices of Québec take its place, whatever the quality.": "品質に関係なく、ケベック版が置き換えます。",
-  "Stop telling me": "今後は知らせない"
+  "Stop telling me": "今後は知らせない",
+  "Getting along with your programs": "ほかのプログラムとの連携",
+  "What they say": "各プログラムの情報",
+  "Another program changed it back": "別のプログラムが元に戻しました",
+  "Do it again": "もう一度行う",
+  "Yes, do it": "はい、実行",
+  "Leave it so": "このままにする",
+  "Put back as before": "元に戻す",
+  "May I change these settings in your programs, so that we do not work against each other?": "互いに邪魔をしないように、お使いのプログラムの設定を変更してもよいですか？",
+  "Each yes is done at once, and can be put back as before in the settings.": "「はい」はすぐに実行され、設定でいつでも元に戻せます。"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

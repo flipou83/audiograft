@@ -29,6 +29,9 @@ export const STEPS = [
   { id: 'programs', title: 'Your programs', c: '#7dd3fc', qs: [
     { id: 'programs', title: 'Programs', ask: 'Which programs do you already have? I can look for them on your network, or read one of their backups.', part: 'programs' },
   ] },
+  { id: 'harmony', title: 'Getting along with your programs', c: '#ff9d7a', qs: [
+    { id: 'harmony', title: 'Getting along with your programs', ask: 'May I change these settings in your programs, so that we do not work against each other?', part: 'harmony', tip: 'Each yes is done at once, and can be put back as before in the settings.' },
+  ] },
   { id: 'may', title: 'What Audiograft may do', c: '#8fd3f5', qs: [
     { id: 'may', title: 'What Audiograft may do', ask: 'What may I do by myself, besides improving your films? All of it is off until you say so.', part: 'may', tip: 'A level fills in the switches. Each one can be changed, now or later in the settings.' },
   ] },

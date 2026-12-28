@@ -238,6 +238,7 @@ func (s *Server) journal(since float64, extra ...string) string {
 	part(e.SeekText)
 	part(e.OrphanText)
 	part(e.IndexerCareText)
+	part(e.HarmonyText)
 	part(e.CompareText)
 	part(e.AtlasText)
 	part(e.RescueText)
