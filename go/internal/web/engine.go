@@ -101,9 +101,8 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"people": e.People(r.URL.Query().Get("q"))})
 	})
 	mux.HandleFunc("POST /api/lists/{what}", s.postLists)
-	mux.HandleFunc("GET /api/list/{token}/{n}/{owner}/{slug}", func(w http.ResponseWriter, r *http.Request) {
-		n, _ := strconv.Atoi(r.PathValue("n"))
-		l, err := e.ListForArr(r.PathValue("token"), r.PathValue("owner")+"/"+r.PathValue("slug"), n)
+	mux.HandleFunc("GET /api/list/{token}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		l, err := e.ListForArr(r.PathValue("token"), r.PathValue("id"))
 		if err != nil {
 			bad(w, 502, err.Error())
 			return
@@ -167,26 +166,32 @@ func openedAt(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-// postLists answers POST /api/lists/{what}: count, add, remove.
+// postLists answers POST /api/lists/{what}: find (nothing changes), save, remove, auto, person.
 func (s *Server) postLists(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		engine.ListAsk
-		ID string `json:"id"`
+		Rule   engine.ListRule `json:"rule"`
+		Rows   int             `json:"rows"`
+		ID     string          `json:"id"`
+		On     bool            `json:"on"`
+		Person engine.Person   `json:"person"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1<<18)).Decode(&q) != nil {
+	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&q) != nil {
 		bad(w, 400, "unreadable request")
 		return
 	}
+	out := map[string]any{"ok": true}
 	var err error
-	n := 0
 	switch r.PathValue("what") {
-	case "count":
-		writeJSON(w, 200, s.Engine.CountLists(q.ListAsk))
-		return
-	case "add":
-		n, err = s.Engine.AddLists(q.ListAsk, openedAt(r))
+	case "find":
+		out, err = s.Engine.FindTitles(q.Rule, min(max(q.Rows, 1), 20000))
+	case "save":
+		err = s.Engine.SaveRule(q.Rule, openedAt(r))
 	case "remove":
-		err = s.Engine.RemoveList(q.ID)
+		err = s.Engine.RemoveRule(q.ID)
+	case "auto":
+		err = s.Engine.SetListAuto(q.ID, q.On)
+	case "person":
+		out["id"], err = s.Engine.FollowPerson(q.Person)
 	default:
 		bad(w, 404, "unknown request")
 		return
@@ -195,7 +200,10 @@ func (s *Server) postLists(w http.ResponseWriter, r *http.Request) {
 		bad(w, 502, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "added": n, "lists": s.Engine.Lists(true)})
+	if r.PathValue("what") != "find" {
+		out["lists"] = s.Engine.Lists(false)
+	}
+	writeJSON(w, 200, out)
 }
 
 // postHarmony answers POST /api/harmony/{id}/{what}: yes, no, back.

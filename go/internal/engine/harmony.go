@@ -954,6 +954,7 @@ func (c *Ctx) harmonyAdvice() (out []Finding) {
 }
 
 func (w *Worker) harmonyLoop() {
+	n := 0
 	cut := map[string]bool{}
 	for {
 		select {
@@ -968,6 +969,9 @@ func (w *Worker) harmonyLoop() {
 				}
 			}()
 			w.c.guardVPN(cut)
+			if n++; n%36 == 1 { // three hours
+				w.c.followRules()
+			}
 		}()
 	}
 }
