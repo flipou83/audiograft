@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "複数のサイトは10点満点の平均です。批評家の評価がない映画は、観客が6以上なら残します。",
   "Keep the very well-known ones too, whatever their rating": "評価に関係なく有名作も残す",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "評価した人の数。5万人以上なら誰もが知る作品です。",
-  "From the year": "開始年",
-  "To the year": "終了年",
   "The first year is after the last one.": "開始年が終了年より後です。",
   "not wanted": "不要",
   "wanted": "希望",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "完了しました。条件に合う新作は自動で追加されます。",
   "Tag": "タグ",
   "Give its titles a tag of their own": "作品に専用のタグを付ける",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Radarr や Sonarr でまとめて見つけ、一度に削除できます。リスト以前からある作品には付きません。"
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Radarr や Sonarr でまとめて見つけ、一度に削除できます。リスト以前からある作品には付きません。",
+  "Starting from": "開始",
+  "Up to": "終了",
+  "the beginning": "最初から"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

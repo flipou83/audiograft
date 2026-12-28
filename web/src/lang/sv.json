@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "Med flera sajter blir det snittet av 10. En film utan kritikerbetyg stannar om publiken gillar den (6 eller mer).",
   "Keep the very well-known ones too, whatever their rating": "Behåll även de mest kända, oavsett betyg",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "Antal personer som betygsatt. Från 50 000 har alla hört talas om den.",
-  "From the year": "Från år",
-  "To the year": "Till år",
   "The first year is after the last one.": "Första året är efter det sista.",
   "not wanted": "inte önskad",
   "wanted": "önskad",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "Klart. Nya titlar som klarar sig kommer in av sig själva.",
   "Tag": "Tagg",
   "Give its titles a tag of their own": "Ge titlarna en egen tagg",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "För att hitta alla i Radarr eller Sonarr och ta bort dem tillsammans. De du hade före listan får den inte."
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "För att hitta alla i Radarr eller Sonarr och ta bort dem tillsammans. De du hade före listan får den inte.",
+  "Starting from": "Från och med",
+  "Up to": "Fram till",
+  "the beginning": "början"
  },
  "server": {
   "%s: answers": "{1}: svarar",

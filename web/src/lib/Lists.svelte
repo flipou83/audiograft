@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
 
   const THIS = new Date().getFullYear(), FIRST = 1920;
-  const blank = () => ({ id: '', name: '', lists: [], pub: 6, pub_by: ['imdb'], crit: 0, crit_by: ['tomato', 'meta'], fame: 0, from: FIRST, to: THIS + 1, genres: [], no: [], sort: 'public', part: 100, out: [], search: true, no_tag: false });
+  const blank = () => ({ id: '', name: '', lists: [], pub: 6, pub_by: ['imdb'], crit: 0, crit_by: ['tomato', 'meta'], fame: 0, from: FIRST, to: THIS, genres: [], no: [], sort: 'public', part: 100, out: [], search: true, no_tag: false });
 
   let d = $state(null);
   let tab = $state('');
@@ -63,9 +63,9 @@
     if (r.genres.includes(g)) { r.genres = flip(r.genres, g); r.no = [...r.no, g]; } else if (r.no.includes(g)) r.no = flip(r.no, g); else r.genres = [...r.genres, g];
   }
   function other(k) { tab = k; open = ''; r = blank(); c = null; msg = ''; }
-  function change(x) { r = { ...blank(), ...x, from: x.from || FIRST, to: x.to || THIS + 1, part: x.part || 100, pub_by: x.pub_by ?? ['imdb'], crit_by: x.crit_by ?? ['tomato', 'meta'], genres: x.genres ?? [], no: x.no ?? [], out: x.out ?? [] }; rows = 10; msg = ''; }
+  function change(x) { r = { ...blank(), ...x, from: x.from || FIRST, to: x.to || THIS, part: x.part || 100, pub_by: x.pub_by ?? ['imdb'], crit_by: x.crit_by ?? ['tomato', 'meta'], genres: x.genres ?? [], no: x.no ?? [], out: x.out ?? [] }; rows = 10; msg = ''; }
 
-  const ask = (x) => ({ id: x.id, name: x.name.trim() || usual, show, lists: x.lists, pub: x.pub, pub_by: x.pub_by, crit: show ? 0 : x.crit, crit_by: x.crit_by, fame: x.fame, from: x.from <= FIRST ? 0 : x.from, to: x.to > THIS ? 0 : x.to, genres: x.genres, no: x.no, sort: x.sort, part: x.part, out: x.out, search: x.search, no_tag: x.no_tag });
+  const ask = (x) => ({ id: x.id, name: x.name.trim() || usual, show, lists: x.lists, pub: x.pub, pub_by: x.pub_by, crit: show ? 0 : x.crit, crit_by: x.crit_by, fame: x.fame, from: x.from <= FIRST ? 0 : x.from, to: x.to >= THIS ? 0 : x.to, genres: x.genres, no: x.no, sort: x.sort, part: x.part, out: x.out, search: x.search, no_tag: x.no_tag });
 
   $effect(() => {
     if (open !== 'people') return;
@@ -97,7 +97,7 @@
     busy = '';
   }
   const save = () => send('save', { rule: ask($state.snapshot(r)) }, () => { r = blank(); c = null; open = ''; msg = '✓ ' + t('It is done. New titles that pass will enter by themselves.'); });
-  const sums = (x) => [x.pub ? `${t('Public')} ${dec(x.pub, 1)}+` : '', x.crit ? `${t('Critics')} ${dec(x.crit, 1)}+` : '', x.from || x.to ? `${x.from || '…'}-${x.to || '…'}` : '', (x.genres ?? []).map(genre).join(', ')].filter(Boolean).join(' · ');
+  const sums = (x) => [x.pub ? `${t('Public')} ${dec(x.pub, 1)}+` : '', x.crit ? `${t('Critics')} ${dec(x.crit, 1)}+` : '', x.from || x.to ? `${x.from || t('the beginning')} → ${x.to || t('now')}` : '', (x.genres ?? []).map(genre).join(', ')].filter(Boolean).join(' · ');
   const chosen = $derived(c && !c.left_to_read && c.add);
 </script>
 
@@ -164,8 +164,8 @@
         <div class="l"><span>{t('Keep the very well-known ones too, whatever their rating')}</span></div>
         {@render pick(FAME, (x) => r.fame === x, (x) => (r.fame = x), (x) => (x ? n(x) + '+' : t('No')))}
         <small>{t('Number of people who rated it. From 50 000, it is a film that everybody has heard of.')}</small>
-        {@render bar('from', t('From the year'), r.from <= FIRST ? t('All') : r.from, FIRST, THIS + 1, 1, 'from')}
-        {@render bar('to', t('To the year'), r.to > THIS ? t('All') : r.to, FIRST, THIS + 1, 1, 'to')}
+        {@render bar('from', t('Starting from'), r.from <= FIRST ? t('the beginning') : r.from, FIRST, THIS, 1, 'from')}
+        {@render bar('to', t('Up to'), r.to >= THIS ? t('now') : r.to, FIRST, THIS, 1, 'to')}
         {#if r.from > r.to}<p class="warn">⚠ {t('The first year is after the last one.')}</p>{/if}
         {#if c?.genres?.some(genre)}
           <div class="l"><span>{t('Genres')}</span></div>
@@ -221,7 +221,7 @@
   .k { width: 44px; height: 44px; min-height: 0; padding: 0; flex: none; border: 1px solid #333; border-radius: 10px; background: #000; font-size: 1.15em; color: #ddd; } .y { color: #4ade80; border-color: #4ade80; }
   .se { width: 100%; box-sizing: border-box; min-height: 44px; margin: .3em 0 .6em; }
   .c { border: 1px solid #333; border-radius: 14px; padding: .5em .8em .8em; } .res { border-color: #2dd4bf; }
-  .l { display: flex; justify-content: space-between; gap: .8em; margin: 1.1em 0 .4em; } .l b { flex: none; font-weight: 500; color: #fff; } input[type='range'] { width: 100%; min-height: 32px; margin: 0; accent-color: #2dd4bf; }
+  .l { display: flex; justify-content: space-between; gap: .8em; margin: 1.1em 0 .4em; } .l b { flex: none; font-weight: 500; color: #fff; } input[type='range'] { width: 100%; min-height: 32px; margin: 0; padding: 0; accent-color: #2dd4bf; }
   .ch, .chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: .3em; } .p { min-height: 40px; padding: 0 .8em; border: 1px solid #3a3a3a; border-radius: 10px; background: #000; color: #bbb; font-size: .92em; max-width: 100%; } .p.on { border-color: #2dd4bf; color: #2dd4bf; } .p.no { border-color: #ff8a8a; color: #ff8a8a; }
   .big { font-size: 1.5em; font-weight: 500; color: #fff; margin: .1em 0; } .gb.bad { color: #ff8a8a; } .old { opacity: .55; } .warn { color: #ffc93c; font-size: .9em; } .more { width: 100%; min-height: 44px; margin-top: .5em; }
   .o { all: unset; box-sizing: border-box; display: flex; gap: .8em; align-items: center; width: 100%; min-height: 52px; padding: .45em .8em; border: 1px solid #333; border-radius: 10px; margin-bottom: 6px; cursor: pointer; } .o span { flex: 1; min-width: 0; } .o.on { border-color: #2dd4bf; box-shadow: inset 0 0 0 1px #2dd4bf; }

@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "Avec plusieurs sites, c'est leur moyenne sur 10. Un film qu'aucun critique n'a noté reste si le public l'aime (6 ou plus).",
   "Keep the very well-known ones too, whatever their rating": "Garder aussi les plus connus, peu importe leur note",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "Nombre de personnes qui l'ont noté. À partir de 50 000, tout le monde en a entendu parler.",
-  "From the year": "De l'année",
-  "To the year": "À l'année",
   "The first year is after the last one.": "La première année est après la dernière.",
   "not wanted": "pas voulu",
   "wanted": "voulu",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "C'est fait. Les nouveaux titres qui passent entreront tout seuls.",
   "Tag": "Tag",
   "Give its titles a tag of their own": "Donner à ses titres leur propre tag",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Pour les retrouver tous dans Radarr ou Sonarr et les supprimer ensemble. Ceux que tu avais avant la liste ne le reçoivent pas."
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Pour les retrouver tous dans Radarr ou Sonarr et les supprimer ensemble. Ceux que tu avais avant la liste ne le reçoivent pas.",
+  "Starting from": "À partir de",
+  "Up to": "Jusqu'à",
+  "the beginning": "le début"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

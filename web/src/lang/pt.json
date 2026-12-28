@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "Com vários sites, a média em 10. Um filme sem nota da crítica fica se o público gostar (6 ou mais).",
   "Keep the very well-known ones too, whatever their rating": "Manter também os mais conhecidos, seja qual for a nota",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "Número de pessoas que o avaliaram. A partir de 50 000, todos já ouviram falar.",
-  "From the year": "Do ano",
-  "To the year": "Até ao ano",
   "The first year is after the last one.": "O primeiro ano é depois do último.",
   "not wanted": "não desejado",
   "wanted": "desejado",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "Está feito. Os novos títulos que passarem entram sozinhos.",
   "Tag": "Etiqueta",
   "Give its titles a tag of their own": "Dar aos seus títulos uma etiqueta própria",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Para os encontrares todos no Radarr ou no Sonarr e apagá-los juntos. Os que já tinhas antes da lista não a recebem."
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Para os encontrares todos no Radarr ou no Sonarr e apagá-los juntos. Os que já tinhas antes da lista não a recebem.",
+  "Starting from": "A partir de",
+  "Up to": "Até",
+  "the beginning": "o início"
  },
  "server": {
   "%s: answers": "{1}: responde",

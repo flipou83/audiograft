@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "Bij meerdere sites hun gemiddelde op 10. Een film zonder critici blijft als het publiek hem goed vindt (6 of meer).",
   "Keep the very well-known ones too, whatever their rating": "Ook de bekendste houden, ongeacht hun cijfer",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "Aantal mensen dat een cijfer gaf. Vanaf 50 000 heeft iedereen ervan gehoord.",
-  "From the year": "Vanaf het jaar",
-  "To the year": "Tot het jaar",
   "The first year is after the last one.": "Het eerste jaar ligt na het laatste.",
   "not wanted": "niet gewenst",
   "wanted": "gewenst",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "Klaar. Nieuwe titels die voldoen komen er vanzelf bij.",
   "Tag": "Tag",
   "Give its titles a tag of their own": "De titels een eigen tag geven",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Om ze allemaal in Radarr of Sonarr te vinden en samen te verwijderen. Wat je vóór de lijst had, krijgt hem niet."
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Om ze allemaal in Radarr of Sonarr te vinden en samen te verwijderen. Wat je vóór de lijst had, krijgt hem niet.",
+  "Starting from": "Vanaf",
+  "Up to": "Tot",
+  "the beginning": "het begin"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

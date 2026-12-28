@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "При нескольких сайтах — среднее из 10. Фильм без оценки критиков остаётся, если нравится зрителям (6 и выше).",
   "Keep the very well-known ones too, whatever their rating": "Оставить и самые известные, какой бы ни была оценка",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "Сколько людей поставили оценку. От 50 000 о нём слышали все.",
-  "From the year": "С года",
-  "To the year": "По год",
   "The first year is after the last one.": "Первый год позже последнего.",
   "not wanted": "не нужен",
   "wanted": "нужен",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "Готово. Новые подходящие названия добавятся сами.",
   "Tag": "Тег",
   "Give its titles a tag of their own": "Дать её названиям свой тег",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Чтобы найти их все в Radarr или Sonarr и удалить вместе. То, что было до списка, его не получает."
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "Чтобы найти их все в Radarr или Sonarr и удалить вместе. То, что было до списка, его не получает.",
+  "Starting from": "Начиная с",
+  "Up to": "До",
+  "the beginning": "самого начала"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

@@ -1649,8 +1649,6 @@
   "With several sites, their average out of 10. A film that no critic has rated stays if the public likes it (6 or more).": "选多个网站时取其满分 10 分的平均值。没有影评人评分的电影，观众评分达 6 分就保留。",
   "Keep the very well-known ones too, whatever their rating": "无论评分如何，也保留最知名的",
   "Number of people who rated it. From 50 000, it is a film that everybody has heard of.": "评分人数。超过 5 万，就是人人听说过的作品。",
-  "From the year": "起始年份",
-  "To the year": "截止年份",
   "The first year is after the last one.": "起始年份晚于截止年份。",
   "not wanted": "不要",
   "wanted": "想要",
@@ -1681,7 +1679,10 @@
   "It is done. New titles that pass will enter by themselves.": "完成。符合条件的新作品会自动加入。",
   "Tag": "标签",
   "Give its titles a tag of their own": "为其作品添加专属标签",
-  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "便于在 Radarr 或 Sonarr 中找到全部并一起删除。列表之前已有的作品不会添加。"
+  "To find them all in Radarr or Sonarr, and delete them together. Those you had before the list do not get it.": "便于在 Radarr 或 Sonarr 中找到全部并一起删除。列表之前已有的作品不会添加。",
+  "Starting from": "从",
+  "Up to": "到",
+  "the beginning": "最早"
  },
  "server": {
   "%s: answers": "{1}：有响应",
