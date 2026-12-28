@@ -35,6 +35,7 @@ type Accord struct {
 	Lines []string `json:"lines,omitempty"` // what it is about: the profiles, the lists, the indexers
 	No    bool     `json:"no,omitempty"`    // the person does not want it
 	Back  bool     `json:"back,omitempty"`  // it can be put back as it was
+	Extra bool     `json:"extra,omitempty"` // a present, nothing is wrong without it: nobody is called about it
 }
 
 // accordNote is what is kept about one.
@@ -103,7 +104,7 @@ func (c *Ctx) harmony() []Accord {
 			}
 		}
 	}
-	for _, a := range []*Accord{c.lookVPN(), c.lookRSS()} {
+	for _, a := range []*Accord{c.lookVPN(), c.lookRSS(), c.lookClassics()} {
 		if a != nil {
 			out = append(out, *a)
 		}
@@ -130,6 +131,8 @@ func (c *Ctx) SetAccord(id string, on bool, from string) (err error) {
 		if on {
 			err = c.setLists(app)
 		}
+	case "classics":
+		err = c.setClassics(on)
 	case "vpn":
 		err = c.setVPN(on)
 	case "rss":
@@ -572,6 +575,120 @@ func (c *Ctx) setLists(app string) error {
 	return nil
 }
 
+// ------------------------------------------------------------ the classics
+
+// classicLists are public lists kept up to date by their author, in the form "Custom Lists" of Radarr reads.
+var classicLists = []struct{ name, url string }{
+	{"Classics 1960s", "https://mdblist.com/lists/snoak/popular-1960s-movies/json"},
+	{"Classics 1970s", "https://mdblist.com/lists/snoak/popular-1970s-movies/json"},
+	{"Classics 1980s", "https://mdblist.com/lists/snoak/top-1980s-movies/json"},
+	{"Classics 1990s", "https://mdblist.com/lists/snoak/top-1990s-movies/json"},
+}
+
+const classicsID = "classics_radarr"
+
+// readClassics: the lists of Radarr, and where each of the four is among them (nil = it is not there).
+func (c *Ctx) readClassics() (all []map[string]any, there []map[string]any, err error) {
+	if err = c.Arr("radarr").Req("GET", "importlist", nil, nil, accordWait, &all); err != nil {
+		return
+	}
+	for _, w := range classicLists {
+		var hit map[string]any
+		for _, x := range all {
+			if u, _ := fieldValue(x, "url").(string); strings.EqualFold(strings.TrimRight(u, "/"), w.url) {
+				hit = x
+			}
+		}
+		there = append(there, hit)
+	}
+	return
+}
+
+// usualList is the list whose folder, profile and other choices are those of most lists in use (nil = there is none).
+func usualList(all []map[string]any) (best map[string]any) {
+	count, most := map[string]int{}, 0
+	for _, x := range all {
+		if x["enabled"] == false || x["rootFolderPath"] == nil || jint(x, "qualityProfileId") == 0 {
+			continue
+		}
+		k := fmt.Sprint(x["rootFolderPath"], x["qualityProfileId"], x["monitor"], x["minimumAvailability"], x["enableAuto"], x["searchOnAdd"])
+		if count[k]++; count[k] > most {
+			most, best = count[k], x
+		}
+	}
+	return best
+}
+
+func (c *Ctx) lookClassics() *Accord {
+	if !c.arrOn("radarr") {
+		return nil
+	}
+	all, there, err := c.readClassics()
+	like := usualList(all)
+	if err != nil || like == nil {
+		return nil
+	}
+	n := c.accordNote(classicsID)
+	a := &Accord{ID: classicsID, State: "done", Extra: true, No: n.No, Back: len(n.Before) > 0, Title: "Lists of classic films, from the 1960s to the 1990s",
+		Why: "The most popular films of each decade, about 800 in all: those you lack are added to Radarr. The lists follow the choices of most of your lists (folder, profile, search)."}
+	for i, x := range there {
+		if x == nil {
+			a.State = "todo"
+			a.Lines = append(a.Lines, classicLists[i].name)
+		}
+	}
+	if a.State == "todo" {
+		a.Lines = append(a.Lines, fmt.Sprintf("Folder: %s", like["rootFolderPath"]))
+	}
+	return a
+}
+
+func (c *Ctx) setClassics(on bool) error {
+	all, there, err := c.readClassics()
+	if err != nil {
+		return err
+	}
+	a, n := c.Arr("radarr"), c.accordNote(classicsID)
+	if !on { // only those that were added here
+		for i, x := range there {
+			if x != nil && n.Before[classicLists[i].url] == jint(x, "id") {
+				if err := a.Req("DELETE", "importlist/"+strconv.Itoa(jint(x, "id")), nil, nil, accordWait, nil); err != nil {
+					return err
+				}
+			}
+		}
+		c.DB.KVSet(accordKey+classicsID, accordNote{No: true})
+		return nil
+	}
+	like := usualList(all)
+	if like == nil {
+		return errors.New("Radarr has no list whose choices could be followed")
+	}
+	if n.Before == nil {
+		n.Before = map[string]int{}
+	}
+	for i, w := range classicLists {
+		if there[i] != nil {
+			continue
+		}
+		y := map[string]any{"name": w.name, "implementation": "RadarrListImport", "configContract": "RadarrListSettings", "tags": []any{},
+			"fields": []any{map[string]any{"name": "url", "value": w.url}}}
+		for _, k := range []string{"enabled", "enableAuto", "monitor", "rootFolderPath", "qualityProfileId", "searchOnAdd", "minimumAvailability"} {
+			if v, ok := like[k]; ok {
+				y[k] = v
+			}
+		}
+		var made map[string]any
+		if err := a.Req("POST", "importlist", nil, y, 2*time.Minute, &made); err != nil { // (it tries the list before accepting it)
+			return fmt.Errorf("the list '%s' was refused by Radarr: %w", w.name, err)
+		}
+		n.Before[w.url], n.Agreed, n.No = jint(made, "id"), true, false
+		c.DB.KVSet(accordKey+classicsID, n)
+		c.Logf("", "The list '%s' was added to Radarr", w.name)
+	}
+	return nil
+}
+
 // ------------------------------------------------------------ a qBittorrent without its VPN
 
 func (c *Ctx) lookVPN() *Accord {
@@ -825,7 +942,7 @@ func (c *Ctx) harmonyAdvice() (out []Finding) {
 		if a.State == "undone" {
 			out = append(out, Finding{ID: "advice_undone_" + a.ID, Severity: "high", Title: fmt.Sprintf("Undone by another program: %s", a.Title), Count: 1, Recent: 1, Advice: true, Examples: a.Lines,
 				TryFirst: []string{"It is not put back by force. Do it again in the list below, or leave it so."}})
-		} else if a.State == "todo" && !a.No {
+		} else if a.State == "todo" && !a.No && !a.Extra {
 			todo++
 		}
 	}

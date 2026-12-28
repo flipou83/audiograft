@@ -17,7 +17,7 @@
   const RANK = { undone: 0, todo: 1, done: 2 };
   const asks = (a) => a.state === 'undone' || (a.state === 'todo' && !a.no);
   const all = $derived([...(items ?? [])].sort((a, b) => (asks(b) - asks(a)) || RANK[a.state] - RANK[b.state]));
-  const shown = $derived(one ? all.filter(asks).slice(0, 1) : all);
+  const shown = $derived(one ? all.filter((a) => asks(a) && !a.extra).slice(0, 1) : all);
   async function say(a, what) {
     busy = a.id; err = { id: '', text: '' };
     try {
@@ -37,7 +37,7 @@
       {@const wide = one || asks(a) || open === a.id}
       <div class="i" class:un={a.state === 'undone'}>
         <button class="t" aria-expanded={wide} onclick={() => (open = open === a.id ? '' : a.id)}>
-          <span class="m {a.state}" aria-hidden="true">{a.state === 'done' ? '✓' : a.state === 'undone' ? '!' : a.no ? '✕' : '?'}</span>
+          <span class="m {a.state}" aria-hidden="true">{a.state === 'done' ? '✓' : a.state === 'undone' ? '!' : a.no ? '✕' : a.extra ? '+' : '?'}</span>
           <b>{a.title}{#if a.state === 'undone'}<small class="bad">{t('Another program changed it back')}</small>{/if}</b>
         </button>
         {#if wide}

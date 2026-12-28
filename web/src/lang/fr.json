@@ -2988,6 +2988,16 @@
   "The new one is at %s %%.": "La nouvelle est à {1} %.",
   "%s audio track(s)": "{1} piste(s) audio",
   "shared by a torrent": "partagé par un torrent",
-  "Keeping only the sound": "Extraction de l'audio"
+  "Keeping only the sound": "Extraction de l'audio",
+  "Lists of classic films, from the 1960s to the 1990s": "Listes de films classiques, des années 60 aux années 90",
+  "The most popular films of each decade, about 800 in all: those you lack are added to Radarr. The lists follow the choices of most of your lists (folder, profile, search).": "Les films les plus populaires de chaque décennie, environ 800 en tout : ceux qui te manquent sont ajoutés à Radarr. Les listes suivent les choix de la plupart de tes listes (dossier, profil, recherche).",
+  "Folder: %s": "Dossier : {1}",
+  "Classics 1960s": "Classiques des années 60",
+  "Classics 1970s": "Classiques des années 70",
+  "Classics 1980s": "Classiques des années 80",
+  "Classics 1990s": "Classiques des années 90",
+  "Radarr has no list whose choices could be followed": "Radarr n'a aucune liste dont suivre les choix",
+  "the list '%s' was refused by Radarr: %s": "la liste « {1} » a été refusée par Radarr : {2}",
+  "The list '%s' was added to Radarr": "La liste « {1} » a été ajoutée à Radarr"
  }
 }

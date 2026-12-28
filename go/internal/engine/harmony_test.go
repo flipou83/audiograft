@@ -325,3 +325,40 @@ func TestTheNewsOfTheBestIndexers(t *testing.T) {
 		t.Fatal("unknown")
 	}
 }
+
+func TestTheClassicsAreAdded(t *testing.T) {
+	c, f := harmonyCtx(t)
+	if a := accord(c, classicsID); a.ID != "" {
+		t.Fatal("no list to follow", a)
+	}
+	list := func(id float64, name, root string, on bool, fl []any) map[string]any {
+		return map[string]any{"id": id, "name": name, "implementation": "TraktListImport", "enabled": on, "enableAuto": true, "searchOnAdd": true, "monitor": "movieOnly", "rootFolderPath": root, "qualityProfileId": 35.0, "tags": []any{168.0}, "minimumAvailability": "released", "fields": fl}
+	}
+	f.rows["importlist"] = []map[string]any{list(1, "Odd", "/odd", true, nil), list(2, "A", "/films", true, nil), list(3, "B", "/films", true, nil), list(4, "mine", "/films", false, fields("url", classicLists[0].url))}
+	if a := accord(c, classicsID); a.State != "todo" || len(a.Lines) != 4 || a.Lines[3] != "Folder: /films" {
+		t.Fatal(a)
+	}
+	for _, x := range c.harmonyAdvice() {
+		for _, l := range x.Examples {
+			if x.ID == "advice_harmony" && !strings.HasPrefix(l, "1 ") && !strings.HasPrefix(l, "2 ") && !strings.HasPrefix(l, "3 ") {
+				t.Fatal(x)
+			}
+		}
+	}
+	if err := c.SetAccord(classicsID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	l := f.rows["importlist"]
+	if n := l[len(l)-1]; len(l) != 7 || n["name"] != "Classics 1990s" || n["rootFolderPath"] != "/films" || n["qualityProfileId"] != 35.0 || n["searchOnAdd"] != true || len(n["tags"].([]any)) != 0 {
+		t.Fatal(l)
+	}
+	if a := accord(c, classicsID); a.State != "done" || !a.Back {
+		t.Fatal(a)
+	}
+	if err := c.SetAccord(classicsID, true, ""); err != nil || len(f.rows["importlist"]) != 7 {
+		t.Fatal("twice", err)
+	}
+	if err := c.SetAccord(classicsID, false, ""); err != nil || len(f.rows["importlist"]) != 4 {
+		t.Fatal("only those added here go", err, f.rows["importlist"])
+	}
+}
