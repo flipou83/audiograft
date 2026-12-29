@@ -238,6 +238,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	}
 	var problems []string
 	fault := map[string]bool{} // the versions a problem was traced to
+	offPicture := false        // the picture does not run like your file, whose sound it was to receive
 	if end, why := pictureEnd(nw, tmp); why != "" && !(plan.Base.ID == "existing" && sameEnd(basePath, base.Duration, end)) {
 		problems = append(problems, "video data: "+why)
 	} else if base.Duration-nw.Duration > c.lengthTolerance() {
@@ -393,6 +394,11 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				if !ok {
 					fault[d.ID] = true
 					problems = append(problems, msg)
+					// the sound of YOUR file does not follow the picture of another version: that picture is the one to leave
+					// out, or the same pair is downloaded and built again ("Anatomy of a Fall", 29 December 2026)
+					if d.ID == "existing" && plan.Base.ID != "existing" {
+						offPicture = true
+					}
 				}
 				c.part(key, al, 1+j, 100, "Verified")
 			}
@@ -439,6 +445,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 					blame[d.ID] = blame[d.ID] || len(fault) == 0 || fault[d.ID]
 				}
 			}
+		}
+		if offPicture && plan.Base.ID != "" {
+			blame[plan.Base.ID] = true
 		}
 		for g, his := range blame {
 			if !his {
