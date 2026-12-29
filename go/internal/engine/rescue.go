@@ -3,8 +3,10 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -230,28 +232,99 @@ func (c *Ctx) torrentRules(progress float64) (r torrentRules, slow float64) {
 	return r, max(6, slow*k)
 }
 
-// pace follows the speed of a torrent over the last hours: how many hours are left at that speed (0 = not known yet).
+// torrentPace follows the speed of a torrent over the last hours: how many hours are left at that speed (0 = not known
+// yet). Only the hours in which it was its turn count; the others stop the clock, they do not set it back to zero.
 type torrentPace struct {
-	at       time.Time
-	progress float64
-	left     float64
+	begun    bool
+	progress float64       // at the beginning of the measure
+	run      time.Duration // how long it has been measured
+	last     time.Time     // previous look (zero = none yet)
 }
 
-func (p *torrentPace) see(now time.Time, progress float64, waiting bool) float64 {
-	if waiting || p.at.IsZero() || progress < p.progress {
-		p.at, p.progress = now, progress
+func (p *torrentPace) see(now time.Time, progress float64, waiting bool) (left float64) {
+	if !p.begun || progress < p.progress {
+		*p = torrentPace{begun: true, progress: progress, last: now}
 		return 0
 	}
-	if h := now.Sub(p.at).Hours(); h >= 2 {
-		if got := progress - p.progress; got > 0 {
-			p.left = (1 - progress) / (got / h)
-		} else {
-			p.left = 0 // silent: that is judged by the silence
-		}
-		p.at, p.progress = now, progress
-		return p.left
+	if !waiting && !p.last.IsZero() {
+		p.run += now.Sub(p.last)
 	}
-	return 0
+	p.last = now
+	if h := p.run.Hours(); h >= 2 {
+		if got := progress - p.progress; got > 0 { // (silent: that is judged by the silence)
+			left = (1 - progress) / (got / h)
+		}
+		p.progress, p.run = progress, 0
+	}
+	return left
+}
+
+// clockKey: how long each torrent has been silent or slow, kept on the disk. Without it every update of Audiograft gave
+// all of them a new start, and torrents that did not advance held the places for days.
+const clockKey = "torrent_clock:"
+
+type torrentClock struct {
+	Progress float64 `json:"progress"`
+	Bytes    int64   `json:"bytes"`
+	Idle     float64 `json:"idle_s"`
+	Begun    bool    `json:"begun"`
+	From     float64 `json:"from"`
+	Run      float64 `json:"run_s"`
+	Cut      float64 `json:"cut_s"`
+	At       float64 `json:"at"`
+}
+
+// torrentClock is what was known of this torrent. The time while Audiograft was stopped is not counted.
+func (c *Ctx) torrentClock(h Handle) (torrentWatch, torrentPace) {
+	var k torrentClock
+	if !c.DB.KVGet(clockKey+h.ID, &k) {
+		for key, v := range c.DB.KVPrefix(clockKey) { // a good moment to forget those that are gone
+			var old torrentClock
+			if json.Unmarshal([]byte(v), &old) == nil && Now()-old.At > 30*86400 {
+				c.DB.KVDel(key)
+			}
+		}
+		return torrentWatch{}, torrentPace{}
+	}
+	s := func(x float64) time.Duration { return time.Duration(x * float64(time.Second)) }
+	return torrentWatch{progress: k.Progress, bytes: k.Bytes, idle: s(k.Idle), cut: s(k.Cut)}, torrentPace{begun: k.Begun, progress: k.From, run: s(k.Run)}
+}
+
+func (c *Ctx) keepTorrentClock(h Handle, w torrentWatch, p torrentPace) {
+	c.DB.KVSet(clockKey+h.ID, torrentClock{w.progress, w.bytes, w.idle.Seconds(), p.begun, p.progress, p.run.Seconds(), w.cut.Seconds(), Now()})
+}
+
+// torrentLines says for the journal where each torrent under way stands.
+func (c *Ctx) torrentLines() string {
+	var b strings.Builder
+	clocks := c.DB.KVPrefix(clockKey)
+	for _, client := range TorrentClients(c.Config()) {
+		q, first := c.qbitFor(client), true
+		for _, d := range c.DB.DlRows() {
+			if d.IsReleased || d.Client != client {
+				continue
+			}
+			if first {
+				first = false
+				if !q.Connected() {
+					fmt.Fprintf(&b, "  %s has no way out to the Internet: the clocks of its torrents are stopped\n", client)
+				}
+			}
+			t, err := q.One(d.ID)
+			if err != nil {
+				fmt.Fprintf(&b, "  %s does not answer\n", client)
+				break
+			}
+			if t == nil || t.Progress >= 1 {
+				continue
+			}
+			var k torrentClock
+			_ = json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k)
+			fmt.Fprintf(&b, "  %s · %s · %s · %.1f %% · added %.0f h ago · silent for %.1f h, cut off for %.1f h · seeds %d of %d, copies %.2f\n",
+				client, short(t.Name, 60), t.State, t.Progress*100, (Now()-t.AddedOn)/3600, k.Idle/3600, k.Cut/3600, t.Seeds, t.Swarm, t.Available)
+		}
+	}
+	return b.String()
 }
 
 // RescueText is the line of the journal.
@@ -267,7 +340,7 @@ func (c *Ctx) RescueText() string {
 	used := c.torrents.used
 	c.torrents.mu.Unlock()
 	return fmt.Sprintf("USENET, THEN TORRENTS: %d files are searched among the torrents because Usenet had nothing better; %d torrents under way, %d allowed (%.0f GB really free); silence accepted %.1f h, time left accepted %.0f h\n",
-		len(c.DB.KVPrefix(rescueKey)), used, c.torrentPlaces(), gb, r.stall.Hours(), slow)
+		len(c.DB.KVPrefix(rescueKey)), used, c.torrentPlaces(), gb, r.stall.Hours(), slow) + c.torrentLines()
 }
 
 // rescueStarts: when the torrents have just been allowed, the files that Usenet could not improve are looked at again.

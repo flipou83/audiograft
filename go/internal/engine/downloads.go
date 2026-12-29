@@ -627,6 +627,9 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 			c.noteFate(why, row.SizeGB)
 		}
 		c.DB.DlRelease(h.Client, h.ID)
+		if isTorrent(h.Client) {
+			c.DB.KVDel(clockKey + h.ID)
+		}
 	}
 	return failed
 }
@@ -851,7 +854,8 @@ func (c *Ctx) torrentRoom(q *clients.QBit, t *clients.Torrent) *float64 {
 func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
 	start := time.Now()
 	q := c.qbitFor(h.Client)
-	watch, speed := torrentWatch{}, torrentPace{}
+	watch, speed := c.torrentClock(h) // (after a restart or an update they go on from where they were)
+	saved := time.Now()
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
 	misses, lastPct, began := 0, 0.0, start
 	var stopped struct {
@@ -871,7 +875,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 				return "", awayOr("qBittorrent", err)
 			}
 			progress(lastPct, StepTorrent)
-			watch.last = time.Time{} // the time it does not answer is not counted against the torrent
+			watch.last, speed.last = time.Time{}, time.Time{} // the time it does not answer is not counted against the torrent
 			c.TouchStep(item.Key)
 			c.sleep(5 * time.Second)
 			continue
@@ -929,7 +933,13 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			added = time.Unix(int64(t.AddedOn), 0)
 			began = added // (it may have been under way before a restart)
 		}
-		waiting := notItsTurn(t.State) || c.usenetBusy() || !c.torrentsConnected(h.Client)
+		connected := c.torrentsConnected(h.Client)
+		if !connected && t.Downloaded <= watch.bytes {
+			if e := c.cutTooLong(&watch, h.Client, fi.Progress); e != nil {
+				return "", e
+			}
+		}
+		waiting := notItsTurn(t.State) || c.usenetBusy() || !connected
 		if time.Since(ruled) > time.Minute { // they follow the drive
 			ruled = time.Now()
 			rules, slow = c.torrentRules(fi.Progress)
@@ -948,9 +958,14 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			}
 			return "", &TooSlow{DownloadError{why}, watch.progress <= 0 && watch.bytes <= 0}
 		}
+		if time.Since(saved) > time.Minute {
+			saved = time.Now()
+			c.keepTorrentClock(h, watch, speed)
+		}
 		c.TouchStep(item.Key) // a slow torrent is not a stuck file
 		c.sleep(10 * time.Second)
 	}
+	c.DB.KVDel(clockKey + h.ID)
 	if took := time.Since(began); rescues(c.Config()) && took > time.Minute {
 		c.teach(func(l *Learned) { l.Took = keepLast(append(l.Took, took.Hours())) })
 	}

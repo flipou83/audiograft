@@ -173,6 +173,7 @@ type torrentWatch struct {
 	progress float64
 	bytes    int64
 	idle     time.Duration // time without a new byte, not counting the moments it was not its turn
+	cut      time.Duration // time its qBittorrent had no way out to the Internet since the last new byte
 	last     time.Time     // previous look (zero = none yet, or qBittorrent was not answering)
 }
 
@@ -182,6 +183,7 @@ func (w *torrentWatch) see(r torrentRules, now, added time.Time, progress float6
 	switch {
 	case progress > w.progress || bytes > w.bytes:
 		w.progress, w.bytes, w.idle = max(progress, w.progress), max(bytes, w.bytes), 0
+		w.cut = 0
 	case !waiting && !w.last.IsZero():
 		w.idle += now.Sub(w.last)
 	}
@@ -196,6 +198,35 @@ func (w *torrentWatch) see(r torrentRules, now, added time.Time, progress float6
 		return fmt.Sprintf("torrent too slow: not finished after %d days", int(now.Sub(added).Hours()/24))
 	}
 	return ""
+}
+
+// cutOff: the qBittorrent of this torrent has had no way out to the Internet for hours, while the other one has. The
+// version is good: it is only taken again by the other one.
+type cutOff struct{ DownloadError }
+
+// cutTooLong adds up the time without a way out, and says when the other client should take the torrent over: after
+// three hours, or a day when more than half of it has already arrived.
+func (c *Ctx) cutTooLong(w *torrentWatch, client string, progress float64) error {
+	if !w.last.IsZero() {
+		w.cut += time.Since(w.last)
+	}
+	limit := 3 * time.Hour
+	if progress > 0.5 {
+		limit = 24 * time.Hour
+	}
+	if w.cut < limit {
+		return nil
+	}
+	for _, other := range TorrentClients(c.Config()) {
+		if other == client {
+			continue
+		}
+		q := c.qbitFor(other)
+		if _, err := q.Version(); err == nil && q.Connected() {
+			return &cutOff{DownloadError{fmt.Sprintf("its qBittorrent has had no way out to the Internet for %.0f h (VPN?)", w.cut.Hours())}}
+		}
+	}
+	return nil
 }
 
 // notItsTurn: states of qBittorrent in which a torrent cannot receive anything, through no fault of its own.

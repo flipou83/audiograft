@@ -534,6 +534,16 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			})
 		}
 	}
+	// its qBittorrent is cut off from the Internet for hours: the same version is taken again by the other one
+	elsewhere := func(h Handle, e error) (*Real, error) {
+		c.Log(key, fmt.Sprintf("'%s': %v, the other qBittorrent takes it over", short(cd.S.Title, 60), e))
+		c.DeleteDownloads([]Handle{h}, "taken over by the other qBittorrent: "+e.Error())
+		again := *cd
+		again.Raw.notIn = h.Client
+		release()
+		return c.downloadSource(key, item, &again, cur, onPct)
+	}
+	cut := (*cutOff)(nil)
 	// 1) after a restart the download may already be under way (or finished): pick it up instead of starting again
 	if old := c.Reattach(item, cd.S.ID); old != nil {
 		line(isTorrent(old.Client), true)
@@ -545,6 +555,8 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			p, handle, gotP = path, *old, true
 		case AsAway(e):
 			return nil, e
+		case errors.As(e, &cut):
+			return elsewhere(*old, e)
 		case AsTooSlow(e): // not worth waiting for: drop it, the planner uses other versions
 			c.DeleteDownloads([]Handle{*old}, "too slow: "+e.Error())
 			return nil, &Skip{Msg: e.Error()}
@@ -586,6 +598,9 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		path, e := wait(h, "")
 		if AsAway(e) {
 			return nil, e // the download goes on without us: it is picked up again later
+		}
+		if errors.As(e, &cut) {
+			return elsewhere(h, e)
 		}
 		if e != nil {
 			if AsFetchWait(e) {
