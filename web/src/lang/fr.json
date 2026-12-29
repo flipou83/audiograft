@@ -1108,8 +1108,6 @@
   "Limit the bit rate": "Limiter le débit",
   "A picture never goes over a share of the bit rate of the Remux, whatever its score. The sound does not count. Your own picture that goes over it stays until a lighter one is found, and what Radarr or Sonarr downloads over it is blocked.": "Une vidéo ne dépasse jamais une part du débit du Remux, peu importe son score. L'audio ne compte pas. Ta vidéo à toi, si elle dépasse, reste jusqu'à ce qu'une plus légère soit trouvée, et ce que Radarr ou Sonarr télécharge au-dessus est bloqué.",
   "A picture of any weight can be taken.": "Une vidéo de n'importe quel poids peut être prise.",
-  "Share of the Remux": "Part du Remux",
-  "Higher: more details, bigger files. 50 % is half the bit rate of the disc.": "Plus haut : plus de détails, des fichiers plus gros. 50 %, c'est la moitié du débit du disque.",
   "Refuse the fake 4K": "Refuser les faux 4K",
   "A 1080p film blown up to 4K is refused.": "Un film 1080p gonflé en 4K est refusé.",
   "It can be taken for a real 4K.": "Il peut être pris pour un vrai 4K.",
@@ -1270,11 +1268,8 @@
   "A picture of this definition is never taken. Touch one to refuse it.": "Une vidéo de cette définition n'est jamais prise. Touche une pastille pour la refuser.",
   "Lights refused": "Lumières refusées",
   "A picture of this kind is never taken. Touch one to refuse it.": "Une vidéo de ce genre n'est jamais prise. Touche une pastille pour la refuser.",
-  "My heavy pictures too": "Mes vidéos trop lourdes aussi",
-  "Your own picture that goes over the share gives its place to a lighter one.": "Ta vidéo à toi, si elle dépasse la part, laisse sa place à une plus légère.",
   "Only what is downloaded is limited; your picture stays.": "Seulement ce qui est téléchargé est limité ; ta vidéo reste.",
   "Whatever the score": "Peu importe le score",
-  "The lighter one is taken even when Radarr/Sonarr rates it lower.": "La plus légère est prise même quand Radarr/Sonarr la note plus bas.",
   "Only when it is rated at least as high.": "Seulement si elle est notée au moins aussi haut.",
   "Refuse the enlarged pictures": "Refuser les vidéos agrandies",
   "A version whose name says that the picture was enlarged is refused.": "Une version dont le nom dit que la vidéo a été agrandie est refusée.",
@@ -1685,8 +1680,23 @@
   "Checks": "Vérifications",
   "waiting": "en attente",
   "waiting: touch a step to see them": "en attente : touche une étape pour les voir",
-  "Never under this share": "Jamais sous cette part",
-  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "Une image plus légère est refusée sous cette part du Remux, même avec un meilleur HDR. Un meilleur codec (AV1) n'est pas concerné. 0 : aucun minimum."
+  "Your files": "Tes fichiers",
+  "too light": "trop légers",
+  "too heavy": "trop lourds",
+  "Least and most of the Remux": "Minimum et maximum du Remux",
+  "Under the least, the picture suffers; over the most, the file grows and nothing more is seen. Yours, outside these limits, goes back in line before the others when you save.": "Sous le minimum, l'image souffre ; au-dessus du maximum, le fichier grossit sans que ça se voie. Tes films hors de ces limites repassent en file, avant les autres, quand tu enregistres.",
+  "The advice: the Encode Efficiency Index of Profilarr sees nothing more to gain over 40 % for HEVC in 1080p and 60 % in 4K. AV1 needs about a quarter less than HEVC, H.264 a little more. The least ones are my judgement.": "Les conseils : l'Encode Efficiency Index de Profilarr ne voit plus rien à gagner au-dessus de 40 % pour le HEVC en 1080p et de 60 % en 4K. L'AV1 a besoin d'environ un quart de moins que le HEVC, le H.264 d'un peu plus. Les minimums sont mon jugement.",
+  "average of your films": "moyenne de tes films",
+  "usual average": "moyenne habituelle",
+  "Least": "Minimum",
+  "Most": "Maximum",
+  "Advised": "Conseillé",
+  "Length of the film": "Durée du film",
+  "The picture only: the sound comes on top.": "L'image seulement : l'audio s'ajoute.",
+  "Put the advice back": "Remettre les conseils",
+  "My pictures too": "Mes images aussi",
+  "Your own picture that is outside these limits gives its place to a better one.": "Ta propre image, si elle est hors de ces limites, laisse sa place à une meilleure.",
+  "It is taken even when Radarr/Sonarr rates it lower.": "Elle est prise même si Radarr/Sonarr lui donne un score plus bas."
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -3142,6 +3152,10 @@
   "the tag '%s' was refused by %s: %s": "le tag « {1} » a été refusé par {2} : {3}",
   "the tag of the list '%s': %s": "le tag de la liste « {1} » : {2}",
   "would downgrade your video (same codec and resolution, but a clearly lower bit rate)": "baisserait la qualité de ta vidéo (même codec et même résolution, mais un débit nettement plus bas)",
-  "video bit rate too low (%s Mb/s; at least %s Mb/s, your share of the Remux)": "débit vidéo trop bas ({1} Mb/s ; au moins {2} Mb/s, ta part du Remux)"
+  "video bit rate too low (%s Mb/s; at least %s Mb/s, your share of the Remux)": "débit vidéo trop bas ({1} Mb/s ; au moins {2} Mb/s, ta part du Remux)",
+  "Your picture is at %.0f %% of the bit rate of the Remux, too low: a better one is wished for": "Ta vidéo est à {1} % du débit du Remux, trop bas : une meilleure est souhaitée",
+  "Your video was too light: at %s Mbps it is at %s %% of the Remux, under your minimum of %s %% for this codec.": "Ta vidéo était trop légère : à {1} Mbps, elle est à {2} % du Remux, sous ton minimum de {3} % pour ce codec.",
+  "Your rule is that the video stays between two shares of the video bit rate of the Remux. With the limit off, a huge version can be taken.": "Ta règle : la vidéo reste entre deux parts du débit vidéo du Remux. Sans la limite, une version énorme peut être prise.",
+  "%d files have a picture under your least share of the Remux and %d over the most: a better one is looked for, before the other files": "{1} fichiers ont une image sous ton minimum du Remux et {2} au-dessus du maximum : une meilleure est cherchée, avant les autres fichiers"
  }
 }

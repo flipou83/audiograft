@@ -1,5 +1,6 @@
 // The questions of the start-up assistant, and what each answer writes in the settings. Nothing here is assumed: a
 // question without an answer changes nothing. The steps and the "robot" show the same questions in two ways.
+import { ADVISED, FINEST, SMALL } from './shares.js';
 
 export const GOALS = {
   best: { codecs: ['av1', 'hevc', 'h264'], res: '4k', hdr: 'best', size: 'mid', langs: ['original'], others: 'keep', sound: 'both', check: 'new', clean: [], after: 'semi', copy: 'no' },
@@ -105,7 +106,8 @@ export function patchFrom(a, machine = null, fresh = false, bench = null) {
     if (a.res) { set(V + 'resolution_order', { '4k': ['2160p', '1080p'], 1080: ['1080p', '720p'], any: [] }[a.res]); set(V + 'resolution_ban', a.res === '1080' ? ['2160p'] : []); }
     if (a.hdr) { set(V + 'hdr_order', { best: ['dv_hdr10plus', 'dv', 'hdr10plus', 'hdr10', 'sdr'], any: [], sdr: ['sdr', 'hdr10', 'hdr10plus', 'dv_hdr10plus', 'dv'] }[a.hdr]); }
     if (a.size) {
-      set(V + 'remux_cap', { enabled: a.size !== 'remux', percent: { light: 25, mid: 50, big: 80, remux: 100 }[a.size], floor: { light: 12, mid: 25, big: 40, remux: 50 }[a.size] });
+      set(V + 'remux_cap.enabled', a.size !== 'remux');
+      for (const [k, v] of Object.entries({ light: SMALL, mid: ADVISED, big: FINEST }[a.size] ?? {})) set(k, v);
       set(V + 'no_remux', a.size !== 'remux');
       set(V + 'kbps_pick', a.size === 'light' ? 'lowest' : 'highest');
     }

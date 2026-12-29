@@ -94,6 +94,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/harmony/{id}/{what}", s.postHarmony)
 	// Lists of films and series to add to Radarr and Sonarr, by taste.
+	mux.HandleFunc("GET /api/shares", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.Shares()) })
 	mux.HandleFunc("GET /api/lists", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, e.Lists(r.URL.Query().Get("fresh") != ""))
 	})

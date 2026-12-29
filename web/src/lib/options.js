@@ -17,6 +17,8 @@ const torrents = (k, title) => ({ title, test: k, rows: [
   { k: k + '.category', adv: true, kind: 'text', label: 'Category' },
   { k: k + '.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
 ] });
+import { ADVISED, KEYS } from './shares.js';
+
 const LEVELS = ['nice', 'important', 'required', 'critical'];
 
 // what each choice is called on screen (the stored value does not change)
@@ -46,10 +48,10 @@ export const GROUPS = [
       { k: 'preferences.video.hdr_ban', kind: 'many', of: 'hdr', all: ['dv_hdr10plus', 'dv', 'hdr10plus', 'hdr10', 'sdr'], i: 'sun', n: 'Lights refused', what: 'A picture of this kind is never taken. Touch one to refuse it.' },
       { k: 'preferences.video.no_remux', kind: 'bool', def: true, i: 'disc', n: 'Refuse the Remux', on: 'The copies of a disc as it is, very heavy (often 60 GB), are refused.', off: 'They are allowed, and often chosen.' },
       { k: 'preferences.video.remux_cap.enabled', kind: 'bool', i: 'gauge', n: 'Limit the bit rate', on: 'A picture never goes over a share of the bit rate of the Remux, whatever its score. The sound does not count. Your own picture that goes over it stays until a lighter one is found, and what Radarr or Sonarr downloads over it is blocked.', off: 'A picture of any weight can be taken.' },
-      { k: 'preferences.video.remux_cap.percent', kind: 'num', when: 'preferences.video.remux_cap.enabled', step: 5, unit: '%', i: 'percentage', n: 'Share of the Remux', what: 'Higher: more details, bigger files. 50 % is half the bit rate of the disc.' },
-      { k: 'preferences.video.remux_cap.floor', kind: 'num', when: 'preferences.video.remux_cap.enabled', step: 5, unit: '%', i: 'shield-check', n: 'Never under this share', what: 'A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.' },
-      { k: 'preferences.video.remux_cap.mine', kind: 'bool', def: true, when: 'preferences.video.remux_cap.enabled', i: 'arrow-up-circle', n: 'My heavy pictures too', on: 'Your own picture that goes over the share gives its place to a lighter one.', off: 'Only what is downloaded is limited; your picture stays.' },
-      { k: 'preferences.video.remux_cap.any_score', kind: 'bool', def: true, when: 'preferences.video.remux_cap.enabled', i: 'trophy', n: 'Whatever the score', on: 'The lighter one is taken even when Radarr/Sonarr rates it lower.', off: 'Only when it is rated at least as high.' },
+      { k: 'shares', kind: 'shares', when: 'preferences.video.remux_cap.enabled' },
+      ...KEYS.map((k) => ({ k, kind: 'num', def: ADVISED[k], share: true })), // (drawn by the row above)
+      { k: 'preferences.video.remux_cap.mine', kind: 'bool', def: true, when: 'preferences.video.remux_cap.enabled', i: 'arrow-up-circle', n: 'My pictures too', on: 'Your own picture that is outside these limits gives its place to a better one.', off: 'Only what is downloaded is limited; your picture stays.' },
+      { k: 'preferences.video.remux_cap.any_score', kind: 'bool', def: true, when: 'preferences.video.remux_cap.enabled', i: 'trophy', n: 'Whatever the score', on: 'It is taken even when Radarr/Sonarr rates it lower.', off: 'Only when it is rated at least as high.' },
       { k: 'search.avoid_fake_4k', kind: 'bool', i: 'badge-4k', n: 'Refuse the fake 4K', on: 'A 1080p film blown up to 4K is refused.', off: 'It can be taken for a real 4K.' },
       { k: 'search.exclude_upscale', kind: 'bool', def: true, i: 'aspect-ratio', n: 'Refuse the enlarged pictures', on: 'A version whose name says that the picture was enlarged is refused.', off: 'It can be taken.' },
       { k: 'preferences.video.allow_4k_sdr', kind: 'bool', inv: true, def: false, i: 'sun', n: 'Refuse 4K without HDR', on: 'A 4K picture with ordinary light is refused.', off: 'It can be taken.' },

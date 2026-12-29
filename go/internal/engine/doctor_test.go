@@ -59,16 +59,10 @@ func TestArchitectFindsSettingMistakesAndAppliesAFix(t *testing.T) {
 	for _, f := range rep.Findings {
 		ids[f.ID] = true
 	}
-	for _, want := range []string{"no_usenet_client", "cap_high", "lang_conflict", "protect_never"} {
+	for _, want := range []string{"no_usenet_client", "lang_conflict", "protect_never"} {
 		if !ids[want] {
 			t.Fatalf("missing %s in %v", want, ids)
 		}
-	}
-	if _, err := c.ApplyAudit("cap_high"); err != nil {
-		t.Fatal(err)
-	}
-	if config.Float(c.Config(), "preferences.video.remux_cap.percent") != 50 {
-		t.Fatal("the cap must be 50 now")
 	}
 	if _, err := c.ApplyAudit("lang_conflict"); err == nil {
 		t.Fatal("a finding without a fix cannot be applied")

@@ -29,7 +29,25 @@ func (c *Ctx) LighterText() string {
 			fmt.Fprintf(&b, "  %s %s: %s -> %s; Remux %s\n", time.Unix(int64(r.Float(1)), 0).Format("01-02"), r.Str(0), r.Str(2), r.Str(3), or(short(r.Str(4), 120), "not known"))
 		}
 	}
-	return fmt.Sprintf("LIGHTER PICTURES (same codec and resolution, bit rate more than 20 %% lower): %d\n%s", n, b.String())
+	thin, heavy, left, list := 0, 0, 0, ""
+	for _, it := range c.DB.ListItems() {
+		x := c.shareOf(&it)
+		if !x.thin() && !x.heavy() {
+			continue
+		}
+		if x.thin() {
+			thin++
+		} else {
+			heavy++
+		}
+		if it.Checked == 0 {
+			left++
+		}
+		if thin+heavy <= 60 {
+			list += fmt.Sprintf("  %s: %s %s at %.0f %% (%.0f to %.0f %%), %s\n", it.Title, x.v.Codec, x.v.Res, x.share, x.least, x.most, it.Status)
+		}
+	}
+	return fmt.Sprintf("OUTSIDE THE SHARES OF THE REMUX: %d under, %d over; %d still to be looked at\n%s", thin, heavy, left, list) + fmt.Sprintf("LIGHTER PICTURES (same codec and resolution, bit rate more than 20 %% lower): %d\n%s", n, b.String())
 }
 
 var reVideoSaid = regexp.MustCompile(`^(\S+) (\d+p)\s*(.*?)\s*~?([\d.]+) Mbps`)

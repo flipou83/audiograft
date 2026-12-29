@@ -1,5 +1,6 @@
 // Ready-made choices. LEVELS and POWERS: what Audiograft may do by itself, all on one page. STYLES: for a card of the
 // settings, a few usual ways to set it. Each one only fills in the switches below it, which can all be changed after.
+import { ADVISED, FINEST, SMALL } from './shares.js';
 import { GROUPS } from './options.js';
 
 export const ROWS = Object.fromEntries(GROUPS.flatMap((g) => g.cards).flatMap((c) => c.sections ?? []).flatMap((s) => s.rows).map((f) => [f.k, f]));
@@ -43,10 +44,10 @@ const V = 'preferences.video.', A = 'preferences.audio.';
 const LOSSLESS = 'truehd_atmos, truehd, dts_x, dtshd_ma, flac, pcm';
 export const STYLES = {
   image: [
-    ['Finest picture', 'Up to 80% of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 80, [V + 'remux_cap.floor']: 40, [V + 'codec_order']: 'hevc, av1, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
-    ['Balanced', 'Half of the Remux, AV1 first', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'remux_cap.floor']: 25, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
-    ['Small files', '1080p, a quarter of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 25, [V + 'remux_cap.floor']: 12, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '1080p, 720p', [V + 'kbps_pick']: 'lowest' }],
-    ['Every television', 'HEVC then H.264, AV1 last', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'remux_cap.floor']: 25, [V + 'codec_order']: 'hevc, h264, av1', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Finest picture', 'Up to 80% of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, ...FINEST, [V + 'codec_order']: 'hevc, av1, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Balanced', 'Half of the Remux, AV1 first', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, ...ADVISED, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Small files', '1080p, a quarter of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, ...SMALL, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '1080p, 720p', [V + 'kbps_pick']: 'lowest' }],
+    ['Every television', 'HEVC then H.264, AV1 last', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, ...ADVISED, [V + 'codec_order']: 'hevc, h264, av1', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
     ['My picture stays', 'Only the sound is improved', { [V + 'keep_mine']: true }],
   ],
   sound: [

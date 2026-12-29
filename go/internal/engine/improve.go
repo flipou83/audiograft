@@ -328,11 +328,7 @@ func (w *improving) choose(first bool) (*planner.Combo, error) {
 	if len(caps) > 0 && first {
 		var parts []string
 		for res, ci := range caps {
-			pct := 50.0
-			if w.P.Video.RemuxCap.Percent != nil {
-				pct = *w.P.Video.RemuxCap.Percent
-			}
-			parts = append(parts, fmt.Sprintf("%s %.1f Mb/s (%v%% of %.1f Mb/s, %s of %d remux)", res, ci.Cap/1000, pct, ci.Ref/1000, or(config.Str(w.cfg, "preferences.video.remux_cap.reference"), "largest"), ci.N))
+			parts = append(parts, fmt.Sprintf("%s Remux %.1f Mb/s (%s of %d)", res, ci.Ref/1000, or(config.Str(w.cfg, "preferences.video.remux_cap.reference"), "largest"), ci.N))
 		}
 		slices.Sort(parts)
 		c.Log(key, "Video limit: "+strings.Join(parts, "; "))

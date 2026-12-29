@@ -55,13 +55,40 @@ type RemuxRule struct {
 type RemuxCap struct {
 	Percent *float64    `json:"percent"`
 	Rules   []RemuxRule `json:"rules"`
-	// Floor: a picture that takes the place of yours is never under this share, unless its codec is better or it is no lighter
-	// than yours (nil = half of Percent)
-	Floor *float64 `json:"floor"`
+	// Shares: the least and the most for each resolution (2160p, 1080p) and codec (hevc, av1, h264). Without them, Percent
+	// is the most for all.
+	Shares map[string]map[string]ShareRange `json:"shares"`
 	// Mine: your own picture that goes over it gives its place to a lighter one (yes unless you say no)
 	Mine *bool `json:"mine"`
 	// AnyScore: even when Radarr/Sonarr rates the lighter one lower (yes unless you say no)
 	AnyScore *bool `json:"any_score"`
+}
+
+// ShareRange is a least and a most, in % of the video bit rate of the Remux.
+type ShareRange struct {
+	Min *float64 `json:"min"`
+	Max *float64 `json:"max"`
+}
+
+// ShareGroup says which of the shares a picture follows: 4K has its own, everything below follows 1080p (a Remux in 720p
+// hardly exists); H.264 in 4K, just as rare, follows HEVC, and the codecs before H.264 follow it.
+func ShareGroup(v Vid) (res, codec string) {
+	res, codec = "1080p", "h264"
+	if v.Res == "2160p" {
+		res, codec = "2160p", "hevc"
+	}
+	switch v.Codec {
+	case "av1":
+		codec = "av1"
+	case "hevc", "vp9":
+		codec = "hevc"
+	}
+	return
+}
+
+func (rc RemuxCap) of(v Vid) ShareRange {
+	res, codec := ShareGroup(v)
+	return rc.Shares[res][codec]
 }
 
 // VideoPrefs are the video wishes.
@@ -370,7 +397,7 @@ func indexOf(l []string, v string) int {
 	return -1
 }
 
-// CapPercent is the share of the Remux size allowed for this video: the first matching rule wins.
+// CapPercent is the most allowed for this video, in % of the Remux: the first matching rule wins, then the shares.
 func CapPercent(rc RemuxCap, v Vid) float64 {
 	hdrClass := "hdr"
 	h := v.HDR
@@ -383,6 +410,9 @@ func CapPercent(rc RemuxCap, v Vid) float64 {
 	def := 50.0
 	if rc.Percent != nil {
 		def = *rc.Percent
+	}
+	if m := rc.of(v).Max; m != nil {
+		def = *m
 	}
 	for _, r := range rc.Rules {
 		codec, hdr := r.Codec, r.HDR

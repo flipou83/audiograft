@@ -560,7 +560,8 @@ var ranges = map[string]limits{
 	"search.probe_top_n": {0, 50}, "search.probe_mb": {1, 500}, "search.full_scan_max": {1, 50}, "search.max_candidates": {1, 50}, "retry_days": {1, 3650}, "max_items_per_run": {0, 1e6}, "preferences.video.max_gb": {0, 10000},
 	"search.prowlarr_max_results": {0, 100000}, "backup.every_hours": {0, 720}, "update.check_minutes": {10, 100000}, "surveillance.every_hours": {1, 720},
 	"search.penalty_block_at": {-1e6, 1e6}, "preferences.arr_score_weight": {0, 1000}, "scan_interval_minutes": {0, 100000}, "scoring.refresh_hours": {0, 8760},
-	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100}, "preferences.video.remux_cap.floor": {0, 80},
+	"preferences.video.min_mbps": {0, 1000}, "preferences.video.max_mbps": {0, 1000}, "preferences.video.remux_cap.percent": {5, 100},
+	"preferences.video.remux_cap.shares.2160p.hevc.min": {0, 95}, "preferences.video.remux_cap.shares.2160p.hevc.max": {5, 100}, "preferences.video.remux_cap.shares.2160p.av1.min": {0, 95}, "preferences.video.remux_cap.shares.2160p.av1.max": {5, 100}, "preferences.video.remux_cap.shares.1080p.h264.min": {0, 95}, "preferences.video.remux_cap.shares.1080p.h264.max": {5, 100}, "preferences.video.remux_cap.shares.1080p.hevc.min": {0, 95}, "preferences.video.remux_cap.shares.1080p.hevc.max": {5, 100}, "preferences.video.remux_cap.shares.1080p.av1.min": {0, 95}, "preferences.video.remux_cap.shares.1080p.av1.max": {5, 100},
 }
 
 // choices: what a setting written in words may be; another word would silently mean "none of them".

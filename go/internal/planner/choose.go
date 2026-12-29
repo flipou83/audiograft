@@ -42,6 +42,7 @@ type chooser struct {
 	quebec   quebec
 	curVFQ   bool // the file has the Québec voices, and can lend them
 	heavy    bool // the picture of the file goes over your share of the Remux: a lighter one takes its place
+	thin     bool // the picture of the file is too far under the Remux
 }
 
 // mix is the sound of a possible new file: tracks of the version giving the picture, and tracks borrowed from others.
@@ -178,6 +179,9 @@ func newChooser(p Prefs, orig string, current *Source, candidates []*Source, o O
 	if limit := ch.limit(current.Video); limit > 0 && yes(p.Video.RemuxCap.Mine) && !o.CurrentBad && !o.CurrentAside && float64(current.Video.KBPS) > 1.02*limit {
 		ch.heavy, in.heavy = true, float64(current.Video.KBPS)/limit*CapPercent(p.Video.RemuxCap, current.Video)
 	}
+	if w := ch.worth(current.Video, float64(current.Video.KBPS)); w > 0 && w < 1 && yes(p.Video.RemuxCap.Mine) && !o.CurrentBad && !o.CurrentAside && !disc[current] {
+		ch.thin, in.thin = true, ch.share(current.Video, float64(current.Video.KBPS))
+	}
 	return ch
 }
 
@@ -186,24 +190,50 @@ func (ch *chooser) limit(v Vid) float64 {
 	return float64(ch.o.VideoCaps[v.Res]) * CapPercent(ch.p.Video.RemuxCap, v) / 100
 }
 
-// tooThin: a picture lighter than yours and too far under the Remux (real case: Black Panther, Dolby Vision at 18 Mbps, was
-// about to give its place to Dolby Vision with HDR10+ at 4 Mbps). It gives the least that is asked for, in kb/s (0 = it is
-// fine). A better codec needs far less, so nothing is asked of it.
-func (ch *chooser) tooThin(V *Source) float64 {
-	ref, rate := float64(ch.o.VideoCaps[V.Video.Res]), V.rate()
-	if ref == 0 || rate == 0 || ch.o.CurrentBad || rate >= float64(ch.current.Video.KBPS) && ch.current.Video.KBPS > 0 || betterCodec(ch.p, V.Video, ch.current.Video) {
-		return 0
-	}
-	most := CapPercent(ch.p.Video.RemuxCap, V.Video)
-	share := most / 2
-	if f := ch.p.Video.RemuxCap.Floor; f != nil {
-		share = min(*f, 0.8*most) // (there must be room between the two)
-	}
-	if least := ref * share / 100; rate < least {
-		return least
+// share is the bit rate of a picture in % of the Remux of its resolution (0 = not known).
+func (ch *chooser) share(v Vid, rate float64) float64 {
+	if ref := float64(ch.o.VideoCaps[v.Res]); ref > 0 {
+		return rate / ref * 100
 	}
 	return 0
 }
+
+// worth is the share against the least that its codec needs: under 1 it is too low, and two codecs can be compared.
+func (ch *chooser) worth(v Vid, rate float64) float64 {
+	if least := LeastShare(ch.p.Video.RemuxCap, v); least > 0 {
+		return ch.share(v, rate) / least
+	}
+	return 0
+}
+
+// tooThin: a picture poorer than yours and too far under the Remux (real case: Black Panther, Dolby Vision at 18 Mbps, was
+// about to give its place to Dolby Vision with HDR10+ at 4 Mbps). It gives the least that is asked for, in kb/s (0 = it is
+// fine).
+func (ch *chooser) tooThin(V *Source) float64 {
+	cur, rate := ch.current.Video, V.rate()
+	w := ch.worth(V.Video, rate)
+	if w == 0 || w >= 1 || ch.o.CurrentBad {
+		return 0
+	}
+	if mine := ch.worth(cur, float64(cur.KBPS)); mine > 0 && w >= mine || mine == 0 && cur.KBPS > 0 && rate >= float64(cur.KBPS) {
+		return 0
+	}
+	return rate / w
+}
+
+// thickens: this version takes the place of a picture that is too far under the Remux: it is not, and it is clearly
+// richer. The kind of HDR may be a lesser one (never without the Dolby Vision or the HDR, see losesHDR), not the codec nor
+// the resolution.
+func (ch *chooser) thickens(V *Source) bool {
+	if !ch.thin || V == ch.current || worseCodec(ch.p, V.Video, ch.current.Video) || resRank[V.Video.Res] < resRank[ch.current.Video.Res] {
+		return false
+	}
+	w := ch.worth(V.Video, V.rate())
+	return w >= 1 && w >= 1.25*ch.worth(ch.current.Video, float64(ch.current.Video.KBPS))
+}
+
+// repairs: this version brings the picture back between the two shares of the Remux.
+func (ch *chooser) repairs(V *Source) bool { return ch.lightens(V) || ch.thickens(V) }
 
 // lightens: this version, whose bit rate is known to be under the limit, takes the place of a picture that is over it.
 func (ch *chooser) lightens(V *Source) bool {
@@ -238,7 +268,7 @@ func (ch *chooser) refuses(V *Source) string {
 		}
 	} else if losesHDR(current.Video, V) {
 		return "would lose the HDR or the Dolby Vision of your file"
-	} else if !noDowngrade(ch.floor(), current.Video, V.Video) {
+	} else if !noDowngrade(ch.floor(V), current.Video, V.Video) {
 		return "would downgrade your video (codec, resolution or HDR below what you have)"
 	}
 	if !o.CurrentBad && !ch.lightens(V) && lowerBitrate(p, current, V, ch.o.VideoCaps[V.Video.Res] == 0) {
@@ -269,11 +299,15 @@ func (ch *chooser) refuses(V *Source) string {
 	return ""
 }
 
-// floor is what a new picture may not be below: for a picture that is too heavy, "Remux before encode" does not count.
-func (ch *chooser) floor() Prefs {
+// floor is what a new picture may not be below: for a picture that is too heavy, "Remux before encode" does not count; for one
+// that is too thin, nor does the kind of HDR.
+func (ch *chooser) floor(V *Source) Prefs {
 	p := ch.p
 	if ch.heavy {
 		p.Video.FormatOrder = nil
+	}
+	if ch.thickens(V) {
+		p.Video.FormatOrder, p.Video.HDROrder = nil, nil
 	}
 	return p
 }
@@ -693,7 +727,7 @@ func (ch *chooser) asRadarr(found []*Combo) ([]*Combo, float64, string) {
 	if o.NoLower && curArr != nil && !o.CurrentBad {
 		var ok []*Combo
 		for _, f := range poolC {
-			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) || ch.lightens(f.v) && yes(ch.p.Video.RemuxCap.AnyScore) { // (your choice: never over the limit, whatever the score)
+			if f.ArrScore == nil || *f.ArrScore >= *curArr || (f.v == current && len(f.Donors) > 0) || ch.repairs(f.v) && yes(ch.p.Video.RemuxCap.AnyScore) { // (your choice: between the two shares of the Remux, whatever the score)
 				ok = append(ok, f)
 			}
 		}
@@ -778,8 +812,8 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 	better := p.Video.VideoFirst && best.v != current && compareSources(p, best.v, current) > 0
 	// so are the Québec voices instead of other French ones
 	better = better || best.vfq && !ch.curVFQ
-	// and a picture that stops going over the limit
-	better = better || ch.lightens(best.v)
+	// and a picture that comes back between the two shares of the Remux
+	better = better || ch.repairs(best.v)
 	if best.ScoreNew < curTotal+MinGain && !cleanup(best) && !better && !o.CurrentBad {
 		i := slices.IndexFunc(all, cleanup)
 		if i < 0 {
@@ -787,7 +821,7 @@ func (ch *chooser) best(all []*Combo, curTotal float64) (*Combo, string) {
 		}
 		best = all[i] // what is online is not worth it, the cleaning is
 	}
-	best.ScoreCur, best.Lighter = round2(curTotal), ch.lightens(best.v) && yes(p.Video.RemuxCap.AnyScore)
+	best.ScoreCur, best.Lighter = round2(curTotal), ch.repairs(best.v) && yes(p.Video.RemuxCap.AnyScore)
 	nd := []Donor{}
 	for _, d := range best.Donors {
 		if len(d.Tracks) > 0 {
@@ -804,7 +838,7 @@ func (ch *chooser) beats(f, best *Combo) bool {
 	if ch.o.Lightest && f.vfq == best.vfq && f.v == best.v && math.Abs(f.ScoreNew-best.ScoreNew) < 0.25 && sameSound(f.tracks, best.tracks) {
 		return f.toFetch < 0.95*best.toFetch
 	}
-	if a, b := ch.lightens(f.v), ch.lightens(best.v); a && best.v == ch.current || b && f.v == ch.current {
+	if a, b := ch.repairs(f.v), ch.repairs(best.v); a && best.v == ch.current || b && f.v == ch.current {
 		return a
 	}
 	if ch.p.Video.VideoFirst {

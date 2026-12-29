@@ -111,12 +111,8 @@ func (c *Ctx) Architect() AuditReport {
 	if m, ok := rc.(map[string]any); ok {
 		if m["enabled"] == false {
 			add(AuditFinding{ID: "cap_off", Category: "config", Severity: "high", Title: "The video limit against the Remux is turned off",
-				Detail:   "Your rule is that the video never goes beyond half of the video bit rate of the Remux. With the limit off, a huge version can be taken.",
+				Detail:   "Your rule is that the video stays between two shares of the video bit rate of the Remux. With the limit off, a huge version can be taken.",
 				Proposal: "Turn the cap back on.", Fix: &AuditFix{"preferences.video.remux_cap.enabled", true, "Turn the cap on"}})
-		} else if p := config.Float(cfg, "preferences.video.remux_cap.percent"); p > 50 {
-			add(AuditFinding{ID: "cap_high", Category: "config", Severity: "medium", Title: fmt.Sprintf("The video limit is %.0f %% of the Remux", p),
-				Detail: "Above the 50 % you wanted as the ceiling.", Proposal: "Bring it back to 50 %.",
-				Fix: &AuditFix{"preferences.video.remux_cap.percent", 50, "Set the cap to 50 %"}})
 		}
 		if rules, _ := m["rules"].([]any); len(rules) > 0 {
 			for _, x := range rules {

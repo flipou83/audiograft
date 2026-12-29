@@ -13,6 +13,7 @@
   import { GROUPS, OPTS } from './options.js';
   import Node from './Node.svelte';
   import Setting from './Setting.svelte';
+  import Shares from './Shares.svelte';
   import Tiles from './Tiles.svelte';
   import Powers from './Powers.svelte';
   import { STYLES, wears, levelOf, LEVELS } from './styles.js';
@@ -34,7 +35,7 @@
   let inner = $state({}); // the sections with a title fold too
 
   // (the sounds are one row for the fourteen settings that are in the card of the points)
-  const STORED = GROUPS.flatMap((g) => g.cards).flatMap((c) => c.sections ?? []).flatMap((s) => s.rows).filter((f) => f.kind !== 'sounds');
+  const STORED = GROUPS.flatMap((g) => g.cards).flatMap((c) => c.sections ?? []).flatMap((s) => s.rows).filter((f) => f.kind !== 'sounds' && f.kind !== 'shares');
   const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
   function into(o, path, v) {
     const ks = path.split('.');
@@ -148,7 +149,7 @@
 </script>
 
 {#snippet rows(s, id)}
-  {#each s.rows.filter((f) => !f.adv && !f.flow && shown(f)) as f (f.k)}<Setting {f} {vals} {put} />{/each}
+  {#each s.rows.filter((f) => !f.adv && !f.flow && !f.share && shown(f)) as f (f.k)}{#if f.kind === 'shares'}<Shares {vals} {put} />{:else}<Setting {f} {vals} {put} />{/if}{/each}
   {@const deep = s.rows.filter((f) => f.adv)}
   {#if deep.length}
     <button class="deep" aria-expanded={!!more[id]} onclick={() => (more[id] = !more[id])}>{more[id] ? t('Fewer options') : t('More options')} ({deep.length})</button>

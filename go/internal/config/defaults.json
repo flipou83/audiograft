@@ -117,10 +117,20 @@
    "never_downgrade": true,
    "remux_cap": {
     "enabled": true,
-    "floor": 25,
     "percent": 50,
     "reference": "largest",
-    "rules": []
+    "rules": [],
+    "shares": {
+     "1080p": {
+      "av1": {"max": 30, "min": 15},
+      "h264": {"max": 50, "min": 35},
+      "hevc": {"max": 40, "min": 20}
+     },
+     "2160p": {
+      "av1": {"max": 45, "min": 20},
+      "hevc": {"max": 60, "min": 30}
+     }
+    }
    },
    "resolution_ban": [],
    "resolution_level": "important",

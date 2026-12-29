@@ -1003,6 +1003,17 @@ func (w *Worker) order(todo []Item, cluster bool) []Item {
 	if cluster {
 		todo = clusterSeasons(todo)
 	}
+	var out []string
+	if w.c.DB.KVGet(sharesFirst, &out); len(out) > 0 { // a picture outside the shares of the Remux: before the others, until it is looked at
+		first := map[string]bool{}
+		for _, k := range out {
+			first[k] = true
+		}
+		sort.SliceStable(todo, func(i, j int) bool {
+			a, b := &todo[i], &todo[j]
+			return a.Checked == 0 && first[a.Key] && !(b.Checked == 0 && first[b.Key])
+		})
+	}
 	if pin := w.Pinned(); len(pin) > 0 {
 		rank := map[string]int{}
 		for n, k := range pin {
@@ -1053,7 +1064,8 @@ func clusterSeasons(todo []Item) []Item {
 
 func (w *Worker) afterScan() {
 	cfg := w.c.Config()
-	w.c.lookAgainAtHeavy(cfg)
+	w.c.lookAgainAtShares(cfg)
+	w.c.measureShares()
 	if config.Bool(cfg, "auto_search") {
 		todo := w.DueItems()
 		w.mu.Lock()

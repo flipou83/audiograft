@@ -95,14 +95,20 @@ func planParts(cur, base *media.Info, baseID string, keep []int, donors []PlanDo
 	return out
 }
 
-// tooHeavyNote says that the picture of the file was over the share of the Remux allowed ("" = it was not).
+// tooHeavyNote says that the picture of the file was over the share of the Remux allowed, or under the least one ("" = neither).
 func (c *Ctx) tooHeavyNote(item Item, was, now *media.Video, length float64) string {
 	if was == nil || now == nil || was.Kbps == 0 {
 		return ""
 	}
 	ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: length}, c.EffectivePrefs(item), c.Config())[was.Res]
-	limit := c.remuxLimit()
-	if !ok || ci.Ref <= 0 || float64(was.Kbps) <= 1.02*ci.Ref*limit/100 {
+	limit := c.remuxLimit(item, was)
+	if !ok || ci.Ref <= 0 {
+		return ""
+	}
+	share := float64(was.Kbps) / ci.Ref * 100
+	least := planner.LeastShare(c.EffectivePrefs(item).Video.RemuxCap, planner.Vid{Codec: was.Codec, Res: was.Res, HDR: was.HDR})
+	thin := share < least && now.Kbps > was.Kbps
+	if share <= 1.02*limit && !thin {
 		return ""
 	}
 	how := "worked out from the size of the file"
@@ -110,6 +116,9 @@ func (c *Ctx) tooHeavyNote(item Item, was, now *media.Video, length float64) str
 		how = "read in the file itself"
 	}
 	s := fmt.Sprintf("Your video was refused: at %.1f Mbps it is at %.0f %% of the Remux, over your limit of %.0f %%.", float64(was.Kbps)/1000, float64(was.Kbps)/ci.Ref*100, limit)
+	if thin {
+		s = fmt.Sprintf("Your video was too light: at %.1f Mbps it is at %.0f %% of the Remux, under your minimum of %.0f %% for this codec.", float64(was.Kbps)/1000, share, least)
+	}
 	s += fmt.Sprintf("\nThe largest Remux found: %.1f Mbps (%s).", ci.Ref/1000, how)
 	if now.Kbps > 0 && now.Res == was.Res {
 		s += fmt.Sprintf("\nThe new one is at %.0f %%.", float64(now.Kbps)/ci.Ref*100)

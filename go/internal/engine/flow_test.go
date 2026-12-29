@@ -108,7 +108,11 @@ func TestTheReasonSaysThatTheVideoIsTooHeavy(t *testing.T) {
 	if !strings.HasPrefix(s, "Your video was refused: at 13.0 Mbps") || !strings.Contains(s, "worked out from the size") || !strings.Contains(s, "The new one is at") {
 		t.Fatal(s)
 	}
-	if s = c.tooHeavyNote(it, now, was, 5280); s != "" {
+	if s = c.tooHeavyNote(it, now, was, 5280); !strings.HasPrefix(s, "Your video was too light: at 3.0 Mbps it is at 14 % of the Remux, under your minimum of 35 %") {
+		t.Fatal(s)
+	}
+	fine := &media.Video{Codec: "h264", Res: "1080p", Kbps: 8000}
+	if s = c.tooHeavyNote(it, fine, was, 5280); s != "" {
 		t.Fatal(s)
 	}
 }

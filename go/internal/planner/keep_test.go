@@ -65,6 +65,13 @@ func TestTheBitRateIsNeverHalvedAndTheCapKeepsYourVideo(t *testing.T) {
 	}
 }
 
+// theShares are those of the settings.
+func theShares(p Prefs) Prefs {
+	r := func(a, b float64) ShareRange { return ShareRange{&a, &b} }
+	p.Video.RemuxCap.Shares = map[string]map[string]ShareRange{"2160p": {"hevc": r(30, 60), "av1": r(20, 45)}, "1080p": {"h264": r(35, 50), "hevc": r(20, 40), "av1": r(15, 30)}}
+	return p
+}
+
 // Real case: Black Panther, 18 Mbps in Dolby Vision, was replaced by 4 Mbps because that one had HDR10+ too.
 func TestABetterHDRDoesNotExcuseALowerBitRate(t *testing.T) {
 	v := func(id string, kbps, est int, codec string, tier int) *Source {
@@ -88,15 +95,15 @@ func TestABetterHDRDoesNotExcuseALowerBitRate(t *testing.T) {
 		o        Options
 		ok       bool
 	}{
-		// the Remux at 50 Mbps: never under a quarter of it, 12.5
+		// the Remux at 50 Mbps: HEVC from 15 to 30, AV1 from 10 to 22.5
 		{"four times lower", v("existing", 18000, 0, "hevc", 1), v("n", 4000, 0, "hevc", 2), remux, false},
 		{"known only by its size", v("existing", 18000, 0, "hevc", 1), v("n", 0, 4000, "hevc", 2), remux, false},
-		{"lower than yours, not too low for the Remux", v("existing", 18000, 0, "hevc", 1), v("n", 13000, 0, "hevc", 2), remux, true},
-		{"the same HDR brings nothing", v("existing", 18000, 0, "hevc", 1), v("n", 13000, 0, "hevc", 1), remux, false},
+		{"lower than yours, not too low for the Remux", v("existing", 18000, 0, "hevc", 1), v("n", 16000, 0, "hevc", 2), remux, true},
+		{"the same HDR brings nothing", v("existing", 18000, 0, "hevc", 1), v("n", 16000, 0, "hevc", 1), remux, false},
 		{"low, but more than yours", v("existing", 5000, 0, "hevc", 1), v("n", 7000, 0, "hevc", 2), remux, true},
-		{"yours is over the limit, this one too low", v("existing", 30000, 0, "hevc", 1), v("n", 4000, 0, "hevc", 1), remux, false},
-		{"yours is over the limit, this one is fine", v("existing", 30000, 0, "hevc", 1), v("n", 14000, 0, "hevc", 1), remux, true},
-		{"a better codec", v("existing", 18000, 0, "hevc", 1), v("n", 9000, 0, "av1", 2), remux, true},
+		{"yours is over the limit, this one too low", v("existing", 40000, 0, "hevc", 1), v("n", 4000, 0, "hevc", 1), remux, false},
+		{"yours is over the limit, this one is fine", v("existing", 40000, 0, "hevc", 1), v("n", 16000, 0, "hevc", 1), remux, true},
+		{"a better codec", v("existing", 18000, 0, "hevc", 1), v("n", 11000, 0, "av1", 2), remux, true},
 		{"yours is damaged", v("existing", 18000, 0, "hevc", 1), v("n", 4000, 0, "hevc", 2), Options{CurrentBad: true, VideoCaps: remux.VideoCaps}, true},
 		// no Remux known: your file is the measure
 		{"no Remux, four times lower", v("existing", 18000, 0, "hevc", 1), v("n", 4000, 0, "hevc", 2), Options{}, false},
@@ -105,15 +112,67 @@ func TestABetterHDRDoesNotExcuseALowerBitRate(t *testing.T) {
 		{"no Remux, higher", v("existing", 18000, 0, "hevc", 0), v("n", 22000, 0, "hevc", 1), Options{}, true},
 		{"no Remux, a Dolby Vision that TVs cannot read", seven, v("n", 12000, 0, "hevc", 1), Options{}, true},
 	} {
-		c, why := Plan(losslessPrefs(true), "eng", x.cur, []*Source{x.new}, x.o)
+		c, why := Plan(theShares(losslessPrefs(true)), "eng", x.cur, []*Source{x.new}, x.o)
 		if (c != nil && c.VideoSource == "n") != x.ok {
 			t.Errorf("%s: %+v %s", x.name, c, why)
 		}
 	}
-	p, zero := losslessPrefs(true), 0.0
-	p.Video.RemuxCap.Floor = &zero
-	if c, why := Plan(p, "eng", v("existing", 18000, 0, "hevc", 1), []*Source{v("n", 4000, 0, "hevc", 2)}, remux); c == nil {
+	if c, why := Plan(losslessPrefs(true), "eng", v("existing", 18000, 0, "hevc", 1), []*Source{v("n", 4000, 0, "hevc", 2)}, remux); c == nil {
 		t.Errorf("no minimum asked for: %s", why)
+	}
+}
+
+// Black Panther as it was left: a picture too far under the Remux gives its place to a better one, whatever its HDR10+.
+func TestAPictureTooFarUnderTheRemuxIsRepaired(t *testing.T) {
+	v := func(id, codec, res string, kbps int, plus bool, dv bool) *Source {
+		x := Vid{Codec: codec, Res: res, HDR: "hdr10", KBPS: kbps}
+		if dv {
+			x.HDR, x.DV, x.DVProfile = "dv", true, 8
+		}
+		if plus {
+			x.HDR, x.HDR10Plus = "dv_hdr10plus", true
+		}
+		return &Source{ID: id, Title: "Black.Panther.2018." + res + ".WEB-DL", Video: x, SizeGB: 15, Duration: 8000, Tracks: []media.AudioTrack{trk(0, "ddp_atmos", 6, 768000)}}
+	}
+	caps := map[string]int{"2160p": 50000, "1080p": 30000}
+	score := func(V *Source, _ []media.AudioTrack) (*int, string) { // Radarr likes HDR10+ better
+		n := 1000
+		if V.Video.HDR10Plus {
+			n = 2000
+		}
+		return &n, ""
+	}
+	for _, x := range []struct {
+		name     string
+		cur, new *Source
+		ok       bool
+	}{
+		{"18 instead of 4, without HDR10+", v("existing", "hevc", "2160p", 4000, true, true), v("n", "hevc", "2160p", 18000, false, true), true},
+		{"over the limit", v("existing", "hevc", "2160p", 4000, true, true), v("n", "hevc", "2160p", 36000, false, true), false},
+		{"still too low", v("existing", "hevc", "2160p", 4000, true, true), v("n", "hevc", "2160p", 9000, false, true), false},
+		{"the Dolby Vision is never lost", v("existing", "hevc", "2160p", 4000, true, true), v("n", "hevc", "2160p", 18000, false, false), false},
+		{"yours is fine", v("existing", "hevc", "2160p", 16000, true, true), v("n", "hevc", "2160p", 22000, false, true), false},
+		{"an AV1 needs less: 11 of 50 is fine", v("existing", "av1", "2160p", 11000, true, true), v("n", "av1", "2160p", 18000, false, true), false},
+		{"an AV1 at 3 of 50 is not", v("existing", "av1", "2160p", 3000, true, true), v("n", "av1", "2160p", 12000, false, true), true},
+		{"never for an older codec", v("existing", "av1", "2160p", 3000, true, true), v("n", "hevc", "2160p", 18000, true, true), false},
+		{"an AV1 too low does not replace a good HEVC", v("existing", "hevc", "2160p", 18000, false, true), v("n", "av1", "2160p", 5000, true, true), false},
+	} {
+		p := theShares(losslessPrefs(true))
+		p.Video.HDROrder = []string{"dv_hdr10plus", "dv", "hdr10"}
+		c, why := Plan(p, "eng", x.cur, []*Source{x.new}, Options{VideoCaps: caps, Scorer: score, ArrWeight: 1, NoLower: true})
+		if (c != nil && c.VideoSource == "n") != x.ok {
+			t.Errorf("%s: %+v %s", x.name, c, why)
+		}
+	}
+	rc := theShares(Prefs{}).Video.RemuxCap
+	for _, x := range []struct {
+		codec, res  string
+		least, most float64
+	}{{"hevc", "2160p", 30, 60}, {"av1", "2160p", 20, 45}, {"h264", "2160p", 30, 60}, {"h264", "1080p", 35, 50}, {"mpeg2", "576p", 35, 50}, {"hevc", "720p", 20, 40}, {"av1", "1080p", 15, 30}} {
+		v := Vid{Codec: x.codec, Res: x.res}
+		if a, b := LeastShare(rc, v), CapPercent(rc, v); a != x.least || b != x.most {
+			t.Errorf("%s %s: %v to %v", x.codec, x.res, a, b)
+		}
 	}
 }
 

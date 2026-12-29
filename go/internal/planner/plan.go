@@ -1080,6 +1080,7 @@ type info struct {
 	nFound  int
 	nLow    int
 	nDupes  int
+	thin    float64 // same, when it is too far under it
 	heavy   float64 // the picture of the file, in % of the Remux, when it is over the limit
 }
 
@@ -1143,6 +1144,9 @@ func explain(current *Source, candidates []*Source, in *info, best *Combo, why s
 	out = append(out, line)
 	if in.heavy > 0 {
 		out = append(out, fmt.Sprintf("Your picture is at %.0f %% of the bit rate of the Remux, over your limit: a lighter one is wished for", in.heavy))
+	}
+	if in.thin > 0 {
+		out = append(out, fmt.Sprintf("Your picture is at %.0f %% of the bit rate of the Remux, too low: a better one is wished for", in.thin))
 	}
 	out = append(out, fmt.Sprintf("%d online versions considered; %d usable combinations "+
 		"(a version alone, or its video with sound borrowed from other versions of the same cut)", len(candidates), in.nFound))
@@ -1362,13 +1366,21 @@ func compareVideo(p Prefs, a, b Vid) int {
 	return 0
 }
 
-// betterCodec: a comes before b in your order (AV1, HEVC, H.264 when none is set).
-func betterCodec(p Prefs, a, b Vid) bool {
+// worseCodec: a comes after b in your order (AV1, HEVC, H.264 when none is set).
+func worseCodec(p Prefs, a, b Vid) bool {
 	order := p.Video.CodecOrder
 	if len(order) == 0 {
 		order = []string{"av1", "hevc", "h264"}
 	}
-	return Rank(order, a.Codec) < Rank(order, b.Codec)
+	return Rank(order, a.Codec) > Rank(order, b.Codec)
+}
+
+// LeastShare is the least bit rate asked of a picture, in % of the Remux (0 = none).
+func LeastShare(rc RemuxCap, v Vid) float64 {
+	if m := rc.of(v).Min; m != nil {
+		return min(*m, 0.9*CapPercent(rc, v)) // (there must be room between the two)
+	}
+	return 0
 }
 
 func sign(n int) int {

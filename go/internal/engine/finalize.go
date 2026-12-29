@@ -1555,7 +1555,7 @@ func (c *Ctx) remuxRef(item Item, v *media.Video, duration float64) *RemuxRef {
 	}
 	ref := &RemuxRef{Size: c.DB.BiggestRemux(item.Key, v.Res), Res: v.Res}
 	if ci, ok := c.RemuxCaps(item.Key, &planner.Source{Duration: duration}, c.EffectivePrefs(item), c.Config())[v.Res]; ok && ci.Ref > 0 {
-		ref.Kbps, ref.Limit = pyRound(ci.Ref, 0), c.remuxLimit()
+		ref.Kbps, ref.Limit = pyRound(ci.Ref, 0), c.remuxLimit(item, v)
 		if v.Kbps > 0 {
 			ref.Share = pyRound(float64(v.Kbps)/ci.Ref*100, 0)
 		}
@@ -1566,11 +1566,9 @@ func (c *Ctx) remuxRef(item Item, v *media.Video, duration float64) *RemuxRef {
 	return ref
 }
 
-func (c *Ctx) remuxLimit() float64 {
-	if v, ok := config.At(c.Config(), "preferences.video.remux_cap.percent").(float64); ok {
-		return v
-	}
-	return 50
+// remuxLimit is the most allowed for this picture, in % of the Remux.
+func (c *Ctx) remuxLimit(item Item, v *media.Video) float64 {
+	return planner.CapPercent(c.EffectivePrefs(item).Video.RemuxCap, planner.Vid{Codec: v.Codec, Res: v.Res, HDR: v.HDR})
 }
 
 var reGroup = regexp.MustCompile(`-([A-Za-z0-9]{2,15})$`)
