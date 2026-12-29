@@ -416,7 +416,7 @@ func TestAFullDriveBlocksNothingInTheWaitingLine(t *testing.T) {
 	q := &realQbit{free: "1000000", info: map[string]any{"hash": "aa"}}
 	c := q.start(t)
 	st, k := c.QueueState(), &queued{Moved: Now(), Seen: true}
-	tr := torrentSeen{clients.Torrent{Hash: "aa", State: "error", SavePath: t.TempDir()}, true}
+	tr := torrentSeen{clients.Torrent{Hash: "aa", State: "error", SavePath: t.TempDir()}, "", false, true}
 	for range 8 {
 		if why := c.badTorrent(&st, "radarr", pull{download: "AA", torrent: true, left: 5e9}, k, tr, true, false); why != "" {
 			t.Fatal(why)

@@ -3161,6 +3161,7 @@
   "taken over by the other qBittorrent: %s": "repris par l'autre qBittorrent : {1}",
   "its qBittorrent has had no way out to the Internet for %.0f min (VPN?)": "son qBittorrent n'a pas accès à Internet depuis {1} min (VPN ?)",
   "its qBittorrent has not answered for %.0f min": "son qBittorrent ne répond plus depuis {1} min",
-  "taken over by the other qBittorrent, with what it had received": "repris par l'autre qBittorrent, avec ce qu'il avait déjà reçu"
+  "taken over by the other qBittorrent, with what it had received": "repris par l'autre qBittorrent, avec ce qu'il avait déjà reçu",
+  "its qBittorrent has not worked for %.0f h (VPN?)": "son qBittorrent ne fonctionne pas depuis {1} h (VPN ?)"
  }
 }

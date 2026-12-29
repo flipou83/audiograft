@@ -143,7 +143,7 @@ func TestSlowAndBrokenTorrents(t *testing.T) {
 	_ = c.Cfg.Update(config.Map{"qbittorrent": config.Map{"url": qb.URL, "username": "u", "password": "p"}, "queue": config.Map{"adapt": false}}) // limits fixed by the person
 	q := &QueueCare{}
 	at := func(state string, progress float64) torrentSeen {
-		return torrentSeen{clients.Torrent{Hash: "aa", State: state, Progress: progress}, state != "stoppedDL"}
+		return torrentSeen{clients.Torrent{Hash: "aa", State: state, Progress: progress}, "", false, state != "stoppedDL"}
 	}
 	have := pull{torrent: true, left: 9e9, owner: map[string]any{"hasFile": true}}
 	none := pull{torrent: true, left: 9e9, owner: map[string]any{"hasFile": false}}

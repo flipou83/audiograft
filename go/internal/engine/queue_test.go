@@ -311,3 +311,62 @@ func TestAnotherNameOfTheSeriesIsNotAnotherSeries(t *testing.T) {
 		t.Error("another series", got)
 	}
 }
+
+// Radarr has a torrent in each qBittorrent; the VPN of the first one comes and goes. The torrents of both are judged.
+func TestTheWaitingLineSeesBothTorrentClients(t *testing.T) {
+	c, _ := newTestCtx(t)
+	f := &lineArr{files: map[string][]map[string]any{}, says: map[string]any{}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	link := "disconnected"
+	client := func(hash string, link *string) string {
+		return fakeQbit(t, func(p string, r *http.Request) string {
+			switch p {
+			case "torrents/info":
+				return fmt.Sprintf(`[{"hash":%q,"state":"stalledDL","category":"radarr"}]`, hash)
+			case "transfer/info":
+				return fmt.Sprintf(`{"connection_status":%q}`, *link)
+			}
+			return "v5"
+		})
+	}
+	good := "connected"
+	setClients(t, c, client("aa", &link), client("bb", &good))
+	_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	w := NewWorker(c, Hooks{})
+	one := func(id int, hash string) {
+		f.log, f.queue = nil, []map[string]any{{"id": id, "downloadId": hash, "title": "Film.2001", "status": "warning", "protocol": "torrent", "sizeleft": 5e9, "movie": map[string]any{"id": id, "title": "Film", "year": 2001}}}
+		w.queueRound()
+	}
+	later := func(moved, cut float64) string {
+		q := c.QueueState()
+		for _, k := range q.Known {
+			k.Moved -= moved * 3600
+			k.Look -= 300
+			k.Cut += cut * 3600
+		}
+		c.DB.KVSet(queueKey, q)
+		w.queueRound()
+		return strings.Join(f.log, " | ")
+	}
+	one(1, "BB")
+	if got := later(5, 0); got != "drop 1 block=true | MoviesSearch" {
+		t.Fatal("the second client works, its torrent is silent:", got)
+	}
+	one(2, "AA")
+	if got := later(1, 0); got != "" {
+		t.Fatal("no Internet:", got)
+	}
+	if k := c.QueueState().Known["radarr|AA"]; Now()-k.Moved < 3500-300 || k.Cut < 290 {
+		t.Fatal("the clock stops, it does not start again:", *k)
+	}
+	link = "connected"
+	if got := later(4, 0); got != "drop 2 block=true | MoviesSearch" {
+		t.Fatal("back, and silent for hours in all:", got)
+	}
+	link = "disconnected"
+	one(3, "AA")
+	if got := later(0, 7); got != "drop 3 block=true | MoviesSearch" {
+		t.Fatal("not one byte in seven hours without Internet:", got)
+	}
+}
