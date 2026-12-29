@@ -1274,18 +1274,32 @@ func sameSound(a, b []Pair) bool {
 	return true
 }
 
-// lowerBitrate says whether nw is the same kind of picture as your file with a clearly lower bit rate. An untouched disc
-// copy (Remux) is the one case where a smaller encode of the same codec is what the size cap is there for.
-func lowerBitrate(p Prefs, current, nw *Source) bool {
+// lowerBitrate says whether nw is the same codec and resolution as your file with a clearly lower bit rate. A version that
+// was not read yet is judged by its size, with some room. An untouched disc copy (Remux) is the one case where a smaller
+// encode of the same codec is what the size cap is there for. With a better kind of HDR it is the share of the Remux that
+// decides (see tooThin); anyHDR is for the films whose Remux is not known.
+func lowerBitrate(p Prefs, current, nw *Source, anyHDR bool) bool {
 	if p.Video.NeverDowngrade != nil && !*p.Video.NeverDowngrade {
 		return false
 	}
 	a, b := current.Video, nw.Video
-	if a.Codec != b.Codec || a.Res != b.Res || a.Edition != b.Edition || hdrTier(a) != hdrTier(b) || a.KBPS == 0 || b.KBPS == 0 {
+	if a.Codec != b.Codec || a.Res != b.Res || a.Edition != b.Edition || hdrTier(a) != hdrTier(b) && !anyHDR || a.KBPS == 0 {
 		return false
 	}
-	// a better Dolby Vision kind (FEL announced as merged in, profile 8 over 7) is worth a lower bit rate
-	return float64(a.KBPS) > 1.1*float64(b.KBPS) && !IsUntouchedDisc(current.Title, a) && dvRank(b) <= dvRank(a)
+	better := dvRank(b) > dvRank(a) // a better Dolby Vision kind (FEL announced as merged in, profile 8 over 7) is worth a lower bit rate
+	if anyHDR {
+		better = dvRank(a) == 0 && dvRank(b) > 0 // only a kind that TVs can read
+	}
+	rate := nw.rate()
+	return rate > 0 && float64(a.KBPS) > 1.1*rate && !IsUntouchedDisc(current.Title, a) && !better
+}
+
+// rate is the video bit rate, in kb/s: the real one, or the one worked out from the size, with some room (0 = unknown).
+func (s *Source) rate() float64 {
+	if s.Video.KBPS > 0 {
+		return float64(s.Video.KBPS)
+	}
+	return 1.15 * float64(s.EstKBPS)
 }
 
 // dvRank orders two Dolby Vision HEVC pictures that are otherwise equal, for TVs that cannot read profile 7 (they fall
@@ -1346,6 +1360,15 @@ func compareVideo(p Prefs, a, b Vid) int {
 		}
 	}
 	return 0
+}
+
+// betterCodec: a comes before b in your order (AV1, HEVC, H.264 when none is set).
+func betterCodec(p Prefs, a, b Vid) bool {
+	order := p.Video.CodecOrder
+	if len(order) == 0 {
+		order = []string{"av1", "hevc", "h264"}
+	}
+	return Rank(order, a.Codec) < Rank(order, b.Codec)
 }
 
 func sign(n int) int {

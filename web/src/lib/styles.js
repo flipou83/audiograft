@@ -43,10 +43,10 @@ const V = 'preferences.video.', A = 'preferences.audio.';
 const LOSSLESS = 'truehd_atmos, truehd, dts_x, dtshd_ma, flac, pcm';
 export const STYLES = {
   image: [
-    ['Finest picture', 'Up to 80% of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 80, [V + 'codec_order']: 'hevc, av1, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
-    ['Balanced', 'Half of the Remux, AV1 first', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
-    ['Small files', '1080p, a quarter of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 25, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '1080p, 720p', [V + 'kbps_pick']: 'lowest' }],
-    ['Every television', 'HEVC then H.264, AV1 last', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'codec_order']: 'hevc, h264, av1', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Finest picture', 'Up to 80% of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 80, [V + 'remux_cap.floor']: 40, [V + 'codec_order']: 'hevc, av1, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Balanced', 'Half of the Remux, AV1 first', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'remux_cap.floor']: 25, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
+    ['Small files', '1080p, a quarter of the Remux', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 25, [V + 'remux_cap.floor']: 12, [V + 'codec_order']: 'av1, hevc, h264', [V + 'resolution_order']: '1080p, 720p', [V + 'kbps_pick']: 'lowest' }],
+    ['Every television', 'HEVC then H.264, AV1 last', { [V + 'keep_mine']: false, [V + 'remux_cap.enabled']: true, [V + 'remux_cap.percent']: 50, [V + 'remux_cap.floor']: 25, [V + 'codec_order']: 'hevc, h264, av1', [V + 'resolution_order']: '2160p, 1080p', [V + 'kbps_pick']: 'highest' }],
     ['My picture stays', 'Only the sound is improved', { [V + 'keep_mine']: true }],
   ],
   sound: [

@@ -1684,7 +1684,9 @@
   "the beginning": "początku",
   "Checks": "Kontrole",
   "waiting": "czeka",
-  "waiting: touch a step to see them": "czeka: dotknij etapu, by je zobaczyć"
+  "waiting: touch a step to see them": "czeka: dotknij etapu, by je zobaczyć",
+  "Never under this share": "Nigdy poniżej tej części",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "Lżejszy obraz jest odrzucany poniżej tej części Remuxu, nawet z lepszym HDR. Nie dotyczy lepszego kodeka (AV1). 0: bez minimum."
  },
  "server": {
   "%s: answers": "{1}: odpowiada",

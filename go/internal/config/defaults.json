@@ -117,6 +117,7 @@
    "never_downgrade": true,
    "remux_cap": {
     "enabled": true,
+    "floor": 25,
     "percent": 50,
     "reference": "largest",
     "rules": []

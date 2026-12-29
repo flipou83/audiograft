@@ -186,6 +186,25 @@ func (ch *chooser) limit(v Vid) float64 {
 	return float64(ch.o.VideoCaps[v.Res]) * CapPercent(ch.p.Video.RemuxCap, v) / 100
 }
 
+// tooThin: a picture lighter than yours and too far under the Remux (real case: Black Panther, Dolby Vision at 18 Mbps, was
+// about to give its place to Dolby Vision with HDR10+ at 4 Mbps). It gives the least that is asked for, in kb/s (0 = it is
+// fine). A better codec needs far less, so nothing is asked of it.
+func (ch *chooser) tooThin(V *Source) float64 {
+	ref, rate := float64(ch.o.VideoCaps[V.Video.Res]), V.rate()
+	if ref == 0 || rate == 0 || ch.o.CurrentBad || rate >= float64(ch.current.Video.KBPS) && ch.current.Video.KBPS > 0 || betterCodec(ch.p, V.Video, ch.current.Video) {
+		return 0
+	}
+	most := CapPercent(ch.p.Video.RemuxCap, V.Video)
+	share := most / 2
+	if f := ch.p.Video.RemuxCap.Floor; f != nil {
+		share = min(*f, 0.8*most) // (there must be room between the two)
+	}
+	if least := ref * share / 100; rate < least {
+		return least
+	}
+	return 0
+}
+
 // lightens: this version, whose bit rate is known to be under the limit, takes the place of a picture that is over it.
 func (ch *chooser) lightens(V *Source) bool {
 	return ch.heavy && V != ch.current && ch.limit(V.Video) > 0 && max(V.Video.KBPS, V.EstKBPS) > 0
@@ -222,8 +241,11 @@ func (ch *chooser) refuses(V *Source) string {
 	} else if !noDowngrade(ch.floor(), current.Video, V.Video) {
 		return "would downgrade your video (codec, resolution or HDR below what you have)"
 	}
-	if !o.CurrentBad && !ch.lightens(V) && lowerBitrate(p, current, V) {
-		return "would downgrade your video (same codec, resolution and HDR, but a clearly lower bit rate)"
+	if !o.CurrentBad && !ch.lightens(V) && lowerBitrate(p, current, V, ch.o.VideoCaps[V.Video.Res] == 0) {
+		return "would downgrade your video (same codec and resolution, but a clearly lower bit rate)"
+	}
+	if least := ch.tooThin(V); least > 0 {
+		return fmt.Sprintf("video bit rate too low (%s Mb/s; at least %s Mb/s, your share of the Remux)", f1(V.rate()/1000), f1(least/1000))
 	}
 	if limit := ch.limit(V.Video); limit > 0 {
 		rate, allowed := V.Video.KBPS, limit

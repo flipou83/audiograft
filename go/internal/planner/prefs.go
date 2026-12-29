@@ -55,6 +55,9 @@ type RemuxRule struct {
 type RemuxCap struct {
 	Percent *float64    `json:"percent"`
 	Rules   []RemuxRule `json:"rules"`
+	// Floor: a picture that takes the place of yours is never under this share, unless its codec is better or it is no lighter
+	// than yours (nil = half of Percent)
+	Floor *float64 `json:"floor"`
 	// Mine: your own picture that goes over it gives its place to a lighter one (yes unless you say no)
 	Mine *bool `json:"mine"`
 	// AnyScore: even when Radarr/Sonarr rates the lighter one lower (yes unless you say no)
@@ -176,7 +179,7 @@ type Source struct {
 	Penalty      float64
 	VideoBlocked []string
 	// EstKBPS is the video bit rate worked out from the size of a version not measured yet (0 = unknown). It only serves
-	// the Remux limit: it never earns points.
+	// to refuse (the Remux limit, a clearly lower bit rate): it never earns points.
 	EstKBPS  int
 	CFScore  *int // Radarr/Sonarr's own score of this release (raw customFormatScore)
 	Duration float64

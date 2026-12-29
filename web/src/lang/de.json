@@ -1684,7 +1684,9 @@
   "the beginning": "Anfang",
   "Checks": "Prüfungen",
   "waiting": "warten",
-  "waiting: touch a step to see them": "warten: tippe auf einen Schritt, um sie zu sehen"
+  "waiting: touch a step to see them": "warten: tippe auf einen Schritt, um sie zu sehen",
+  "Never under this share": "Nie unter diesem Anteil",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "Ein leichteres Bild wird unter diesem Anteil des Remux abgelehnt, auch mit besserem HDR. Ein besserer Codec (AV1) ist nicht betroffen. 0: kein Minimum."
  },
  "server": {
   "%s: answers": "{1}: antwortet",

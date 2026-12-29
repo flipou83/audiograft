@@ -1684,7 +1684,9 @@
   "the beginning": "最早",
   "Checks": "检查",
   "waiting": "等待中",
-  "waiting: touch a step to see them": "个等待中：点按步骤查看"
+  "waiting: touch a step to see them": "个等待中：点按步骤查看",
+  "Never under this share": "绝不低于此比例",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "即使 HDR 更好，低于 Remux 此比例的较轻画面也会被拒绝。更好的编码（AV1）不受影响。0：无下限。"
  },
  "server": {
   "%s: answers": "{1}：有响应",

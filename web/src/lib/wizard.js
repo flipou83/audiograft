@@ -105,7 +105,7 @@ export function patchFrom(a, machine = null, fresh = false, bench = null) {
     if (a.res) { set(V + 'resolution_order', { '4k': ['2160p', '1080p'], 1080: ['1080p', '720p'], any: [] }[a.res]); set(V + 'resolution_ban', a.res === '1080' ? ['2160p'] : []); }
     if (a.hdr) { set(V + 'hdr_order', { best: ['dv_hdr10plus', 'dv', 'hdr10plus', 'hdr10', 'sdr'], any: [], sdr: ['sdr', 'hdr10', 'hdr10plus', 'dv_hdr10plus', 'dv'] }[a.hdr]); }
     if (a.size) {
-      set(V + 'remux_cap', { enabled: a.size !== 'remux', percent: { light: 25, mid: 50, big: 80, remux: 100 }[a.size] });
+      set(V + 'remux_cap', { enabled: a.size !== 'remux', percent: { light: 25, mid: 50, big: 80, remux: 100 }[a.size], floor: { light: 12, mid: 25, big: 40, remux: 50 }[a.size] });
       set(V + 'no_remux', a.size !== 'remux');
       set(V + 'kbps_pick', a.size === 'light' ? 'lowest' : 'highest');
     }

@@ -52,6 +52,9 @@ func TestMatchesPythonSettings(t *testing.T) {
 				dl[k] = got["download"].(map[string]any)[k]
 			}
 		}
+		if rc, ok := At(c.Settings, "preferences.video.remux_cap").(map[string]any); ok { // 2.57: the least share of the Remux
+			rc["floor"] = 25.0
+		}
 		if c.Settings["search_order"] == "worst_video" { // step 11
 			c.Settings["search_order"] = "worth"
 		}

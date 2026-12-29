@@ -1684,7 +1684,9 @@
   "the beginning": "le début",
   "Checks": "Vérifications",
   "waiting": "en attente",
-  "waiting: touch a step to see them": "en attente : touche une étape pour les voir"
+  "waiting: touch a step to see them": "en attente : touche une étape pour les voir",
+  "Never under this share": "Jamais sous cette part",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "Une image plus légère est refusée sous cette part du Remux, même avec un meilleur HDR. Un meilleur codec (AV1) n'est pas concerné. 0 : aucun minimum."
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",
@@ -3138,6 +3140,8 @@
   "The list '%s' has %s new titles": "La liste « {1} » a {2} nouveaux titres",
   "the list does not answer: %s": "la liste ne répond pas : {1}",
   "the tag '%s' was refused by %s: %s": "le tag « {1} » a été refusé par {2} : {3}",
-  "the tag of the list '%s': %s": "le tag de la liste « {1} » : {2}"
+  "the tag of the list '%s': %s": "le tag de la liste « {1} » : {2}",
+  "would downgrade your video (same codec and resolution, but a clearly lower bit rate)": "baisserait la qualité de ta vidéo (même codec et même résolution, mais un débit nettement plus bas)",
+  "video bit rate too low (%s Mb/s; at least %s Mb/s, your share of the Remux)": "débit vidéo trop bas ({1} Mb/s ; au moins {2} Mb/s, ta part du Remux)"
  }
 }

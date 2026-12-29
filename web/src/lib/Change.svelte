@@ -18,13 +18,16 @@
 </script>
 
 {#if rows.length}
-  <span class="ch">
+  <span class="box"><span class="ch">
     <small>{t('Before')}</small><i></i><small>{t('After')}</small>
     {#each rows as [a, b, q]}<span class="old"><Shot cells={a} /></span><i aria-hidden="true">→</i><Shot cells={b} {q} />{/each}
-  </span>
+  </span></span>
 {/if}
 
 <style>
+  /* beside a label the room is short: the capsules are drawn tighter so that "DV | HDR10+" fits */
+  .box { display: block; width: 100%; container-type: inline-size; }
+  @container (max-width: 250px) { .ch { grid-template-columns: minmax(0, max-content) 1.5em minmax(0, 1fr) !important; } .old { min-width: 0 !important; } .ch :global(.cap > .ce) { padding: 0 .38em; } }
   .ch { display: grid; grid-template-columns: minmax(0, max-content) 2em minmax(0, 1fr); gap: .4em .2em; align-items: center; justify-items: start; }
   small { color: var(--dim); font-size: .8em; }
   i { justify-self: center; font-style: normal; font-size: 1.15em; color: var(--c-done); }

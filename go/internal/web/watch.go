@@ -242,6 +242,7 @@ func (s *Server) journal(since float64, extra ...string) string {
 	part(e.CompareText)
 	part(e.AtlasText)
 	part(e.RescueText)
+	part(e.LighterText)
 	part(e.SubsText)
 	fmt.Fprintf(&b, "BUILT FILES REPLACED BY RADARR/SONARR: %d in 7 days, %d in all\n", e.DB.Undone(engine.Now()-7*86400), e.DB.Undone(0))
 	part(func() string { return e.AgainText(7) })

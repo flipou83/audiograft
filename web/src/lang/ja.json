@@ -1684,7 +1684,9 @@
   "the beginning": "最初から",
   "Checks": "検証",
   "waiting": "待機中",
-  "waiting: touch a step to see them": "件が待機中：段階をタップすると表示"
+  "waiting: touch a step to see them": "件が待機中：段階をタップすると表示",
+  "Never under this share": "この割合を下回らない",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "HDR が優れていても、Remux のこの割合を下回る軽い映像は拒否します。より優れたコーデック（AV1）は対象外です。0：下限なし。"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

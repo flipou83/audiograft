@@ -1684,7 +1684,9 @@
   "the beginning": "самого начала",
   "Checks": "Проверки",
   "waiting": "ждут",
-  "waiting: touch a step to see them": "ждут: коснитесь этапа, чтобы увидеть"
+  "waiting: touch a step to see them": "ждут: коснитесь этапа, чтобы увидеть",
+  "Never under this share": "Никогда ниже этой доли",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "Более лёгкое изображение отклоняется ниже этой доли Remux, даже с лучшим HDR. Лучший кодек (AV1) не затрагивается. 0: без минимума."
  },
  "server": {
   "%s: answers": "{1}: отвечает",

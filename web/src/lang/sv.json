@@ -1684,7 +1684,9 @@
   "the beginning": "början",
   "Checks": "Kontroller",
   "waiting": "väntar",
-  "waiting: touch a step to see them": "väntar: tryck på ett steg för att se dem"
+  "waiting: touch a step to see them": "väntar: tryck på ett steg för att se dem",
+  "Never under this share": "Aldrig under denna andel",
+  "A lighter picture is refused under this share of the Remux, even with a better HDR. A better codec (AV1) is not concerned. 0: no minimum.": "En lättare bild nekas under denna andel av Remux, även med bättre HDR. En bättre codec (AV1) berörs inte. 0: inget minimum."
  },
  "server": {
   "%s: answers": "{1}: svarar",
