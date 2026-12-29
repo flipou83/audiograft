@@ -134,7 +134,17 @@ func (l *workLine) enter(c *Ctx, key, title string, gpu bool, limit func() int, 
 			return
 		}
 		of, moved := len(l.waiting), l.moved
+		var ahead []string
+		for _, h := range l.holders {
+			ahead = append(ahead, h.key)
+		}
 		l.mu.Unlock()
+		// the film at work may be in a long step that does not move the line itself: it is alive all the same
+		for _, k := range ahead {
+			if _, m, ok := c.StepClock(k); ok && m.After(moved) {
+				moved = m
+			}
+		}
 		tell(place+1, of)
 		c.touchAt(key, moved) // it lives as long as the front of the line lives
 		c.aside(key, func() { time.Sleep(checkTick) })

@@ -441,11 +441,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			}
 		}
 		for g, his := range blame {
-			if !his {
-				continue
-			}
-			if g == "existing" {
-				c.lookAtYourFile(key)
+			if !his || g == "existing" {
 				continue
 			}
 			c.DB.MarkRelease(key, g, "failed")
@@ -454,6 +450,9 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			c.failCopies(key, g, short(problems[0], 120))
 		}
 		c.verifyForensics(key, plan, basePath, tmp, problems)
+		if blame["existing"] { // last: it takes long, and the other versions are set aside even if it is cancelled
+			c.lookAtYourFile(key)
+		}
 		return nil, skipf("verification failed (%s) - your original file was NOT touched", short(strings.Join(problems, "; "), 160))
 	}
 	c.Log(key, "Verified: video identical, audio identical, sound aligned, Dolby Vision/HDR10+/Atmos flags preserved")
@@ -483,9 +482,28 @@ func (c *Ctx) lookAtYourFile(key string) {
 	if err != nil {
 		return
 	}
+	// Nothing is being assembled any more: the next film takes the place. This long reading waits its turn with the other
+	// video checks, and the page shows how far it is (the pieces of the refused file would hide it).
+	c.builds.free(key)
+	c.mu.Lock()
+	delete(c.parts, key)
+	c.mu.Unlock()
 	const step = "Checking whether your own file is damaged"
+	dev := c.gpuFor(mi.Video)
+	line := &c.checks
+	if dev == "" && !c.noChip() { // read by the processor: it must not keep the chip from the other films
+		line = &c.slow
+	}
+	line.enter(c, key, it.Title, dev != "", one, func(place, of int) {
+		c.Step(key, waitText("the video check", place, of), 0)
+	})
+	defer line.free(key) // also when the work is cancelled
 	c.Step(key, step, 0)
-	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: c.gpuFor(mi.Video), Front: true}, func(p float64) { c.Step(key, step, p*100) })
+	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Front: true, ChipFree: func() { line.free(key) }, Rate: func(r media.Rate) { line.speed(key, r) }}, func(p float64) {
+		line.move(key, p*100)
+		c.Step(key, step, p*100)
+		c.going(key, step, "x", mi.Duration*p)
+	})
 	if err != nil {
 		c.Warn(key, "The integrity check could not run: %v", err)
 		return
