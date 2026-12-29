@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestATorrentLeavesAClientWithoutInternet(t *testing.T) {
 				panic(r)
 			}
 		}()
-		c.keepTorrentClock(h, torrentWatch{progress: 0.2, bytes: 200, cut: 3*time.Hour - 20*time.Millisecond}, torrentPace{})
+		c.keepTorrentClock(h, torrentWatch{progress: 0.2, bytes: 200, cut: cutPatience - 20*time.Millisecond}, torrentPace{})
 		_, err = c.WaitDone(h, Item{Key: "k"}, func(float64, string) {}, time.Hour, time.Hour)
 		return err
 	}
@@ -119,5 +120,120 @@ func TestATorrentLeavesAClientWithoutInternet(t *testing.T) {
 	var cut *cutOff
 	if err := run(); !errors.As(err, &cut) {
 		t.Fatalf("%T %v", err, err)
+	}
+}
+
+// twoClients: two qBittorrent that write in the same folder; the first one can lose its VPN, or stop answering.
+type pretendQbit struct {
+	has  map[string]float64 // hash -> progress
+	off  bool               // no VPN
+	dead bool               // no answer at all
+	log  []string
+}
+
+func (q *pretendQbit) serve(t *testing.T, disk map[string]float64) string {
+	return fakeQbitRaw(t, func(w http.ResponseWriter, r *http.Request) {
+		if q.dead {
+			w.WriteHeader(502)
+			return
+		}
+		switch strings.TrimPrefix(r.URL.Path, "/api/v2/") {
+		case "app/version":
+			fmt.Fprint(w, "v5.3.1")
+		case "app/defaultSavePath":
+			fmt.Fprint(w, "/downloads/complet/torrents")
+		case "transfer/info":
+			fmt.Fprintf(w, `{"connection_status":%q}`, map[bool]string{true: "disconnected", false: "connected"}[q.off])
+		case "torrents/info":
+			var l []string
+			for h, p := range q.has {
+				l = append(l, fmt.Sprintf(`{"hash":%q,"name":"Film","state":"stalledDL","progress":%v,"downloaded":%d,"save_path":"/downloads/complet/torrents/audiograft"}`, h, p, int(p*1000)))
+			}
+			fmt.Fprint(w, "["+strings.Join(l, ",")+"]")
+		case "torrents/files":
+			fmt.Fprintf(w, `[{"index":0,"name":"Film.mkv","size":1000,"progress":%v}]`, q.has["h"])
+		case "torrents/export":
+			fmt.Fprint(w, "d4:infoe")
+		case "torrents/add":
+			q.log = append(q.log, "add "+r.FormValue("savepath"))
+			q.has["h"] = disk["h"]
+			fmt.Fprint(w, "Ok.")
+		case "torrents/delete":
+			q.log = append(q.log, "delete files="+r.FormValue("deleteFiles"))
+			delete(q.has, "h")
+			if r.FormValue("deleteFiles") == "true" {
+				delete(disk, "h")
+			}
+		}
+	})
+}
+
+func fakeQbitRaw(t *testing.T, h http.HandlerFunc) string {
+	t.Helper()
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+func TestATorrentIsHandedOverWithWhatItHas(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.Sleep = func(time.Duration) {}
+	disk := map[string]float64{"h": 0.6}
+	a, b := &pretendQbit{has: map[string]float64{"h": 0.6}, off: true}, &pretendQbit{has: map[string]float64{}}
+	setClients(t, c, a.serve(t, disk), b.serve(t, disk))
+	c.DB.DlAdd("qbit", "h", "radarr-1", "Film", 10, "guid1")
+	if !c.handOver(Handle{Client: "qbit", ID: "h"}) {
+		t.Fatal("not handed over", a.log, b.log)
+	}
+	if b.has["h"] != 0.6 || len(a.has) != 0 || fmt.Sprint(a.log) != "[delete files=false]" || fmt.Sprint(b.log) != "[add /downloads/complet/torrents/audiograft]" {
+		t.Fatal(a, b)
+	}
+	if h := c.Reattach(Item{Key: "radarr-1"}, "guid1"); h == nil || h.Client != "qbit2" {
+		t.Fatal("it must be picked up in the other one:", h)
+	}
+}
+
+// Its client is stopped: it is taken again by the other one, and the files stay when the first one comes back.
+func TestATorrentLeavesAClientThatDoesNotAnswer(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.Sleep = func(time.Duration) {}
+	disk := map[string]float64{"h": 0.6}
+	a, b := &pretendQbit{has: map[string]float64{"h": 0.6}, dead: true}, &pretendQbit{has: map[string]float64{}}
+	setClients(t, c, a.serve(t, disk), b.serve(t, disk))
+	c.DB.DlAdd("qbit", "h", "radarr-1", "Film", 10, "guid1")
+	old := Handle{Client: "qbit", ID: "h"}
+	if c.handOver(old) {
+		t.Fatal("it cannot be asked for its torrent file")
+	}
+	c.letGo(old, "test")
+	if h := c.Reattach(Item{Key: "radarr-1"}, "guid1"); h != nil {
+		t.Fatal("the film would wait for it again:", h)
+	}
+	b.has["h"] = 0.6
+	c.DB.DlAdd("qbit2", "h", "radarr-1", "Film", 10, "guid1")
+	a.dead = false
+	if left := c.DeleteDownloads([]Handle{old}, "cleanup"); len(left) != 0 || fmt.Sprint(a.log) != "[delete files=false]" || disk["h"] != 0.6 {
+		t.Fatal(left, a.log, disk)
+	}
+	if h := c.Reattach(Item{Key: "radarr-1"}, "guid1"); h == nil || h.Client != "qbit2" {
+		t.Fatal(h)
+	}
+}
+
+func TestTheSteadierClientGoesFirst(t *testing.T) {
+	c, _ := newTestCtx(t)
+	a, b := &pretendQbit{has: map[string]float64{}}, &pretendQbit{has: map[string]float64{}}
+	setClients(t, c, a.serve(t, nil), b.serve(t, nil))
+	c.watchClients()
+	if got, _ := c.pickTorrentClient(); got != torrentMain {
+		t.Fatal(got)
+	}
+	c.DB.KVSet(clientHealth+torrentMain, health{0.4, Now()}) // connected now, but it comes and goes
+	if got, _ := c.pickTorrentClient(); got != torrentBackup {
+		t.Fatal(got)
+	}
+	b.off = true
+	if got, _ := c.pickTorrentClient(); got != torrentMain {
+		t.Fatal("better than one without Internet:", got)
 	}
 }

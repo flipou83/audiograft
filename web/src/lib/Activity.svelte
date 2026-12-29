@@ -11,6 +11,7 @@
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
   import ActivityCard from './ActivityCard.svelte';
+  import Chevron from './Chevron.svelte';
   import Fetches from './Fetches.svelte';
   import { slide } from 'svelte/transition';
   import { live, loadAct } from './live.svelte.js';
@@ -89,7 +90,7 @@
   let finals = $derived(jobs.filter((j) => j.stage === 'finalize' || j.status === 'awaiting_approval'));
   let dls = $derived(jobs.filter((j) => j.stage === 'process' && !j.torrent));
   // the files that only wait for a torrent have their own list: they can take days and hold no download worker
-  const count = (k) => nowAll.filter((r) => r.kind === k).length;
+  const count = (k) => nowAll.filter((r) => r.at === k).length;
   const way = $derived([
     { id: 'prep', why: 'prep', name: 'Preparation', icon: 'search', c: 'var(--c-prep)', n: count('prep') },
     { id: 'dl', why: 'dl', name: 'Download', icon: 'download', c: 'var(--c-dl)', n: count('dl') },
@@ -162,13 +163,14 @@
       const j = b.job;
       const dl = j.job?.downloads;
       const over = !!dl?.items?.length && dl.items.every((i) => i.state === 'done' || i.state === 'fail'); // everything is here: it is being compared
-      const st = over ? { name: t('Comparison'), color: 'var(--c-asm)' } : dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
+      // a card is of the step where its round button counts it, in its colour: once everything is here, that is the assembly
+      const st = over ? { name: t('Comparison') } : dl?.items?.length ? dlStage(dl) : { name: t('Download'), color: 'var(--c-dl)' };
       const run = running(j);
       const p = over ? pct(j.progress) : dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       // left the step, right what it is at: which file of how many, and the unpacking when it comes
       const nth = dl?.items?.length ? Math.min((dl.done ?? 0) + 1, dl.total) + ' / ' + dl.total : '';
-      const what = over ? undefined : !nth ? stepText(j) : st.color === 'var(--c-dl)' ? nth : `${st.name} · ${nth}`;
-      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: st.color, stage: over ? st.name : t('Download'), what, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ''].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
+      const what = over ? st.name : !nth ? stepText(j) : st.color === 'var(--c-dl)' ? nth : `${st.name} · ${nth}`;
+      out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: over ? 'var(--c-asm)' : 'var(--c-dl)', stage: t(over ? 'Assembly' : 'Download'), what, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ''].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
         live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const j of preps) {
@@ -209,9 +211,9 @@
   }
   let nowAll = $derived.by(() => {
     const at = new Map(jobs.map((j, i) => [j.key, i]));
-    return rows.filter((r) => r.kind in RANK && r.key).map((r) => ({ ...r, idle: waits(r) })).sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.idle - b.idle || (a.idle && b.idle && (a.job.line?.place ?? 0) - (b.job.line?.place ?? 0)) || at.get(a.key) - at.get(b.key));
+    return rows.filter((r) => r.kind in RANK && r.key).map((r) => ({ ...r, at: r.over ? 'asm' : r.kind, idle: waits(r) })).sort((a, b) => RANK[a.at] - RANK[b.at] || a.idle - b.idle || (a.idle && b.idle && (a.job.line?.place ?? 0) - (b.job.line?.place ?? 0)) || at.get(a.key) - at.get(b.key));
   });
-  let nowRows = $derived(only ? nowAll.filter((r) => r.kind === only) : nowAll.filter((r) => r.kind !== 'prep' && !r.idle));
+  let nowRows = $derived(only ? nowAll.filter((r) => r.at === only) : nowAll.filter((r) => r.kind !== 'prep' && !r.idle));
   let hidden = $derived(only ? 0 : nowAll.filter((r) => r.idle && r.kind !== 'prep').length);
   let readyN = $derived(act?.worker?.ready ?? 0);
   let nextN = $derived(act?.worker?.next_total ?? 0);
@@ -284,7 +286,7 @@
   <div class="grp" class:open={grp.ready} style="--c: var(--c-ready)">
     <button class="gh" aria-expanded={grp.ready} onclick={() => (grp.ready = !grp.ready)}>
       <span class="gt"><b>{t('Ready')}</b><span class="sub">{t('wait for a download worker')}</span></span>
-      <span class="cnt">{n(readyN)}</span><span class="chev" aria-hidden="true">▾</span>
+      <span class="cnt">{n(readyN)}</span><Chevron open={grp.ready} />
     </button>
     {#if grp.ready}
       <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
@@ -301,7 +303,7 @@
     <div class="grp" class:open={grp.torrent} style="--c: var(--c-dl)">
       <button class="gh" aria-expanded={grp.torrent} onclick={() => (grp.torrent = !grp.torrent)}>
         <span class="gt"><b>{t('Waiting for a torrent')}</b><span class="sub">{t('slow: the other files go on')}</span></span>
-        <span class="cnt">{n(torrents.length)}</span><span class="chev" aria-hidden="true">▾</span>
+        <span class="cnt">{n(torrents.length)}</span><Chevron open={grp.torrent} />
       </button>
       {#if grp.torrent}
         <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
@@ -317,7 +319,7 @@
   <div class="grp" class:open={grp.next} style="--c: var(--c-prep)">
     <button class="gh" aria-expanded={grp.next} onclick={() => (grp.next = !grp.next)}>
       <span class="gt"><b>{t('Queue')}</b><span class="sub">{t('to analyse, in order')}</span></span>
-      <span class="cnt">{n(nextN)}</span><span class="chev" aria-hidden="true">▾</span>
+      <span class="cnt">{n(nextN)}</span><Chevron open={grp.next} />
     </button>
     {#if grp.next}
       <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
@@ -333,7 +335,7 @@
   <div class="grp" class:open={grp.done} style="--c: var(--c-done)">
     <button class="gh" aria-expanded={grp.done} onclick={() => (grp.done = !grp.done)}>
       <span class="gt"><b>{t('Finished')}</b><span class="sub">{t(WSUB[win])}</span></span>
-      <span class="chev" aria-hidden="true">▾</span>
+      <Chevron open={grp.done} />
     </button>
     <div class="big">
       <div style="--c: var(--c-done)"><b>{#if W}<Count n={okN} />{:else}–{/if}</b><small>{t('succeeded', okN)}</small></div>
@@ -465,8 +467,6 @@
   .gt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1em; }
   .gt b { font-weight: 600; }
   .cnt { border: 1px solid var(--c); color: var(--c); border-radius: 99px; padding: .1em .85em; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .chev { color: var(--dim); transition: transform .15s; }
-  .open .chev { transform: rotate(180deg); }
   .gl { border-top: 1px solid #1a1a1a; margin-top: .5em; padding-top: .3em; }
   .li { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; justify-content: space-between; gap: 1em; padding: .45em .2em; font-size: .92em; }
   .li:hover .lt { color: var(--c); }

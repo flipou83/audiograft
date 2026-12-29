@@ -34,6 +34,7 @@ func (c *Ctx) guardTorrents() {
 	go func() {
 		defer c.pausing.busy.Store(false)
 		c.torrentsForRoom()
+		c.watchClients()
 		c.sabStartsAgain()
 	}()
 }

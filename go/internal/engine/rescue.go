@@ -299,6 +299,10 @@ func (c *Ctx) torrentLines() string {
 	var b strings.Builder
 	clocks := c.DB.KVPrefix(clockKey)
 	for _, client := range TorrentClients(c.Config()) {
+		var h health
+		if c.DB.KVGet(clientHealth+client, &h) {
+			fmt.Fprintf(&b, "  %s: without Internet %.0f %% of the last hours\n", client, 100*h.Off)
+		}
 		q, first := c.qbitFor(client), true
 		for _, d := range c.DB.DlRows() {
 			if d.IsReleased || d.Client != client {

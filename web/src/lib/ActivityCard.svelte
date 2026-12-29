@@ -6,6 +6,7 @@
   import { SOUND as NAMES, soundName, videoName as video, fromMBs, SHORTLY, layout } from './names.js';
   import Flag from './Flag.svelte';
   import Comet from './Comet.svelte';
+  import Chevron from './Chevron.svelte';
   import Track from './Track.svelte';
   import Pills from './Pills.svelte';
   import Change from './Change.svelte';
@@ -48,7 +49,7 @@
     listen: 'Which language?', extract: 'Takes the audio', clean: 'Cleans', whole: 'Whole film', ends: 'Start and end', room: 'Waits for room', watched: 'Being watched' };
   // (never nothing while a file is being made or checked: it waits, or the whole name of what it does is written)
   let doing = $derived(r.what ?? (r.kind === 'dl' && !r.over ? '' : r.wait ? t('Waiting its turn') : !r.live ? '' : DOING[j.doing] ? t(DOING[j.doing]) : (j.step ?? '').replace(/\s*[(:].*$/, '')));
-  let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' ? 3 : 2);
+  let step = $derived(r.kind === 'check' ? 4 : r.kind === 'asm' || r.over ? 3 : 2);
   const stepColor = ['var(--c-prep)', 'var(--c-ready)', 'var(--c-dl)', 'var(--c-asm)', 'var(--c-check)', 'var(--c-done)'];
 
   function state(it) {
@@ -138,7 +139,7 @@
   <button class="top" aria-expanded={open} onclick={ontoggle}>
     <span class="hl">
       <b class="title">{r.title}</b>
-      <span class="chev" class:up={open} aria-hidden="true">▾</span>
+      <Chevron {open} />
     </span>
     {#if r.job}
       <span class="ls">
@@ -207,8 +208,6 @@
   .badge, .do { font-size: .84em; } .do.num { font-size: 1em; font-weight: 600; padding: 0 .8em; font-variant-numeric: tabular-nums; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) { .go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5em .6em; } .do { grid-area: 1 / 2; justify-self: start; max-width: 100%; box-sizing: border-box; } .pc { grid-area: 1 / 3; min-width: 0; } .bar { grid-area: 2 / 1 / 3 / 4; } }
-  .chev { color: var(--dim); transition: transform .15s; }
-  .chev.up { transform: rotate(180deg); }
   .meta { display: block; color: var(--dim); font-size: .82em; margin-top: .1em; }
   .warn { color: var(--bad); }
   .seg { display: flex; gap: 3px; margin: .5em 0 .3em; }

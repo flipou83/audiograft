@@ -361,12 +361,7 @@ func (q *QBit) Version() (string, error) {
 // Add gives the torrent to qBittorrent: for a web link the .torrent is downloaded here first (Audiograft just reached
 // that link to search, while qBittorrent may not be able to), and the file or the magnet is handed over.
 func (q *QBit) Add(link, category, tag, savePath string) error {
-	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"},
-		"paused": {"false"}, "stopped": {"false"}, "stopCondition": {"None"}} // its own habit may be to leave them stopped ("paused" until version 4)
-	if savePath != "" {
-		form.Set("savepath", savePath)
-		form.Set("autoTMM", "false")
-	}
+	form := addForm(category, tag, savePath)
 	var file *fileUpload
 	if strings.HasPrefix(strings.ToLower(link), "http") {
 		kind, payload, err := FetchTorrent(link)
@@ -381,6 +376,34 @@ func (q *QBit) Add(link, category, tag, savePath string) error {
 	} else {
 		form.Set("urls", link)
 	}
+	return q.add(form, file)
+}
+
+func addForm(category, tag, savePath string) url.Values {
+	form := url.Values{"category": {category}, "tags": {tag}, "firstLastPiecePrio": {"true"}, "sequentialDownload": {"true"},
+		"paused": {"false"}, "stopped": {"false"}, "stopCondition": {"None"}} // its own habit may be to leave them stopped ("paused" until version 4)
+	if savePath != "" {
+		form.Set("savepath", savePath)
+		form.Set("autoTMM", "false")
+	}
+	return form
+}
+
+// Export is the .torrent file of a torrent it has (an error while its list of files is not known).
+func (q *QBit) Export(h string) ([]byte, error) {
+	b, err := q.get("torrents/export", url.Values{"hash": {h}})
+	if err == nil && (len(b) == 0 || b[0] != 'd') {
+		err = ErrNoFiles
+	}
+	return b, err
+}
+
+// AddFile gives it a .torrent file. What is already in savePath (or in its folder of unfinished files) is checked and kept.
+func (q *QBit) AddFile(torrent []byte, category, tag, savePath string) error {
+	return q.add(addForm(category, tag, savePath), &fileUpload{"audiograft.torrent", torrent})
+}
+
+func (q *QBit) add(form url.Values, file *fileUpload) error {
 	b, err := q.call("POST", "torrents/add", nil, form, file, true)
 	if err != nil && !strings.HasSuffix(err.Error(), "HTTP 409") { // (409: its "Fails." since 5.2)
 		return err

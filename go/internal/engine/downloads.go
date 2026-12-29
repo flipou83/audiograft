@@ -617,7 +617,7 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 		} else if h.Client == "sab" {
 			err = c.sab().Delete(h.ID)
 		} else if config.Str(c.Config(), qbitSection(h.Client)+".url") != "" { // (a client removed from the settings has nothing to ask)
-			err = c.qbitFor(h.Client).Delete(h.ID, true) // the torrent AND its files: the disk must not fill up
+			err = c.qbitFor(h.Client).Delete(h.ID, !c.sharedFiles(h)) // the torrent AND its files: the disk must not fill up
 		}
 		if err != nil {
 			failed = append(failed, h)
@@ -857,7 +857,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 	watch, speed := c.torrentClock(h) // (after a restart or an update they go on from where they were)
 	saved := time.Now()
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
-	misses, lastPct, began := 0, 0.0, start
+	misses, lastPct, began, silent := 0, 0.0, start, start
 	var stopped struct {
 		at      float64
 		times   int
@@ -872,7 +872,15 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		if err != nil {
 			// same patience as for SABnzbd: qBittorrent may only be restarting
 			if misses++; misses > clientPatience {
-				return "", awayOr("qBittorrent", err)
+				e := awayOr("qBittorrent", err)
+				if !AsAway(e) || misses%clientPatience == 1 && c.otherWorks(h.Client) == "" {
+					return "", e
+				}
+				if off := time.Since(silent); off > gonePatience { // the other one works: it takes over
+					return "", &cutOff{DownloadError{fmt.Sprintf("its qBittorrent has not answered for %.0f min", off.Minutes())}}
+				}
+			} else if misses == 1 {
+				silent = time.Now()
 			}
 			progress(lastPct, StepTorrent)
 			watch.last, speed.last = time.Time{}, time.Time{} // the time it does not answer is not counted against the torrent
@@ -935,7 +943,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		}
 		connected := c.torrentsConnected(h.Client)
 		if !connected && t.Downloaded <= watch.bytes {
-			if e := c.cutTooLong(&watch, h.Client, fi.Progress); e != nil {
+			if e := c.cutTooLong(&watch, h.Client); e != nil {
 				return "", e
 			}
 		}

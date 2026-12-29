@@ -537,7 +537,11 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	// its qBittorrent is cut off from the Internet for hours: the same version is taken again by the other one
 	elsewhere := func(h Handle, e error) (*Real, error) {
 		c.Log(key, fmt.Sprintf("'%s': %v, the other qBittorrent takes it over", short(cd.S.Title, 60), e))
-		c.DeleteDownloads([]Handle{h}, "taken over by the other qBittorrent: "+e.Error())
+		if c.handOver(h) { // picked up there with what it had
+			release()
+			return c.downloadSource(key, item, cd, cur, onPct)
+		}
+		c.letGo(h, "taken over by the other qBittorrent: "+e.Error())
 		again := *cd
 		again.Raw.notIn = h.Client
 		release()

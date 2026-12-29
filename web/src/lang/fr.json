@@ -3158,7 +3158,9 @@
   "Your rule is that the video stays between two shares of the video bit rate of the Remux. With the limit off, a huge version can be taken.": "Ta règle : la vidéo reste entre deux parts du débit vidéo du Remux. Sans la limite, une version énorme peut être prise.",
   "%d files have a picture under your least share of the Remux and %d over the most: a better one is looked for, before the other files": "{1} fichiers ont une image sous ton minimum du Remux et {2} au-dessus du maximum : une meilleure est cherchée, avant les autres fichiers",
   "'%s': %v, the other qBittorrent takes it over": "« {1} » : {2}, l'autre qBittorrent prend le relais",
-  "its qBittorrent has had no way out to the Internet for %.0f h (VPN?)": "son qBittorrent n'a pas accès à Internet depuis {1} h (VPN ?)",
-  "taken over by the other qBittorrent: %s": "repris par l'autre qBittorrent : {1}"
+  "taken over by the other qBittorrent: %s": "repris par l'autre qBittorrent : {1}",
+  "its qBittorrent has had no way out to the Internet for %.0f min (VPN?)": "son qBittorrent n'a pas accès à Internet depuis {1} min (VPN ?)",
+  "its qBittorrent has not answered for %.0f min": "son qBittorrent ne répond plus depuis {1} min",
+  "taken over by the other qBittorrent, with what it had received": "repris par l'autre qBittorrent, avec ce qu'il avait déjà reçu"
  }
 }

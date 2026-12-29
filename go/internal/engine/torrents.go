@@ -13,6 +13,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -71,6 +72,11 @@ func (c *Ctx) torrentClientBut(not string) (string, error) {
 			list = append(list, client)
 		}
 	}
+	first := ""
+	if len(list) > 0 {
+		first = list[0]
+	}
+	list = c.steadier(list)
 	if len(list) == 1 {
 		return list[0], nil // nothing to choose: its own error message will tell what is wrong
 	}
@@ -86,7 +92,7 @@ func (c *Ctx) torrentClientBut(not string) (string, error) {
 			}
 			continue
 		}
-		if i > 0 {
+		if i > 0 && client != first {
 			c.Log("", "The main qBittorrent does not answer or has no connection (VPN?): the backup one takes this torrent", "warn")
 		}
 		return client, nil
@@ -200,33 +206,140 @@ func (w *torrentWatch) see(r torrentRules, now, added time.Time, progress float6
 	return ""
 }
 
-// cutOff: the qBittorrent of this torrent has had no way out to the Internet for hours, while the other one has. The
-// version is good: it is only taken again by the other one.
+// cutOff: the qBittorrent of this torrent does not work (no way out to the Internet, or no answer at all), and the other
+// one does. The version is good: the other one takes the torrent over.
 type cutOff struct{ DownloadError }
 
-// cutTooLong adds up the time without a way out, and says when the other client should take the torrent over: after
-// three hours, or a day when more than half of it has already arrived.
-func (c *Ctx) cutTooLong(w *torrentWatch, client string, progress float64) error {
-	if !w.last.IsZero() {
-		w.cut += time.Since(w.last)
-	}
-	limit := 3 * time.Hour
-	if progress > 0.5 {
-		limit = 24 * time.Hour
-	}
-	if w.cut < limit {
-		return nil
-	}
+const (
+	cutPatience  = 30 * time.Minute // a VPN that starts again needs a few minutes
+	gonePatience = 15 * time.Minute // so does a qBittorrent that is being updated
+)
+
+// otherWorks is the other torrent client, when it answers and has a way out ("" = there is none).
+func (c *Ctx) otherWorks(client string) string {
 	for _, other := range TorrentClients(c.Config()) {
 		if other == client {
 			continue
 		}
 		q := c.qbitFor(other)
 		if _, err := q.Version(); err == nil && q.Connected() {
-			return &cutOff{DownloadError{fmt.Sprintf("its qBittorrent has had no way out to the Internet for %.0f h (VPN?)", w.cut.Hours())}}
+			return other
 		}
 	}
-	return nil
+	return ""
+}
+
+// cutTooLong adds up the time without a way out since the last new byte, and says when the other client should take over.
+func (c *Ctx) cutTooLong(w *torrentWatch, client string) error {
+	if !w.last.IsZero() {
+		w.cut += time.Since(w.last)
+	}
+	if w.cut < cutPatience || c.otherWorks(client) == "" {
+		return nil
+	}
+	return &cutOff{DownloadError{fmt.Sprintf("its qBittorrent has had no way out to the Internet for %.0f min (VPN?)", w.cut.Minutes())}}
+}
+
+// handOver gives a torrent to the other client with what it has already received: both write in the same folders, so the
+// new one checks what is there and goes on. false = it starts again from nothing.
+func (c *Ctx) handOver(h Handle) bool {
+	cfg, other, row := c.Config(), c.otherWorks(h.Client), c.DB.DlByID(h.Client, h.ID)
+	if other == "" || row == nil || row.GUID == "" {
+		return false
+	}
+	from, to := c.qbitFor(h.Client), c.qbitFor(other)
+	t, err := from.One(h.ID)
+	if err != nil || t == nil || t.Progress <= 0 || t.SavePath == "" {
+		return false
+	}
+	a, err1 := from.DefaultSavePath()
+	b, err2 := to.DefaultSavePath()
+	if err1 != nil || err2 != nil || a == "" || a != b {
+		return false
+	}
+	file, err := from.Export(h.ID)
+	if err != nil || from.Pause([]string{h.ID}) != nil {
+		return false
+	}
+	// the old one lets go only once the new one has it
+	if to.AddFile(file, config.Str(cfg, qbitSection(other)+".category"), fmt.Sprintf("audiograft-moved-%d", time.Now().UnixNano()), t.SavePath) != nil {
+		_ = from.Resume(h.ID)
+		return false
+	}
+	for end := time.Now().Add(listedWait); ; c.sleep(2 * time.Second) {
+		if got, err := to.One(h.ID); err == nil && got != nil {
+			break
+		}
+		if time.Now().After(end) {
+			_ = from.Resume(h.ID)
+			return false
+		}
+	}
+	c.DB.DlAdd(other, h.ID, row.ItemKey, row.Title, row.SizeGB, row.GUID)
+	c.DB.KVDel(clockKey + h.ID)
+	c.letGo(h, "taken over by the other qBittorrent, with what it had received")
+	return true
+}
+
+// letGo removes a torrent that another client has taken over. When its own client cannot do it now, it stays written
+// down for the cleanup, but no longer as the download of this film.
+func (c *Ctx) letGo(h Handle, why string) {
+	for _, h := range c.DeleteDownloads([]Handle{h}, why) {
+		if row := c.DB.DlByID(h.Client, h.ID); row != nil {
+			c.DB.DlAdd(h.Client, h.ID, "", row.Title, row.SizeGB, "")
+		}
+	}
+}
+
+// sharedFiles: the same torrent is under way in the other client, in the same folders. Its files must stay.
+func (c *Ctx) sharedFiles(h Handle) bool {
+	for _, other := range sameDownload(h.Client) {
+		if row := c.DB.DlByID(other, h.ID); other != h.Client && row != nil && !row.IsReleased {
+			return true
+		}
+	}
+	return false
+}
+
+// clientHealth: how much of its time a torrent client has lately been without Internet (0 to 1; it forgets in about half
+// a day). One that loses its VPN every few minutes is connected at the moment one looks, and yet no place for a torrent.
+const clientHealth = "torrent_client:"
+
+type health struct {
+	Off float64 `json:"off"`
+	At  float64 `json:"at"`
+}
+
+func (c *Ctx) watchClients() {
+	list := TorrentClients(c.Config())
+	if len(list) < 2 {
+		return
+	}
+	for _, client := range list {
+		q, off := c.qbitFor(client), 0.0
+		if _, err := q.Version(); err != nil || !q.Connected() {
+			off = 1
+		}
+		var h health
+		if !c.DB.KVGet(clientHealth+client, &h) {
+			h = health{off, Now()}
+		}
+		k := math.Exp(-max(0, min(3600, Now()-h.At)) / (12 * 3600))
+		c.DB.KVSet(clientHealth+client, health{h.Off*k + off*(1-k), Now()})
+	}
+}
+
+// steadier puts the client that loses its connection too often last.
+func (c *Ctx) steadier(list []string) []string {
+	off := func(client string) float64 {
+		var h health
+		c.DB.KVGet(clientHealth+client, &h)
+		return h.Off
+	}
+	if len(list) == 2 && off(list[0]) > 0.1 && off(list[0]) > 2*off(list[1]) {
+		return []string{list[1], list[0]}
+	}
+	return list
 }
 
 // notItsTurn: states of qBittorrent in which a torrent cannot receive anything, through no fault of its own.
