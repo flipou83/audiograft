@@ -307,6 +307,10 @@ func TestAnotherNameOfTheSeriesIsNotAnotherSeries(t *testing.T) {
 			t.Error(x, got)
 		}
 	}
+	ice := map[string]any{"title": "The Ramparts of Ice", "alternateTitles": []any{map[string]any{"title": "Koori no Jouheki"}}}
+	if nameSays("sonarr", ice, "Koori.no.Jyouheki.S02E02.Stop.and.Go.1080p") != 1 || nameSays("sonarr", ice, "Koori.no.Hana.S02E02.1080p") != -1 {
+		t.Error("the same Japanese title in other letters")
+	}
 	if got := nameSays("sonarr", map[string]any{"title": "Life"}, "Still.Life.S01E02"); got != -1 {
 		t.Error("another series", got)
 	}

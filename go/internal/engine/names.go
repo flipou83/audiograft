@@ -149,6 +149,9 @@ func cutChannel(name string) (string, bool) {
 	return name[at[1]:], true
 }
 
+// romaji: the same Japanese title is written in several ways in our letters ("Jouheki", "Jyouheki", "Joheki").
+var romaji = strings.NewReplacer("jy", "j", "ou", "o", "oo", "o", "uu", "u")
+
 // nameSays compares a name with a film: 1 = it is this one, -1 = it is another one, 0 = it does not say.
 func nameSays(app string, owner map[string]any, name string) int {
 	titles := titlesOf(owner)
@@ -172,6 +175,15 @@ func nameSays(app string, owner map[string]any, name string) int {
 		}
 		if rest, found := cutChannel(name); found && nameSays(app, owner, rest) == 1 {
 			return 1
+		}
+	}
+	if app == "sonarr" {
+		for t := range titles {
+			for _, k := range keys {
+				if n, _, _ := strings.Cut(k, "|"); len(n) >= 10 && romaji.Replace(n) == romaji.Replace(t) {
+					return 1
+				}
+			}
 		}
 	}
 	for _, k := range keys {

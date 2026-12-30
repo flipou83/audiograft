@@ -615,7 +615,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				c.CoolIndexer(cd.Raw.Indexer)
 			}
 			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
-			if dead := (*TooSlow)(nil); errors.As(e, &dead) && dead.Nothing && cd.Raw.notIn == "" && len(TorrentClients(cfg)) > 1 {
+			if dead := (*TooSlow)(nil); errors.As(e, &dead) && dead.Nothing && cd.Raw.notIn == "" && c.otherWorks(h.Client) != "" {
 				// not one byte: the peers of this torrent may be reachable through the other client (another VPN, another port)
 				c.Log(key, fmt.Sprintf("'%s' received nothing: one try in the other qBittorrent", short(cd.S.Title, 60)))
 				again := *cd
