@@ -3164,6 +3164,7 @@
   "taken over by the other qBittorrent, with what it had received": "repris par l'autre qBittorrent, avec ce qu'il avait déjà reçu",
   "its qBittorrent has not worked for %.0f h (VPN?)": "son qBittorrent ne fonctionne pas depuis {1} h (VPN ?)",
   "%s, profile '%s': %s goes from %d to %d points": "{1}, profil « {2} » : {3} passe de {4} à {5} points",
-  "%s, profile '%s': the points of the streaming sites could not be changed: %v": "{1}, profil « {2} » : les points des sites de streaming n'ont pas pu être changés : {3}"
+  "%s, profile '%s': the points of the streaming sites could not be changed: %v": "{1}, profil « {2} » : les points des sites de streaming n'ont pas pu être changés : {3}",
+  "measure of the picture: %v": "mesure de l'image : {1}"
  }
 }
