@@ -141,6 +141,12 @@
     const x = r.remux ?? (m ? {} : null);
     return x && { ...x, share: x.share || (m ? +m[1] : 0), res: x.res ?? /\d+p/.exec(r.video_after ?? '')?.[0] ?? '' };
   }
+  // before and after are judged against the same Remux: the same bit rate has the same colour on both sides
+  function shareIn(r, s) {
+    const share = remuxOf(r)?.share ?? 0;
+    const [v, end] = [readVideo(s), readVideo(r.video_after)];
+    return s === r.video_after ? share : share > 0 && v?.kbps > 0 && end?.kbps > 0 && v.res === end.res ? (share * v.kbps) / end.kbps : 0;
+  }
   // the limit is for what is downloaded: a picture that was already yours stays until a lighter one takes its place
   const ownPicture = (r) => /taken from your own file|prise de ton propre fichier/i.test(r.note ?? '') || (r.video_before && r.video_before === r.video_after);
   const isRemuxLine = (l) => /^Vid[eé]o\s:?\s?[\d.,]+\sM/.test(l);
@@ -320,8 +326,8 @@
           <tbody>
             {#if selRow.video_before || selRow.video_after}
               <tr><td>{t('Video')}</td>
-                <td>{@render picture(selRow.video_before, 0)}</td>
-                <td>{@render picture(selRow.video_after, remuxOf(selRow)?.share ?? 0)}</td></tr>
+                <td>{@render picture(selRow.video_before, shareIn(selRow, selRow.video_before))}</td>
+                <td>{@render picture(selRow.video_after, shareIn(selRow, selRow.video_after))}</td></tr>
             {/if}
             {#each Array(Math.max((selRow.audio_before ?? []).length, (selRow.audio_after ?? []).length)) as _, i}
               {@const a = (selRow.audio_before ?? [])[i]}{@const b = (selRow.audio_after ?? [])[i]}
