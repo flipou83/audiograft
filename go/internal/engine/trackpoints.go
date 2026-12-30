@@ -431,6 +431,9 @@ func (w *Worker) pointsLoop() {
 				}
 			}()
 			cfg := c.Config()
+			for _, app := range []string{"radarr", "sonarr"} {
+				c.putSitePoints(app)
+			}
 			if !TrackPointsOn(cfg) {
 				return
 			}
@@ -447,6 +450,8 @@ func (w *Worker) pointsLoop() {
 					for k := range c.DB.KVPrefix("zeroed|" + app + "|") {
 						c.DB.KVDel(k)
 					}
+					c.DB.KVDel(sitesKey + app)
+					c.putSitePoints(app)
 					c.ZeroFormats()
 					c.EnsureMarkAll()
 				}
