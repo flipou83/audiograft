@@ -117,15 +117,17 @@
     if (!newVideo && !added.length && !size) return t('Known once the plan is ready');
     return [video(newVideo ?? j.current?.video), size, ...added.map((a) => (gives.length ? '+ ' : '') + a)].filter(Boolean).join(' · ');
   });
-  // the film, one thing per line: what stays, what goes away (-), then what comes (+). From the plan once it is
-  // made; before that, the file as it is and what is being downloaded
+  // the film, one thing per line. From the plan once it is made (everything is downloaded and compared): what stays,
+  // what goes away (-), then what comes (+). Before that nothing is sure: only what is being downloaded is shown;
+  // with nothing to download yet, the file as it is
   let lines = $derived.by(() => {
     if (j.plan?.parts?.length) return withChange(j.plan.parts);
     const flat = (a) => ({ ...a, channels: a.ch ?? a.channels });
     const got = gives.length ? gives.filter((g) => g.audio).map((g) => g.audio) : parts.filter((p) => p.kind === 'audio' && p.note !== 'Kept');
     const own = j.current?.video?.codec ? j.current.video : null, next = gives.find((g) => g.video)?.video;
-    return withChange([...(own ? [{ act: next ? 'removed' : 'kept', video: own }] : []), ...(j.current?.audio ?? []).map((a) => ({ act: 'kept', audio: flat(a) })),
-      ...(next ? [{ act: 'added', video: next }] : []), ...got.map((a) => ({ act: 'added', audio: flat(a) }))]);
+    const coming = [...(next ? [{ act: 'added', video: next }] : []), ...got.map((a) => ({ act: 'added', audio: flat(a) }))];
+    if (coming.length) return coming;
+    return [...(own ? [{ act: 'kept', video: own }] : []), ...(j.current?.audio ?? []).map((a) => ({ act: 'kept', audio: flat(a) }))];
   });
   const stepTime = (i) => {
     const s = j.times?.[KEYS[i]];
