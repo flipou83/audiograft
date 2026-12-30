@@ -24,10 +24,10 @@ func TestThePlacesOfTheTorrentsFollowTheOrder(t *testing.T) {
 		t.Fatal("Usenet, then torrents")
 	}
 	c.Sleep = func(time.Duration) { time.Sleep(time.Millisecond) }
-	free := c.takeTorrentSlot("r0", false, func() {})
+	free := c.takeTorrentSlot("r0", 1, false, func() {})
 	got := make(chan string, 4)
 	wait := func(k string) {
-		done := c.takeTorrentSlot(k, false, func() {})
+		done := c.takeTorrentSlot(k, 1, false, func() {})
 		got <- titles[k]
 		time.Sleep(20 * time.Millisecond)
 		done()
@@ -66,13 +66,66 @@ func TestThePlacesOfTheTorrentsFollowTheOrder(t *testing.T) {
 		t.Fatal(used, line)
 	}
 	// one that is cancelled while it waits leaves the line
-	hold := c.takeTorrentSlot("r0", false, func() {})
+	hold := c.takeTorrentSlot("r0", 1, false, func() {})
 	func() {
 		defer func() { _ = recover() }()
-		c.takeTorrentSlot("r1", false, func() { panic("cancelled") })
+		c.takeTorrentSlot("r1", 1, false, func() { panic("cancelled") })
 	}()
 	hold()
 	if len(c.torrents.wait) != 0 {
 		t.Fatal(c.torrents.wait)
 	}
+}
+
+// No largest number: as many as the drive can hold once all of them are complete.
+func TestTorrentsAreOnlyLimitedByTheRoom(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.disk.st = DiskState{Path: "/x", FreeGB: 1200, TotalGB: 1800, KeepGB: 200} // 1000 GB really free, 900 for the torrents
+	c.Sleep = func(time.Duration) { time.Sleep(time.Millisecond) }
+	var all []func()
+	for i := range 40 {
+		key := fmt.Sprint("r", i)
+		all = append(all, c.takeTorrentSlot(key, 20, false, func() { t.Fatal("there is room for 45:", i) }))
+		c.DB.DlAdd("qbit", key, key, "x", 20, "g") // begun: counted once
+	}
+	if gb, _ := c.torrentSpace(); gb < 99 || gb > 101 {
+		t.Fatal(gb)
+	}
+	looks := 0
+	big := make(chan func())
+	go func() { big <- c.takeTorrentSlot("big", 150, false, func() { looks++ }) }()
+	for { // one that does not fit yet lets a smaller one pass
+		c.torrents.mu.Lock()
+		n := len(c.torrents.wait)
+		c.torrents.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	c.takeTorrentSlot("small", 10, false, func() {})()
+	select {
+	case <-big:
+		t.Fatal("it does not fit")
+	case <-time.After(50 * time.Millisecond):
+	}
+	for i := range 5 { // five are complete: what they took is taken, what they still had to receive is not
+		c.DB.DlRelease("qbit", fmt.Sprint("r", i))
+		all[i]()
+	}
+	select {
+	case done := <-big:
+		done()
+	case <-time.After(5 * time.Second):
+		t.Fatal("there is room now")
+	}
+	for _, f := range all {
+		f()
+	}
+	if c.torrents.used != 0 {
+		t.Fatal(c.torrents.used)
+	}
+	// larger than the whole drive, and nothing else under way: it is not held for ever
+	c.disk.st.FreeGB = 210
+	c.takeTorrentSlot("huge", 90, false, func() {})()
 }

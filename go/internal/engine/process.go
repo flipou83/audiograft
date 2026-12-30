@@ -528,7 +528,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		slot := func() {}
 		release = func() { slot(); done(); release = func() {} }
 		if torrent {
-			slot = c.takeTorrentSlot(key, force, func() {
+			slot = c.takeTorrentSlot(key, cd.S.SizeGB, force, func() {
 				progress(0, StepTorrentQueued)
 				c.TouchStep(key) // waiting for a place is not being stuck
 			})

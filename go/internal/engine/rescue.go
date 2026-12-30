@@ -123,25 +123,46 @@ func (c *Ctx) room() (gb, share float64, known bool) {
 	return gb, min(1, gb/max(1, d.TotalGB*0.3)), true
 }
 
-// torrentPlaces is how many torrents are downloaded at the same time (0 = as many as wanted).
-func (c *Ctx) torrentPlaces() int {
-	cfg := c.Config()
-	n := torrentSlots(cfg)
-	if n > 0 || !rescues(cfg) {
-		return n
-	}
-	gb, _, known := c.room()
-	if !known {
-		return 3
-	}
-	return max(1, min(10, int(gb/100)))
-}
+// torrentPlaces is how many torrents are downloaded at the same time (0 = as many as wanted: only the space counts).
+func (c *Ctx) torrentPlaces() int { return torrentSlots(c.Config()) }
 
+// torrentsFull: some files wait for others to finish.
 func (c *Ctx) torrentsFull() bool {
 	n := c.torrentPlaces()
 	c.torrents.mu.Lock()
 	defer c.torrents.mu.Unlock()
-	return n > 0 && c.torrents.used >= n
+	return n > 0 && c.torrents.used >= n || len(c.torrents.wait) > 0
+}
+
+// torrentSpace is the room left for new torrents, in GB, once those under way have received all they still have to: a
+// drive full of halves would never finish any. known = false: the drive cannot be read, nothing is held back.
+func (c *Ctx) torrentSpace() (gb float64, known bool) {
+	gb, _, known = c.room()
+	if !known {
+		return 0, false
+	}
+	gb *= 0.9 // Usenet goes on meanwhile
+	begun, clocks := map[string]float64{}, c.DB.KVPrefix(clockKey)
+	for _, d := range c.DB.DlRows() {
+		if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" {
+			continue
+		}
+		begun[d.ItemKey] = max(begun[d.ItemKey], d.Started)
+		if d.Root != "" { // it is all here
+			continue
+		}
+		var k torrentClock
+		_ = json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k)
+		gb -= d.SizeGB * (1 - min(1, k.Progress))
+	}
+	c.torrents.mu.Lock()
+	defer c.torrents.mu.Unlock()
+	for _, t := range c.torrents.taken { // allowed a moment ago, not begun yet
+		if begun[t.key] < t.at {
+			gb -= t.gb
+		}
+	}
+	return gb, true
 }
 
 // withoutFullLine leaves out the files that would only wait for a place among the torrents: they stay prepared, and the
@@ -162,7 +183,11 @@ func (c *Ctx) withoutFullLine(l []Item) []Item {
 	}
 	n := c.torrentPlaces()
 	c.torrents.mu.Lock()
-	free, line := n-c.torrents.used, slices.Clone(c.torrents.wait)
+	free := n - c.torrents.used
+	var line []string
+	for _, w := range c.torrents.wait {
+		line = append(line, w.key)
+	}
 	c.torrents.mu.Unlock()
 	if n == 0 {
 		return l
@@ -358,12 +383,13 @@ func (c *Ctx) RescueText() string {
 		return fmt.Sprintf("USENET OR TORRENT: '%s' (Usenet set up: %v, qBittorrent set up: %d)\n", mode, usenetOn(cfg), len(TorrentClients(cfg)))
 	}
 	gb, _, _ := c.room()
+	left, _ := c.torrentSpace()
 	r, slow := c.torrentRules(0.5)
 	c.torrents.mu.Lock()
-	used := c.torrents.used
+	used, waiting := c.torrents.used, len(c.torrents.wait)
 	c.torrents.mu.Unlock()
-	return fmt.Sprintf("USENET, THEN TORRENTS: %d files are searched among the torrents because Usenet had nothing better; %d torrents under way, %d allowed (%.0f GB really free); silence accepted %.1f h, time left accepted %.0f h\n",
-		len(c.DB.KVPrefix(rescueKey)), used, c.torrentPlaces(), gb, r.stall.Hours(), slow) + c.torrentLines()
+	return fmt.Sprintf("USENET, THEN TORRENTS: %d files are searched among the torrents because Usenet had nothing better; %d torrents under way (%d at most, 0 = no limit), %d wait for room (%.0f GB really free, %.0f once those under way are complete); silence accepted %.1f h, time left accepted %.0f h\n",
+		len(c.DB.KVPrefix(rescueKey)), used, c.torrentPlaces(), waiting, gb, left, r.stall.Hours(), slow) + c.torrentLines()
 }
 
 // rescueStarts: when the torrents have just been allowed, the files that Usenet could not improve are looked at again.

@@ -13,6 +13,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -127,70 +128,116 @@ func (c *Ctx) findTorrentByName(same func(string) bool, since float64, timeout t
 
 // torrentLine counts the torrents being downloaded (all files together).
 type torrentLine struct {
-	mu   sync.Mutex
-	used int
-	wait []string               // the files that wait for a place (one that waits twice is there twice)
-	link map[string]torrentLink // the way out of each qBittorrent, a moment ago
+	mu    sync.Mutex
+	used  int
+	wait  map[int]torrentWish    // the files that wait for their turn
+	taken map[int]torrentWish    // those that have just been allowed
+	last  int                    // number of the last wish
+	link  map[string]torrentLink // the way out of each qBittorrent, a moment ago
+
+	turn   sync.Mutex // one choice at a time
+	next   int        // the wish whose turn it is (0 = none)
+	chosen time.Time  // when that was worked out (zero = something has changed since)
+}
+
+// torrentWish is a file that wants a torrent of that size.
+type torrentWish struct {
+	key string
+	gb  float64
+	at  float64
 }
 
 // torrentSlots is how many torrents are downloaded at the same time (0 = as many as wanted).
 func torrentSlots(cfg config.Map) int { return max(0, config.Int(cfg, "download.torrent_slots")) }
 
-// takeTorrentSlot waits for a place in the torrent line and returns the function that gives it back (safe to call twice).
+// takeTorrentSlot waits for the turn of a torrent and returns the function that gives its place back (safe to call twice).
 // wait is called while waiting; a cancel passes through it. With force, the place is taken at once (a torrent that is
 // already downloading, picked up after a restart).
 //
-// A free place goes to the first file in the chosen order (alphabetical, "this one first"...), not to the first that
-// looks: a film in C passed before those in A that had waited since the morning.
-func (c *Ctx) takeTorrentSlot(key string, force bool, wait func()) (release func()) {
-	waits := false
+// There is no largest number (unless one is set): what counts is the room on the drive. The turn goes to the first file
+// in the chosen order (alphabetical, "this one first"...), not to the first that looks: a film in C passed before those
+// in A that had waited since the morning.
+func (c *Ctx) takeTorrentSlot(key string, gb float64, force bool, wait func()) (release func()) {
+	l := &c.torrents
+	l.mu.Lock()
+	l.last++
+	id := l.last
+	if !force {
+		if l.wait == nil {
+			l.wait, l.taken = map[int]torrentWish{}, map[int]torrentWish{}
+		}
+		l.wait[id], l.chosen = torrentWish{key, gb, Now()}, time.Time{}
+	}
+	l.mu.Unlock()
 	defer func() { // also when it is cancelled while it waits
-		if waits {
-			c.torrents.mu.Lock()
-			if i := slices.Index(c.torrents.wait, key); i >= 0 {
-				c.torrents.wait = slices.Delete(c.torrents.wait, i, i+1)
-			}
-			c.torrents.mu.Unlock()
-		}
+		l.mu.Lock()
+		delete(l.wait, id)
+		l.chosen = time.Time{}
+		l.mu.Unlock()
 	}()
-	for {
-		n := c.torrentPlaces()
-		turn := force || n == 0 || c.torrentTurn(key, n)
-		c.torrents.mu.Lock()
-		if force || n == 0 || (turn && c.torrents.used < n) {
-			c.torrents.used++
-			c.torrents.mu.Unlock()
-			var once sync.Once
-			return func() {
-				once.Do(func() {
-					c.torrents.mu.Lock()
-					c.torrents.used--
-					c.torrents.mu.Unlock()
-				})
-			}
-		}
-		if !waits {
-			waits = true
-			c.torrents.wait = append(c.torrents.wait, key)
-		}
-		c.torrents.mu.Unlock()
+	for !force && c.nextTorrent() != id {
 		wait()
 		c.sleep(5 * time.Second)
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.used++
+	if !force {
+		l.taken[id] = torrentWish{key, gb, Now()}
+		delete(l.wait, id)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			l.used--
+			delete(l.taken, id)
+			l.chosen = time.Time{}
+			l.mu.Unlock()
+		})
+	}
 }
 
-// torrentTurn: among those that wait, this file is one of the first for the places that are free.
-func (c *Ctx) torrentTurn(key string, places int) bool {
-	c.torrents.mu.Lock()
-	free, line := places-c.torrents.used, slices.Clone(c.torrents.wait)
-	c.torrents.mu.Unlock()
-	if free <= 0 {
-		return false
+// nextTorrent chooses the wish whose turn it is: a place is free (if there is a number), it fits on the drive, and no
+// other that fits comes before it.
+func (c *Ctx) nextTorrent() int {
+	l := &c.torrents
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	l.mu.Lock()
+	if time.Since(l.chosen) < 4*time.Second {
+		defer l.mu.Unlock()
+		return l.next
 	}
-	if !slices.Contains(line, key) {
-		line = append(line, key)
+	used, line := l.used, maps.Clone(l.wait)
+	l.next, l.chosen = 0, time.Now()
+	l.mu.Unlock()
+	if n := c.torrentPlaces(); n > 0 && used >= n {
+		return 0
 	}
-	return len(line) <= free || slices.Index(c.inOrder(line), key) < free
+	room, known := c.torrentSpace()
+	first := map[string]int{} // the oldest wish of each file
+	pick := func(all bool) {
+		for id, w := range line {
+			if (all || !known || w.gb <= room) && (first[w.key] == 0 || id < first[w.key]) {
+				first[w.key] = id
+			}
+		}
+	}
+	if pick(false); len(first) == 0 && used == 0 {
+		pick(true) // none fits and nothing will make room: the first one goes, the drive has its own guard
+	}
+	if len(first) == 0 {
+		return 0
+	}
+	next := first[c.inOrder(slices.Collect(maps.Keys(first)))[0]]
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.chosen.IsZero() { // (else the line has changed meanwhile: chosen again at the next look)
+		l.next = next
+		return next
+	}
+	return 0
 }
 
 // inOrder puts files in the order in which they are searched and downloaded.

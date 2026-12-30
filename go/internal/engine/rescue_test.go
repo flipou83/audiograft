@@ -41,13 +41,11 @@ func TestTorrentsAreARescue(t *testing.T) {
 	// its place in the line: none left -> it stays prepared, the others go on
 	other := Item{Key: "radarr:2"}
 	c.disk.st = DiskState{Path: "/x", FreeGB: 350, TotalGB: 1800, KeepGB: 200}
-	if n := c.torrentPlaces(); n != 1 {
-		t.Fatal(n)
-	}
+	_ = c.Cfg.Update(config.Map{"download": config.Map{"torrent_slots": 1}})
 	if l := c.withoutFullLine([]Item{*it, other}); len(l) != 2 {
 		t.Fatal("a place is free", l)
 	}
-	free := c.takeTorrentSlot("k", false, func() { t.Fatal("free") })
+	free := c.takeTorrentSlot("k", 1, false, func() { t.Fatal("free") })
 	if l := c.withoutFullLine([]Item{*it, other}); len(l) != 1 || l[0].Key != "radarr:2" {
 		t.Fatal(l)
 	}
@@ -87,12 +85,12 @@ func TestTorrentPatienceFollowsTheDrive(t *testing.T) {
 	_ = c.Cfg.Update(config.Map{"search": config.Map{"protocol_priority": "usenet"}, "qbittorrent": config.Map{"url": qb},
 		"sabnzbd": config.Map{"enabled": true, "url": "http://127.0.0.1:1", "api_key": "k"}})
 	roomy, slowA := c.torrentRules(0.5)
-	if c.torrentPlaces() != 10 {
-		t.Fatal(c.torrentPlaces())
+	if c.torrentPlaces() != 0 {
+		t.Fatal("no number of its own", c.torrentPlaces())
 	}
 	c.disk.st.FreeGB = 260
 	tight, slowB := c.torrentRules(0.5)
-	if !(tight.stall < roomy.stall && tight.max < roomy.max && slowB < slowA && tight.stall >= 30*time.Minute && tight.max >= 24*time.Hour) || c.torrentPlaces() != 1 {
+	if !(tight.stall < roomy.stall && tight.max < roomy.max && slowB < slowA && tight.stall >= 30*time.Minute && tight.max >= 24*time.Hour) {
 		t.Fatal(roomy, tight, slowA, slowB)
 	}
 	c.disk.st.FreeGB = 1700
