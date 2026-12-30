@@ -47,7 +47,7 @@ func TestTorrentsAreARescue(t *testing.T) {
 	if l := c.withoutFullLine([]Item{*it, other}); len(l) != 2 {
 		t.Fatal("a place is free", l)
 	}
-	free := c.takeTorrentSlot(false, func() { t.Fatal("free") })
+	free := c.takeTorrentSlot("k", false, func() { t.Fatal("free") })
 	if l := c.withoutFullLine([]Item{*it, other}); len(l) != 1 || l[0].Key != "radarr:2" {
 		t.Fatal(l)
 	}

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -128,6 +129,7 @@ func (c *Ctx) findTorrentByName(same func(string) bool, since float64, timeout t
 type torrentLine struct {
 	mu   sync.Mutex
 	used int
+	wait []string               // the files that wait for a place (one that waits twice is there twice)
 	link map[string]torrentLink // the way out of each qBittorrent, a moment ago
 }
 
@@ -137,11 +139,25 @@ func torrentSlots(cfg config.Map) int { return max(0, config.Int(cfg, "download.
 // takeTorrentSlot waits for a place in the torrent line and returns the function that gives it back (safe to call twice).
 // wait is called while waiting; a cancel passes through it. With force, the place is taken at once (a torrent that is
 // already downloading, picked up after a restart).
-func (c *Ctx) takeTorrentSlot(force bool, wait func()) (release func()) {
+//
+// A free place goes to the first file in the chosen order (alphabetical, "this one first"...), not to the first that
+// looks: a film in C passed before those in A that had waited since the morning.
+func (c *Ctx) takeTorrentSlot(key string, force bool, wait func()) (release func()) {
+	waits := false
+	defer func() { // also when it is cancelled while it waits
+		if waits {
+			c.torrents.mu.Lock()
+			if i := slices.Index(c.torrents.wait, key); i >= 0 {
+				c.torrents.wait = slices.Delete(c.torrents.wait, i, i+1)
+			}
+			c.torrents.mu.Unlock()
+		}
+	}()
 	for {
 		n := c.torrentPlaces()
+		turn := force || n == 0 || c.torrentTurn(key, n)
 		c.torrents.mu.Lock()
-		if force || n == 0 || c.torrents.used < n {
+		if force || n == 0 || (turn && c.torrents.used < n) {
 			c.torrents.used++
 			c.torrents.mu.Unlock()
 			var once sync.Once
@@ -153,10 +169,51 @@ func (c *Ctx) takeTorrentSlot(force bool, wait func()) (release func()) {
 				})
 			}
 		}
+		if !waits {
+			waits = true
+			c.torrents.wait = append(c.torrents.wait, key)
+		}
 		c.torrents.mu.Unlock()
 		wait()
 		c.sleep(5 * time.Second)
 	}
+}
+
+// torrentTurn: among those that wait, this file is one of the first for the places that are free.
+func (c *Ctx) torrentTurn(key string, places int) bool {
+	c.torrents.mu.Lock()
+	free, line := places-c.torrents.used, slices.Clone(c.torrents.wait)
+	c.torrents.mu.Unlock()
+	if free <= 0 {
+		return false
+	}
+	if !slices.Contains(line, key) {
+		line = append(line, key)
+	}
+	return len(line) <= free || slices.Index(c.inOrder(line), key) < free
+}
+
+// inOrder puts files in the order in which they are searched and downloaded.
+func (c *Ctx) inOrder(keys []string) []string {
+	if c.Worker == nil {
+		return keys
+	}
+	var items []Item
+	for _, k := range slices.Compact(slices.Sorted(slices.Values(keys))) {
+		if it := c.DB.GetItem(k); it != nil {
+			items = append(items, *it)
+		}
+	}
+	var out []string
+	for _, it := range c.Worker.order(items, false) {
+		out = append(out, it.Key)
+	}
+	for _, k := range keys { // (one that has left the library meanwhile)
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // torrentRules are the limits of a torrent (0 = no limit).

@@ -86,7 +86,7 @@ func TestTorrentLineHasItsOwnPlaces(t *testing.T) {
 	}
 	var all []func()
 	for i := 0; i < 50; i++ {
-		all = append(all, c.takeTorrentSlot(false, func() { t.Fatal("no limit: never waits") }))
+		all = append(all, c.takeTorrentSlot("k", false, func() { t.Fatal("no limit: never waits") }))
 	}
 	for _, f := range all {
 		f()
@@ -94,10 +94,10 @@ func TestTorrentLineHasItsOwnPlaces(t *testing.T) {
 	if err := c.Cfg.Update(config.Map{"download": config.Map{"torrent_slots": 2}}); err != nil {
 		t.Fatal(err)
 	}
-	a := c.takeTorrentSlot(false, func() { t.Fatal("first place is free") })
-	b := c.takeTorrentSlot(false, func() { t.Fatal("second place is free") })
+	a := c.takeTorrentSlot("k", false, func() { t.Fatal("first place is free") })
+	b := c.takeTorrentSlot("k", false, func() { t.Fatal("second place is free") })
 	waited := 0
-	third := c.takeTorrentSlot(false, func() {
+	third := c.takeTorrentSlot("k", false, func() {
 		waited++
 		a()
 		a() // giving a place back twice must not free two places

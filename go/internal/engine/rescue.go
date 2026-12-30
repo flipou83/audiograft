@@ -162,15 +162,34 @@ func (c *Ctx) withoutFullLine(l []Item) []Item {
 	}
 	n := c.torrentPlaces()
 	c.torrents.mu.Lock()
-	free := n - c.torrents.used
+	free, line := n-c.torrents.used, slices.Clone(c.torrents.wait)
 	c.torrents.mu.Unlock()
-	return slices.DeleteFunc(l, func(i Item) bool {
-		if _, ok := on[rescueKey+i.Key]; !ok || held[i.Key] {
-			return false
+	if n == 0 {
+		return l
+	}
+	// the first ones of the line, those that already wait for a place included; when others wait although none is free,
+	// the first ones come and wait before them
+	let := max(0, free)
+	if len(line) > 0 {
+		let = n
+	}
+	only := func(i Item) bool {
+		_, ok := on[rescueKey+i.Key]
+		return ok && !held[i.Key]
+	}
+	for _, i := range l {
+		if only(i) {
+			line = append(line, i.Key)
 		}
-		free--
-		return n > 0 && free < 0
-	})
+	}
+	first := map[string]bool{}
+	if let > 0 {
+		line = c.inOrder(line)
+		for _, k := range line[:min(let, len(line))] {
+			first[k] = true
+		}
+	}
+	return slices.DeleteFunc(l, func(i Item) bool { return only(i) && !first[i.Key] })
 }
 
 // ---- how long a torrent of ours is waited for
