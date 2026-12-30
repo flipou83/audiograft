@@ -966,6 +966,9 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			}
 			return "", &TooSlow{DownloadError{why}, watch.progress <= 0 && watch.bytes <= 0}
 		}
+		if c.dropped(h.ID) && t.Downloaded <= watch.bytes {
+			return "", &TooSlow{DownloadError{fmt.Sprintf("blocked for %.1f h while others wait for room on the drive", (watch.idle + watch.cut).Hours())}, watch.bytes <= 0}
+		}
 		if time.Since(saved) > time.Minute {
 			saved = time.Now()
 			c.keepTorrentClock(h, watch, speed)

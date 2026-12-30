@@ -286,15 +286,21 @@ func (w *Worker) orphanLoop() {
 		if w.Draining() || Now()-c.OrphanState().Last < 20*3600 {
 			continue
 		}
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					c.Warn("", "orphans of the download folders: %v", r)
-				}
-			}()
-			w.orphanRound()
-		}()
+		w.orphansNow()
 	}
+}
+
+func (w *Worker) orphansNow() {
+	if !w.orphaning.CompareAndSwap(false, true) {
+		return
+	}
+	defer w.orphaning.Store(false)
+	defer func() {
+		if r := recover(); r != nil {
+			w.c.Warn("", "orphans of the download folders: %v", r)
+		}
+	}()
+	w.orphanRound()
 }
 
 func (w *Worker) orphanRound() {
@@ -335,6 +341,9 @@ func (w *Worker) orphanRound() {
 		l = kept
 	}
 	if days := config.Float(cfg, "orphans.delete_days"); days > 0 {
+		if c.roomWanted() { // the room is needed: one day aside is enough
+			days = min(days, 1)
+		}
 		for _, d := range o.Dirs {
 			ents, _ := os.ReadDir(filepath.Join(d, orphanDir))
 			for _, e := range ents {

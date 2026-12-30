@@ -129,3 +129,36 @@ func TestTorrentsAreOnlyLimitedByTheRoom(t *testing.T) {
 	c.disk.st.FreeGB = 210
 	c.takeTorrentSlot("huge", 90, false, func() {})()
 }
+
+// The drive is full of torrents: the one blocked for the longest time gives its room.
+func TestABlockedTorrentGivesItsRoom(t *testing.T) {
+	c, _ := newTestCtx(t)
+	c.disk.st = DiskState{Path: "/x", FreeGB: 300, TotalGB: 1800, KeepGB: 200}
+	c.Sleep = func(time.Duration) { time.Sleep(time.Millisecond) }
+	if c.roomWanted() {
+		t.Fatal("nobody waits")
+	}
+	free := c.takeTorrentSlot("a", 60, false, func() {})
+	c.DB.DlAdd("qbit", "a", "a", "x", 60, "g")
+	for id, h := range map[string]float64{"a": 0.5, "b": 2, "c": 5, "d": 9} {
+		c.DB.DlAdd("qbit", id, id, "x", 1, "g")
+		c.keepTorrentClock(Handle{Client: "qbit", ID: id}, torrentWatch{progress: 0.2, bytes: 1, idle: time.Duration(h * float64(time.Hour))}, torrentPace{})
+	}
+	c.DB.DlRoot("qbit", "d", "/x/d") // complete: it is waiting to be used, not blocked
+	c.takeTorrentSlot("e", 95, false, func() {
+		if !c.roomWanted() {
+			t.Error("it waits for room")
+		}
+		free()
+		c.disk.mu.Lock()
+		c.disk.st.FreeGB = 900
+		c.disk.mu.Unlock()
+	})()
+	if c.roomWanted() {
+		t.Fatal("no more")
+	}
+	c.dropBlocked()
+	if c.dropped("b") || !c.dropped("c") || c.dropped("c") {
+		t.Fatal("the longest, once")
+	}
+}

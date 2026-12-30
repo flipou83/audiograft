@@ -11,6 +11,7 @@ package engine
 //   - they must leave room on the drive for Usenet (download.torrent_keep_free_gb).
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -138,6 +139,8 @@ type torrentLine struct {
 	turn   sync.Mutex // one choice at a time
 	next   int        // the wish whose turn it is (0 = none)
 	chosen time.Time  // when that was worked out (zero = something has changed since)
+	tight  bool       // some do not fit on the drive
+	drop   string     // the blocked torrent that gives its room
 }
 
 // torrentWish is a file that wants a torrent of that size.
@@ -210,12 +213,20 @@ func (c *Ctx) nextTorrent() int {
 		return l.next
 	}
 	used, line := l.used, maps.Clone(l.wait)
-	l.next, l.chosen = 0, time.Now()
+	l.next, l.chosen, l.tight = 0, time.Now(), false
 	l.mu.Unlock()
 	if n := c.torrentPlaces(); n > 0 && used >= n {
 		return 0
 	}
 	room, known := c.torrentSpace()
+	for _, w := range line {
+		if known && w.gb > room {
+			l.mu.Lock()
+			l.tight = true
+			l.mu.Unlock()
+			break
+		}
+	}
 	first := map[string]int{} // the oldest wish of each file
 	pick := func(all bool) {
 		for id, w := range line {
@@ -238,6 +249,43 @@ func (c *Ctx) nextTorrent() int {
 		return next
 	}
 	return 0
+}
+
+// roomWanted: a torrent waits because the drive cannot hold it.
+func (c *Ctx) roomWanted() bool {
+	c.torrents.mu.Lock()
+	defer c.torrents.mu.Unlock()
+	return c.torrents.tight && len(c.torrents.wait) > 0
+}
+
+// dropBlocked chooses the torrent that has received nothing for the longest time (an hour at least, three when it is
+// nearly complete): it gives its room to those that wait, and another version of its film is tried.
+func (c *Ctx) dropBlocked() {
+	clocks := c.DB.KVPrefix(clockKey)
+	worst, most := "", 0.0
+	for _, d := range c.DB.DlRows() {
+		var k torrentClock
+		if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" || d.Root != "" || json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k) != nil {
+			continue
+		}
+		still := (k.Idle + k.Cut) / 3600
+		if still >= 1 && (k.Progress < 0.9 || still >= 3) && still > most {
+			worst, most = d.ID, still
+		}
+	}
+	c.torrents.mu.Lock()
+	c.torrents.drop = worst
+	c.torrents.mu.Unlock()
+}
+
+func (c *Ctx) dropped(id string) bool {
+	c.torrents.mu.Lock()
+	defer c.torrents.mu.Unlock()
+	if id == "" || c.torrents.drop != id {
+		return false
+	}
+	c.torrents.drop = ""
+	return true
 }
 
 // inOrder puts files in the order in which they are searched and downloaded.

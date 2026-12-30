@@ -39,29 +39,30 @@ type Worker struct {
 	c     *Ctx
 	Hooks Hooks
 
-	mu       sync.Mutex
-	q, q2    chan tag
-	qP       chan tag // preparation (search + plan) has its own line; the assembly has none (one thread per file)
-	queued   map[tag]bool
-	running  map[tag]bool
-	turns    map[tag]int // which run of a job holds the mark in running: SubmitAgain can start the next one before the last has ended
-	turn     int
-	slots    map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
-	heavy    sync.RWMutex
-	post     map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
-	dls      map[string][2]int // file key -> downloads under way: [usenet, torrent]
-	threads  int               // download threads started
-	lanes    map[string]string // file key -> the lane it is running in (prepare, process, finalize)
-	tune     tuneState         // what the server chose for the lines (see tuning.go)
-	warned   map[string]bool
-	lone     map[string]bool // files marked as busy that no job was working on at the last look (see strays)
-	dubTurn  bool            // the turn of the dubs in the quiet line (used by its loop only)
-	care     *CareNow        // what the quiet line is doing (see care.go)
-	pinned   []string
-	paused   bool
-	draining bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
-	lastScan time.Time
-	scanSoon atomic.Int64 // Radarr or Sonarr said that something changed: when to read the library (0 = nothing said)
+	mu        sync.Mutex
+	q, q2     chan tag
+	qP        chan tag // preparation (search + plan) has its own line; the assembly has none (one thread per file)
+	queued    map[tag]bool
+	running   map[tag]bool
+	turns     map[tag]int // which run of a job holds the mark in running: SubmitAgain can start the next one before the last has ended
+	turn      int
+	slots     map[string]int // file key -> worker box number (1..8), kept while the file runs so the page never reshuffles
+	heavy     sync.RWMutex
+	post      map[string]bool   // files whose download is being repaired/unpacked: they no longer take a download slot
+	dls       map[string][2]int // file key -> downloads under way: [usenet, torrent]
+	threads   int               // download threads started
+	lanes     map[string]string // file key -> the lane it is running in (prepare, process, finalize)
+	tune      tuneState         // what the server chose for the lines (see tuning.go)
+	warned    map[string]bool
+	lone      map[string]bool // files marked as busy that no job was working on at the last look (see strays)
+	dubTurn   bool            // the turn of the dubs in the quiet line (used by its loop only)
+	care      *CareNow        // what the quiet line is doing (see care.go)
+	pinned    []string
+	paused    bool
+	draining  bool // an update is waiting for the running files to finish: nothing new starts (not kept across a restart)
+	lastScan  time.Time
+	scanSoon  atomic.Int64 // Radarr or Sonarr said that something changed: when to read the library (0 = nothing said)
+	orphaning atomic.Bool
 
 	resumeJobs   []Job
 	resumed      bool
@@ -75,12 +76,12 @@ type Worker struct {
 
 	lastRetry time.Time
 
-	lastTools, lastHouse, lastScoring, lastJanitor, lastDoctor, lastBackup time.Time
-	janitored                                                              bool
-	janitorBusy                                                            bool
-	stop                                                                   chan struct{}
-	compareNow                                                             chan struct{} // a comparison is asked at once
-	tick                                                                   time.Duration
+	lastRoom, lastTools, lastHouse, lastScoring, lastJanitor, lastDoctor, lastBackup time.Time
+	janitored                                                                        bool
+	janitorBusy                                                                      bool
+	stop                                                                             chan struct{}
+	compareNow                                                                       chan struct{} // a comparison is asked at once
+	tick                                                                             time.Duration
 }
 
 // nextEvery is how often the preview of the next files is recomputed while no file needs to be chosen.
@@ -1303,7 +1304,14 @@ func (w *Worker) schedule() {
 		go w.c.doctorTick()
 	}
 	w.watchdog()
-	room := c.checkDisk() // before choosing what to do next
+	room := c.checkDisk()                                       // before choosing what to do next
+	if c.roomWanted() && now.Sub(w.lastRoom) > 10*time.Minute { // a torrent waits for room: what is not used any more goes now
+		w.lastRoom, room = now, true
+		c.dropBlocked()
+		if Now()-c.OrphanState().Last > 3600 {
+			go w.orphansNow()
+		}
+	}
 	c.guardTorrents()
 	feeder := w.feed(cfg)
 	w.mu.Lock()
