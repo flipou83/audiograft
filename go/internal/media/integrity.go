@@ -101,6 +101,10 @@ func trimTo(s string, n int) string {
 // harmless are messages that say nothing about the content: time stamps, containers, repeated lines.
 var harmless = regexp.MustCompile(`(?i)non.?monoton|deprecated|last message repeated|queue input is backward|timestamps are unset|unknown-sized|invalid dts|dts .* out of order|application provided|estimating duration|starting new cluster`)
 
+// gluedProgress: ffmpeg writes a message in several pieces on the same channel as its progress, which can land between the
+// name of the part that speaks ("[null @ 0x...] ") and its words. The words come on a line of their own.
+var gluedProgress = regexp.MustCompile(`^(?:\[[^\]]+ @ (?:0x)?[0-9a-fA-F]+\] *(?:\[[a-z]+\] *)?)+((?:frame|fps|stream_\d+_\d+_q|bitrate|total_size|out_time_us|out_time_ms|out_time|dup_frames|drop_frames|speed|progress)=.*)$`)
+
 // glitches turns the times of the errors into moments: errors within two seconds are one and the same damage. What
 // comes in the first second is left out: many films begin in the middle of a group of pictures.
 func glitches(times []float64) (n int, first float64) {
@@ -588,6 +592,9 @@ var refused = regexp.MustCompile(`(?i)failed setup for format|hwaccel initiali[s
 
 // read takes one line of ffmpeg. true = it says how far the reading is.
 func (p *pass) read(line string) bool {
+	if m := gluedProgress.FindStringSubmatch(line); m != nil {
+		line = m[1] // the name alone says nothing: its words are read when they come
+	}
 	if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
 		if us, e := strconv.ParseFloat(v, 64); e == nil && us > 0 {
 			p.end = max(p.end, us/1e6)
