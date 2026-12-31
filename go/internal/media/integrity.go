@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -513,22 +514,37 @@ func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 	}
 	bad, sample := 0, ""
 	for _, from := range []float64{0, math.Max(0, end-20)} {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		var out, prog bytes.Buffer
-		cmd := exec.CommandContext(ctx, "nice", "-n", "19", Exe("ffmpeg"), "-threads", "2", "-v", "error", "-nostdin", "-progress", "pipe:1", "-ss", strconv.FormatFloat(from, 'f', 3, 64),
-			"-i", path, "-t", "20", "-map", "0:v:0", "-map", "0:a?", "-fps_mode", "passthrough", "-f", "null", "-")
-		cmd.Stdout, cmd.Stderr = &prog, &out
-		err := cmd.Run()
-		late := ctx.Err() != nil
-		cancel()
-		if _, e := os.Stat(path); e != nil {
-			return IntegrityResult{}, e
-		}
-		if late {
-			return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
-		}
-		if readTrouble(out.String()) || killed(err) {
-			return IntegrityResult{}, fmt.Errorf("%w: the check could not read the file (%v)", ErrMedia, err)
+		var err error
+		var without []string // sound tracks with nothing to read in this stretch
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			out.Reset()
+			prog.Reset()
+			args := []string{"-n", "19", Exe("ffmpeg"), "-threads", "2", "-v", "error", "-nostdin", "-progress", "pipe:1", "-ss",
+				strconv.FormatFloat(from, 'f', 3, 64), "-i", path, "-t", "20", "-map", "0:v:0", "-map", "0:a?"}
+			for _, track := range without {
+				args = append(args, "-map", "-0:"+track)
+			}
+			cmd := exec.CommandContext(ctx, "nice", append(args, "-fps_mode", "passthrough", "-f", "null", "-")...)
+			cmd.Stdout, cmd.Stderr = &prog, &out
+			err = cmd.Run()
+			late := ctx.Err() != nil
+			cancel()
+			if _, e := os.Stat(path); e != nil {
+				return IntegrityResult{}, e
+			}
+			if late {
+				return IntegrityResult{}, fmt.Errorf("%w: the check took too long", ErrMedia)
+			}
+			if readTrouble(out.String()) || killed(err) {
+				return IntegrityResult{}, fmt.Errorf("%w: the check could not read the file (%v)", ErrMedia, err)
+			}
+			m := noSound.FindStringSubmatch(out.String())
+			if m == nil || slices.Contains(without, m[1]) || !silent(path, mi, m[1], from) {
+				break
+			}
+			without = append(without, m[1])
 		}
 		if err != nil && from == 0 && out.Len() == 0 {
 			return IntegrityResult{}, fmt.Errorf("%w: the check could not run (%v)", ErrMedia, err)
@@ -565,6 +581,31 @@ func QuickCheck(path string, mi *Info) (IntegrityResult, error) {
 		return IntegrityResult{State: "damaged", Detail: "the start or the end cannot be read: " + sample}, nil
 	}
 	return IntegrityResult{State: "ok"}, nil
+}
+
+// noSound: ffmpeg gives up when a sound track whose kind it could not learn at the start of the file (DTS, TrueHD) has
+// nothing in the stretch asked for.
+var noSound = regexp.MustCompile(`Cannot determine format of input (?:stream )?0:(\d+) after EOF`)
+
+// silent says that this sound track has no packet in the twenty seconds from "from": it ends before the picture, or
+// begins after it. That is not a damaged film.
+func silent(path string, mi *Info, track string, from float64) bool {
+	i, e := strconv.Atoi(track)
+	if e != nil || !slices.ContainsFunc(mi.Audio, func(t AudioTrack) bool { return t.Index == i }) {
+		return false
+	}
+	at := startOf(path) + from
+	out, se, err := run(30*time.Minute, "ffprobe", "-v", "error", "-select_streams", track, "-show_entries", "packet=pts_time", "-read_intervals",
+		fmt.Sprintf("%.3f%%%.3f", at, at+20), "-of", "csv=p=0", path)
+	if err != nil || strings.TrimSpace(se) != "" {
+		return false
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if t, e := strconv.ParseFloat(strings.Trim(l, ", \r"), 64); e == nil && t >= at && t < at+20 {
+			return false
+		}
+	}
+	return true
 }
 
 // stallAfter: a decoder that shows no new picture for so long is stopped, so that it never holds the line.
