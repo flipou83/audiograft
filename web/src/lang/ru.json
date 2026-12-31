@@ -1696,7 +1696,9 @@
   "Put the advice back": "Вернуть советы",
   "My pictures too": "И мои изображения",
   "Your own picture that is outside these limits gives its place to a better one.": "Ваше изображение вне этих границ уступает место лучшему.",
-  "It is taken even when Radarr/Sonarr rates it lower.": "Берётся, даже если Radarr/Sonarr оценивает ниже."
+  "It is taken even when Radarr/Sonarr rates it lower.": "Берётся, даже если Radarr/Sonarr оценивает ниже.",
+  "Show all": "Показать все",
+  "nothing for {n}": "ничего уже {n}"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

@@ -380,10 +380,14 @@ func givesText(plan *planner.Combo, cands []*Cand, g string) string {
 // Pace is the download speed and time left, measured from the percentages seen (the same way for SABnzbd and
 // qBittorrent). Only the last 90 seconds count, so the estimate follows the real speed. Unpacking has no estimate.
 type Pace struct {
-	pts []struct{ t, p float64 }
+	pts    []struct{ t, p float64 }
+	window float64 // seconds looked back (0 = paceWindow)
 }
 
-const paceWindow = 90.0
+const (
+	paceWindow    = 90.0
+	torrentWindow = 900.0 // a torrent comes in gusts: its time left would jump all the time
+)
 
 // Add records one reading.
 func (p *Pace) Add(pct float64, now float64) {
@@ -391,9 +395,12 @@ func (p *Pace) Add(pct float64, now float64) {
 		now = Now()
 	}
 	p.pts = append(p.pts, struct{ t, p float64 }{now, pct})
-	kept := p.pts[:0]
+	kept, window := p.pts[:0], p.window
+	if window == 0 {
+		window = paceWindow
+	}
 	for _, x := range p.pts {
-		if now-x.t <= paceWindow {
+		if now-x.t <= window {
 			kept = append(kept, x)
 		}
 	}
@@ -466,6 +473,9 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 		}
 	}
 	pace := &Pace{}
+	if cd.Raw.Protocol == "torrent" {
+		pace.window = torrentWindow
+	}
 	// where the time goes: each phase of the download (queued, download, unpacking) is timed
 	var tPhase string
 	var tStart time.Time

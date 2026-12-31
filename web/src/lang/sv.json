@@ -1696,7 +1696,9 @@
   "Put the advice back": "Återställ råden",
   "My pictures too": "Även mina bilder",
   "Your own picture that is outside these limits gives its place to a better one.": "Din egen bild utanför gränserna ger plats åt en bättre.",
-  "It is taken even when Radarr/Sonarr rates it lower.": "Den tas även om Radarr/Sonarr ger den lägre poäng."
+  "It is taken even when Radarr/Sonarr rates it lower.": "Den tas även om Radarr/Sonarr ger den lägre poäng.",
+  "Show all": "Visa alla",
+  "nothing for {n}": "inget på {n}"
  },
  "server": {
   "%s: answers": "{1}: svarar",

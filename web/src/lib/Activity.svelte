@@ -97,8 +97,17 @@
     { id: 'asm', why: 'asm', name: 'Assembly', icon: 'puzzle', c: 'var(--c-asm)', n: count('asm') },
     { id: 'check', why: 'check', name: 'Checks', icon: 'shield-check', c: 'var(--c-check)', n: count('check') },
   ]);
-  let torrents = $derived(jobs.filter((j) => j.torrent));
+  // the first to finish on top; then those whose time left is not known, the ones that have received nothing for the longest last
+  let torrents = $derived(jobs.filter((j) => j.torrent).map((j) => ({ ...j, left: leftOf(j) })).sort((a, b) => (a.left ?? Infinity) - (b.left ?? Infinity) || (a.still ?? 0) - (b.still ?? 0) || b.progress - a.progress));
+  // seconds left for a file: its slowest torrent (null = one of them gives no sign)
+  function leftOf(j) {
+    const it = (j.job?.downloads?.items ?? []).filter((i) => i.state === 'run' || i.state === 'wait');
+    return it.length && it.every((i) => i.eta != null) ? Math.max(...it.map((i) => i.eta)) : null;
+  }
   const speedOf = (j) => (j.job?.downloads?.items ?? []).find((i) => i.state === 'run')?.speed;
+  const TSTEP = 5;
+  let tshow = $state(TSTEP); // how many torrents are listed
+  const torrentText = (j) => (j.left != null ? t('about {n} left').replace('{n}', clock(j.left)) : j.still >= 900 ? t('nothing for {n}').replace('{n}', clock(j.still)) : '');
   // one box per download worker; the files being unpacked, which no longer hold a worker, come after
   let boxes = $derived.by(() => {
     const n = act?.worker?.concurrency ?? 1;
@@ -301,16 +310,25 @@
 
   {#if torrents.length}
     <div class="grp" class:open={grp.torrent} style="--c: var(--c-dl)">
-      <button class="gh" aria-expanded={grp.torrent} onclick={() => (grp.torrent = !grp.torrent)}>
+      <button class="gh" aria-expanded={grp.torrent} onclick={() => { grp.torrent = !grp.torrent; tshow = TSTEP; }}>
         <span class="gt"><b>{t('Waiting for a torrent')}</b><span class="sub">{t('slow: the other files go on')}</span></span>
         <span class="cnt">{n(torrents.length)}</span><Chevron open={grp.torrent} />
       </button>
       {#if grp.torrent}
         <div class="gl" transition:slide={{ duration: reduce ? 0 : 160 }}>
-          {#each torrents as j (j.key)}
+          {#each torrents.slice(0, tshow) as j (j.key)}
             <button class="li" onclick={() => (card = j.key)}><span class="lt">{j.title}</span>
-              <span class="lr">{Math.round(j.progress)} % · {t('since')} {clock(j.since)}{speedOf(j) ? ' · ' + fromMBs(speedOf(j)) : ''}</span></button>
+              <span class="lr two" class:bad={j.left == null && j.still >= 900}><b>{torrentText(j) || '–'}</b><span>{[Math.round(j.progress) + ' %', speedOf(j) ? fromMBs(speedOf(j)) : ''].filter(Boolean).join(' · ')}</span></span></button>
           {/each}
+          {#if torrents.length > TSTEP}
+            <div class="pager">
+              {#if tshow < torrents.length}
+                <button onclick={() => (tshow += TSTEP)}>{t('Show the next 5')}</button>
+                <button onclick={() => (tshow = Infinity)}>{t('Show all')} ({n(torrents.length)})</button>
+              {/if}
+              {#if tshow > TSTEP}<button onclick={() => (tshow = TSTEP)}>{t('Show less')}</button>{/if}
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -498,6 +516,8 @@
   .pane { margin: 0 0 .9em 2em; padding: .9em 1.1em; background: #0a0a0a; border: 1px solid #1a1a1a; border-radius: 14px; display: flex; flex-direction: column; gap: .7em; }
   .chips { display: flex; gap: 5px; flex-wrap: wrap; }
   .row-actions { display: flex; gap: .5em; flex-wrap: wrap; }
+  .lr.two { display: flex; flex-direction: column; align-items: flex-end; } .lr.two b { color: #ddd; font-weight: 600; } .lr.two.bad b { color: var(--c-err); }
+  .pager { display: flex; flex-wrap: wrap; gap: .5em; margin: .5em 0 .2em; } .pager button { flex: 1 1 auto; min-height: 42px; }
   .rest { margin: .3em 0 .3em 2em; }
   .lab { font-size: .75em; color: var(--dim); margin: .4em 0 .1em; text-transform: uppercase; letter-spacing: .04em; }
   .status { font-size: 1.05em; margin: .2em 0 .6em; }

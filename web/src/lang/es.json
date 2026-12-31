@@ -1696,7 +1696,9 @@
   "Put the advice back": "Restaurar los consejos",
   "My pictures too": "Mis imágenes también",
   "Your own picture that is outside these limits gives its place to a better one.": "Tu propia imagen, si está fuera de estos límites, cede su lugar a una mejor.",
-  "It is taken even when Radarr/Sonarr rates it lower.": "Se toma aunque Radarr/Sonarr le dé menos puntos."
+  "It is taken even when Radarr/Sonarr rates it lower.": "Se toma aunque Radarr/Sonarr le dé menos puntos.",
+  "Show all": "Ver todo",
+  "nothing for {n}": "nada desde hace {n}"
  },
  "server": {
   "%s: answers": "{1}: responde",

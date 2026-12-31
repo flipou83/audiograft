@@ -1696,7 +1696,9 @@
   "Put the advice back": "恢复建议",
   "My pictures too": "也包括我的画面",
   "Your own picture that is outside these limits gives its place to a better one.": "您自己超出范围的画面会让位给更好的。",
-  "It is taken even when Radarr/Sonarr rates it lower.": "即使 Radarr/Sonarr 评分较低也会采用。"
+  "It is taken even when Radarr/Sonarr rates it lower.": "即使 Radarr/Sonarr 评分较低也会采用。",
+  "Show all": "全部显示",
+  "nothing for {n}": "{n} 无数据"
  },
  "server": {
   "%s: answers": "{1}：有响应",

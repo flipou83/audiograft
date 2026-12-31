@@ -784,6 +784,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		Slot     int                `json:"slot"`
 		Stage    string             `json:"stage"`             // prepare | process | finalize
 		Torrent  bool               `json:"torrent,omitempty"` // only waits for a torrent: listed apart
+		Still    float64            `json:"still,omitempty"`   // seconds its torrent has received nothing
 		Since    float64            `json:"since"`             // seconds in the current step
 		Stuck    int                `json:"stuck"`             // minutes without any sign of life (only when over the limit)
 		Idle     int                `json:"idle"`              // seconds since something last moved
@@ -838,12 +839,16 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	// files that are really being worked on come first; the ones only waiting in line are counted, not listed
 	rows := []row{}
+	still := map[string]float64{}
+	if len(onTorrent) > 0 {
+		still = e.TorrentStill()
+	}
 	waiting := e.DB.Counts()["queued"] // counted by the database: there can be thousands
 	for _, st := range []string{"running", "awaiting_approval"} {
 		for _, it := range e.DB.ItemsWithStatus(st) {
 			if onTorrent[it.Key] { // there can be many: only what their line in the list needs
 				x := mk(it, false)
-				x.Torrent = true
+				x.Torrent, x.Still = true, still[it.Key]
 				jv := e.JobOf(it)
 				x.Job = &jv
 				rows = append(rows, x)

@@ -1696,7 +1696,9 @@
   "Put the advice back": "推奨値に戻す",
   "My pictures too": "手持ちの映像も",
   "Your own picture that is outside these limits gives its place to a better one.": "範囲外のお持ちの映像は、より良いものに置き換えます。",
-  "It is taken even when Radarr/Sonarr rates it lower.": "Radarr/Sonarr の評価が低くても採用します。"
+  "It is taken even when Radarr/Sonarr rates it lower.": "Radarr/Sonarr の評価が低くても採用します。",
+  "Show all": "すべて表示",
+  "nothing for {n}": "{n} 受信なし"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

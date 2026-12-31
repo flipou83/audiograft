@@ -288,6 +288,19 @@ func (c *Ctx) dropped(id string) bool {
 	return true
 }
 
+// TorrentStill tells for how many seconds the torrents of each file have received nothing (the one that lags the most).
+func (c *Ctx) TorrentStill() map[string]float64 {
+	out, clocks := map[string]float64{}, c.DB.KVPrefix(clockKey)
+	for _, d := range c.DB.DlRows() {
+		var k torrentClock
+		if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" || d.Root != "" || json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k) != nil {
+			continue
+		}
+		out[d.ItemKey] = max(out[d.ItemKey], k.Idle+k.Cut)
+	}
+	return out
+}
+
 // inOrder puts files in the order in which they are searched and downloaded.
 func (c *Ctx) inOrder(keys []string) []string {
 	if c.Worker == nil {
