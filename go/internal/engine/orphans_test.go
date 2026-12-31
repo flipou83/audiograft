@@ -121,3 +121,18 @@ func TestOrphansOfTheDownloadFolders(t *testing.T) {
 	}
 	there(lost, failed)
 }
+
+// Radarr downloads with SABnzbd, which Audiograft may not ask: nobody can say what is in use, so nothing is an orphan.
+func TestNoOrphanWhenSabnzbdIsUnknown(t *testing.T) {
+	c, _ := newTestCtx(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"enable":true,"implementation":"Sabnzbd","fields":[{"name":"movieCategory","value":"movies"}]}]`)
+	}))
+	defer srv.Close()
+	for _, on := range []bool{false, true} {
+		_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "sabnzbd": config.Map{"enabled": on, "url": srv.URL, "api_key": "k"}})
+		if _, _, known, err := c.arrClients(); err != nil || known != on {
+			t.Error(on, known, err)
+		}
+	}
+}

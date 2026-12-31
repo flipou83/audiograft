@@ -1409,7 +1409,7 @@ func (c *Ctx) Mirror(entries []store.Entry) int {
 			continue
 		}
 		for _, old := range c.DB.ListItems() {
-			if old.App == app && !keys[old.Key] && old.Status != "queued" && old.Status != "running" && old.Status != "awaiting_approval" {
+			if old.App == app && !keys[old.Key] && !busyStatus(old.Status) { // ("ready": a film Radarr lacks, found and waiting for its download)
 				c.DB.DeleteItem(old.Key)
 			}
 		}

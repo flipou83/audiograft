@@ -602,6 +602,9 @@ func (w *Worker) relink(t *Tidy, m, same map[string]any, all []map[string]any, m
 		if !mayDelete || !sameFilmTwice(old, right) {
 			return false
 		}
+		if slices.ContainsFunc(filmsIn(filepath.Dir(old.path)), func(f string) bool { return filepath.Base(f) != filepath.Base(old.path) }) {
+			return false // Radarr deletes the whole folder with the film: not when it holds another one
+		}
 		if keep, drop := right, old; c.onlyIn(it, drop, keep) != "" && !old.better(right) || c.onlyIn(it, keep, drop) != "" && old.better(right) {
 			return false // the one that would go has a language you want, and the other lacks it
 		}

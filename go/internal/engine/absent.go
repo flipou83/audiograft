@@ -274,11 +274,12 @@ func (w *Worker) seekAbsent(s *Seek, app string, list []wantedOne, got func(int)
 				t = &tried{}
 				s.Own[k] = t
 			}
-			t.N, t.At = t.N+1, Now()
 			title, ok := w.startAbsent(app, id)
-			if !ok {
+			if !ok { // nothing was searched (the library is away, Radarr restarts): again in six hours, whatever its rest
+				t.At = Now() - absentRest[min(t.N, len(absentRest)-1)] + 6*3600
 				continue
 			}
+			t.N, t.At = t.N+1, Now()
 			s.Lines = append(s.Lines, TidyLine{Now(), fmt.Sprintf("%s cannot find %s: Audiograft looks for it itself", capital(app), title)})
 			return
 		}

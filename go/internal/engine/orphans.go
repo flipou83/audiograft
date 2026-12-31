@@ -81,7 +81,7 @@ func (c *Ctx) arrClients() (cats map[string]bool, qbit, known bool, err error) {
 				continue
 			}
 			qbit = qbit || x.Kind == "qbittorrent"
-			known = known && x.Kind != "other"
+			known = known && (x.Kind == "qbittorrent" || x.Kind == "sabnzbd" && config.Bool(cfg, "sabnzbd.enabled"))
 			if x.Category != "" {
 				cats[x.Category] = true
 			}
@@ -256,7 +256,7 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 				continue
 			}
 			size, newest := folderSize(p)
-			if age := time.Since(newest); age > orphanAge*time.Second {
+			if age := time.Since(newest); !newest.IsZero() && age > orphanAge*time.Second { // (no date: it has just left)
 				out = append(out, OrphanItem{p, float64(size) / 1e9, age.Hours() / 24})
 			}
 		}
