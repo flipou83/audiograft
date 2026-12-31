@@ -22,6 +22,7 @@ type pictureSeen struct {
 	Path string             `json:"path"`
 	Size float64            `json:"size"`
 	Told *media.TruePicture `json:"told"` // nil = it could not be measured
+	Why  string             `json:"why,omitempty"`
 }
 
 func (w *Worker) pictureLoop() {
@@ -76,7 +77,7 @@ func (c *Ctx) lookAtNextPicture() bool {
 		}
 		var s pictureSeen
 		_ = json.Unmarshal([]byte(seen[pictureKey+it.Key]), &s)
-		if s.Path != it.Path || s.Size != float64(it.Size) {
+		if s.Path != it.Path || s.Size != float64(it.Size) || s.Told == nil && s.Why == "" { // (failed before the reason was kept)
 			next = it
 		}
 	}
@@ -89,8 +90,12 @@ func (c *Ctx) lookAtNextPicture() bool {
 		return false
 	}
 	s := pictureSeen{Path: next.Path, Size: float64(next.Size)}
-	if mi, err := media.Probe(c.Local(next.Path), media.DefaultOptions); err == nil {
-		s.Told = media.LookAtPicture(context.Background(), mi.Path, mi.Video, mi.Duration)
+	mi, err := media.Probe(c.Local(next.Path), media.DefaultOptions)
+	if err == nil {
+		s.Told, err = media.LookAtPicture(context.Background(), mi.Path, mi.Video, mi.Duration)
+	}
+	if err != nil {
+		s.Why = short(or(err.Error(), "?"), 160)
 	}
 	c.DB.KVSet(pictureKey+next.Key, s)
 	return true
@@ -103,6 +108,7 @@ func (c *Ctx) TruePictureText() string {
 		text string
 	}
 	var rows []row
+	var broken []string
 	seen := c.DB.KVPrefix(pictureKey)
 	all, failed, enlarged, unsure, dark, hdr := 0, 0, 0, 0, 0, 0
 	for _, it := range c.DB.ListItems() {
@@ -118,6 +124,7 @@ func (c *Ctx) TruePictureText() string {
 		p := s.Told
 		if p == nil {
 			failed++
+			broken = append(broken, fmt.Sprintf("  not measured: %s: %s %s: %s\n", short(it.Title, 60), v.Codec, v.HDR, s.Why))
 			continue
 		}
 		mark := ""
@@ -140,7 +147,7 @@ func (c *Ctx) TruePictureText() string {
 		}
 		rows = append(rows, row{p.Drop, fmt.Sprintf("  %.2f %+.2f %s: %s %s %.0f Mbps%s%s", p.Drop, p.Curve, short(it.Title, 60), v.Codec, v.HDR, v.Kbps/1000, light, mark)})
 	}
-	if len(rows) == 0 {
+	if len(rows)+len(broken) == 0 {
 		return ""
 	}
 	slices.SortFunc(rows, func(a, b row) int { return int(1000 * (b.drop - a.drop)) })
@@ -149,5 +156,6 @@ func (c *Ctx) TruePictureText() string {
 	for _, r := range rows {
 		b.WriteString(r.text + "\n")
 	}
+	b.WriteString(strings.Join(broken, ""))
 	return b.String()
 }

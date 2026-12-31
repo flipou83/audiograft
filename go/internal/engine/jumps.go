@@ -377,20 +377,3 @@ func rms(s []float32) float64 {
 	}
 	return math.Sqrt(e / math.Max(1, float64(len(s))))
 }
-
-// inStep compares two whole sounds that must be in step all along: the farthest place (ms), the share of the places
-// recognised, and how many were compared.
-func inStep(base, donor []int16) (worst, alike float64, places int) {
-	loudAt := 0
-	for t := 0.0; (t+jumpWin)*SR <= float64(len(base)); t += jumpWin {
-		if !loud(cutSound(base, int(t*SR), int((t+jumpWin)*SR))) {
-			continue
-		}
-		loudAt++
-		if off, ok := placeAt(base, donor, t, 0, jumpNear); ok {
-			places++
-			worst = math.Max(worst, math.Abs(off)*1000)
-		}
-	}
-	return worst, float64(places) / math.Max(1, float64(loudAt)), places
-}

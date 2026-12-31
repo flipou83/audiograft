@@ -262,10 +262,11 @@ func (c *Ctx) readRatings(app string, b *ratedBook) {
 		}
 		var l []Rated
 		var err error
+		answered := ids
 		if app == "radarr" {
 			l, err = readFilms(ids)
 		} else {
-			l, err = c.readSeries(ids)
+			l, answered, err = c.readSeries(ids)
 		}
 		if err != nil {
 			c.lists.mu.Lock()
@@ -273,7 +274,7 @@ func (c *Ctx) readRatings(app string, b *ratedBook) {
 			c.lists.mu.Unlock()
 			return
 		}
-		for _, id := range ids { // one that nobody knows is known to be so
+		for _, id := range answered { // one that nobody knows is known to be so
 			if !slices.ContainsFunc(l, func(x Rated) bool { return x.ID == id }) {
 				l = append(l, Rated{ID: id})
 			}
@@ -325,8 +326,9 @@ func readFilms(ids []int) ([]Rated, error) {
 	return out, nil
 }
 
-// readSeries asks Sonarr, one series at a time (it has no other way), four side by side.
-func (c *Ctx) readSeries(ids []int) (out []Rated, err error) {
+// readSeries asks Sonarr, one series at a time (it has no other way), four side by side. answered: those it spoke of, even
+// to say that it does not know them; the others are asked again another time.
+func (c *Ctx) readSeries(ids []int) (out []Rated, answered []int, err error) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -344,6 +346,7 @@ func (c *Ctx) readSeries(ids []int) (out []Rated, err error) {
 				err = e
 				return
 			}
+			answered = append(answered, id)
 			for _, r := range rows {
 				if r.TVDB == id {
 					x := r.rated()
@@ -354,10 +357,10 @@ func (c *Ctx) readSeries(ids []int) (out []Rated, err error) {
 		}()
 	}
 	wg.Wait()
-	if len(out) > 0 { // some answered: the others are asked again another time
-		return out, nil
+	if len(answered) > 0 {
+		return out, answered, nil
 	}
-	return nil, err
+	return nil, nil, err
 }
 
 // ------------------------------------------------------------ the choice
@@ -682,13 +685,30 @@ func (c *Ctx) ListForArr(token, id string) ([]map[string]any, error) {
 	for _, id := range c.ruleOf(r.ID).given() {
 		give(id, names[id])
 	}
+	var had []int
 	for _, x := range res.from {
 		if res.have.ids[x.ID] {
+			had = append(had, x.ID)
 			give(x.ID, x.Title)
+		}
+	}
+	if len(res.failed) == 0 {
+		c.DB.KVSet(hadKey+r.ID, had)
+		return out, nil
+	}
+	// one of its lists does not answer: the titles it held the last time stay in the list, or Radarr could tidy them away
+	had = nil
+	c.DB.KVGet(hadKey+r.ID, &had)
+	for _, id := range had {
+		if res.have.ids[id] {
+			give(id, names[id])
 		}
 	}
 	return out, nil
 }
+
+// hadKey: the titles of the lists read by a rule that were in the library already, when all of them answered.
+const hadKey = "list_had|"
 
 func (r *ListRule) given() []int {
 	if r == nil {
@@ -1143,6 +1163,7 @@ func (c *Ctx) RemoveRule(id string) error {
 	}
 	c.forgetLibrary(r.app())
 	c.changeRule(id, func(*ListRule) *ListRule { return nil })
+	c.DB.KVDel(hadKey + id)
 	return nil
 }
 

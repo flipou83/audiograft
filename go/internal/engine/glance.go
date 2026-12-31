@@ -62,6 +62,7 @@ const (
 // shareNow is the picture of a file already read, against the Remux.
 type shareNow struct {
 	v                  planner.Vid
+	kbps               float64
 	share, least, most float64 // in % (share 0 = no Remux is known)
 }
 
@@ -81,7 +82,7 @@ func (c *Ctx) shareOf(it *Item) (s shareNow) {
 	if json.Unmarshal([]byte(it.Current), &cur) != nil || cur.Video.Kbps <= 0 {
 		return
 	}
-	s.v = planner.Vid{Codec: cur.Video.Codec, Res: cur.Video.Res, HDR: cur.Video.HDR}
+	s.kbps, s.v = cur.Video.Kbps, planner.Vid{Codec: cur.Video.Codec, Res: cur.Video.Res, HDR: cur.Video.HDR}
 	rc := c.EffectivePrefs(*it).Video.RemuxCap
 	s.least, s.most = planner.LeastShare(rc, s.v), planner.CapPercent(rc, s.v)
 	s.share = c.remuxShare(it, s.v.Res, cur.Video.Kbps, cur.Duration)
@@ -158,14 +159,8 @@ func (c *Ctx) measureShares() {
 			v.Files[res][codec] = make([]int, 101)
 		}
 		v.Files[res][codec][min(100, int(s.share))]++
-		var cur struct {
-			Video struct {
-				Kbps float64 `json:"kbps"`
-			} `json:"video"`
-		}
-		_ = json.Unmarshal([]byte(it.Current), &cur)
 		if it.App == "radarr" && (s.v.Res == "2160p" || s.v.Res == "1080p") {
-			v.Kbps[res] += cur.Video.Kbps / s.share * 100
+			v.Kbps[res] += s.kbps / s.share * 100
 			v.Films[res]++
 			long += lengthOf(it) / 60
 			films++

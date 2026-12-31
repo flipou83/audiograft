@@ -13,7 +13,7 @@
   import { inkOn, warm, cold, codecQ, sizeQ, hdrQ, soundQ, line } from './quality.js';
   import { api, every, localize } from './api.js';
   import { t, colon, dec, locale, unit } from './i18n.svelte.js';
-  import { tidy, mbps, HDR, LIGHTS, CODEC, codecName, langName, soundTone, familyName, familyTone, readVideo, readTrack } from './names.js';
+  import { tidy, mbps, HDR, LIGHTS, CODEC, codecName, soundTone, familyName, readVideo, readTrack } from './names.js';
 
   const PAGE = 200;
   const PERIODS = [['hour', '1 h'], ['day', '24 h'], ['week', '7 days'], ['month', '30 days'], ['all', 'Total']];

@@ -253,6 +253,14 @@ func TestAListOfOnesOwnLives(t *testing.T) {
 	if err := c.SetListAuto("radarr|1", true); err != nil || f.rows["importlist"][0]["enableAuto"] != true {
 		t.Fatal(err)
 	}
+	// one of its lists is down: what it held is still handed over, or Radarr could tidy those films away
+	whole, host := given(), listHost
+	c.lists.titles = nil
+	listHost = "http://127.0.0.1:1"
+	if s := given(); s != whole {
+		t.Fatal(s, "and not", whole)
+	}
+	listHost = host
 	// its lists are down: an error, and Radarr keeps what it has
 	c.lists.titles, c.lists.arr = nil, arrListed{}
 	listHost = "http://127.0.0.1:1"
@@ -380,5 +388,47 @@ func TestEachListHasItsTag(t *testing.T) {
 	c.followRules()
 	if now := c.rules()[0]; now.Tag == 0 || now.Label != "list-very-best-2" || tags() != fmt.Sprintf("[5 %d]", now.Tag) {
 		t.Fatal(now, tags())
+	}
+}
+
+// A series that Sonarr could not look up for a moment is asked for again: it was noted as unknown for three weeks.
+func TestASeriesThatCouldNotBeReadIsAskedAgain(t *testing.T) {
+	c, _ := newTestCtx(t)
+	broken := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Query().Get("term"), "tvdb:")
+		if id == "2" && broken {
+			w.WriteHeader(400)
+			return
+		}
+		if id == "3" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		fmt.Fprintf(w, `[{"tvdbId":%s,"title":"Show","firstAired":"2001-01-01","ratings":{"votes":900,"value":8}}]`, id)
+	}))
+	defer srv.Close()
+	_ = c.Cfg.Update(config.Map{"sonarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
+	left := func() int {
+		n, _ := c.rate("sonarr", []int{1, 2, 3})
+		for range 500 {
+			c.lists.mu.Lock()
+			busy := c.lists.rated["sonarr"].busy
+			c.lists.mu.Unlock()
+			if !busy {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		n, _ = c.rate("sonarr", []int{1, 2, 3})
+		return n
+	}
+	if n := left(); n != 1 {
+		t.Fatal("the one that failed is still wanted, the unknown one is not:", n)
+	}
+	broken = false
+	left()
+	if n := left(); n != 0 {
+		t.Fatal(n)
 	}
 }

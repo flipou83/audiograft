@@ -217,7 +217,6 @@
   "Only problems": "Seulement les problèmes",
   "Details": "Détails",
   "version": "version",
-  "under a minute": "moins d'une minute",
   "Downloading": "Téléchargement",
   "Starting…": "Démarrage…",
   "Waiting in line": "En file d'attente",
@@ -3168,6 +3167,9 @@
   "%s, profile '%s': %s goes from %d to %d points": "{1}, profil « {2} » : {3} passe de {4} à {5} points",
   "%s, profile '%s': the points of the streaming sites could not be changed: %v": "{1}, profil « {2} » : les points des sites de streaming n'ont pas pu être changés : {3}",
   "measure of the picture: %v": "mesure de l'image : {1}",
-  "blocked for %.1f h while others wait for room on the drive": "bloqué depuis {1} h alors que d'autres attendent de la place sur le disque"
+  "blocked for %.1f h while others wait for room on the drive": "bloqué depuis {1} h alors que d'autres attendent de la place sur le disque",
+  "too dark or too blurred": "trop sombre ou trop flou",
+  "too slow": "trop lent",
+  "%d bytes for a frame of %d": "{1} octets pour une image de {2}"
  }
 }

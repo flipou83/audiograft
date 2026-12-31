@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -258,16 +259,27 @@ func (c *Ctx) roomWanted() bool {
 	return c.torrents.tight && len(c.torrents.wait) > 0
 }
 
+// torrentsUnderWay goes through the torrents of the files that still receive, with what is known of each.
+func (c *Ctx) torrentsUnderWay() iter.Seq2[Dl, torrentClock] {
+	clocks := c.DB.KVPrefix(clockKey)
+	return func(yield func(Dl, torrentClock) bool) {
+		for _, d := range c.DB.DlRows() {
+			var k torrentClock
+			if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" || d.Root != "" || json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k) != nil {
+				continue
+			}
+			if !yield(d, k) {
+				return
+			}
+		}
+	}
+}
+
 // dropBlocked chooses the torrent that has received nothing for the longest time (an hour at least, three when it is
 // nearly complete): it gives its room to those that wait, and another version of its film is tried.
 func (c *Ctx) dropBlocked() {
-	clocks := c.DB.KVPrefix(clockKey)
 	worst, most := "", 0.0
-	for _, d := range c.DB.DlRows() {
-		var k torrentClock
-		if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" || d.Root != "" || json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k) != nil {
-			continue
-		}
+	for d, k := range c.torrentsUnderWay() {
 		still := (k.Idle + k.Cut) / 3600
 		if still >= 1 && (k.Progress < 0.9 || still >= 3) && still > most {
 			worst, most = d.ID, still
@@ -290,12 +302,8 @@ func (c *Ctx) dropped(id string) bool {
 
 // TorrentStill tells for how many seconds the torrents of each file have received nothing (the one that lags the most).
 func (c *Ctx) TorrentStill() map[string]float64 {
-	out, clocks := map[string]float64{}, c.DB.KVPrefix(clockKey)
-	for _, d := range c.DB.DlRows() {
-		var k torrentClock
-		if d.IsReleased || !isTorrent(d.Client) || d.ItemKey == "" || d.Root != "" || json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k) != nil {
-			continue
-		}
+	out := map[string]float64{}
+	for d, k := range c.torrentsUnderWay() {
 		out[d.ItemKey] = max(out[d.ItemKey], k.Idle+k.Cut)
 	}
 	return out

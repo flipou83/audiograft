@@ -3,6 +3,8 @@ package media
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"math"
 	"math/cmplx"
 	"os/exec"
@@ -34,16 +36,18 @@ const (
 )
 
 // LookAtPicture decodes a few single frames all along the film (about ten seconds of work, at the lowest priority).
-func LookAtPicture(ctx context.Context, path string, v *Video, duration float64) *TruePicture {
+func LookAtPicture(ctx context.Context, path string, v *Video, duration float64) (*TruePicture, error) {
 	if v == nil || v.Width < 3000 || v.Height < 1000 || duration < 60 {
-		return nil
+		return nil, fmt.Errorf("not a 4K film")
 	}
+	var trouble error
 	p := &TruePicture{}
 	pq := v.Transfer == "smpte2084"
 	var drops, curves []float64
 	for i := range trueMoments {
-		luma := oneFrame(ctx, path, duration*(float64(i)+1)/(trueMoments+1), v.Width*v.Height)
-		if luma == nil {
+		luma, err := oneFrame(ctx, path, duration*(float64(i)+1)/(trueMoments+1), v.Width*v.Height)
+		if err != nil {
+			trouble = err
 			continue
 		}
 		if pq {
@@ -55,14 +59,17 @@ func LookAtPicture(ctx context.Context, path string, v *Video, duration float64)
 		}
 	}
 	if len(drops) < trueMoments/4 {
-		return nil
+		if trouble == nil {
+			trouble = fmt.Errorf("too dark or too blurred")
+		}
+		return nil, trouble
 	}
 	p.Frames, p.Drop, p.Curve = len(drops), middle(drops), middle(curves)
 	if pq {
 		p.MaxCLL, p.MaxFALL = lightLevel(ctx, path)
 		p.Peak, p.Average = math.Round(p.Peak), math.Round(p.Average)
 	}
-	return p
+	return p, nil
 }
 
 func middle(l []float64) float64 {
@@ -71,15 +78,23 @@ func middle(l []float64) float64 {
 }
 
 // oneFrame is the luma of the key frame near a moment, in 10 bits.
-func oneFrame(ctx context.Context, path string, at float64, size int) []uint16 {
-	c, cancel := context.WithTimeout(ctx, time.Minute)
+func oneFrame(ctx context.Context, path string, at float64, size int) ([]uint16, error) {
+	c, cancel := context.WithTimeout(ctx, 4*time.Minute) // (the processor is often full, and this comes last)
 	defer cancel()
 	out, err := exec.CommandContext(c, "nice", "-n", "19", Exe("ffmpeg"), "-threads", "2", "-v", "error", "-nostdin",
 		"-export_side_data", "film_grain", // the grain an AV1 adds when it is played is not a detail of the film
 		"-noaccurate_seek", "-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", path, "-map", "0:v:0", "-frames:v", "1",
 		"-vf", "extractplanes=y", "-f", "rawvideo", "-").Output()
+	if c.Err() != nil {
+		return nil, fmt.Errorf("too slow")
+	}
 	if err != nil {
-		return nil
+		var e *exec.ExitError
+		if errors.As(err, &e) {
+			line, _, _ := strings.Cut(strings.TrimSpace(string(e.Stderr)), "\n")
+			return nil, fmt.Errorf("%v: %s", err, line)
+		}
+		return nil, err
 	}
 	l := make([]uint16, size)
 	switch len(out) {
@@ -92,9 +107,9 @@ func oneFrame(ctx context.Context, path string, at float64, size int) []uint16 {
 			l[i] = uint16(out[i]) << 2
 		}
 	default:
-		return nil
+		return nil, fmt.Errorf("%d bytes for a frame of %d", len(out), size)
 	}
-	return l
+	return l, nil
 }
 
 // finest measures one frame on its most detailed tenth: a sky or a blurred background says nothing.

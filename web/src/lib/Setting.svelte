@@ -9,8 +9,6 @@
   import Flag from './Flag.svelte';
   import { t, unit } from './i18n.svelte.js';
   import { OPTS } from './options.js';
-  import { warm, cold, line } from './quality.js';
-  import { LIGHT, SOUND } from './icons.js';
   import { codecName, HDR, LIGHTS, SHORTLY, langName } from './names.js';
 
   let { f, vals, put } = $props();
@@ -28,7 +26,6 @@
   const save = (l) => put(f.k, l.join(', '));
   const sayPicture = (x) => (f.of === 'sound' ? SHORTLY[x] ?? x : f.of === 'hdr' ? HDR[x] ?? x : f.of === 'codec' ? codecName(x) : x === '2160p' ? '4K' : x);
   const shade = (i, n) => (n < 2 ? 1 : 1 - (i / (n - 1)) * (n > 3 ? 0.96 : 0.9));
-  const css = (c) => `background:${c.bg};color:${c.ink}`;
   function raise(i) { const l = [...list]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; save(l); }
   // the sounds: their order is the one of their points, and raising one swaps its points with the sound above
   const sounds = $derived(f.kind === 'sounds' ? f.of.map(([k, def], i) => ({ k, i, p: Number(vals[f.k + k] ?? def) })).sort((a, b) => b.p - a.p || a.i - b.i) : []);

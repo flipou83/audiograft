@@ -1,10 +1,9 @@
 <script>
   import { api } from './api.js';
-  import { t, dec, unit } from './i18n.svelte.js';
+  import { t } from './i18n.svelte.js';
   import Chip from './Chip.svelte';
   import Chips from './Chips.svelte';
   import Flag from './Flag.svelte';
-  import { soundName, codecName, HDR } from './names.js';
   import Details from './Details.svelte';
   import Actions from './Actions.svelte';
   import Dashboard from './Dashboard.svelte';
@@ -24,7 +23,6 @@
   let loading = $state(false);
   let trouble = $state(''); // the server did not answer: an empty list would say something else
 
-  const LOSSLESS = new Set(['truehd', 'truehd_atmos', 'dtshd_ma', 'dts_x', 'flac', 'pcm']);
   const filterNames = [
     ['all', 'All', '--text'],
     ['lossy', 'Lossy audio only', '--a-ac3'],
@@ -67,14 +65,6 @@
     return () => clearTimeout(id);
   });
 
-  // The grey chips of what the file has now: video codec, resolution, HDR, then one chip per audio track.
-  const haveChips = (e) => [
-    codecName(e.video?.codec),
-    e.video?.res,
-    HDR[e.video?.hdr] ?? e.video?.hdr,
-    ...(e.audio ?? []).map((a) => soundName(a.cls, a.channels, a.lang)),
-  ].filter(Boolean);
-
   // what to say when no better version is known: only a file that was really searched is "the best"
   const standing = (e) => {
     const s = e.job?.status;
@@ -106,7 +96,6 @@
   // on a phone the details rise from the bottom instead of opening far below the list
   let raised = $state(false);
 
-  const gb = (n) => dec(n / 1e9) + ' ' + unit('GB');
 </script>
 
 <Actions {snap} />
