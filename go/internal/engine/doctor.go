@@ -164,8 +164,7 @@ func (c *Ctx) Diagnose() DoctorReport {
 	rep.Results = c.DB.ChangeCounts()
 	_, fails := c.DB.Changes("failed", "", 3000, 0)
 	_, wins := c.DB.Changes("applied", "", 3000, 0)
-	fails, badFiles, wins, goodFiles := lastDays(fails, wins, 7)
-	_ = wins
+	fails, badFiles, _, goodFiles := lastDays(fails, wins, 7)
 	if n := len(goodFiles) + len(badFiles); n > 0 {
 		rep.FailRate = float64(len(badFiles)) / float64(n)
 	}

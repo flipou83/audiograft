@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -474,9 +473,6 @@ func readSpeed(files []string, n, skip int) float64 {
 				k, err := f.ReadAt(buf, at)
 				total.Add(int64(k))
 				if at += int64(k); err != nil {
-					if err != io.EOF || k == 0 && at == 0 {
-						return
-					}
 					return
 				}
 			}

@@ -9,6 +9,7 @@
   import Flag from './Flag.svelte';
   import { t, unit } from './i18n.svelte.js';
   import { OPTS } from './options.js';
+  import { cold, line } from './quality.js';
   import { codecName, HDR, LIGHTS, SHORTLY, langName } from './names.js';
 
   let { f, vals, put } = $props();

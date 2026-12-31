@@ -142,7 +142,10 @@ func (s *Server) autoUpdateOnce(w *engine.Worker) bool {
 		}
 		time.Sleep(20 * time.Second)
 	}
-	if !updMu.TryLock() {
+	if !updMu.TryLock() { // the button of the page is installing one
+		if s.Engine != nil {
+			go s.Engine.ResumeSabAfterUpdate()
+		}
 		release()
 		return false
 	}

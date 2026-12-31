@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -149,6 +150,12 @@ func (w *Worker) Pinned() []string {
 }
 
 func (w *Worker) SetPinned(v []string) {
+	seen := map[string]bool{}
+	v = slices.DeleteFunc(slices.Clone(v), func(k string) bool { // (one put first again must lose its old place)
+		was := seen[k]
+		seen[k] = true
+		return was
+	})
 	w.mu.Lock()
 	w.pinned, w.nextAt = v, time.Time{}
 	w.mu.Unlock()

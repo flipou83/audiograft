@@ -112,7 +112,6 @@
     rest.forEach((j, i) => out.push({ n: 100 + i, job: j, extra: true }));
     return out;
   });
-  const KEYS = ['prepare', 'ready', 'download', 'assemble'];
   const delta = (j) => (j.plan?.target_size && j.size ? j.plan.target_size - j.size : null);
   const dsize = (r) => (r.chips?.before != null && r.chips?.after != null ? r.chips.after - r.chips.before : null);
   async function retryLang() {
@@ -145,7 +144,6 @@
     if (!it.length) return null;
     return Math.round(it.reduce((s, i) => s + (i.state === 'done' ? 100 : Math.max(0, Math.min(100, i.pct ?? 0))), 0) / it.length);
   }
-  const sumTimes = (r) => KEYS.reduce((s, k) => s + (r.times?.[k] ?? 0), 0);
   const warnOf = (j) => (j.stuck ? t('No sign of life for') + ' ' + j.stuck + ' min' : '');
   let rows = $derived.by(() => {
     if (!act) return [];
@@ -161,7 +159,7 @@
         wait, live: !ap && !wait, approve: ap, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
     }
     for (const b of boxes) {
-      if (!b.job) { out.push({ id: 'free' + b.n, kind: 'free', n: b.n }); continue; }
+      if (!b.job) continue;
       const j = b.job;
       const dl = j.job?.downloads;
       const over = !!dl?.items?.length && dl.items.every((i) => i.state === 'done' || i.state === 'fail'); // everything is here: it is being compared
@@ -178,19 +176,6 @@
     for (const j of preps) {
       out.push({ id: j.key, kind: 'prep', key: j.key, title: j.title, color: 'var(--c-prep)', stage: t('Preparation'), sub: [t('Worker') + ' ' + j.slot, stepText(j)].filter(Boolean).join(' · '), pct: pct(j.progress), time: clock(j.since),
         live: true, warn: warnOf(j), job: j });
-    }
-    const rd = act.ready ?? [];
-    rd.slice(0, 8).forEach((n) => out.push({ id: 'r' + n.key, kind: 'ready', key: n.key, title: n.title, color: 'var(--c-ready)', stage: t('Prepared'), sub: t('waiting for a download worker'), pct: 100,
-      time: n.times?.ready_at ? clock(Date.now() / 1000 - n.times.ready_at) : '' }));
-    if ((act.worker.ready ?? 0) > 8) out.push({ id: 'rmore', kind: 'more', n: act.worker.ready - 8 });
-    (act.next ?? []).slice(0, 8).forEach((n, i) => out.push({ id: 'n' + n.key, kind: 'next', key: n.key, title: n.title, color: 'var(--c-prep)', stage: t('Queue') + ' n° ' + (i + 1), sub: '', pct: 0, time: '' }));
-    if ((act.worker.next_total ?? 0) > 8) out.push({ id: 'nmore', kind: 'more', n: act.worker.next_total - 8 });
-    for (const [i, r] of (act.recent ?? []).entries()) {
-      const bad = r.status === 'failed';
-      const d = dsize(r);
-      out.push({ id: 'd' + i + r.key, kind: bad ? 'fail' : 'done', key: r.key, title: r.title, color: bad ? 'var(--c-err)' : 'var(--c-done)', stage: bad ? t('Failed') : t('Done'),
-        sub: d != null && d !== 0 ? (d < 0 ? '−' : '+') + dec((Math.abs(d) / 1e9), 1) + ' ' + unit('GB') : '', pct: 100, time: clock(sumTimes(r)),
-        chips: { cur: { video: r.chips?.video ? { codec: r.chips.video } : null, audio: [] }, delta: d } });
     }
     return out;
   });
@@ -213,7 +198,7 @@
   }
   let nowAll = $derived.by(() => {
     const at = new Map(jobs.map((j, i) => [j.key, i]));
-    return rows.filter((r) => r.kind in RANK && r.key).map((r) => ({ ...r, at: r.over ? 'asm' : r.kind, idle: waits(r) })).sort((a, b) => RANK[a.at] - RANK[b.at] || a.idle - b.idle || (a.idle && b.idle && (a.job.line?.place ?? 0) - (b.job.line?.place ?? 0)) || at.get(a.key) - at.get(b.key));
+    return rows.map((r) => ({ ...r, at: r.over ? 'asm' : r.kind, idle: waits(r) })).sort((a, b) => RANK[a.at] - RANK[b.at] || a.idle - b.idle || (a.idle && b.idle && (a.job.line?.place ?? 0) - (b.job.line?.place ?? 0)) || at.get(a.key) - at.get(b.key));
   });
   let nowRows = $derived(only ? nowAll.filter((r) => r.at === only) : nowAll.filter((r) => r.kind !== 'prep' && !r.idle));
   let hidden = $derived(only ? 0 : nowAll.filter((r) => r.idle && r.kind !== 'prep').length);
@@ -260,11 +245,6 @@
     {:else}<div class="gtitle">{t('Right now')}{#if hidden}{' · '}{hidden} {t('waiting: touch a step to see them')}{/if}</div>{/if}
   <div class="list">
     {#each nowRows as r (r.id)}
-      {#if r.kind === 'more'}
-        <p class="hint rest">+ {r.n} {t('other|others', r.n)}</p>
-      {:else if r.kind === 'free'}
-        <div class="item idle" style="--c: var(--c-dl)"><span class="dot"></span><span class="who"><b>{t('Worker')} {r.n}</b><span class="sub">{t('free', 1)}</span></span></div>
-      {:else}
         {@const open = isOpen(r)}
         <ActivityCard {r} {open} ontoggle={() => (openJob[r.id] = !open)}>
           {#if r.job?.job?.downloads?.items?.length && r.kind === 'dl'}<Fetches dl={r.job.job.downloads} />{/if}
@@ -279,7 +259,6 @@
             {#if r.key}<button class="small" onclick={() => (card = r.key)}>{t('Full card of this file')}</button>{/if}
           </div>
         </ActivityCard>
-      {/if}
     {/each}
     {#if nowRows.length === 0}<p class="hint">{only ? t('Nothing here yet.') : t('Nothing is being downloaded or assembled right now.')}</p>{/if}
   </div>
@@ -494,15 +473,7 @@
   .pb { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 2em; padding: 0 .95em; border: 1px solid #2a2a2a; border-radius: 99px; font-size: .85em; color: var(--dim); text-transform: capitalize; }
   .pb.on { border-color: var(--c-done); color: var(--c-done); }
   .list { display: flex; flex-direction: column; }
-  .item { border-top: 1px solid #151515; }
-  .dot { width: 10px; height: 10px; border-radius: 99px; background: var(--c); }
-  .dot.live { animation: dotpulse 1.6s ease-in-out infinite; }
-  .who { display: flex; flex-direction: column; gap: .1em; min-width: 0; }
-  .who b { font-size: 1.02em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
   .sub { color: var(--dim); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub .warn { color: var(--bad); }
-  .item.bad .who b { color: var(--c-err); }
-  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
   .row-actions { display: flex; gap: .5em; flex-wrap: wrap; }
   .lr.two { display: flex; flex-direction: column; align-items: flex-end; } .lr.two b { color: #ddd; font-weight: 600; } .lr.two.bad b { color: var(--c-err); }
   .pager { display: flex; flex-wrap: wrap; gap: .5em; margin: .5em 0 .2em; } .pager button { flex: 1 1 auto; min-height: 42px; }
@@ -512,6 +483,4 @@
   .inline { display: inline-flex; align-items: center; gap: .5em; }
   select { width: auto; }
   .line { font-size: .85em; padding: .15em 0; } .line.error { color: var(--bad); } .line.warning { color: var(--warn); }
-  @keyframes dotpulse { 50% { opacity: .35; } }
-  :global(html:not(.mv)) .dot.live { animation: none; }
 </style>

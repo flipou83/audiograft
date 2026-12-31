@@ -684,3 +684,49 @@ func TestFrenchWords(t *testing.T) {
 		}
 	}
 }
+
+// ---- the names -------------------------------------------------------------------------------------------------------
+
+var (
+	reGiven   = regexp.MustCompile(`export (?:async )?(?:const|let|function) (\w+)`)
+	reQuoted  = regexp.MustCompile(`'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"`)
+	reComment = regexp.MustCompile(`(?m)(?:^|\s)//.*$|(?s:<!--.*?-->|/\*.*?\*/|<style>.*?</style>)`)
+	reImport  = regexp.MustCompile(`import\s[^;]*;`)
+)
+
+// A function of another file that is used without being imported only fails once that part of the page is opened: the build
+// says nothing. (2.74 closed the card of the sounds that way.)
+func TestWhatThePageUsesIsImported(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(pageDir, "lib", "*"))
+	more, _ := filepath.Glob(filepath.Join(pageDir, "*.*"))
+	given, texts := map[string]string{}, map[string]string{}
+	for _, f := range append(files, more...) {
+		b, err := os.ReadFile(f)
+		if err != nil || !strings.HasSuffix(f, ".js") && !strings.HasSuffix(f, ".svelte") {
+			continue
+		}
+		s := string(b)
+		for _, m := range reGiven.FindAllStringSubmatch(s, -1) {
+			if strings.HasSuffix(f, ".js") {
+				given[m[1]] = f
+			}
+		}
+		texts[f] = s
+	}
+	if len(given) == 0 {
+		t.Skip("the sources of the page are not here")
+	}
+	for f, s := range texts {
+		imports := strings.Join(reImport.FindAllString(s, -1), " ")
+		code := reQuoted.ReplaceAllString(reComment.ReplaceAllString(reImport.ReplaceAllString(s, ""), " "), "''")
+		for name, from := range given {
+			word := regexp.MustCompile(`\b` + name + `\b`)
+			if from == f || word.MatchString(imports) || !regexp.MustCompile(`(?:^|[^\w.$-])`+name+`\(`).MatchString(code) {
+				continue
+			}
+			if !regexp.MustCompile(`(?:const|let|function|snippet) (?:[{\[][^}\]]*)?` + name + `\b|[({,] ?` + name + `\b[^;\n]{0,80}(?:=>|\$props)|, ` + name + ` = `).MatchString(code) {
+				t.Errorf("%s uses %s of %s without importing it", filepath.Base(f), name, filepath.Base(from))
+			}
+		}
+	}
+}

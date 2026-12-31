@@ -289,13 +289,12 @@ func (c *Ctx) Stage(key, sid, name, state, detail string, pct float64) {
 	if st.Detail != "" {
 		step = st.Name + ": " + st.Detail
 	}
+	if pct >= 0 {
+		st.Pct = &pct
+	}
 	p := 0.0
 	if st.Pct != nil {
 		p = *st.Pct
-	}
-	if pct >= 0 {
-		v := pct
-		st.Pct = &v
 	}
 	if state != "run" && st.End == nil {
 		t := Now()

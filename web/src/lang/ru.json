@@ -401,7 +401,6 @@
   "Version": "Версия",
   "A new version kept stopping and was put aside": "Новая версия постоянно останавливалась и была отложена",
   "Repair": "Восстановление",
-  "waiting for a download worker": "ждёт свободного потока загрузки",
   "now": "сейчас",
   "Right now": "В данный момент",
   "Full card of this file": "Полная карточка этого файла",

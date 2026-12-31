@@ -41,9 +41,10 @@
   function dur(s) {
     if (s == null) return '';
     if (s < 1) return '< 1 s';
-    if (s < 90) return Math.round(s) + ' s';
+    s = Math.round(s); // (never "4 min 60 s")
+    if (s < 90) return s + ' s';
     const m = Math.floor(s / 60);
-    return m < 60 ? m + ' min ' + String(Math.round(s % 60)).padStart(2, '0') + ' s' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
+    return m < 60 ? m + ' min ' + String(s % 60).padStart(2, '0') + ' s' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
   }
   let total = $derived((info?.phases ?? []).reduce((a, p) => a + p.secs, 0) || 1);
   let longest = $derived(Math.max(1, ...(info?.steps ?? []).map((s) => s.secs)));

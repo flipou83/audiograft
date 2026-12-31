@@ -2,7 +2,7 @@
   // The least and the most bit rate of a picture against the Remux, by resolution and codec, with the size that it gives for
   // a film of the usual length and how many files stand outside.
   import { api } from './api.js';
-  import { t, unit, dec, locale } from './i18n.svelte.js';
+  import { t, unit, dec, locale, colon } from './i18n.svelte.js';
   import { K, TABLE, ADVISED } from './shares.js';
   import { codecName } from './names.js';
   import { moves } from './motion.js';
@@ -31,7 +31,7 @@
     let a = 0, b = 0, all = 0;
     l.forEach((n, i) => { all += n; if (i < lo) a += n; else if (i > hi) b += n; });
     const n = (x) => x.toLocaleString(locale());
-    return `${t('Your files')} : ${n(all)} · ${n(a)} ${t('too light')} · ${n(b)} ${t('too heavy')}`;
+    return `${t('Your files')}${colon}${n(all)} · ${n(a)} ${t('too light')} · ${n(b)} ${t('too heavy')}`;
   };
   const same = $derived(Object.entries(ADVISED).every(([k, v]) => val(k) === v));
 </script>
@@ -55,7 +55,7 @@
           {#each [['min', 'Least', lo], ['max', 'Most', hi]] as [end, word, v] (end)}
             <div class="s"><label for="sh-{r}-{c}-{end}">{t(word)}</label><input id="sh-{r}-{c}-{end}" type="range" min="0" max="100" step="5" value={v} aria-valuetext="{v} %" aria-label="{name} {codecName(c)} {t(word)}" oninput={(e) => { move(r, c, end, Number(e.currentTarget.value)); e.currentTarget.value = val(K + r + '.' + c + '.' + end); }} /><b>{v + '\u00a0%'}</b></div>
           {/each}
-          <small>{t('Advised')} : {ADVISED[K + r + '.' + c + '.min']} - {ADVISED[K + r + '.' + c + '.max']} %{#if outside(r, c)}<br />{outside(r, c)}{/if}</small>
+          <small>{t('Advised')}{colon}{ADVISED[K + r + '.' + c + '.min']} - {ADVISED[K + r + '.' + c + '.max']} %{#if outside(r, c)}<br />{outside(r, c)}{/if}</small>
         </div>
       {/each}
     </div>

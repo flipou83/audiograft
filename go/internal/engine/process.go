@@ -851,7 +851,7 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		bt, dt := pickRef(baseMI.Audio, dmi.Audio, orig)
 		if bt == nil || dt == nil {
 			victim := d.Source
-			if victim == "existing" || bt == nil {
+			if victim == "existing" || bt == nil && baseID != "existing" { // (your own file cannot be set aside: the plan would come back for ever)
 				victim = baseID // the picture that was chosen has no sound at all
 			}
 			refuse(victim, "no audio track to compare with")

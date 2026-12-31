@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/flipou83/audiograft/internal/arr"
 	"github.com/flipou83/audiograft/internal/clients"
 )
 
@@ -94,7 +95,8 @@ func AsAway(err error) bool { var t *Away; return errors.As(err, &t) }
 
 // awayOr turns the error of a client into Away when the service could not be reached; any other error stays as it is.
 func awayOr(service string, err error) error {
-	if err != nil && errors.Is(err, clients.ErrAway) {
+	var a *arr.Error // Radarr and Sonarr: no answer at all, or the one of a program that is starting
+	if errors.Is(err, clients.ErrAway) || errors.As(err, &a) && (a.Code == 0 || a.Code >= 502 && a.Code <= 504) {
 		return &Away{service, short(err.Error(), 160)}
 	}
 	return err
