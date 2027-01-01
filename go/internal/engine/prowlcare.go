@@ -20,21 +20,31 @@ import (
 	"github.com/flipou83/audiograft/internal/langs"
 )
 
-// The care of Prowlarr's indexers, once a day. Prowlarr puts aside an indexer that fails, for longer and longer, and never
+// The care of Prowlarr's indexers, four times a day. Prowlarr puts aside an indexer that fails, for longer and longer, and never
 // does anything else. Audiograft does what a person would:
 //
 //   - tests it; when a protection against robots stops it, gives it the tag of FlareSolverr/Byparr if there is one;
 //   - tries the other addresses its definition knows (these sites move all the time);
 //   - one whose definition has changed is added again from the new one, with the same settings;
-//   - nothing works for two weeks: a public one is deleted. One with an account is never deleted: it is only said.
+//   - one that still fails the next day is switched off, which takes its warning away, and tried again every day: it is
+//     switched on again the day it works. One the person has switched off is never touched;
+//   - nothing works for two weeks: a public one is deleted, after two days when its definition no longer exists at all.
+//     One with an account is never deleted.
 //
-// It also tries, a few per day, the public indexers that are not there yet, and proposes those that answer.
+// It also tries, a few per day, the public indexers that are not there yet (those deleted come back this way a month later),
+// and adds those that answer, or only proposes them.
 
 const (
 	careIdxKey  = "indexer_care"
 	deadDays    = 14
+	goneDays    = 2 // its definition no longer exists: nothing can make it work
+	offDays     = 2
+	shakyDays   = 5 // it passes the test but fails every search
 	triesPerDay = 8
 )
+
+// careDay is a day of care, a little short so that a round that comes early counts.
+var careDay = 20 * 3600.0
 
 // IndexerCare is what was done, for the page and the journal.
 type IndexerCare struct {
@@ -45,13 +55,28 @@ type IndexerCare struct {
 	Offers   []IndexerOffer      `json:"offers"`
 	Tested   map[string]float64  `json:"tested"` // definitions tried
 	Lines    []TidyLine          `json:"lines"`
+	Shaky    map[string]*sickIdx `json:"shaky"`  // the test passes, the searches fail
+	Looked   float64             `json:"looked"` // when other indexers were last tried
+	Added    int                 `json:"added"`
+	Public   int                 `json:"public"` // public ones that exist for films or series in the wanted languages
+	Missing  int                 `json:"missing"`
 }
 
 type sickIdx struct {
 	Since float64 `json:"since"`
 	Days  int     `json:"days"` // days on which every attempt failed
+	Day   float64 `json:"day"`  // when the last of them was counted
 	Why   string  `json:"why"`
-	Own   bool    `json:"own"` // it has an account: never deleted
+	Own   bool    `json:"own"`             // it has an account: never deleted
+	Off   bool    `json:"off,omitempty"`   // switched off by Audiograft
+	Retry float64 `json:"retry,omitempty"` // then tried again from this moment on
+}
+
+// another counts one more day, at most one per day.
+func (f *sickIdx) another() {
+	if Now()-f.Day >= careDay {
+		f.Days, f.Day = f.Days+1, Now()
+	}
 }
 
 // IndexerOffer is an indexer that could be added.
@@ -69,6 +94,9 @@ func (c *Ctx) IndexerCareState() (s IndexerCare) {
 	}
 	if s.Tested == nil {
 		s.Tested = map[string]float64{}
+	}
+	if s.Shaky == nil {
+		s.Shaky = map[string]*sickIdx{}
 	}
 	return s
 }
@@ -257,14 +285,19 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 		return err
 	}
 	_ = p.Raw("GET", "health", nil, nil, 0, &health)
-	obsolete := ""
+	obsolete, gone := "", ""
 	for _, h := range health {
-		if strings.Contains(jstr(h, "source"), "OutdatedDefinition") || saysAny(jstr(h, "message"), "obsolete") {
+		if strings.Contains(jstr(h, "source"), "NoDefinition") || saysAny(jstr(h, "message"), "no definition") {
+			gone += jstr(h, "message") + "\n"
+		} else if strings.Contains(jstr(h, "source"), "OutdatedDefinition") || saysAny(jstr(h, "message"), "obsolete") {
 			obsolete += jstr(h, "message") + "\n"
 		}
 	}
-	sick := map[int]bool{}
+	sick, aside := map[int]bool{}, map[int]bool{}
 	for _, x := range status {
+		if arrTime(x, "disabledTill") > Now() {
+			aside[jint(x, "indexerId")] = true
+		}
 		if t := arrTime(x, "disabledTill"); t > Now() || Now()-arrTime(x, "mostRecentFailure") < 86400 {
 			sick[jint(x, "indexerId")] = true
 		}
@@ -281,8 +314,9 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 	solver := c.solverTags()
 	online := 0 // at least one works: the internet and Prowlarr are fine
 	type bad struct {
-		x   map[string]any
-		why string
+		x    map[string]any
+		why  string
+		gone bool
 	}
 	var bads []bad
 	present := map[string]bool{}
@@ -291,23 +325,55 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			return errors.New("stopped")
 		}
 		name := jstr(x, "name")
-		if x["enable"] != true {
+		f := s.Failing[name]
+		none := namedIn(gone, name)
+		if x["enable"] != true && !none {
+			if f == nil || !f.Off {
+				continue // the person has switched it off
+			}
+			present[name] = true
+			if Now() < f.Retry {
+				continue
+			}
+			y := deepCopy(x)
+			y["enable"] = true
+			why := c.prowlTest(y)
+			if why == "" && c.saveIndexer(y) == nil {
+				s.Repaired++
+				delete(s.Failing, name)
+				c.idxSay(s, "Prowlarr: %s works again: switched on", name)
+				continue
+			}
+			f.Retry = Now() + careDay
+			bads = append(bads, bad{y, or(why, "it cannot be saved"), false})
 			continue
 		}
 		present[name] = true
-		old := namedIn(obsolete, name)
+		if f != nil && f.Off && x["enable"] == true { // the person wants it on
+			f.Off, f.Days, f.Day = false, 0, 0
+		}
+		old := none || namedIn(obsolete, name)
 		base, _ := fieldOf(x, "baseUrl")["value"].(string)
+		if !aside[jint(x, "id")] {
+			delete(s.Shaky, name)
+		}
 		if !old && !sick[jint(x, "id")] && s.Failing[name] == nil {
 			if !clients.AtHome(base) { // one that runs at home proves nothing about the internet
 				online++
 			}
 			continue
 		}
-		why := c.prowlTest(x)
+		why := ""
+		if !none {
+			why = c.prowlTest(x)
+		}
 		if why == "" && !old {
 			delete(s.Failing, name)
 			if !clients.AtHome(base) {
 				online++
+				if aside[jint(x, "id")] {
+					w.shaky(s, x)
+				}
 			}
 			continue
 		}
@@ -320,35 +386,50 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			}
 			why = or(why, "its definition no longer exists")
 		}
-		bads = append(bads, bad{x, why})
+		bads = append(bads, bad{x, why, none})
 	}
 	for _, b := range bads {
 		if online == 0 && len(all) > 1 {
 			break // none answers (or only those at home): the internet of Prowlarr, or its VPN, is cut
 		}
 		name := jstr(b.x, "name")
-		if y, what := c.repair(b.x, b.why, solver); y != nil {
-			if err := p.Raw("PUT", "indexer/"+strconv.Itoa(jint(y, "id")), url.Values{"forceSave": {"true"}}, y, 90*time.Second, nil); err == nil {
+		f := s.Failing[name]
+		if !b.gone && (f == nil || Now()-f.Day >= careDay) { // (its other addresses: once a day is enough)
+			if y, what := c.repair(b.x, b.why, solver); y != nil && c.saveIndexer(y) == nil {
 				s.Repaired++
 				delete(s.Failing, name)
 				c.idxSay(s, "Prowlarr: %s works again: %s", name, what)
 				continue
 			}
 		}
-		f := s.Failing[name]
 		if f == nil {
 			f = &sickIdx{Since: Now()}
 			s.Failing[name] = f
 		}
-		f.Days, f.Why, f.Own = f.Days+1, short(b.why, 200), jstr(b.x, "privacy") != "public"
-		if f.Own || f.Days < deadDays || len(bads) > online || config.At(c.Config(), "prowlarr.delete_dead") == false {
+		f.another()
+		f.Why, f.Own = short(b.why, 200), jstr(b.x, "privacy") != "public" || hasAccount(b.x)
+		if len(bads) > online {
+			continue // so many at once: it is rather the internet
+		}
+		days := deadDays
+		if b.gone {
+			days = goneDays
+		}
+		if !f.Own && f.Days >= days && config.At(c.Config(), "prowlarr.delete_dead") != false {
+			if p.Raw("DELETE", "indexer/"+strconv.Itoa(jint(b.x, "id")), nil, nil, 0, nil) == nil {
+				s.Deleted++
+				delete(s.Failing, name)
+				s.Tested[jstr(b.x, "definitionName")] = Now()
+				if b.gone {
+					c.idxSay(s, "Prowlarr: %s no longer exists (it has no definition any more): deleted", name)
+				} else {
+					c.idxSay(s, "Prowlarr: %s has not worked for %d days, whatever was tried: deleted", name, f.Days)
+				}
+			}
 			continue
 		}
-		if p.Raw("DELETE", "indexer/"+strconv.Itoa(jint(b.x, "id")), nil, nil, 0, nil) == nil {
-			s.Deleted++
-			delete(s.Failing, name)
-			s.Tested[jstr(b.x, "definitionName")] = Now()
-			c.idxSay(s, "Prowlarr: %s has not worked for %d days, whatever was tried: deleted", name, f.Days)
+		if f.Days >= offDays && !f.Off && !b.gone {
+			c.switchOff(s, b.x, f, careDay)
 		}
 	}
 	for n := range s.Failing {
@@ -356,10 +437,63 @@ func (w *Worker) indexerRound(s *IndexerCare) error {
 			delete(s.Failing, n)
 		}
 	}
-	if config.At(c.Config(), "prowlarr.offers") != false && online > 0 {
-		w.offerIndexers(s, all, load(), solver)
+	for n := range s.Shaky {
+		if !present[n] {
+			delete(s.Shaky, n)
+		}
+	}
+	if config.At(c.Config(), "prowlarr.offers") != false && online > 0 && Now()-s.Looked >= careDay {
+		if l := load(); len(l) > 0 {
+			s.Looked = Now()
+			w.offerIndexers(s, all, l, solver)
+		}
 	}
 	return nil
+}
+
+func (c *Ctx) saveIndexer(x map[string]any) error {
+	return c.Prowlarr().Raw("PUT", "indexer/"+strconv.Itoa(jint(x, "id")), url.Values{"forceSave": {"true"}}, x, 90*time.Second, nil)
+}
+
+// switchOff takes an indexer out of the searches, and its warning away; it is tried again after `rest` seconds.
+func (c *Ctx) switchOff(s *IndexerCare, x map[string]any, f *sickIdx, rest float64) {
+	y := deepCopy(x)
+	y["enable"] = false
+	if c.saveIndexer(y) != nil {
+		return
+	}
+	f.Off, f.Retry = true, Now()+rest
+	name := jstr(x, "name")
+	s.Failing[name] = f
+	delete(s.Shaky, name)
+	c.idxSay(s, "Prowlarr: %s does not work: switched off, it is tried again later", name)
+}
+
+// shaky: the test passes but Prowlarr keeps putting it aside, because its searches fail. After some days it rests for a week.
+func (w *Worker) shaky(s *IndexerCare, x map[string]any) {
+	name := jstr(x, "name")
+	f := s.Shaky[name]
+	if f == nil {
+		f = &sickIdx{Since: Now(), Why: "it passes the test but its searches fail"}
+		s.Shaky[name] = f
+	}
+	f.another()
+	if f.Days >= shakyDays {
+		f.Own = jstr(x, "privacy") != "public" || hasAccount(x)
+		w.c.switchOff(s, x, f, 7*86400)
+	}
+}
+
+// hasAccount: something only the person knows is written in its settings.
+func hasAccount(x map[string]any) bool {
+	l, _ := x["fields"].([]any)
+	for _, f := range l {
+		m, _ := f.(map[string]any)
+		if m["value"] != nil && fmt.Sprint(m["value"]) != "" && jstr(m, "type") != "info" && saysAny(jstr(m, "name"), "username", "password", "cookie", "apikey", "passkey", "token", "pid", "rsskey", "login", "2fa") {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Worker) stopped() bool {
@@ -383,13 +517,26 @@ func (w *Worker) offerIndexers(s *IndexerCare, all, schema []map[string]any, sol
 	for _, l := range c.EffectivePrefs(Item{}).Audio.Languages {
 		wanted = append(wanted, langs.Short(l))
 	}
+	add := config.At(c.Config(), "prowlarr.add") != false
+	if add { // those that were only proposed are tried again, and added
+		for _, o := range s.Offers {
+			delete(s.Tested, o.Name)
+		}
+		s.Offers = nil
+	}
+	s.Public, s.Missing = 0, 0
 	var can []map[string]any
 	for _, x := range schema {
 		n := jstr(x, "definitionName")
 		lang, _, _ := strings.Cut(jstr(x, "language"), "-")
-		if jstr(x, "privacy") != "public" || jstr(x, "protocol") != "torrent" || n == "" || have[strings.ToLower(n)] || !slices.Contains(wanted, lang) || !filmsOrSeries(x) {
+		if jstr(x, "privacy") != "public" || jstr(x, "protocol") != "torrent" || n == "" || !slices.Contains(wanted, lang) || !filmsOrSeries(x) || saysAny(n+" "+jstr(x, "name")+" "+jstr(x, "description"), "porn", "xxx", "hentai", "adult", " jav ") {
 			continue
 		}
+		s.Public++
+		if have[strings.ToLower(n)] {
+			continue
+		}
+		s.Missing++
 		if Now()-s.Tested[n] < 30*86400 {
 			continue
 		}
@@ -405,7 +552,13 @@ func (w *Worker) offerIndexers(s *IndexerCare, all, schema []map[string]any, sol
 		n := jstr(x, "definitionName")
 		s.Tested[n] = Now()
 		s.Offers = slices.DeleteFunc(s.Offers, func(o IndexerOffer) bool { return o.Name == n })
-		if _, needs, ok := c.readyIndexer(x, solver); ok {
+		y, needs, ok := c.readyIndexer(x, solver)
+		if ok && add {
+			if c.Prowlarr().Raw("POST", "indexer", url.Values{"forceSave": {"true"}}, y, 90*time.Second, nil) == nil {
+				s.Added++
+				c.idxSay(s, "Prowlarr: %s added", n)
+			}
+		} else if ok {
 			s.Offers = append(s.Offers, IndexerOffer{n, jstr(x, "language"), needs})
 		}
 	}
@@ -493,7 +646,7 @@ func (w *Worker) indexerLoop() {
 		}
 		cfg := c.Config()
 		s := c.IndexerCareState()
-		if config.At(cfg, "prowlarr.care") == false || !config.Bool(cfg, "prowlarr.enabled") || config.Str(cfg, "prowlarr.url") == "" || w.Draining() || Now()-s.Last < 22*3600 {
+		if config.At(cfg, "prowlarr.care") == false || !config.Bool(cfg, "prowlarr.enabled") || config.Str(cfg, "prowlarr.url") == "" || w.Draining() || Now()-s.Last < 6*3600-300 {
 			continue
 		}
 		func() {
@@ -517,9 +670,14 @@ func (c *Ctx) IndexerCareText() string {
 		return "CARE OF THE INDEXERS: nothing done yet\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "CARE OF THE INDEXERS: %d repaired, %d deleted since the beginning; %d failing now; %d proposed out of %d tried\n", s.Repaired, s.Deleted, len(s.Failing), len(s.Offers), len(s.Tested))
+	fmt.Fprintf(&b, "CARE OF THE INDEXERS: %d repaired, %d deleted, %d added since the beginning; %d failing now; %d proposed out of %d tried; %d public ones exist for films or series in the wanted languages, %d of them are not in Prowlarr\n",
+		s.Repaired, s.Deleted, s.Added, len(s.Failing), len(s.Offers), len(s.Tested), s.Public, s.Missing)
 	for _, n := range slices.Sorted(maps.Keys(s.Failing)) {
-		fmt.Fprintf(&b, "  %s: failing for %d days: %s\n", n, s.Failing[n].Days, s.Failing[n].Why)
+		f := s.Failing[n]
+		fmt.Fprintf(&b, "  %s: failing for %d days%s: %s\n", n, f.Days, map[bool]string{true: " (switched off)"}[f.Off], f.Why)
+	}
+	for _, n := range slices.Sorted(maps.Keys(s.Shaky)) {
+		fmt.Fprintf(&b, "  %s: passes the test but its searches fail, day %d\n", n, s.Shaky[n].Days)
 	}
 	for _, o := range s.Offers {
 		fmt.Fprintf(&b, "  proposed: %s (%s)\n", o.Name, o.Language)

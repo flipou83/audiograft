@@ -74,19 +74,19 @@ func (c *Ctx) Architect() AuditReport {
 
 	// ---- 1. the settings against each other
 	chk()
-	sabOK := config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
-	qbOK := len(TorrentClients(cfg)) > 0 && (config.Str(cfg, "qbittorrent.username") != "" || config.Str(cfg, "qbittorrent2.username") != "")
+	sabOK := usenetOn(cfg)
+	qbOK := torrentsOn(cfg)
 	switch pp := config.Str(cfg, "search.protocol_priority"); {
 	case pp == "usenet_only" && !sabOK:
-		add(AuditFinding{ID: "no_usenet_client", Category: "config", Severity: "high", Title: "Usenet only, but SABnzbd is not set up",
-			Detail:   "The setting 'Usenet or torrent' says Usenet only, yet SABnzbd is off or has no address or key: nothing can be downloaded.",
-			Proposal: "Settings > Connections > SABnzbd: turn it on and fill in the address and the key, then run Health and tools > Full diagnostic."})
+		add(AuditFinding{ID: "no_usenet_client", Category: "config", Severity: "high", Title: "Usenet only, but no Usenet program is set up",
+			Detail:   "The setting 'Usenet or torrent' says Usenet only, yet no Usenet program has an address and a key: nothing can be downloaded.",
+			Proposal: "Settings > Connections > Usenet: add one with its address and its key, then run Health and tools > Full diagnostic."})
 	case pp == "torrent_only" && !qbOK:
-		add(AuditFinding{ID: "no_torrent_client", Category: "config", Severity: "high", Title: "Torrents only, but qBittorrent is not set up",
-			Detail: "The setting 'Usenet or torrent' says torrents only, yet qBittorrent has no address or user.", Proposal: "Settings > Connections > qBittorrent."})
+		add(AuditFinding{ID: "no_torrent_client", Category: "config", Severity: "high", Title: "Torrents only, but no torrent program is set up",
+			Detail: "The setting 'Usenet or torrent' says torrents only, yet no torrent program has an address.", Proposal: "Settings > Connections > Torrents: add one."})
 	case !sabOK && !qbOK:
 		add(AuditFinding{ID: "no_client", Category: "config", Severity: "high", Title: "No download client is set up",
-			Detail: "Neither SABnzbd nor qBittorrent is usable: Audiograft can plan, but never fetch anything.", Proposal: "Settings: set up one of them."})
+			Detail: "No Usenet or torrent program is usable: Audiograft can plan, but never fetch anything.", Proposal: "Settings: set up one of them."})
 	}
 	chk()
 	for _, app := range []string{"radarr", "sonarr"} {
@@ -100,11 +100,14 @@ func (c *Ctx) Architect() AuditReport {
 			Detail: "Audiograft has no library to work on.", Proposal: "Settings: turn on at least one."})
 	}
 	chk()
-	if sabOK && ownCategory(config.Str(cfg, "sabnzbd.category")) == "" {
-		add(AuditFinding{ID: "shared_category", Category: "config", Severity: "high", Title: "SABnzbd category is shared with Radarr/Sonarr",
-			Detail:   "The category '" + config.Str(cfg, "sabnzbd.category") + "' is one Radarr/Sonarr may use: the cleanup refuses to touch it, so leftovers pile up, and the two programs could mix their downloads.",
-			Proposal: "Use a category of its own, e.g. 'audiograft' (create it in SABnzbd with its own folder).",
-			Fix:      &AuditFix{"sabnzbd.category", "audiograft", "Use the category 'audiograft'"}})
+	for _, l := range append(UsenetLoaders(cfg), TorrentLoaders(cfg)...) {
+		if ownCategory(l.Category) != "" {
+			continue
+		}
+		add(AuditFinding{ID: "shared_category:" + l.ID, Category: "config", Severity: "high", Title: "The category of the downloads is shared with Radarr/Sonarr",
+			Detail:   "The category '" + l.Category + "' of " + l.Name + " is one Radarr/Sonarr may use: the cleanup refuses to touch it, so leftovers pile up, and the two programs could mix their downloads.",
+			Proposal: "Use a category of its own, e.g. 'audiograft' (create it in the download program, with its own folder).",
+			Fix:      &AuditFix{l.Section + ".category", "audiograft", "Use the category 'audiograft'"}})
 	}
 	chk()
 	rc := config.At(cfg, "preferences.video.remux_cap")
@@ -277,7 +280,7 @@ func (c *Ctx) Architect() AuditReport {
 	if tq > 0 && tq > 2*td {
 		add(AuditFinding{ID: "queue_wait", Category: "speed", Severity: "medium", Title: "Most of the download time is spent waiting in the downloader's queue",
 			Detail:   fmt.Sprintf("Waiting: %.0f h, real transfer: %.0f h. The downloader is busy with other jobs (Radarr/Sonarr downloads included).", tq/3600, td/3600),
-			Proposal: "Give Audiograft's category a higher priority in SABnzbd, or pause the other categories while it works."})
+			Proposal: "Give Audiograft's category a higher priority in the download program, or pause the other categories while it works."})
 	}
 	chk()
 	if v := config.At(cfg, "queues_auto"); v != nil && v != true {

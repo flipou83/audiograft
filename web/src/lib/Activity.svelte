@@ -2,6 +2,8 @@
   import PlanParts from './PlanParts.svelte';
   import Count from './Count.svelte';
   import { still } from './still.js';
+  import { pack } from './pack.js';
+  import { player } from './play.svelte.js';
   import Icon from './Icon.svelte';
   import { moves } from './motion.js';
   import { api, every } from './api.js';
@@ -27,6 +29,9 @@
   // part: all (the old page), live (the list of files), engine, journal: the same page cut in pieces for the unified page
   let { part = 'all' } = $props();
   let act = $derived(live.act);
+  const come = player();
+  let shown = false;
+  $effect(() => { if (act && !shown) { shown = true; come.go(); } }); // once, when the block is opened
   let lines = $state([]);
   let order = $state('worth');
   let msg = $state('');
@@ -234,20 +239,20 @@
 {#if act}
   <!-- one list for everything: what is running, what waits, what just finished -->
   <!-- the way of a film, from left to right; the figure is how many films are at that step now -->
-  <div class="way">
+  <div class="way" class:play={come.on}>
     {#each way as w, i (w.id)}
-      {#if i}<i class="to" class:on={w.n && way[i - 1].n} aria-hidden="true"></i>{/if}
-      <span class="wy" class:none={!w.n} class:on={w.n} class:sel={only === w.id} style="--c:{w.c}"><button aria-pressed={only === w.id} aria-label="{t(w.name)}{colon}{w.n}" title={t(w.name)} onclick={() => (only = only === w.id ? '' : w.id)}><Icon name={w.icon} size="23px" /></button>{#if w.n}<b>{w.n}</b>{/if}</span>
+      {#if i}<i class="to run" style="--i:{i * 2 - 1}" class:on={w.n && way[i - 1].n} aria-hidden="true"></i>{/if}
+      <span class="wy en" class:none={!w.n} class:on={w.n && !come.on} class:sel={only === w.id} style="--i:{i * 2};--c:{w.c}"><button aria-pressed={only === w.id} aria-label="{t(w.name)}{colon}{w.n}" title={t(w.name)} onclick={() => (only = only === w.id ? '' : w.id)}><Icon name={w.icon} size="23px" /></button>{#if w.n}<b>{w.n}</b>{/if}</span>
     {/each}
   </div>
   <div class="now">
     {#if only}{@const w = way.find((x) => x.id === only)}
       <div class="gtitle one" style="--c:{w.c}"><b data-why={w.why} role="button" tabindex="0">{t(w.name)}</b> <span>{nowRows.filter((r) => !r.idle).length} {t('in progress')} · {nowRows.filter((r) => r.idle).length} {t('waiting')}</span><button class="small" onclick={() => (only = '')}>✕ {t('Back')}</button></div>
     {:else}<div class="gtitle">{t('Right now')}{#if hidden}{' · '}{hidden} {t('waiting: touch a step to see them')}{/if}</div>{/if}
-  <div class="list">
-    {#each nowRows as r (r.id)}
+  <div class="list" class:play={come.on} use:pack>
+    {#each nowRows as r, i (r.id)}
         {@const open = isOpen(r)}
-        <ActivityCard {r} {open} ontoggle={() => (openJob[r.id] = !open)}>
+        <ActivityCard {r} {i} {open} ontoggle={() => (openJob[r.id] = !open)}>
           {#if r.job?.job?.downloads?.items?.length && r.kind === 'dl'}<Fetches dl={r.job.job.downloads} />{/if}
           {#if r.job}{@render more(r.job)}{/if}
           <div class="row-actions">

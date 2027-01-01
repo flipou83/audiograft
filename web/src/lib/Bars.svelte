@@ -15,6 +15,7 @@
   let fromEnd = 0; // how far the view is from now: new columns on the right or older ones on the left do not move it
   let far = $state(false);
 
+  const first = $derived(days.length - Math.ceil((box?.clientWidth ?? 400) / (looks.barWidth + GAP))); // the first one that is seen
   const step = $derived(looks.barStep);
   const wide = $derived(looks.barWidth + GAP);
   const size = (d) => (looks.barBy === 'space' ? Math.abs(d.net) : d.files);
@@ -53,7 +54,7 @@
   {#each days as d, i (d.from)}
     {@const [hour, day] = under(d, i)}
     <button class:off={chosen && chosen.from !== d.from} class:more={looks.barBy === 'space' && d.net > 0} aria-pressed={chosen?.from === d.from} aria-label="{said(d)} · {d.files} {t('file|files', d.files)}" onclick={() => pick(chosen?.from === d.from ? null : d)}>
-      <i style="height:{d.files ? 5 + (size(d) / high) * 72 : 2}px"></i><small>{hour}</small><small class="d">{day}</small></button>
+      <i class="up" style="--i:{Math.max(0, i - first)};height:{d.files ? 5 + (size(d) / high) * 72 : 2}px"></i><small>{hour}</small><small class="d">{day}</small></button>
   {/each}
 </div>
 {#if chosen}<p class="hint" aria-live="polite">{said(chosen)} · {chosen.files} {t('file|files', chosen.files)} · {gb(chosen.net)}</p>{/if}

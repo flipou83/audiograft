@@ -124,7 +124,7 @@ func (l *shortlist) filter(rels []Rel, skip func(guid string) bool) error {
 	a := c.Arr(item.App)
 	order := c.protocols(item)
 	if len(order) == 0 {
-		return skipf("enable SABnzbd and/or qBittorrent in the settings first")
+		return skipf("add a download program in the settings first")
 	}
 	allowed := map[string]bool{}
 	for _, p := range order {
@@ -346,7 +346,7 @@ func (l *shortlist) lookInside() error {
 func (l *shortlist) findLanguage() error {
 	c, cfg, key := l.c, l.cfg, l.key
 	vp := config.Str(cfg, "search.verify_protocol")
-	usenet := (vp == "usenet" || vp == "") && config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
+	usenet := (vp == "usenet" || vp == "") && usenetOn(cfg)
 	if len(l.need) == 0 || !usenet || config.At(cfg, "search.curious_language") == false {
 		return nil
 	}

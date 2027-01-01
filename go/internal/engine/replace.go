@@ -153,7 +153,7 @@ var heldFor = 3600.0 // a job left paused is started again after an hour
 const heldTries = 3 // SABnzbd pauses it again each time (a password, usually): another version is used
 
 // resume does what is needed at each look; an error means that the version is given up.
-func (h *heldJob) resume(c *Ctx, key, id string, held bool) error {
+func (h *heldJob) resume(c *Ctx, key string, d Handle, held bool) error {
 	switch {
 	case !held:
 		h.since = 0
@@ -162,12 +162,12 @@ func (h *heldJob) resume(c *Ctx, key, id string, held bool) error {
 	case Now()-h.since >= heldFor:
 		h.since = 0
 		if h.tries++; h.tries > heldTries {
-			return dlErr("SABnzbd keeps pausing this download")
+			return dlErr("%s keeps pausing this download", c.LoaderName(d.Client))
 		}
-		if err := c.sab().ResumeJob(id); err != nil {
-			c.Warn(key, "The paused download could not be started again in SABnzbd: %v", err)
+		if err := c.usenetFor(d.Client).ResumeJob(d.ID); err != nil {
+			c.Warn(key, "The paused download could not be started again in %s: %v", c.LoaderName(d.Client), err)
 		} else {
-			c.Logf(key, "This download was left paused in SABnzbd for an hour: started again (%d of %d)", h.tries, heldTries)
+			c.Logf(key, "This download was left paused in %s for an hour: started again (%d of %d)", c.LoaderName(d.Client), h.tries, heldTries)
 		}
 	}
 	return nil

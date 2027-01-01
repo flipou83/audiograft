@@ -3,15 +3,15 @@
   // its test succeeds; one that already works is never changed by a search or a backup.
   import { api, localize } from './api.js';
   import { t, colon } from './i18n.svelte.js';
+  import Loaders from './Loaders.svelte';
 
   let { info, fresh = false, onchange } = $props();
   const P = [
     ['radarr', 'Radarr', 'Your films', ''], ['sonarr', 'Sonarr', 'Your series', ''],
     ['prowlarr', 'Prowlarr', 'Asks all your indexers', 'Without it, Radarr and Sonarr do the searches: slower, one after the other.'],
-    ['sabnzbd', 'SABnzbd', 'Downloads from Usenet', ''], ['qbittorrent', 'qBittorrent', 'Downloads torrents', ''],
     ['tdarr', 'Tdarr', 'Converts files (optional)', ''], ['bazarr', 'Bazarr', 'Finds subtitles (optional)', ''],
   ];
-  const KEYS = { radarr: 'Settings > General', sonarr: 'Settings > General', prowlarr: 'Settings > General', sabnzbd: 'Config > General', bazarr: 'Settings > General' };
+  const KEYS = { radarr: 'Settings > General', sonarr: 'Settings > General', prowlarr: 'Settings > General', bazarr: 'Settings > General' };
   let found = $state([]);
   let looking = $state(false);
   let looked = $state(false);
@@ -20,12 +20,13 @@
   let msg = $state({});
   let read = $state([]);
   let sending = $state('');
+  let again = $state(0); // a backup was read: the download programs are read again
   let own = $state({ name: '', url: '', api_key: '', protocol: 'usenet' });
   let ownMsg = $state('');
 
   const st = (s) => info?.programs?.[s] ?? {};
   const spot = (s) => found.find((f) => f.svc === s);
-  const field = (s) => (form[s] ??= { url: spot(s)?.url || (fresh ? '' : st(s).url) || '', api_key: '', username: st(s).user || '', password: '' });
+  const field = (s) => (form[s] ??= { url: spot(s)?.url || (fresh ? '' : st(s).url) || '', api_key: '' });
 
   async function look(wide) {
     looking = true;
@@ -41,7 +42,7 @@
   async function connect(s) {
     const f = field(s);
     msg[s] = t('Testing...');
-    const sec = s === 'qbittorrent' ? { url: f.url, username: f.username, password: f.password } : { url: f.url, api_key: f.api_key };
+    const sec = { url: f.url, api_key: f.api_key };
     if (s === 'tdarr') delete sec.api_key;
     for (const k of ['api_key', 'password']) if (sec[k] === '') delete sec[k]; // an empty box: the one saved is used
     try {
@@ -70,9 +71,10 @@
       } catch (err) { read = [...read, { file: file.name, state: 'error', message: err.message }]; }
     }
     sending = '';
+    again++;
     await onchange();
   }
-  const nameOf = (s) => (s === 'usenet' ? t('Usenet account') : P.find((p) => p[0] === s)?.[1] ?? '');
+  const nameOf = (s) => (s === 'usenet' ? t('Usenet account') : P.find((p) => p[0] === s)?.[1] ?? { sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent' }[s] ?? '');
   const SAYS = { ok: 'connected', kept: 'already connected, not changed', address: 'read, but nothing answers at this address: correct it', key: 'read, but the account does not answer' };
 
   async function addOwn() {
@@ -110,10 +112,7 @@
       {#if open === s}
         <div class="f">
           <label class="field"><span>{t('Address (with the port)')}</span><input bind:value={form[s].url} placeholder="http://192.168.1.20:7878" autocapitalize="off" spellcheck="false" /></label>
-          {#if s === 'qbittorrent'}
-            <label class="field"><span>{t('User name')}</span><input bind:value={form[s].username} autocapitalize="off" /></label>
-            <label class="field"><span>{t('Password')}</span><input type="password" autocomplete="off" bind:value={form[s].password} /></label>
-          {:else if s !== 'tdarr'}
+          {#if s !== 'tdarr'}
             <label class="field"><span>{t('API key')} — {name}{colon}{t(KEYS[s])}</span><input type="password" autocomplete="off" placeholder={st(s).key ? '********' : ''} bind:value={form[s].api_key} /></label>
           {/if}
           <button class="primary" onclick={() => connect(s)}>{t('Connect')}</button>
@@ -124,6 +123,10 @@
     </div>
   {/each}
 </div>
+
+<h4>{t('Download programs')}</h4>
+<p class="hint">{t('As many as you want. With one for Usenet and one for torrents, each takes over from the other.')}</p>
+{#key again}<Loaders {found} {onchange} />{/key}
 
 {#if !st('prowlarr').on}
   <details>
@@ -140,6 +143,7 @@
 {/if}
 
 <style>
+  h4 { margin: 1.1em 0 .1em; font-weight: 600; }
   .up { display: inline-flex; border: 1px solid var(--c); border-radius: 8px; padding: .45em .9em; cursor: pointer; color: var(--c); }
   .up:focus-within { outline: 2px solid var(--c); }
   .up input { position: absolute; opacity: 0; width: 1px; height: 1px; }

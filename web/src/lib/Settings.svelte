@@ -129,7 +129,7 @@
   const items = (k) => String(vals?.[k] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   const alerts = $derived(alertsOf(live.doctor));
   const on = (id) => alerts.filter((a) => a.card === id);
-  const APPS = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', sabnzbd: 'SABnzbd', bazarr: 'Bazarr', jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex', seerr: 'Seerr' };
+  const APPS = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', bazarr: 'Bazarr', jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex', seerr: 'Seerr' };
   const NOW = {
     may: () => [t(LEVELS.find((l) => l[0] === levelOf(vals))?.[1] ?? 'Made to measure')],
     image: () => [items('preferences.video.resolution_order')[0]?.replace('2160p', '4K'), codecName(items('preferences.video.codec_order')[0]), vals['preferences.video.no_remux'] && t('no Remux')],
@@ -185,7 +185,7 @@
           {#if a.tried}<p class="hint">{t('Audiograft tries again by itself.')}</p>{/if}</details>{/each}</div>{/if}
         {#if c.part === 'powers'}<div class="rows"><Powers {vals} {put} /></div>
         {:else if c.part === 'media'}<Library {snap} /><Dubs /><Atlas />
-        {:else if c.part === 'programs'}<h3 class="g">{t('Getting along with your programs')}</h3>{@render later(import('./Harmony.svelte'))}<h3 class="g">{t('What they say')}</h3><Programs /><h3 class="g">{t('Addresses and keys')}</h3>
+        {:else if c.part === 'programs'}<h3 class="g">{t('Getting along with your programs')}</h3>{@render later(import('./Harmony.svelte'))}<h3 class="g">{t('What they say')}</h3><Programs /><h3 class="g">{t('Download programs')}</h3>{@render later(import('./Loaders.svelte'))}<h3 class="g">{t('Addresses and keys')}</h3>
         {:else if c.part === 'lists'}{@render later(import('./Lists.svelte'))}
         {:else if c.part === 'flow'}{@render later(import('./Flow.svelte'))}
         {:else if c.part === 'engine'}<Activity part="engine" /><h3 class="g">{t('Journal')}</h3><Activity part="journal" />

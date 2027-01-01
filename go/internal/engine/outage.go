@@ -27,7 +27,7 @@ type outage struct {
 type outageBoard struct {
 	mu  sync.Mutex
 	now *outage
-	tor *outage // qBittorrent alone is away: only the torrents wait
+	tor *outage // the torrent program alone is away: only the torrents wait
 	// apps: Radarr or Sonarr alone is away: its files wait, those of the other go on
 	apps map[string]*outage
 	// again: files whose search left out versions that are only away for now -> when to look again (seconds)
@@ -45,7 +45,7 @@ type strike struct {
 
 // serviceAway notes that a service is away: nothing new starts for two minutes, then one try tells more.
 func (c *Ctx) serviceAway(e *Away) {
-	torrents := e.Service == "qBittorrent" && usenetOn(c.Config()) && config.Str(c.Config(), "search.protocol_priority") != "torrent_only"
+	torrents := c.kindOfService(e.Service) == "torrent" && usenetOn(c.Config()) && config.Str(c.Config(), "search.protocol_priority") != "torrent_only"
 	c.out.mu.Lock()
 	defer c.out.mu.Unlock()
 	t := time.Now()
@@ -55,7 +55,7 @@ func (c *Ctx) serviceAway(e *Away) {
 			return
 		}
 		c.out.tor = &outage{e.Service, e.Why, t, t.Add(awayPause)}
-		c.Warn("", "qBittorrent does not answer (%s): the torrents wait, the work goes on with Usenet", e.Why)
+		c.Warn("", "%s does not answer (%s): the torrents wait, the work goes on with Usenet", e.Service, e.Why)
 		c.DB.AddHistory("", "service_away", short(e.Error(), 200))
 		return
 	}
@@ -321,17 +321,35 @@ func (c *Ctx) usableIndexers(key, kind string, all []clients.Indexer) []clients.
 
 // ---- is it back?
 
+// kindOfService tells which download a program that is away was for ("" = it is not a download program).
+func (c *Ctx) kindOfService(name string) string {
+	for _, torrents := range []bool{true, false} {
+		for _, l := range loaders(c.Config(), torrents) {
+			if l.Name == name {
+				return map[bool]string{false: "usenet", true: "torrent"}[torrents]
+			}
+		}
+	}
+	return map[string]string{"SABnzbd": "usenet", "NZBGet": "usenet", "qBittorrent": "torrent"}[name]
+}
+
 // ping asks a service the lightest question there is.
 func (c *Ctx) ping(service string) bool {
 	var err error
+	if kind := c.kindOfService(service); kind != "" {
+		service = kind
+	}
 	switch service {
-	case "SABnzbd":
-		_, err = c.sab().Speed() // (it gives its version to anybody, even with a wrong key)
-	case "qBittorrent":
+	case "usenet": // (one that answers is enough)
+		id, e := c.pickUsenet()
+		if err = e; err == nil {
+			_, err = c.usenetFor(id).Speed() // (SABnzbd gives its version to anybody, even with a wrong key)
+		}
+	case "torrent":
 		_, err = c.pickTorrentClient()
 		if err == nil {
 			client, _ := c.pickTorrentClient()
-			_, err = c.qbitFor(client).Version()
+			_, err = c.torrentFor(client).Version()
 		}
 	case "Prowlarr":
 		if own := DirectIndexers(c.Config()); !hasProwlarr(c.Config()) && len(own) > 0 { // one of them is enough
@@ -349,7 +367,7 @@ func (c *Ctx) ping(service string) bool {
 	return err == nil
 }
 
-// TorrentsAway: qBittorrent does not answer, and the work goes on without it. It is asked again every two minutes.
+// TorrentsAway: no torrent program does not answer, and the work goes on without it. It is asked again every two minutes.
 func (c *Ctx) TorrentsAway() bool {
 	c.out.mu.Lock()
 	o := c.out.tor
@@ -359,7 +377,7 @@ func (c *Ctx) TorrentsAway() bool {
 	}
 	o.until = time.Now().Add(awayPause) // one question at a time
 	c.out.mu.Unlock()
-	if !c.ping("qBittorrent") {
+	if !c.ping(o.service) {
 		return true
 	}
 	c.out.mu.Lock()

@@ -476,7 +476,7 @@ func (w *improving) fetch(plan *planner.Combo, batch []string) error {
 		w.giveUpOn(plan, g, cd, sk.Msg)
 		w.fails++
 		if w.inARow++; w.inARow >= 15 { // a safety stop: something is wrong with the download client or the indexers
-			return &Skip{Msg: fmt.Sprintf("%d downloads failed in a row: check SABnzbd / qBittorrent / your indexers", w.inARow), None: true}
+			return &Skip{Msg: fmt.Sprintf("%d downloads failed in a row: check your download programs and your indexers", w.inARow), None: true}
 		}
 	}
 	return hard
@@ -492,7 +492,7 @@ func (w *improving) giveUpOn(plan *planner.Combo, g string, cd *Cand, why string
 	c.DB.MarkRelease(key, g, "failed")
 	w.failed[g] = true
 	refused := strings.Contains(why, "unwanted extension") // the same files hold the same forbidden one: 46 GB twice, on 26 December 2026
-	if refused || strings.Contains(why, "not found in SABnzbd") {
+	if refused || strings.Contains(why, "not found in SABnzbd") || strings.Contains(why, "not found in NZBGet") {
 		// SABnzbd threw the job away (usually its duplicate detection): the same release offered by another
 		// indexer would be thrown away too, so none of its copies is tried again for this file
 		for _, o := range w.cands {

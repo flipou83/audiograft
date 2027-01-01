@@ -105,7 +105,7 @@ func TestTheFolderComesAMomentLater(t *testing.T) {
 	defer srv.Close()
 	_ = c.Cfg.Update(config.Map{"sabnzbd": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}})
 	none := ""
-	got, err := c.sabFile(Handle{Client: "sabnzbd", ID: "j"}, Item{Key: "radarr-1", App: "radarr"}, clients.JobStatus{State: "completed", Path: &none}, func(float64, string) {})
+	got, err := c.sabFile(Handle{Client: "sab", ID: "j"}, Item{Key: "radarr-1", App: "radarr"}, clients.JobStatus{State: "completed", Path: &none}, func(float64, string) {})
 	if err != nil || got != film {
 		t.Fatal(got, err)
 	}

@@ -28,7 +28,7 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/programs/{svc}", func(w http.ResponseWriter, r *http.Request) {
 		svc := r.PathValue("svc")
 		cfg := s.Cfg.Get()
-		if !containsStr(programs, svc) {
+		if !containsStr(programs, svc) || svc == "sabnzbd" || svc == "qbittorrent" { // (see loaders.go)
 			writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})
 			return
 		}
@@ -40,10 +40,6 @@ func (s *Server) programRoutes(mux *http.ServeMux) {
 			switch svc {
 			case "radarr", "sonarr":
 				s.arrPage(svc, out)
-			case "sabnzbd":
-				err = s.sabPage(cfg, out)
-			case "qbittorrent":
-				err = s.qbitPage(cfg, out)
 			case "bazarr":
 				sb := s.Engine.SubsState()
 				slices.Reverse(sb.Lines)
@@ -232,76 +228,9 @@ func (s *Server) prowlarrPage(cfg config.Map, out map[string]any) error {
 	failing := []map[string]any{}
 	for _, n := range slices.Sorted(maps.Keys(ic.Failing)) {
 		f := ic.Failing[n]
-		failing = append(failing, map[string]any{"key": n, "days": f.Days, "why": f.Why, "own": f.Own})
+		failing = append(failing, map[string]any{"key": n, "days": f.Days, "why": f.Why, "own": f.Own, "off": f.Off})
 	}
-	out["care"] = map[string]any{"last": ic.Last, "repaired": ic.Repaired, "deleted": ic.Deleted, "failing": failing, "offers": ic.Offers, "lines": ic.Lines[:min(12, len(ic.Lines))]}
+	out["care"] = map[string]any{"last": ic.Last, "repaired": ic.Repaired, "deleted": ic.Deleted, "added": ic.Added, "failing": failing, "offers": ic.Offers, "lines": ic.Lines[:min(12, len(ic.Lines))]}
 	out["indexers"], out["best"], out["best_pct"], out["used"] = rows, rep.Best, rep.BestPct, rep.Used
 	return err
-}
-
-func (s *Server) sabPage(cfg config.Map, out map[string]any) error {
-	c := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
-	v, err := c.Version()
-	if err != nil {
-		return err
-	}
-	out["version"] = "SABnzbd " + v
-	out["speed"], err = c.Speed()
-	if err != nil {
-		return err
-	}
-	jobs, err := c.Jobs(config.Str(cfg, "sabnzbd.category"))
-	if err != nil {
-		return err
-	}
-	now := []string{}
-	for _, j := range jobs {
-		if j.Where == "queue" {
-			now = append(now, j.Name)
-		}
-	}
-	out["now"] = now
-	lines := []line{{"Category", config.Str(cfg, "sabnzbd.category")}}
-	if tmp, done, err := c.Folders(); err == nil {
-		lines = append(lines, line{"Temporary folder", tmp}, line{"Finished folder", done})
-		maps, _ := config.At(cfg, "path_maps.download").([]any)
-		if free, total, ok := diskSpace(config.MapPath(done, maps)); ok {
-			out["free_gb"], out["total_gb"] = free, total
-		}
-	}
-	if l, err := c.NewsServers(); err == nil {
-		for _, x := range l {
-			lines = append(lines, line{"News server", x.Host})
-		}
-	}
-	out["lines"] = lines
-	return nil
-}
-
-func (s *Server) qbitPage(cfg config.Map, out map[string]any) error {
-	c := clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
-	v, err := c.Version()
-	if err != nil {
-		return err
-	}
-	out["version"] = "qBittorrent " + v
-	l, err := c.Torrents(config.Str(cfg, "qbittorrent.category"))
-	if err != nil {
-		return err
-	}
-	now, done := []string{}, 0
-	for _, t := range l {
-		if t.Progress >= 1 {
-			done++
-		} else {
-			now = append(now, t.Name)
-		}
-	}
-	out["now"], out["finished"], out["network"] = now, done, c.Connected()
-	lines := []line{{"Category", config.Str(cfg, "qbittorrent.category")}}
-	if p, err := c.DefaultSavePath(); err == nil {
-		lines = append(lines, line{"Finished folder", p})
-	}
-	out["lines"] = lines
-	return nil
 }

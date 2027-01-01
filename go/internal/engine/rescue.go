@@ -27,7 +27,7 @@ const (
 )
 
 func rescues(cfg config.Map) bool {
-	return config.Str(cfg, "search.protocol_priority") == "usenet" && usenetOn(cfg) && len(TorrentClients(cfg)) > 0
+	return config.Str(cfg, "search.protocol_priority") == "usenet" && usenetOn(cfg) && torrentsOn(cfg)
 }
 
 func (c *Ctx) onRescue(key string) bool {
@@ -345,9 +345,9 @@ func (c *Ctx) torrentLines() string {
 	for _, client := range TorrentClients(c.Config()) {
 		var h health
 		if c.DB.KVGet(clientHealth+client, &h) {
-			fmt.Fprintf(&b, "  %s: without Internet %.0f %% of the last hours\n", client, 100*h.Off)
+			fmt.Fprintf(&b, "  %s: without Internet %.0f %% of the last hours\n", c.LoaderName(client), 100*h.Off)
 		}
-		q, first := c.qbitFor(client), true
+		q, first := c.torrentFor(client), true
 		for _, d := range c.DB.DlRows() {
 			if d.IsReleased || d.Client != client {
 				continue
@@ -355,12 +355,12 @@ func (c *Ctx) torrentLines() string {
 			if first {
 				first = false
 				if !q.Connected() {
-					fmt.Fprintf(&b, "  %s has no way out to the Internet: the clocks of its torrents are stopped\n", client)
+					fmt.Fprintf(&b, "  %s has no way out to the Internet: the clocks of its torrents are stopped\n", c.LoaderName(client))
 				}
 			}
 			t, err := q.One(d.ID)
 			if err != nil {
-				fmt.Fprintf(&b, "  %s does not answer\n", client)
+				fmt.Fprintf(&b, "  %s does not answer\n", c.LoaderName(client))
 				break
 			}
 			if t == nil || t.Progress >= 1 {
@@ -369,18 +369,20 @@ func (c *Ctx) torrentLines() string {
 			var k torrentClock
 			_ = json.Unmarshal([]byte(clocks[clockKey+d.ID]), &k)
 			fmt.Fprintf(&b, "  %s · %s · %s · %.1f %% · added %.0f h ago · silent for %.1f h, cut off for %.1f h · seeds %d of %d, copies %.2f\n",
-				client, short(t.Name, 60), t.State, t.Progress*100, (Now()-t.AddedOn)/3600, k.Idle/3600, k.Cut/3600, t.Seeds, t.Swarm, t.Available)
+				c.LoaderName(client), short(t.Name, 60), t.State, t.Progress*100, (Now()-t.AddedOn)/3600, k.Idle/3600, k.Cut/3600, t.Seeds, t.Swarm, t.Available)
 		}
 	}
 	return b.String()
 }
 
-// RescueText is the line of the journal.
-func (c *Ctx) RescueText() string {
+// RescueText is the part of the journal on the download programs and on what is asked of each kind.
+func (c *Ctx) RescueText() string { return c.loaderLines() + c.rescueText() }
+
+func (c *Ctx) rescueText() string {
 	cfg := c.Config()
 	mode := config.Str(cfg, "search.protocol_priority")
 	if !rescues(cfg) {
-		return fmt.Sprintf("USENET OR TORRENT: '%s' (Usenet set up: %v, qBittorrent set up: %d)\n", mode, usenetOn(cfg), len(TorrentClients(cfg)))
+		return fmt.Sprintf("USENET OR TORRENT: '%s' (Usenet set up: %v, torrent programs set up: %d)\n", mode, usenetOn(cfg), len(TorrentClients(cfg)))
 	}
 	gb, _, _ := c.room()
 	left, _ := c.torrentSpace()

@@ -153,29 +153,27 @@ func (c *Ctx) ProgramsText(since time.Time, clean func(string) string) string {
 		p := c.Prowlarr()
 		add("Prowlarr", servarr(p.Status, func(path string, q url.Values, out any) error { return p.Raw("GET", path, q, nil, wait, out) }))
 	}
-	if usenetOn(cfg) {
-		add("SABnzbd", func() (string, []string, []clients.Trouble, error) {
-			v, err := c.sab().Version()
+	for _, l := range UsenetLoaders(cfg) {
+		add(l.Name, func() (string, []string, []clients.Trouble, error) {
+			u := c.usenetFor(l.ID)
+			v, err := u.Version()
 			if err != nil {
 				return "", nil, nil, err
 			}
-			t, err := c.sab().Troubles()
+			t, err := u.Troubles()
 			return v, nil, t, err
 		})
 	}
-	for _, q := range TorrentClients(cfg) {
-		name := "qBittorrent"
-		if q == torrentBackup {
-			name += " (backup)"
-		}
-		add(name, func() (string, []string, []clients.Trouble, error) {
-			v, err := c.qbitFor(q).Version()
+	for _, l := range TorrentLoaders(cfg) {
+		add(l.Name, func() (string, []string, []clients.Trouble, error) {
+			q := c.torrentFor(l.ID)
+			v, err := q.Version()
 			if err != nil {
 				return "", nil, nil, err
 			}
-			t, err := c.qbitFor(q).Troubles()
+			t, err := q.Troubles()
 			var says []string
-			if !c.qbitFor(q).Connected() {
+			if !q.Connected() {
 				says = append(says, "not connected to the Internet (its VPN?)")
 			}
 			return v, says, t, err

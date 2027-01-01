@@ -220,7 +220,7 @@ func taughtSomething(before map[string]map[string]bool, audio []media.AudioTrack
 func huntEnabled(cfg config.Map) bool {
 	vp := config.Str(cfg, "search.verify_protocol")
 	return config.At(cfg, "search.hunt_best_sound") != false && (vp == "usenet" || vp == "") &&
-		config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
+		usenetOn(cfg)
 }
 
 // HuntPending says whether some version found by the names is still worth measuring for its sound.

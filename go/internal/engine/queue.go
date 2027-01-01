@@ -555,7 +555,7 @@ type torrentSeen struct {
 func (c *Ctx) torrentStates() (states map[string]torrentSeen, unread string) {
 	out := map[string]torrentSeen{}
 	for _, client := range TorrentClients(c.Config()) {
-		q := c.qbitFor(client)
+		q := c.torrentFor(client)
 		l, err := q.All()
 		if err != nil {
 			unread = client
@@ -613,7 +613,7 @@ func badFiles(l []clients.File) string {
 	case !video:
 		return "it holds no film"
 	case !wanted:
-		return "all its files are refused by qBittorrent"
+		return "none of its files is wanted"
 	}
 	return ""
 }
@@ -625,13 +625,13 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 	if blind {
 		k.From, k.Error = 0, 0
 		if k.Cut >= queueCut && c.otherWorks(t.client) != "" { // the other one can take another version
-			return fmt.Sprintf("its qBittorrent has not worked for %.0f h (VPN?)", k.Cut/3600)
+			return fmt.Sprintf("its torrent program has not worked for %.0f h (VPN?)", k.Cut/3600)
 		}
 		return ""
 	}
 	meta := t.State == "metaDL" || t.State == "forcedMetaDL"
 	if known && !k.Seen && !meta {
-		if l, err := c.qbitFor(or(t.client, torrentMain)).Files(t.Hash); err == nil && len(l) > 0 {
+		if l, err := c.torrentFor(or(t.client, torrentMain)).Files(t.Hash); err == nil && len(l) > 0 {
 			k.Seen = true
 			if why := badFiles(l); why != "" {
 				return why
@@ -643,7 +643,7 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 		more = suits(t, p, q.blockedBefore(app, p))
 	}
 	if known && (t.State == "error" || t.State == "missingFiles") {
-		if free := c.torrentRoom(c.qbitFor(or(t.client, torrentMain)), &t.Torrent); free != nil && *free < 2 {
+		if free := c.torrentRoom(c.torrentFor(or(t.client, torrentMain)), &t.Torrent); free != nil && *free < 2 {
 			k.Moved, k.From = Now(), 0
 			return "" // its drive is full: no torrent can go on
 		}
@@ -654,16 +654,16 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 				limit += 2
 			}
 		}
-		if k.Error >= limit && !k.Checked && c.recheck("", c.qbitFor(or(t.client, torrentMain)), &t.Torrent) {
+		if k.Error >= limit && !k.Checked && c.recheck("", c.torrentFor(or(t.client, torrentMain)), &t.Torrent) {
 			k.Checked, k.Error = true, max(0, limit-2)
 			return "" // what is good stays, only the damaged pieces are downloaded again
 		}
 		if k.Error >= limit {
-			return "qBittorrent stopped it on an error, and starting it again did not help"
+			return "it stopped on an error, and starting it again did not help"
 		}
 		k.Error++
 		q.Learned.askedAgain(k.Error, false)
-		_ = c.qbitFor(or(t.client, torrentMain)).Resume(t.Hash) // often a disk or a network share that was away
+		_ = c.torrentFor(or(t.client, torrentMain)).Resume(t.Hash) // often a disk or a network share that was away
 		return ""
 	}
 	if k.Error > 0 {
@@ -719,7 +719,7 @@ func (c *Ctx) badTorrent(q *QueueCare, app string, p pull, k *queued, t torrentS
 	}
 	speed := (k.Then - p.left) / (Now() - k.From)
 	k.From, k.Then = Now(), p.left
-	if speed <= 0 || p.left/speed/3600 <= limit || c.qbitFor(or(t.client, torrentMain)).Slowed() {
+	if speed <= 0 || p.left/speed/3600 <= limit || c.torrentFor(or(t.client, torrentMain)).Slowed() {
 		return ""
 	}
 	return fmt.Sprintf("too slow: %.0f more hours at %.0f kB/s", p.left/speed/3600, speed/1000)

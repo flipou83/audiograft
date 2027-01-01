@@ -48,7 +48,7 @@ func TestMatchesPythonSettings(t *testing.T) {
 				dl["torrent_start_minutes"] = 15.0
 			}
 			delete(dl, "torrent_max_minutes")
-			for _, k := range []string{"torrent_slots", "torrent_stall_hours", "torrent_max_days", "torrent_keep_free_gb", "keep_free_gb"} {
+			for _, k := range []string{"torrent_slots", "torrent_stall_hours", "torrent_max_days", "torrent_keep_free_gb", "keep_free_gb", "torrent_order", "torrent_share", "usenet_order", "usenet_share", "trials"} {
 				dl[k] = got["download"].(map[string]any)[k]
 			}
 		}
@@ -62,7 +62,12 @@ func TestMatchesPythonSettings(t *testing.T) {
 			c.Settings["recheck_days"] = 90.0
 		}
 		c.Settings["qbittorrent2"], c.Settings["surveillance"] = got["qbittorrent2"], got["surveillance"]
-		c.Settings["usenet"] = got["usenet"]
+		c.Settings["usenet"], c.Settings["clients"] = got["usenet"], got["clients"]
+		for sec, l := range map[string][]string{"qbittorrent": {"kind", "name", "rest"}, "sabnzbd": {"kind", "name", "rest", "username", "password"}} { // 2.82
+			for _, k := range l {
+				section(c.Settings, sec)[k] = at(got, sec+"."+k)
+			}
+		}
 		c.Settings["chapters"] = got["chapters"] // came later
 		c.Settings["after"].(map[string]any)["zero_formats"] = got["after"].(map[string]any)["zero_formats"]
 		c.Settings["integrity"], c.Settings["clean"] = got["integrity"], got["clean"] // step 10

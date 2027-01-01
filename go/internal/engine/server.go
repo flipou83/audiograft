@@ -261,12 +261,16 @@ func (c *Ctx) peaks(p *serverProbe, st *ServerState) {
 
 // downSpeed is what the download programs receive now, from the lines of the page (nothing more is asked of them).
 func (c *Ctx) downSpeed() *float64 {
-	v, err := c.sab().Speed()
-	if err != nil {
+	sum, known := 0.0, false
+	for _, l := range UsenetLoaders(c.Config()) {
+		if v, err := c.usenetFor(l.ID).Speed(); err == nil {
+			sum, known = sum+v*8, true
+		}
+	}
+	if !known {
 		return nil
 	}
-	m := v * 8
-	return &m
+	return &sum
 }
 
 // assemblySteps counts the files at each step of the assembly.

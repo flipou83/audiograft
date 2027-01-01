@@ -1,0 +1,24 @@
+/* How things arrive when a block is opened or its period changes (never when the page refreshes itself): the part that
+   plays wears .play, what arrives .en (it pops in), .up (a column that grows) or .run (a bar that runs to its place).
+   --i: its place in the line. The style is chosen in Settings > Appearance. */
+html.mv .play { --en: en-spring .62s cubic-bezier(.3, 1.5, .5, 1); --up: up-spring .8s cubic-bezier(.3, 1.35, .5, 1); --run: run-in .9s cubic-bezier(.3, 1.25, .5, 1); --gap: 42ms; }
+html.mv[data-enter=calm] .play { --en: en-calm .7s ease-out; --up: up-calm .9s cubic-bezier(.2, .8, .2, 1); --run: run-in 1.1s cubic-bezier(.2, .8, .2, 1); --gap: 34ms; }
+html.mv[data-enter=light] .play { --en: en-light .8s ease-out; --up: up-light .95s cubic-bezier(.2, .8, .2, 1); --run: run-light 1.1s cubic-bezier(.2, .8, .2, 1); --gap: 38ms; }
+html.mv:not([data-enter=none]) .play .en { animation: var(--en) backwards; animation-delay: calc(min(var(--i, 0), 26) * var(--gap)); }
+html.mv:not([data-enter=none]) .play .up { transform-origin: 50% 100%; animation: var(--up) backwards; animation-delay: calc(min(var(--i, 0), 46) * 16ms); }
+html.mv:not([data-enter=none]) .play :is(.run, .comet .fl) { transform-origin: 0 50%; animation: var(--run) backwards; animation-delay: calc(min(var(--i, 0), 20) * var(--gap) + 120ms); }
+html[data-enter=none] .n > .bd > * { animation: none !important; }
+@keyframes en-spring { from { opacity: 0; transform: translateY(16px) scale(.72); } 55% { opacity: 1; } }
+@keyframes en-calm { from { opacity: 0; transform: translateY(10px); } }
+@keyframes en-light { from { opacity: 0; filter: brightness(3) blur(3px); } 45% { opacity: 1; filter: brightness(1.9) blur(0); } }
+@keyframes up-spring { from { transform: scaleY(0); } }
+@keyframes up-calm { from { transform: scaleY(0); opacity: .2; } }
+@keyframes up-light { from { transform: scaleY(0); filter: brightness(2.6); } 70% { filter: brightness(1.8); } }
+@keyframes run-in { from { transform: scaleX(0); } }
+@keyframes run-light { from { transform: scaleX(0); filter: brightness(2.6); } 70% { filter: brightness(1.7); } }
+
+/* The end of the page: see edge.js. */
+html.elastic:root[data-wide] .shell .n:not(.nested) > .bd { overscroll-behavior: none; }
+@media (pointer: fine) { html.elastic { overscroll-behavior-y: none; } }
+.edge { position: fixed; z-index: 19; height: 34px; opacity: 0; transition: opacity .12s; pointer-events: none; background: radial-gradient(60% 100% at 50% 0, color-mix(in srgb, var(--gold) 55%, transparent), transparent 100%); }
+.edge.low { background: radial-gradient(60% 100% at 50% 100%, color-mix(in srgb, var(--gold) 55%, transparent), transparent 100%); }

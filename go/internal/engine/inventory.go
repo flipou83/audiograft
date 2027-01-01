@@ -148,15 +148,11 @@ func (c *Ctx) InventoryText(clean func(string) string) string {
 		all = append(all, program{"Prowlarr", []string{"applications", "appprofile", "indexerproxy", "indexer", "notification", "downloadclient", "tag"},
 			servarr(func(path string, out any) error { return p.Raw("GET", path, nil, nil, wait, out) })})
 	}
-	if usenetOn(cfg) {
-		all = append(all, program{"SABnzbd", []string{"settings"}, func(string) (any, error) { m, err := c.sab().Settings(); return any(m), err }})
+	for _, l := range UsenetLoaders(cfg) {
+		all = append(all, program{l.Name, []string{"settings"}, func(string) (any, error) { m, err := c.usenetFor(l.ID).Settings(); return any(m), err }})
 	}
-	for _, q := range TorrentClients(cfg) {
-		name := "qBittorrent"
-		if q == torrentBackup {
-			name += " (backup)"
-		}
-		all = append(all, program{name, []string{"settings"}, func(string) (any, error) { m, err := c.qbitFor(q).Settings(); return any(m), err }})
+	for _, l := range TorrentLoaders(cfg) {
+		all = append(all, program{l.Name, []string{"settings"}, func(string) (any, error) { m, err := c.torrentFor(l.ID).Settings(); return any(m), err }})
 	}
 	if config.Bool(cfg, "bazarr.enabled") && config.Str(cfg, "bazarr.url") != "" {
 		all = append(all, program{"Bazarr", []string{"system/settings", "system/languages/profiles", "providers", "badges"}, func(p string) (any, error) {

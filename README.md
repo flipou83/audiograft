@@ -9,7 +9,7 @@ priorities, and assembles it with MKVToolNix: video, audio and subtitles are cop
 
 * Video from release A (e.g. AV1), audio tracks from release B (e.g. TrueHD Atmos, DD+ Atmos, DTS:X, other languages)
 * Streams are copied, not re-encoded: Dolby Vision, HDR10+ and Atmos/DTS:X data are kept as they are
-* Works for **movies (Radarr)** and **series (Sonarr)**; downloads through **SABnzbd (Usenet)** and/or **qBittorrent**
+* Works for **movies (Radarr)** and **series (Sonarr)**; downloads through **SABnzbd or NZBGet (Usenet)** and/or **qBittorrent, Transmission, Deluge or rTorrent**
 * Searches through **Prowlarr** or through Radarr/Sonarr's own search
 * One web page for everything, in **12 languages** (menu at the top right)
 * Ask before each change, or fully automatic
@@ -81,8 +81,10 @@ whose length matches the video.
 Torrents are slow, so they wait in their own line (Settings > Engine, "Torrent line"): other films and series keep going
 through Usenet meanwhile. A torrent that receives nothing is dropped after 15 minutes, one that stalls after 24 hours and
 one that is not finished after 7 days (all adjustable). The time SABnzbd is downloading does not count as silence. A
-dropped torrent is deleted **with its files**. A second qBittorrent can be set as a backup, and both can be imported from
-Radarr/Sonarr (type each password once: Radarr/Sonarr never give it back).
+dropped torrent is deleted **with its files**. As many download programs as you like can be added: by itself, Audiograft
+gives the next download to the most reliable and the fastest (a speed test downloads the same free torrent with each of
+them), or follows your order, or goes round. Those Radarr/Sonarr use are proposed (type each password once: they never
+give it back). A program set to “finishes its own” receives nothing new.
 
 ## Integrity and cleaning (off by default)
 

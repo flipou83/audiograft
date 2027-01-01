@@ -11,6 +11,7 @@ import (
 
 	"github.com/flipou83/audiograft/internal/clients"
 	"github.com/flipou83/audiograft/internal/config"
+	"github.com/flipou83/audiograft/internal/engine"
 	"github.com/flipou83/audiograft/internal/inflight"
 	"github.com/flipou83/audiograft/internal/selfupdate"
 	"github.com/flipou83/audiograft/internal/tools"
@@ -68,22 +69,14 @@ func (s *Server) testOther(svc string, sec config.Map) map[string]any {
 			return no(friendly(err, u))
 		}
 		return ok("Bazarr " + v)
-	case "sabnzbd":
-		sab := clients.NewSAB(u, str(sec["api_key"]))
-		v, err := sab.Version()
-		if err == nil { // (it gives its version to anybody: only another question says whether the key is right)
-			_, err = sab.Speed()
-		}
+	case "sabnzbd", "qbittorrent": // (read in a backup: the page itself goes through saveLoader)
+		cfg := config.Map{svc: sec}
+		id := map[string]string{"sabnzbd": "sab", "qbittorrent": "qbit"}[svc]
+		v, err := engine.LoaderVersion(cfg, engine.Loader{ID: id, Section: svc, Kind: svc})
 		if err != nil {
 			return no(friendly(err, u))
 		}
-		return ok("SABnzbd " + v)
-	case "qbittorrent", "qbittorrent2":
-		v, err := clients.NewQBit(u, str(sec["username"]), str(sec["password"])).Version()
-		if err != nil {
-			return no(friendly(err, u))
-		}
-		return ok("qBittorrent " + v)
+		return ok(v)
 	case "tdarr":
 		c := http.Client{Timeout: 10 * time.Second}
 		resp, err := c.Get(u + "/api/v2/status")
@@ -207,5 +200,4 @@ func (s *Server) extraRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"pending": advBusy, "profiles": advRes})
 	})
-	mux.HandleFunc("POST /api/import-clients", s.importClients)
 }

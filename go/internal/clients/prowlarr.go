@@ -347,7 +347,7 @@ func (p *Prowlarr) Grab(rel Release) error {
 // DownloadClient is a download client as Prowlarr stores it. Hidden secrets are returned as "".
 type DownloadClient struct {
 	Name     string `json:"name"`
-	Kind     string `json:"kind"` // qbittorrent | sabnzbd | other
+	Kind     string `json:"kind"` // one of TorrentKinds or UsenetKinds | other
 	Enabled  bool   `json:"enabled"`
 	Host     string `json:"host"`
 	Port     any    `json:"port"`
@@ -426,10 +426,10 @@ func ParseDownloadClients(b []byte) ([]DownloadClient, error) {
 		}
 		impl := strings.ToLower(c.Implementation)
 		kind := "other"
-		if strings.Contains(impl, "qbit") {
-			kind = "qbittorrent"
-		} else if strings.Contains(impl, "sab") {
-			kind = "sabnzbd"
+		for word, k := range map[string]string{"qbit": "qbittorrent", "sab": "sabnzbd", "transmission": "transmission", "deluge": "deluge", "rtorrent": "rtorrent", "nzbget": "nzbget"} {
+			if strings.Contains(impl, word) {
+				kind = k
+			}
 		}
 		cat := ""
 		for _, k := range []string{"category", "movieCategory", "tvCategory"} {

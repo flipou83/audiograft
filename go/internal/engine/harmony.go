@@ -693,14 +693,14 @@ func (c *Ctx) setClassics(on bool) error {
 	return nil
 }
 
-// ------------------------------------------------------------ a qBittorrent without its VPN
+// ------------------------------------------------------------ a torrent program without its VPN
 
 func (c *Ctx) lookVPN() *Accord {
 	if len(TorrentClients(c.Config())) == 0 || !c.arrOn("radarr") && !c.arrOn("sonarr") {
 		return nil
 	}
 	n := c.accordNote("vpn")
-	a := &Accord{ID: "vpn", Title: "Set aside a qBittorrent that has lost its VPN", State: "todo", No: n.No, Back: n.Agreed,
+	a := &Accord{ID: "vpn", Title: "Set aside a torrent program that has lost its VPN", State: "todo", No: n.No, Back: n.Agreed,
 		Why: "Radarr and Sonarr no longer send it downloads that would never start. It is put back by itself as soon as its connection returns."}
 	if n.Agreed {
 		a.State = "done"
@@ -721,12 +721,12 @@ func heldName(k string) (app, name string) {
 	return p[0], p[2]
 }
 
-// clientOf finds, among the download clients of Radarr/Sonarr, the qBittorrent Audiograft knows at this address.
-func clientOf(l []map[string]any, at string, only bool) map[string]any {
+// clientOf finds, among the download clients of Radarr/Sonarr, the torrent program Audiograft knows at this address.
+func clientOf(l []map[string]any, kind, at string, only bool) map[string]any {
 	host, port, _ := net.SplitHostPort(at)
 	var byPort, all []map[string]any
 	for _, x := range l {
-		if x["implementation"] != "QBittorrent" {
+		if !strings.EqualFold(fmt.Sprint(x["implementation"]), kind) {
 			continue
 		}
 		all = append(all, x)
@@ -755,15 +755,30 @@ func (c *Ctx) guardVPN(cut map[string]bool) {
 	if !n.Agreed {
 		return
 	}
-	cfg := c.Config()
-	mine := TorrentClients(cfg)
-	for _, q := range mine {
-		key := map[bool]string{false: "qbittorrent", true: "qbittorrent2"}[q == torrentBackup]
-		at := hostPort(config.Str(cfg, key+".url"))
+	mine := TorrentLoaders(c.Config())
+	for k, id := range n.Before { // set aside there, and taken out of Audiograft since: nobody would put it back
+		app, _ := heldName(k)
+		if _, key, _ := strings.Cut(k, "|"); slices.ContainsFunc(mine, func(l Loader) bool { return strings.HasPrefix(key, l.Section+"|") }) || !c.arrOn(app) {
+			continue
+		}
+		var x map[string]any
+		if a := c.Arr(app); a.Req("GET", "downloadclient/"+strconv.Itoa(id), nil, nil, accordWait, &x) == nil && c.enableClient(a, x, true) == nil {
+			delete(n.Before, k)
+			c.DB.KVSet(accordKey+"vpn", n)
+		}
+	}
+	for _, l := range mine {
+		q, key, at := l.ID, l.Section, hostPort(l.URL)
+		same := 0
+		for _, x := range mine {
+			if x.Kind == l.Kind {
+				same++
+			}
+		}
 		if open, _ := knock(at); at == "" || !open {
 			continue // stopped altogether: Radarr and Sonarr see it themselves
 		}
-		off := !c.qbitFor(q).Connected()
+		off := !c.torrentFor(q).Connected()
 		if off && !cut[key] {
 			cut[key] = true
 			continue
@@ -773,19 +788,19 @@ func (c *Ctx) guardVPN(cut map[string]bool) {
 		}
 		for _, app := range []string{"radarr", "sonarr"} {
 			if c.arrOn(app) {
-				c.holdClient(&n, app, key, at, off, len(mine) == 1)
+				c.holdClient(&n, app, key, l.Kind, at, off, same == 1)
 			}
 		}
 	}
 }
 
-func (c *Ctx) holdClient(n *accordNote, app, key, at string, off, only bool) {
+func (c *Ctx) holdClient(n *accordNote, app, key, kind, at string, off, only bool) {
 	var l []map[string]any
 	a := c.Arr(app)
 	if a.Req("GET", "downloadclient", nil, nil, accordWait, &l) != nil {
 		return
 	}
-	x := clientOf(l, at, only)
+	x := clientOf(l, kind, at, only)
 	if x == nil {
 		return
 	}

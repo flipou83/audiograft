@@ -81,7 +81,7 @@ func hostPort(link string) string {
 	return net.JoinHostPort(u.Hostname(), port)
 }
 
-var programNames = map[string]string{"radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "sabnzbd": "SABnzbd", "qbittorrent": "qBittorrent", "qbittorrent2": "qBittorrent (backup)",
+var programNames = map[string]string{"radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr",
 	"bazarr": "Bazarr", "seerr": "Seerr", "jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex"}
 
 // counsel looks around.
@@ -93,7 +93,7 @@ func (c *Ctx) counsel() (out []Finding) {
 	on := func(app string) bool { return config.Bool(cfg, app+".enabled") && config.Str(cfg, app+".url") != "" }
 
 	silent := map[string]bool{}
-	for _, app := range []string{"radarr", "sonarr", "prowlarr", "sabnzbd", "qbittorrent", "qbittorrent2", "bazarr", "seerr", "jellyfin", "emby", "plex"} {
+	for _, app := range []string{"radarr", "sonarr", "prowlarr", "bazarr", "seerr", "jellyfin", "emby", "plex"} {
 		at := hostPort(config.Str(cfg, app+".url"))
 		if !on(app) || at == "" {
 			continue
@@ -102,6 +102,14 @@ func (c *Ctx) counsel() (out []Finding) {
 			silent[app] = true
 			add("silent_"+app, "high", fmt.Sprintf("%s does not answer", programNames[app]), nil,
 				"Start it again on your server, or correct its address below.")
+		}
+	}
+	for _, l := range append(UsenetLoaders(cfg), TorrentLoaders(cfg)...) {
+		if at := hostPort(l.URL); at != "" {
+			if open, _ := knock(at); !open {
+				silent[l.ID] = true
+				add("silent_"+l.Section, "high", fmt.Sprintf("%s does not answer", l.Name), nil, "Start it again on your server, or correct its address below.")
+			}
 		}
 	}
 	if !on("bazarr") {
@@ -113,16 +121,15 @@ func (c *Ctx) counsel() (out []Finding) {
 
 	if torrentsOn := TorrentClients(cfg); len(torrentsOn) > 0 {
 		for _, q := range torrentsOn {
-			app := map[bool]string{false: "qbittorrent", true: "qbittorrent2"}[q == torrentBackup]
-			if silent[app] || c.qbitFor(q).Connected() {
+			if silent[q] || c.torrentFor(q).Connected() {
 				continue
 			}
 			until := "Until then, Radarr and Sonarr still send it downloads that will never start: Audiograft can set it aside, see the list below."
 			if c.accordNote("vpn").Agreed {
 				until = "Radarr and Sonarr send it nothing more until it returns."
 			}
-			add("vpn_"+app, "high", fmt.Sprintf("%s has no way out to the Internet", programNames[app]), nil,
-				"Its VPN is probably down: start qBittorrent and its VPN again.",
+			add("vpn_"+LoaderSection(q), "high", fmt.Sprintf("%s has no way out to the Internet", c.LoaderName(q)), nil,
+				"Its VPN is probably down: start the program and its VPN again.",
 				until)
 		}
 	}

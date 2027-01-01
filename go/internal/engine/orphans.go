@@ -59,30 +59,27 @@ func inside(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, strings.TrimRight(dir, "/")+"/")
 }
 
-// arrClients reads the download programs of Radarr and Sonarr: the categories they give to their downloads, and
-// whether qBittorrent is one of them. known = false when one of them is a program Audiograft cannot ask.
-func (c *Ctx) arrClients() (cats map[string]bool, qbit, known bool, err error) {
+// arrClients reads the download programs of Radarr and Sonarr: the categories they give to their downloads. known = false
+// when one of them is a program Audiograft is not connected to: what it holds cannot be told from what is forgotten.
+func (c *Ctx) arrClients() (cats map[string]bool, known bool, err error) {
 	cats, known = map[string]bool{}, true
 	cfg := c.Config()
+	mine := append(TorrentLoaders(cfg), UsenetLoaders(cfg)...)
 	for _, app := range []string{"radarr", "sonarr"} {
 		if !config.Bool(cfg, app+".enabled") {
 			continue
 		}
 		var raw json.RawMessage
 		if err := c.Arr(app).Req("GET", "downloadclient", nil, nil, 0, &raw); err != nil {
-			return nil, false, false, err
+			return nil, false, err
 		}
 		l, err := clients.ParseDownloadClients(raw)
 		if err != nil {
-			return nil, false, false, err
+			return nil, false, err
 		}
+		known = known && len(StrangeLoaders(l, mine)) == 0
 		for _, x := range l {
-			if !x.Enabled {
-				continue
-			}
-			qbit = qbit || x.Kind == "qbittorrent"
-			known = known && (x.Kind == "qbittorrent" || x.Kind == "sabnzbd" && config.Bool(cfg, "sabnzbd.enabled"))
-			if x.Category != "" {
+			if x.Enabled && x.Category != "" {
 				cats[x.Category] = true
 			}
 		}
@@ -90,12 +87,18 @@ func (c *Ctx) arrClients() (cats map[string]bool, qbit, known bool, err error) {
 	for _, own := range c.ownCategories() { // Audiograft keeps its own downloads clean itself
 		delete(cats, own)
 	}
-	return cats, qbit, known, nil
+	return cats, known, nil
 }
 
 func (c *Ctx) ownCategories() (out []string) {
-	for _, k := range []string{"sabnzbd", "qbittorrent", "qbittorrent2"} {
-		out = append(out, or(config.Str(c.Config(), k+".category"), "audiograft"))
+	cfg := c.Config()
+	ids := []string{sabMain, torrentMain, torrentBackup}
+	more, _ := cfg["clients"].(config.Map)
+	for id := range more {
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		out = append(out, or(config.Str(cfg, LoaderSection(id)+".category"), "audiograft"))
 	}
 	return out
 }
@@ -119,9 +122,9 @@ func folderSize(p string) (size int64, newest time.Time) {
 // findOrphans looks for them; an error = one of the programs did not answer, nothing can be said.
 func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 	cfg := c.Config()
-	cats, qbit, known, err := c.arrClients()
+	cats, known, err := c.arrClients()
 	if err == nil && !known {
-		err = errors.New("a download program that Audiograft cannot ask")
+		err = errors.New("a download program of Radarr or Sonarr that Audiograft is not connected to")
 	}
 	if err != nil || len(cats) == 0 {
 		return nil, err
@@ -157,15 +160,13 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 			claimed = append(claimed, filepath.Clean(c.Local(jstr(r, "path"))))
 		}
 	}
-	for _, section := range []string{torrentMain, torrentBackup} {
-		if section == torrentMain && !qbit || section == torrentBackup && config.Str(cfg, "qbittorrent2.url") == "" {
-			continue
-		}
-		l, err := c.qbitFor(section).All()
+	for _, section := range TorrentClients(cfg) {
+		q := c.torrentFor(section)
+		l, err := q.All()
 		if err != nil {
 			return nil, err
 		}
-		more, err := c.qbitFor(section).Categories()
+		more, err := q.Categories()
 		if err != nil {
 			return nil, err
 		}
@@ -183,8 +184,8 @@ func (c *Ctx) findOrphans(o *Orphans) ([]OrphanItem, error) {
 			}
 		}
 	}
-	if config.Bool(cfg, "sabnzbd.enabled") {
-		s := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
+	for _, l := range UsenetLoaders(cfg) {
+		s := c.usenetFor(l.ID)
 		more, err := s.Categories()
 		if err != nil {
 			return nil, err

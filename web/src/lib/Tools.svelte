@@ -337,13 +337,12 @@
   </div>
 
   <div class="card sc">
-    {@render head('import', 'Import settings', t('Copy settings from Radarr, Sonarr and Prowlarr'))}
+    {@render head('import', 'Import settings', t('Copy the wishes of Radarr and Sonarr'))}
     {#if open.import}
-      <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most, and the downloaders from Radarr, Sonarr and Prowlarr.')}</p>
+      <p class="hint">{t('Fills in Audiograft wishes from the quality profile you use most.')}</p>
       <div class="row">
         <button class="small" onclick={() => confirm(t('Your video and audio wishes will be replaced by those of the profile. Go on?')) && run('imp', '/api/import/radarr', 'POST')}>{t('From Radarr')}</button>
         <button class="small" onclick={() => confirm(t('Your video and audio wishes will be replaced by those of the profile. Go on?')) && run('imp', '/api/import/sonarr', 'POST')}>{t('From Sonarr')}</button>
-        <button class="small" onclick={() => run('imp', '/api/import-clients', 'POST')}>{t('Import the downloaders')}</button>
       </div>
       {#if res.imp}<p class="hint">{say(res.imp)}</p>{/if}
     {/if}

@@ -4,8 +4,8 @@
   import { t, colon, dec, unit, locale } from './i18n.svelte.js';
   import { fromMBs, langName } from './names.js';
 
-  const P = [['radarr', 'Radarr', '#fcd34d'], ['sonarr', 'Sonarr', '#7dd3fc'], ['prowlarr', 'Prowlarr', '#f0997b'], ['sabnzbd', 'SABnzbd', '#86efac'], ['qbittorrent', 'qBittorrent', '#a5b4fc'], ['bazarr', 'Bazarr', '#5eead4'], ['tdarr', 'Tdarr', '#f9a8d4']];
-  let svc = $state((() => { try { return localStorage.getItem('ag-program') ?? 'radarr'; } catch { return 'radarr'; } })());
+  const P = [['radarr', 'Radarr', '#fcd34d'], ['sonarr', 'Sonarr', '#7dd3fc'], ['prowlarr', 'Prowlarr', '#f0997b'], ['bazarr', 'Bazarr', '#5eead4'], ['tdarr', 'Tdarr', '#f9a8d4']];
+  let svc = $state((() => { try { const k = localStorage.getItem('ag-program'); return P.some((p) => p[0] === k) ? k : 'radarr'; } catch { return 'radarr'; } })());
   let d = $state(null);
   let err = $state('');
   let msg = $state('');
@@ -196,8 +196,9 @@
             <div><b>{n(d.care.repaired)}</b>{t('repaired', d.care.repaired)}</div>
             <div><b>{n(d.care.failing.length)}</b>{t('failing now', d.care.failing.length)}</div>
             <div><b>{n(d.care.deleted)}</b>{t('dead one deleted|dead ones deleted', d.care.deleted)}</div>
+            <div><b>{n(d.care.added)}</b>{t('indexer added|indexers added', d.care.added)}</div>
           </div>
-          {#each d.care.failing as x (x.key)}<div class="r"><span>{x.key}<small>{x.why}</small></span><span class="nb">{n(x.days)} {t('day|days', x.days)}</span></div>{/each}
+          {#each d.care.failing as x (x.key)}<div class="r"><span>{x.key}<small>{x.why}</small></span><span class="nb">{x.off ? t('switched off until it works again') : `${n(x.days)} ${t('day|days', x.days)}`}</span></div>{/each}
           {#each d.care.lines as l}<div class="r"><span>{l.text}</span><span class="nb">{new Date(l.ts * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span></div>{/each}
           {#if d.care.offers?.length}
             <h3>{t('Public indexers that answer and that you do not have')}</h3>
@@ -213,18 +214,6 @@
             <span>{#if x.asked}{n(x.had)} {t('version used|versions used', x.had)} · {dec(x.secs, 1)} s{#if x.fails} · <i class="bad">{n(x.fails)} {t('failure|failures', x.fails)}</i>{/if}{:else}{t('not asked yet')}{/if}</span>
           </label>
         {/each}
-      {:else}
-        <div class="m">
-          {#if d.speed != null}<div><b>{fromMBs(d.speed)}</b>{t('at this moment')}</div>{/if}
-          {#if d.now}<div><b>{n(d.now.length)}</b>{t('in progress', d.now.length)}</div>{/if}
-          {#if d.finished != null}<div><b>{n(d.finished)}</b>{t('finished', d.finished)}</div>{/if}
-          {#if d.free_gb != null}<div><b>{gb(d.free_gb)}</b>{t('free')}</div>{/if}
-          {#if d.network === false}<div><b class="bad">✗</b>{t('no connection to the other peers')}</div>{/if}
-        </div>
-        <div class="cols">
-          {#if d.lines}<div><h3>{t('Read from the program')}</h3>{#each d.lines as l}<div class="r"><span>{l.name}</span><span class="path">{l.value}</span></div>{/each}</div>{/if}
-          {#if d.now}<div><h3>{t('In progress')}</h3>{#each d.now.slice(0, 20) as x}<div class="r"><span class="path">{x}</span></div>{:else}<p class="hint">{t('Nothing at the moment.')}</p>{/each}</div>{/if}
-        </div>
       {/if}
     {/if}
   {/if}

@@ -1,7 +1,4 @@
 {
- "anime": {
-  "on": false
- },
  "after": {
   "archive_dir": "",
   "backup_days": 7,
@@ -16,6 +13,9 @@
   "track_points": false,
   "work_dir": "",
   "zero_formats": []
+ },
+ "anime": {
+  "on": false
  },
  "atlas": {
   "on": false
@@ -44,8 +44,8 @@
   "verify_video_hash": true
  },
  "clean": {
-  "join": false,
   "commentary": false,
+  "join": false,
   "library": false,
   "posters": false,
   "subtitle_languages": [
@@ -54,6 +54,7 @@
   ],
   "subtitles": false
  },
+ "clients": {},
  "compare": {
   "on": false
  },
@@ -67,9 +68,14 @@
   "stall_minutes": 45,
   "torrent_keep_free_gb": 100,
   "torrent_max_days": 7,
+  "torrent_order": [],
+  "torrent_share": "auto",
   "torrent_slots": 0,
   "torrent_stall_hours": 24,
-  "torrent_start_minutes": 15
+  "torrent_start_minutes": 15,
+  "trials": true,
+  "usenet_order": [],
+  "usenet_share": "auto"
  },
  "import_notes": [],
  "integrity": {
@@ -122,13 +128,28 @@
     "rules": [],
     "shares": {
      "1080p": {
-      "av1": {"max": 30, "min": 15},
-      "h264": {"max": 50, "min": 35},
-      "hevc": {"max": 40, "min": 20}
+      "av1": {
+       "max": 30,
+       "min": 15
+      },
+      "h264": {
+       "max": 50,
+       "min": 35
+      },
+      "hevc": {
+       "max": 40,
+       "min": 20
+      }
      },
      "2160p": {
-      "av1": {"max": 45, "min": 20},
-      "hevc": {"max": 60, "min": 30}
+      "av1": {
+       "max": 45,
+       "min": 20
+      },
+      "hevc": {
+       "max": 60,
+       "min": 30
+      }
      }
     }
    },
@@ -139,6 +160,7 @@
  },
  "prefs_imported_from": "",
  "prowlarr": {
+  "add": false,
   "api_key": "",
   "care": false,
   "delete_dead": false,
@@ -148,14 +170,20 @@
  },
  "qbittorrent": {
   "category": "audiograft",
+  "kind": "qbittorrent",
+  "name": "",
   "password": "",
+  "rest": false,
   "save_path": "",
   "url": "http://qbittorrent:8080",
   "username": ""
  },
  "qbittorrent2": {
   "category": "audiograft",
+  "kind": "qbittorrent",
+  "name": "",
   "password": "",
+  "rest": false,
   "save_path": "",
   "url": "",
   "username": ""
@@ -175,7 +203,12 @@
   "api_key": "",
   "category": "audiograft",
   "enabled": false,
-  "url": "http://sabnzbd:8080"
+  "kind": "sabnzbd",
+  "name": "",
+  "password": "",
+  "rest": false,
+  "url": "http://sabnzbd:8080",
+  "username": ""
  },
  "scan_interval_minutes": 0,
  "scoring": {
@@ -236,13 +269,13 @@
   "auto_update": true
  },
  "ui_language": "en",
+ "update": {
+  "auto": false
+ },
  "usenet": {
   "enabled": false,
   "password": "",
   "url": "",
   "username": ""
- },
- "update": {
-  "auto": false
  }
 }

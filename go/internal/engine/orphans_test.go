@@ -131,7 +131,7 @@ func TestNoOrphanWhenSabnzbdIsUnknown(t *testing.T) {
 	defer srv.Close()
 	for _, on := range []bool{false, true} {
 		_ = c.Cfg.Update(config.Map{"radarr": config.Map{"enabled": true, "url": srv.URL, "api_key": "k"}, "sabnzbd": config.Map{"enabled": on, "url": srv.URL, "api_key": "k"}})
-		if _, _, known, err := c.arrClients(); err != nil || known != on {
+		if _, known, err := c.arrClients(); err != nil || known != on {
 			t.Error(on, known, err)
 		}
 	}

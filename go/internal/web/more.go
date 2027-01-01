@@ -70,19 +70,11 @@ func (s *Server) pathsReport() []map[string]any {
 			seen("arr", strings.Title(app)+" root folder", f.Path)
 		}
 	}
-	if config.Str(cfg, "qbittorrent.url") != "" {
-		q := clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
-		if p, err := q.DefaultSavePath(); err != nil {
-			fail("qBittorrent folders", config.Str(cfg, "qbittorrent.url"), err)
+	for _, l := range append(engine.TorrentLoaders(cfg), engine.UsenetLoaders(cfg)...) {
+		if p, err := engine.LoaderFolder(cfg, l); err != nil {
+			fail(l.Name+" folders", l.URL, err)
 		} else {
-			seen("download", "qBittorrent save folder", p)
-		}
-	}
-	if config.Bool(cfg, "sabnzbd.enabled") {
-		if _, comp, err := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key")).Folders(); err != nil {
-			fail("SABnzbd folders", config.Str(cfg, "sabnzbd.url"), err)
-		} else {
-			seen("download", "SABnzbd completed folder", comp)
+			seen("download", l.Name+": finished folder", p)
 		}
 	}
 	return out
@@ -222,8 +214,8 @@ func (s *Server) postTestSearch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) postSelfcheck(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Get()
 	out := []engine.Row{}
-	for _, sv := range [][2]string{{"radarr", "Radarr"}, {"sonarr", "Sonarr"}, {"prowlarr", "Prowlarr"}, {"qbittorrent", "qBittorrent"}, {"qbittorrent2", "qBittorrent (backup)"}, {"sabnzbd", "SABnzbd"}, {"tdarr", "Tdarr"}, {"bazarr", "Bazarr"}, {"jellyfin", "Jellyfin"}, {"emby", "Emby"}, {"plex", "Plex"}, {"seerr", "Seerr"}} {
-		if !config.Bool(cfg, sv[0]+".enabled") && !(strings.HasPrefix(sv[0], "qbittorrent") && config.Str(cfg, sv[0]+".url") != "") {
+	for _, sv := range [][2]string{{"radarr", "Radarr"}, {"sonarr", "Sonarr"}, {"prowlarr", "Prowlarr"}, {"tdarr", "Tdarr"}, {"bazarr", "Bazarr"}, {"jellyfin", "Jellyfin"}, {"emby", "Emby"}, {"plex", "Plex"}, {"seerr", "Seerr"}} {
+		if !config.Bool(cfg, sv[0]+".enabled") {
 			continue
 		}
 		sec, _ := cfg[sv[0]].(config.Map)
@@ -238,6 +230,13 @@ func (s *Server) postSelfcheck(w http.ResponseWriter, r *http.Request) {
 			res = s.testOther(sv[0], sec)
 		}
 		out = append(out, engine.Row{What: sv[1], OK: res["ok"] == true, Message: str(res["message"])})
+	}
+	for _, l := range append(engine.TorrentLoaders(cfg), engine.UsenetLoaders(cfg)...) {
+		v, err := engine.LoaderVersion(cfg, l)
+		if err != nil {
+			v = friendly(err, l.URL)
+		}
+		out = append(out, engine.Row{What: l.Name, OK: err == nil, Message: v})
 	}
 	for _, p := range s.pathsReport() {
 		parts := []string{str(p["path"]), str(p["error"])}

@@ -116,7 +116,7 @@ func TestTheFilesOfATorrentAreRead(t *testing.T) {
 		{f(1, "A.2020.mkv.lnk"), "virus"},
 		{f(1, "A/A.2020.mkv", "A/codec.EXE"), "virus"},
 		{f(1, "A/readme.txt"), "no film"},
-		{f(0, "A/A.2020.mkv"), "refused"},
+		{f(0, "A/A.2020.mkv"), "is wanted"},
 	} {
 		if got := badFiles(x.l); (x.want == "") != (got == "") || !strings.Contains(got, x.want) {
 			t.Errorf("%v: %q", x.l, got)

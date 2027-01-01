@@ -48,15 +48,16 @@ func setupNeeded(cfg config.Map) bool {
 	return !config.Bool(cfg, "radarr.enabled") && !config.Bool(cfg, "sonarr.enabled") && !config.Bool(cfg, "search_confirmed") && !config.Bool(cfg, "setup.done")
 }
 
-// connected says whether a program is set up. qBittorrent has no switch: the address every new installation begins with
-// does not count, unless its test succeeded.
+// connected says whether a program is set up ("qbittorrent" = any torrent program, "sabnzbd" = any Usenet program).
 func connected(cfg config.Map, svc string) bool {
-	sec, _ := cfg[svc].(config.Map)
-	if svc != "qbittorrent" {
-		return sec["enabled"] == true && str(sec["url"]) != ""
+	switch svc {
+	case "qbittorrent":
+		return len(engine.TorrentLoaders(cfg)) > 0
+	case "sabnzbd":
+		return len(engine.UsenetLoaders(cfg)) > 0
 	}
-	u := str(sec["url"])
-	return u != "" && (sec["enabled"] == true || u != config.Str(config.Defaults(), "qbittorrent.url") || str(sec["username"]) != "" || str(sec["password"]) != "")
+	sec, _ := cfg[svc].(config.Map)
+	return sec["enabled"] == true && str(sec["url"]) != ""
 }
 
 func (s *Server) setupRoutes(mux *http.ServeMux) {
@@ -142,24 +143,12 @@ func (s *Server) machine() map[string]any {
 		st := s.Engine.Server()
 		out["mem_gb"] = st.MemTotal
 	}
-	if config.Bool(cfg, "sabnzbd.enabled") {
-		if _, dir, err := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key")).Folders(); err == nil {
+	for _, l := range append(engine.UsenetLoaders(cfg), engine.TorrentLoaders(cfg)...) {
+		if dir, err := engine.LoaderFolder(cfg, l); err == nil && out["free_gb"] == nil {
 			s.addDisk(out, cfg, dir)
 		}
 	}
-	if out["free_gb"] == nil && connected(cfg, "qbittorrent") {
-		q := clients.NewQBit(config.Str(cfg, "qbittorrent.url"), config.Str(cfg, "qbittorrent.username"), config.Str(cfg, "qbittorrent.password"))
-		if dir, err := q.DefaultSavePath(); err == nil {
-			s.addDisk(out, cfg, dir)
-		}
-	}
-	paths := []map[string]any{}
-	for _, p := range s.pathsReport() {
-		if connected(cfg, "qbittorrent") || !strings.HasPrefix(str(p["what"]), "qBittorrent") { // (every new installation begins with an address for it)
-			paths = append(paths, p)
-		}
-	}
-	out["paths"] = paths
+	out["paths"] = append([]map[string]any{}, s.pathsReport()...)
 	return out
 }
 

@@ -15,8 +15,16 @@ import (
 func (s *Server) categoryTaken(body config.Map) string {
 	cfg := s.Cfg.Get()
 	var changed []string
+	in := map[string]any{}
 	for _, k := range []string{"sabnzbd", "qbittorrent", "qbittorrent2"} {
-		sec, _ := body[k].(config.Map)
+		in[k] = body[k]
+	}
+	more, _ := body["clients"].(config.Map)
+	for id, v := range more {
+		in["clients."+id] = v
+	}
+	for k, v := range in {
+		sec, _ := v.(config.Map)
 		if v, ok := sec["category"].(string); ok && !strings.EqualFold(strings.TrimSpace(v), strings.TrimSpace(config.Str(cfg, k+".category"))) {
 			changed = append(changed, strings.TrimSpace(v))
 		}

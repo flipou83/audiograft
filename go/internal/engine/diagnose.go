@@ -66,24 +66,24 @@ func (c *Ctx) Audit() []Row {
 	cfg := c.Config()
 	var out []Row
 	maps, _ := config.At(cfg, "path_maps.download").([]any)
-	if config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != "" {
-		cli := clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
+	for _, l := range UsenetLoaders(cfg) {
+		cli := c.usenetFor(l.ID)
 		inc, comp, err := cli.Folders()
 		if err != nil {
-			out = append(out, Row{"SABnzbd folders", false, err.Error()})
+			out = append(out, Row{l.Name + " folders", false, err.Error()})
 		} else {
-			out = append(out, Row{"SABnzbd folders", true, fmt.Sprintf("incomplete: %s · finished: %s", inc, comp)})
+			out = append(out, Row{l.Name + " folders", true, fmt.Sprintf("incomplete: %s · finished: %s", inc, comp)})
 			if comp != "" {
 				loc := config.MapPath(comp, maps)
 				out = append(out, WriteTest("Finished-downloads folder as Audiograft sees it", loc))
 				if st, e := os.Stat(comp); loc == comp && (e != nil || !st.IsDir()) {
-					out = append(out, Row{"Folder translation", false, fmt.Sprintf("SABnzbd says '%s' and Audiograft has no translation for it: add one in Settings > Folders and access", comp)})
+					out = append(out, Row{"Folder translation", false, fmt.Sprintf("%s says '%s' and Audiograft has no translation for it: add one in Settings > Folders and access", l.Name, comp)})
 				}
 			}
 		}
-		jobs, err := cli.Jobs(config.Str(cfg, "sabnzbd.category"))
+		jobs, err := cli.Jobs(l.Category)
 		if err != nil {
-			out = append(out, Row{"SABnzbd jobs", false, err.Error()})
+			out = append(out, Row{l.Name + " jobs", false, err.Error()})
 		}
 		_, busy := c.needed()
 		rows := map[string]Dl{}
@@ -105,7 +105,7 @@ func (c *Ctx) Audit() []Row {
 			if len(name) > 60 {
 				name = name[:60]
 			}
-			r, known := rows["sab|"+j.ID]
+			r, known := rows[l.ID+"|"+j.ID]
 			tag := " · not in Audiograft's list (cleanup cannot know it)"
 			if known {
 				tag = ""
@@ -118,13 +118,13 @@ func (c *Ctx) Audit() []Row {
 			what := "Download: " + name
 			switch {
 			case j.Where == "queue":
-				out = append(out, Row{what, true, "still in SABnzbd's queue" + tag})
+				out = append(out, Row{what, true, "still in the queue" + tag})
 			case j.Path == nil || *j.Path == "":
-				out = append(out, Row{what, false, "finished, but SABnzbd gives no folder" + tag})
+				out = append(out, Row{what, false, "finished, but the program gives no folder" + tag})
 			default:
 				loc := config.MapPath(*j.Path, maps)
 				if _, err := os.Stat(loc); err != nil {
-					out = append(out, Row{what, false, fmt.Sprintf("folder GONE or not visible: SABnzbd '%s' -> Audiograft '%s'%s", *j.Path, loc, tag)})
+					out = append(out, Row{what, false, fmt.Sprintf("folder GONE or not visible: %s '%s' -> Audiograft '%s'%s", l.Name, *j.Path, loc, tag)})
 					continue
 				}
 				n, tot, vids := folderFiles(loc)
@@ -139,8 +139,9 @@ func (c *Ctx) Audit() []Row {
 				}
 			}
 		}
-	} else if config.Bool(cfg, "sabnzbd.enabled") {
-		out = append(out, Row{"SABnzbd", false, "enabled but address or API key missing"})
+	}
+	if config.Bool(cfg, "sabnzbd.enabled") && len(UsenetLoaders(cfg)) == 0 {
+		out = append(out, Row{"Usenet", false, "enabled but address or API key missing"})
 	}
 	for _, s := range []struct {
 		label string

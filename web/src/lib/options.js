@@ -10,13 +10,6 @@ const key = (k, more = {}) => ({ k: k + '.api_key', kind: 'pass', i: 'key', n: '
 const use = (k) => ({ k: k + '.enabled', kind: 'bool', i: 'power', n: 'Enabled' });
 const WATCHED = 'A film somebody is watching is never replaced: the new one waits until it is over. Audiograft only asks what is being watched; nothing is changed there.';
 const player = (k, title, hint, more = {}) => ({ title, test: k, hint: WATCHED, rows: [use(k), url(k), key(k, { hint, ...more })] });
-const torrents = (k, title) => ({ title, test: k, rows: [
-  url(k),
-  { k: k + '.username', kind: 'text', i: 'user', n: 'User name' },
-  { k: k + '.password', kind: 'pass', i: 'lock', n: 'Password' },
-  { k: k + '.category', adv: true, kind: 'text', label: 'Category' },
-  { k: k + '.save_path', adv: true, kind: 'text', label: 'Download folder (as qBittorrent sees it)' },
-] });
 import { ADVISED, KEYS } from './shares.js';
 
 const LEVELS = ['nice', 'important', 'required', 'critical'];
@@ -222,17 +215,15 @@ export const GROUPS = [
     { id: 'apps', title: 'Connected programs', icon: 'plug-connected', c: '#ff9d7a', part: 'programs', sections: [
       { title: 'Radarr', test: 'radarr', rows: [use('radarr'), url('radarr'), key('radarr')] },
       { title: 'Sonarr', test: 'sonarr', rows: [use('sonarr'), url('sonarr'), key('sonarr')] },
-      { title: 'Prowlarr', test: 'prowlarr', hint: 'Once a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses.', rows: [use('prowlarr'), url('prowlarr'), key('prowlarr'),
-        { k: 'prowlarr.care', kind: 'bool', def: true, i: 'tool', n: 'Repair the indexers', on: 'Those that fail are tested, repaired or tried at another address, once a day.', off: 'They are left as they are.', label: 'Test and repair the indexers of Prowlarr' },
-        { k: 'prowlarr.offers', kind: 'bool', def: true, i: 'bulb', n: 'Propose others', on: 'Public indexers that answer are looked for and proposed: you add them or not.', off: 'None is proposed.', label: 'Look for public indexers that answer, and propose them' },
-        { k: 'prowlarr.delete_dead', kind: 'bool', def: true, i: 'trash', n: 'Delete the dead ones', on: 'A public indexer that has not worked for two weeks is deleted. One with an account never is.', off: 'They stay in Prowlarr.', label: 'Delete a public indexer that has not worked for two weeks', hint: 'One with an account is never deleted.' }] },
-      { title: 'SABnzbd', test: 'sabnzbd', rows: [use('sabnzbd'), url('sabnzbd'), key('sabnzbd'), { k: 'sabnzbd.category', adv: true, kind: 'text', label: 'Category' }] },
+      { title: 'Prowlarr', test: 'prowlarr', hint: 'Several times a day, an indexer that fails is tested, sent through FlareSolverr/Byparr if a protection stops it, and tried at its other addresses. After two days without working it is switched off, which takes its alert away, and it is tried again every day.', rows: [use('prowlarr'), url('prowlarr'), key('prowlarr'),
+        { k: 'prowlarr.care', kind: 'bool', def: true, i: 'tool', n: 'Repair the indexers', on: 'Those that fail are tested, repaired, or switched off until they work again: their alerts go away.', off: 'They are left as they are.', label: 'Test and repair the indexers of Prowlarr' },
+        { k: 'prowlarr.offers', kind: 'bool', def: true, i: 'bulb', n: 'Look for others', on: 'Public indexers that answer and that you do not have are looked for, a few every day.', off: 'None is looked for.', label: 'Look for public indexers that answer' },
+        { k: 'prowlarr.add', kind: 'bool', def: true, when: 'prowlarr.offers', i: 'plus', n: 'Add them by itself', on: 'Those that answer are added to Prowlarr at once. Never one for adults, never a private one.', off: 'They are proposed: you add them or not.', label: 'Add to Prowlarr the public indexers that answer' },
+        { k: 'prowlarr.delete_dead', kind: 'bool', def: true, i: 'trash', n: 'Delete the dead ones', on: 'A public indexer that has not worked for two weeks is deleted, and tried again a month later. One with an account never is.', off: 'They stay in Prowlarr.', label: 'Delete a public indexer that has not worked for two weeks', hint: 'One with an account is never deleted.' }] },
       { title: 'Usenet account', test: 'usenet', hint: 'With the account SABnzbd uses, Audiograft reads the first 10 MB of a version to know its real picture, languages and Atmos, instead of downloading 5 to 80 GB to find out. It also sees when too many pieces are gone. At the slightest doubt it downloads as before. Uses one or two connections.', rows: [
         { k: 'usenet.password', kind: 'pass', i: 'lock', n: 'Password', label: 'Password of your Usenet account' },
         { k: 'usenet.username', adv: true, kind: 'text', label: 'User name (empty = the one SABnzbd uses)' },
         { k: 'usenet.url', adv: true, kind: 'text', label: 'News server (empty = the one SABnzbd uses)' }] },
-      torrents('qbittorrent', 'qBittorrent'),
-      torrents('qbittorrent2', 'qBittorrent (backup)'),
       { title: 'Bazarr', test: 'bazarr', hint: 'Audiograft drives Bazarr so that everything has its subtitles in the languages you keep. Your accounts in Bazarr are never read out nor changed.', rows: [use('bazarr'), url('bazarr'), key('bazarr')] },
       player('jellyfin', 'Jellyfin', 'In Jellyfin: Dashboard > API Keys, then +.'),
       player('emby', 'Emby', 'In Emby: Settings > Advanced > API Keys, then New API Key.'),

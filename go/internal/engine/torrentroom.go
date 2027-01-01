@@ -36,6 +36,9 @@ func (c *Ctx) guardTorrents() {
 		c.torrentsForRoom()
 		c.watchClients()
 		c.sabStartsAgain()
+		if c.trialIsDue() {
+			_ = c.TryLoaders()
+		}
 	}()
 }
 
@@ -51,7 +54,7 @@ func (c *Ctx) torrentsForRoom() {
 	switch {
 	case wished && d.FreeGB < limit:
 		for _, client := range TorrentClients(c.Config()) {
-			q := c.qbitFor(client)
+			q := c.torrentFor(client)
 			if free := q.FreeGB(); free != nil && *free >= limit { // it writes to another drive
 				continue
 			}
@@ -80,7 +83,11 @@ func (c *Ctx) torrentsForRoom() {
 		}
 	case (!wished || d.FreeGB >= 1.25*limit) && len(paused) > 0:
 		for client, l := range paused {
-			q := c.qbitFor(client)
+			if _, here := loaderAt(c.Config(), client); !here { // taken out since
+				delete(paused, client)
+				continue
+			}
+			q := c.torrentFor(client)
 			all, err := q.All()
 			if err != nil {
 				continue // asked again in a minute
@@ -113,17 +120,19 @@ func (c *Ctx) torrentsForRoom() {
 
 // sabStartsAgain says once, after each start, when SABnzbd would stay paused for ever after a full drive.
 func (c *Ctx) sabStartsAgain() {
-	if c.pausing.told.Load() || !config.Bool(c.Config(), "sabnzbd.enabled") {
+	if c.pausing.told.Load() {
 		return
 	}
-	again, err := c.sab().StartsAgain()
-	if err != nil {
-		return
-	}
-	c.pausing.told.Store(true)
-	if again {
-		c.Logf("", "SABnzbd pauses when its drive is full, and starts again by itself")
-	} else {
-		c.Warn("", "SABnzbd pauses when its drive is full but does not start again by itself: turn on 'Auto resume' in its settings, page Folders")
+	for _, l := range UsenetLoaders(c.Config()) {
+		again, err := c.usenetFor(l.ID).StartsAgain()
+		if err != nil {
+			return
+		}
+		c.pausing.told.Store(true)
+		if again {
+			c.Logf("", "%s pauses when its drive is full, and starts again by itself", l.Name)
+		} else {
+			c.Warn("", "%s pauses when its drive is full but does not start again by itself: turn on 'Auto resume' in its settings, page Folders", l.Name)
+		}
 	}
 }

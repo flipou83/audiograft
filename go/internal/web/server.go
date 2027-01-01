@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	s.moreRoutes(mux)
 	s.setupRoutes(mux)
 	s.programRoutes(mux)
+	s.loaderRoutes(mux)
 	mux.Handle("GET /", pageFiles())
 	return limited(s.ownName(s.auth(sameSite(smaller(mux)))))
 }
@@ -302,7 +303,29 @@ func (s *Server) keyForAnother(body config.Map) string {
 		}
 		return capital(sk[0])
 	}
+	nw, _ := body["clients"].(config.Map)
+	old, _ := cfg["clients"].(config.Map)
+	for id := range nw {
+		if a, _ := nw[id].(config.Map); otherMachine(a, old[id]) {
+			return str(a["name"])
+		}
+	}
 	return ""
+}
+
+// otherMachine: the address of a download program moves to another machine, and its key or password was not typed again.
+func otherMachine(nw config.Map, old any) bool {
+	was, _ := old.(config.Map)
+	to, moved := nw["url"].(string)
+	if !moved || to == "" || hostOf(to) == hostOf(str(was["url"])) {
+		return false
+	}
+	for _, k := range []string{"password", "api_key"} {
+		if v, typed := nw[k]; str(was[k]) != "" && (!typed || v == nil || v == config.Mask) {
+			return true
+		}
+	}
+	return false
 }
 
 func hostOf(u string) string {
@@ -365,7 +388,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) {
 		}
 		st := s.sendWatch(str(sec["repo"]), str(sec["token"]))
 		writeJSON(w, 200, map[string]any{"ok": st.OK, "message": st.Message})
-	case "prowlarr", "qbittorrent", "qbittorrent2", "sabnzbd", "tdarr", "usenet", "bazarr", "jellyfin", "emby", "plex", "seerr":
+	case "prowlarr", "tdarr", "usenet", "bazarr", "jellyfin", "emby", "plex", "seerr":
 		writeJSON(w, 200, s.testOther(svc, sec))
 	default:
 		writeJSON(w, 404, map[string]any{"ok": false, "message": "unknown service"})

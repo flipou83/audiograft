@@ -546,12 +546,12 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 	}
 	// its qBittorrent is cut off from the Internet for hours: the same version is taken again by the other one
 	elsewhere := func(h Handle, e error) (*Real, error) {
-		c.Log(key, fmt.Sprintf("'%s': %v, the other qBittorrent takes it over", short(cd.S.Title, 60), e))
+		c.Log(key, fmt.Sprintf("'%s': %v, another torrent program takes it over", short(cd.S.Title, 60), e))
 		if c.handOver(h) { // picked up there with what it had
 			release()
 			return c.downloadSource(key, item, cd, cur, onPct)
 		}
-		c.letGo(h, "taken over by the other qBittorrent: "+e.Error())
+		c.letGo(h, "taken over by another torrent program: "+e.Error())
 		again := *cd
 		again.Raw.notIn = h.Client
 		release()
@@ -594,7 +594,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 				c.DeleteDownloads([]Handle{h}, "could not finish starting: "+e.Error())
 			}
 			if errors.Is(e, errNoTorrentClient) {
-				return nil, &Away{"qBittorrent", e.Error()}
+				return nil, &Away{c.LoaderName(append(c.takers(true), torrentMain)[0]), e.Error()}
 			}
 			if AsAway(e) || errors.Is(e, errPackInUse) {
 				return nil, e // not this release's fault: the file is tried again later
@@ -627,7 +627,7 @@ func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, o
 			c.DeleteDownloads([]Handle{h}, "download failed: "+e.Error())
 			if dead := (*TooSlow)(nil); errors.As(e, &dead) && dead.Nothing && cd.Raw.notIn == "" && c.otherWorks(h.Client) != "" {
 				// not one byte: the peers of this torrent may be reachable through the other client (another VPN, another port)
-				c.Log(key, fmt.Sprintf("'%s' received nothing: one try in the other qBittorrent", short(cd.S.Title, 60)))
+				c.Log(key, fmt.Sprintf("'%s' received nothing: one try in another torrent program", short(cd.S.Title, 60)))
 				again := *cd
 				again.Raw.notIn = h.Client
 				release()

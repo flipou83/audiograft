@@ -5,6 +5,7 @@
   import { untrack } from 'svelte';
   import Bars from './Bars.svelte';
   import { looks } from './looks.svelte.js';
+  import { player } from './play.svelte.js';
   import Pills from './Pills.svelte';
   import Shot from './Shot.svelte';
   import Track from './Track.svelte';
@@ -69,13 +70,17 @@
   function count(rs, f) { const m = {}; for (const r of rs) { const k = f(r); if (k) m[k] = (m[k] ?? 0) + 1; } return Object.entries(m); }
   let msg = $state('');
   let ticket = 0;
+  const above = player(), below = player();
+  let arrived = '', listed = '';
 
   async function loadBilan() {
     const step = looks.barStep;
     try {
       const r = await api(`/api/history-bilan?period=${period}&tz=${new Date().getTimezoneOffset()}&step=${step}&cols=${cols}`, 'GET', undefined, 30000);
       if (r.period !== period || step !== looks.barStep) return; // (another one was chosen meanwhile)
-      bilan = r.bilan; more = !!r.older; since = r.since; counted = r.period; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
+      bilan = r.bilan; more = !!r.older; since = r.since;
+      if (arrived !== r.period) { arrived = r.period; above.go(); } // opened, or another period: not when it refreshes itself
+      counted = r.period; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
     } catch { if (counted !== period) { since = 0; counted = period; } }
   }
   $effect(() => { void [period, looks.barStep]; bar = null; cols = COLS; untrack(loadBilan); return every(loadBilan, 30000); });
@@ -93,6 +98,8 @@
       const here = new Set(append ? rows.map((x) => x.id) : []);
       rows = append ? rows.concat((r.rows ?? []).filter((x) => !here.has(x.id))) : (r.rows ?? []);
       total = r.total ?? 0;
+      const what = [view, counted, bar?.from].join();
+      if (!append && what !== listed) { listed = what; below.go(); }
       if (!append && !sheet) { sel = rows[0] ?? null; selG = ''; } // an open sheet stays on its film
     } catch { /* keep what is shown */ } finally { if (mine === ticket) loading = false; }
   }
@@ -220,17 +227,17 @@
 </div>
 
 {#if bilan}
-  <div class="top">
+  <div class="top" class:play={above.on}>
     <div class="box">
-      <h3><span data-why="saved" role="button" tabindex="0"><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}>{big(Math.abs(net))}</b></h3>
+      <h3><span data-why="saved" role="button" tabindex="0"><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}><Count n={Math.abs(net)} show={big} /></b></h3>
       <Bars {days} chosen={bar} pick={(d) => (bar = d)} older={more ? () => { cols += COLS; loadBilan(); } : null} />
       {#if !bar}<p class="hint">{t(PERIODS.find(([k]) => k === period)[1])}{colon}{big(bilan.size_before)} → {big(bilan.size_after)} · {bilan.files} {t('file|files', bilan.files)}</p>{/if}
     </div>
     <div class="box">
       <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
       <div class="chips">
-        {#each won as x}{#if x.snd}<span class="au" data-why={x.w}><Track cls={x.k} extra="+{x.n}" tint={line(x.c)} /></span>{:else}<span class="au"><Shot cells={(LIGHTS[x.k] ?? [x.s]).map((w) => [x.w, w])} q={x.q} extra="+{x.n}" /></span>{/if}{/each}
-        {#each Object.entries(bilan.languages_added ?? {}) as [l, n]}<span class="w fl"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
+        {#each won as x, i}{#if x.snd}<span class="au en" style="--i:{i}" data-why={x.w}><Track cls={x.k} extra="+{x.n}" tint={line(x.c)} /></span>{:else}<span class="au en" style="--i:{i}"><Shot cells={(LIGHTS[x.k] ?? [x.s]).map((w) => [x.w, w])} q={x.q} extra="+{x.n}" /></span>{/if}{/each}
+        {#each Object.entries(bilan.languages_added ?? {}) as [l, n], i}<span class="w fl en" style="--i:{won.length + i}"><Flag lang={l} />{#if !flagOf(l)}{l}{/if}+{n}</span>{/each}
         {#if !won.length && !Object.keys(bilan.languages_added ?? {}).length}<span class="hint">{t('Nothing here yet.')}</span>{/if}
       </div>
     </div>
@@ -247,7 +254,7 @@
     </div>
   {/if}
 
-  <div class="list">
+  <div class="list" class:play={below.on}>
     <input class="find" placeholder={t('Search')} bind:value={query} />
     {#if shown.length === 0 && !loading}<p class="hint">{t('Nothing here yet.')}</p>{/if}
     {#if view === 'repair'}
@@ -261,12 +268,12 @@
       {#each groups.slice(0, limit) as g, i (g.id)}
         {#if i === 0 || dayOf(g.rows[0].ts) !== dayOf(groups[i - 1].rows[0].ts)}<h4>{dayOf(g.rows[0].ts)}</h4>{/if}
         {@const gs = g.rows.length > 1 || g.group ? sumSize(g.rows) : sizeOf(g.rows[0])}
-        <button class="r" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
-          style="--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
+        <button class="r en" class:sel={g.group ? selG === g.id : (!selG && sel?.id === g.rows[0].id)}
+          style="--i:{i * 1.6};--c:{view === 'failed' ? 'var(--c-err)' : view === 'nothing' ? 'var(--s-big)' : 'var(--c-done)'}" onclick={() => pickGroup(g)}>
           <span class="t">{g.title}{#if g.group} <span class="hint">({g.rows.length} {t('episode|episodes', g.rows.length)})</span>{/if}</span>
           <span class="sz">
             {#if gs}{gb(gs)}{#if g.group && g.rows.length > 1} <span class="hint">({gb(gs / g.rows.length)} {t('per episode')})</span>{/if}{:else}<span class="hint">{when(g.rows[0].ts)}</span>{/if}
-            {#if g.rows.length === 1 && delta(g.rows[0]) != null}<span class="chip" style="--cc:{delta(g.rows[0]) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(delta(g.rows[0]))}</span>{/if}
+            {#if g.rows.length === 1 && delta(g.rows[0]) != null}<span class="chip en" style="--i:{i * 1.6 + 5};--cc:{delta(g.rows[0]) <= 0 ? 'var(--s-small)' : 'var(--s-big)'}">{dtxt(delta(g.rows[0]))}</span>{/if}
           </span>
         </button>
       {/each}

@@ -8,4 +8,5 @@ export function applyMotion() { document.documentElement.classList.toggle('mv', 
 export function setMotion(v) {
   try { localStorage.setItem(KEY, v); } catch { /* private mode */ }
   applyMotion();
+  dispatchEvent(new Event('ag-looks'));
 }

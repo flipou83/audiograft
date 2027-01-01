@@ -14,7 +14,7 @@
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
-  let { r, open = false, ontoggle, children } = $props();
+  let { r, i = 0, open = false, ontoggle, children } = $props();
 
   const STEPS = ['Preparation', 'Prepared', 'Download', 'Assembly', 'Video check', 'Done'];
   const KEYS = ['prepare', 'ready', 'download'];
@@ -137,7 +137,7 @@
   };
 </script>
 
-<div class="ac" style="--c: {r.color}">
+<div class="ac en" style="--c: {r.color}; --i:{i * 2}">
   <button class="top" aria-expanded={open} onclick={ontoggle}>
     <span class="hl">
       <b class="title">{r.title}</b>
@@ -209,7 +209,8 @@
   .do { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--c); color: var(--c); padding: .05em .75em; border-radius: 99px; }
   .badge, .do { font-size: .84em; } .do.num { font-size: 1em; font-weight: 600; padding: 0 .8em; font-variant-numeric: tabular-nums; }
   .pc { font-weight: 600; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 560px) { .go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5em .6em; } .do { grid-area: 1 / 2; justify-self: start; max-width: 100%; box-sizing: border-box; } .pc { grid-area: 1 / 3; min-width: 0; } .bar { grid-area: 2 / 1 / 3 / 4; } }
+  .ac { container: card / inline-size; }
+  @container card (max-width: 500px) { .go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5em .6em; } .do { grid-area: 1 / 2; justify-self: start; max-width: 100%; box-sizing: border-box; } .pc { grid-area: 1 / 3; min-width: 0; } .bar { grid-area: 2 / 1 / 3 / 4; } }
   .meta { display: block; color: var(--dim); font-size: .82em; margin-top: .1em; }
   .warn { color: var(--bad); }
   .seg { display: flex; gap: 3px; margin: .5em 0 .3em; }

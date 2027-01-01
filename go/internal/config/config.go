@@ -25,7 +25,7 @@ var defaultsJSON []byte
 const Mask = "********"
 
 // Secrets are the (section, key) pairs that are masked.
-var Secrets = [][2]string{{"prowlarr", "api_key"}, {"sabnzbd", "api_key"}, {"radarr", "api_key"}, {"sonarr", "api_key"},
+var Secrets = [][2]string{{"prowlarr", "api_key"}, {"sabnzbd", "api_key"}, {"sabnzbd", "password"}, {"radarr", "api_key"}, {"sonarr", "api_key"},
 	{"qbittorrent", "password"}, {"qbittorrent2", "password"}, {"auth", "password"}, {"usenet", "password"}, {"bazarr", "api_key"}, {"player", "api_key"}, {"jellyfin", "api_key"}, {"emby", "api_key"}, {"plex", "api_key"}, {"seerr", "api_key"},
 	{"surveillance", "token"}}
 
@@ -146,13 +146,13 @@ func Open(path string) *Settings {
 
 // Automations are what Audiograft does by itself besides improving films, in the other programs or to the downloads. A new
 // installation starts with all of them off: the person says which ones are wanted. They were on for everybody until 2.27.
-var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.delete_dead",
+var Automations = []string{"queue.on", "queue.too_heavy", "seek.on", "search.news", "download.pause_torrents", "prowlarr.care", "prowlarr.offers", "prowlarr.add", "prowlarr.delete_dead",
 	"after.tag_manage", "after.track_points", "bazarr.sync", "bazarr.free_sites", "seerr.reports", "compare.on", "atlas.on",
 	"clean.join", "update.auto", "chapters.library", "seek.own", "signs.library"}
 
 // since says with which step of the defaults an automation came, when it came after the others: installations older than
 // that get it switched on, a new one starts without.
-var since = map[string]float64{"chapters.library": 15, "seek.own": 16, "signs.library": 17}
+var since = map[string]float64{"chapters.library": 15, "seek.own": 16, "signs.library": 17, "prowlarr.add": 18}
 
 // keepOn writes down, for an installation older than the choice, what was on without being said.
 func keepOn(saved Map) {
@@ -334,10 +334,13 @@ func migrate(d Map) {
 	if v() < 17 { // the lines a dub does not translate
 		search["_defaults_v"] = 17.0
 	}
+	if v() < 18 { // the indexers that answer are added to Prowlarr, no longer only proposed (asked by the owner)
+		search["_defaults_v"] = 18.0
+	}
 }
 
 // defaultsVersion is the last step of migrate.
-const defaultsVersion = 17.0
+const defaultsVersion = 18.0
 
 // Get returns a private copy of the settings (changing it does not change the real ones).
 func (s *Settings) Get() Map {
@@ -361,6 +364,13 @@ func (s *Settings) Masked() Map {
 			x["api_key"] = Mask
 		}
 	}
+	for _, x := range section(d, "clients") {
+		for _, k := range clientSecrets {
+			if m, _ := x.(Map); str(m[k]) != "" {
+				m[k] = Mask
+			}
+		}
+	}
 	return d
 }
 
@@ -372,7 +382,60 @@ func AllSecrets(m Map) (out []string) {
 	for _, x := range direct(m) {
 		out = append(out, str(x["api_key"]))
 	}
+	more, _ := m["clients"].(Map)
+	for _, x := range more {
+		for _, k := range clientSecrets {
+			c, _ := x.(Map)
+			out = append(out, str(c[k]))
+		}
+	}
 	return out
+}
+
+// clientSecrets are what is hidden in the download programs that were added ("clients").
+var clientSecrets = []string{"password", "api_key"}
+
+// clientShape is what is known of each of them.
+var clientShape = Map{"kind": "", "name": "", "url": "", "username": "", "password": "", "api_key": "", "category": "", "save_path": "", "rest": false}
+
+// keepClients leaves, of the download programs sent, only what one may have; a secret hidden on the page is the saved one.
+func keepClients(nw, old Map) {
+	l, _ := nw["clients"].(Map)
+	was, _ := old["clients"].(Map)
+	for id, v := range l {
+		m, ok := v.(Map)
+		if !ok || !strings.HasPrefix(id, "t_") && !strings.HasPrefix(id, "u_") || strings.Contains(id, ".") {
+			delete(l, id)
+			continue
+		}
+		before, _ := was[id].(Map)
+		for k, x := range m {
+			if def, known := clientShape[k]; !known || !sameKind(def, x) {
+				delete(m, k)
+			}
+		}
+		for _, k := range clientSecrets {
+			if m[k] == Mask {
+				m[k] = str(before[k])
+			}
+		}
+	}
+}
+
+// Forget takes a download program out of the settings.
+func (s *Settings) Forget(client string) error {
+	s.mu.Lock()
+	had := section(s.data, "clients")[client] != nil
+	if had {
+		l := clone(s.data["clients"]).(Map)
+		delete(l, client)
+		s.data["clients"] = l
+	}
+	s.mu.Unlock()
+	if !had {
+		return nil
+	}
+	return s.Update(Map{})
 }
 
 // direct are the indexers asked without Prowlarr: a list, each with its own key.
@@ -395,6 +458,7 @@ func (s *Settings) Update(nw Map) error {
 	}
 	nw = sameShape(Defaults(), s.data, nw)
 	withinLimits(nw, "", s.data)
+	keepClients(nw, s.data)
 	merged := merge(s.data, nw)
 	for _, sk := range Secrets {
 		if sec, ok := merged[sk[0]].(Map); ok && sec[sk[1]] == Mask {
@@ -566,6 +630,7 @@ var ranges = map[string]limits{
 
 // choices: what a setting written in words may be; another word would silently mean "none of them".
 var choices = map[string][]string{
+	"download.torrent_share": {"auto", "order", "share"}, "download.usenet_share": {"auto", "order", "share"},
 	"mode": {"semi", "auto"}, "search.protocol_priority": {"arr", "usenet", "torrent", "usenet_only", "torrent_only"},
 	"search.source": {"auto", "prowlarr", "arr"}, "search.grab_via": {"direct", "auto", "prowlarr"}, "search.probe_mode": {"none", "header", "full"},
 	"preferences.video.kbps_pick": {"highest", "lowest", "middle"}, "preferences.audio.first": {"codec", "channels"}, "preferences.video.damaged_min": {"2160p", "1080p", "720p", "480p"},

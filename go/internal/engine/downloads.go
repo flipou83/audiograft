@@ -94,11 +94,6 @@ func (c *Ctx) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
-func (c *Ctx) sab() *clients.SAB {
-	cfg := c.Config()
-	return clients.NewSAB(config.Str(cfg, "sabnzbd.url"), config.Str(cfg, "sabnzbd.api_key"))
-}
-
 // DownloadLocal translates a download client's path into the path Audiograft sees.
 func (c *Ctx) DownloadLocal(p string) string { return LocalPath(c.Config(), p, "download") }
 
@@ -122,7 +117,11 @@ func (c *Ctx) noteRoot(h Handle, path string) {
 // FreeGB is the free space on the drive of the client that will receive this protocol (nil when unknown).
 func (c *Ctx) FreeGB(protocol string) *float64 {
 	if protocol == "usenet" {
-		v, err := c.sab().FreeGB()
+		id, err := c.pickUsenet()
+		if err != nil {
+			return nil
+		}
+		v, err := c.usenetFor(id).FreeGB()
 		if err != nil {
 			return nil
 		}
@@ -132,7 +131,7 @@ func (c *Ctx) FreeGB(protocol string) *float64 {
 	if err != nil {
 		return nil
 	}
-	return c.qbitFor(client).FreeGB()
+	return c.torrentFor(client).FreeGB()
 }
 
 // EnsureSpace does not start a download that would fill the disk: it frees what can be freed and waits for the rest.
@@ -214,16 +213,12 @@ func (b *spaceBook) soon(proto string) float64 {
 	return sum
 }
 
-func usenetOn(cfg config.Map) bool {
-	return config.Bool(cfg, "sabnzbd.enabled") && config.Str(cfg, "sabnzbd.url") != "" && config.Str(cfg, "sabnzbd.api_key") != ""
-}
-
 // UsableProtocols says which protocols may be used, best first. 'arr' mode copies the preference set in Radarr/Sonarr
 // (Settings > Profiles > Delay Profiles, including tag-specific profiles).
 func UsableProtocols(cfg config.Map, a *arr.Client, item Item) []string {
 	have := map[string]bool{
 		"usenet":  usenetOn(cfg),
-		"torrent": len(TorrentClients(cfg)) > 0,
+		"torrent": torrentsOn(cfg),
 	}
 	var order []string
 	switch config.Str(cfg, "search.protocol_priority") {
@@ -335,17 +330,17 @@ func episodeIn(name string, s, e int) bool {
 
 // qbitPath is where a file of a torrent is. unfinished: it is looked for where it is written now, too; a finished one is
 // about to be moved from there.
-func (c *Ctx) qbitPath(q *clients.QBit, h, fname string, unfinished bool) string {
+func (c *Ctx) qbitPath(q clients.TorrentClient, h, fname string, unfinished bool) string {
 	t, _ := q.One(h)
 	save, content := "", ""
 	if t != nil {
 		save, content = t.SavePath, t.ContentPath
 	}
 	p := filepath.Join(c.DownloadLocal(save), fname)
-	list := []string{p, p + ".!qB"}
+	list := []string{p, p + ".!qB", p + ".part"}
 	if unfinished && content != "" { // qBittorrent may keep it in another folder until it is complete
 		now := filepath.Join(filepath.Dir(c.DownloadLocal(content)), fname)
-		list = append(list, now, now+".!qB")
+		list = append(list, now, now+".!qB", now+".part")
 	}
 	for _, cand := range list {
 		if _, err := os.Stat(cand); err == nil {
@@ -371,14 +366,13 @@ func (c *Ctx) startViaProwlarr(raw Rel, item Item, title string) (Handle, error)
 	}
 	same := func(n string) bool { return clients.SameName(n, title) }
 	if raw.Protocol == "usenet" {
-		id, err := c.sab().FindByName(same, t0, 120*time.Second)
-		return Handle{Client: "sab", ID: id}, err
+		return c.findUsenetByName(same, t0, 120*time.Second)
 	}
 	client, h, err := c.findTorrentByName(same, t0, 120*time.Second)
 	if err != nil {
 		return Handle{}, err
 	}
-	q := c.qbitFor(client)
+	q := c.torrentFor(client)
 	files, err := q.WaitFiles(h, 180*time.Second)
 	if err != nil {
 		return Handle{}, err
@@ -424,34 +418,38 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		return Handle{}, dlErr("release has no download link")
 	}
 	if raw.Protocol == "usenet" {
-		id, err := "", error(nil)
+		to, err := c.pickUsenet()
+		if err != nil {
+			return Handle{}, err
+		}
+		u, cat, id := c.usenetFor(to), c.category(to), ""
 		if nzb := takeNZB(url); nzb != nil {
-			if id, err = c.sab().AddNZB(nzb, config.Str(cfg, "sabnzbd.category"), title); err != nil && !errors.Is(err, clients.ErrRefused) {
-				// the answer was lost, the film may well be in SABnzbd: sending it again would download it twice
-				jobs, _ := c.sab().Jobs(config.Str(cfg, "sabnzbd.category"))
+			if id, err = u.AddNZB(nzb, cat, title); err != nil && !errors.Is(err, clients.ErrRefused) {
+				// the answer was lost, the film may well be there: sending it again would download it twice
+				jobs, _ := u.Jobs(cat)
 				for _, j := range jobs {
 					if j.Where == "queue" && sameRelease(j.Name, title) {
 						id = j.ID
 					}
 				}
 				if id == "" {
-					return Handle{}, c.sabTrouble(err)
+					return Handle{}, c.usenetTrouble(to, err)
 				}
 				err = nil
 			}
 		}
 		if id == "" {
-			id, err = c.sab().AddURL(url, config.Str(cfg, "sabnzbd.category"), title)
+			id, err = u.AddURL(url, cat, title)
 		}
 		if err != nil {
-			return Handle{}, c.sabTrouble(err)
+			return Handle{}, c.usenetTrouble(to, err)
 		}
 		c.wentWell(item.Key)
-		h := Handle{Client: "sab", ID: id}
+		h := Handle{Client: to, ID: id}
 		if item.Key != "" && config.At(cfg, "download.group_by_file") != false && c.DB.DlHeld(item.Key) > 0 {
 			// the film already has a version: its next ones go first, so a film is finished before the others start
-			if err := c.sab().SetPriority(id, 1); err != nil {
-				c.Log(item.Key, "could not move the next version ahead in SABnzbd: "+err.Error())
+			if err := u.SetPriority(id, 1); err != nil {
+				c.Log(item.Key, "could not move the next version ahead in the queue: "+err.Error())
 			}
 		}
 		c.note(h, &item, title, raw, guid)
@@ -461,15 +459,15 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 	if err != nil {
 		return Handle{}, err
 	}
-	q, section := c.qbitFor(client), qbitSection(client)
-	if err := q.Add(url, config.Str(cfg, section+".category"), tag, config.Str(cfg, section+".save_path")); err != nil {
+	q := c.torrentFor(client)
+	if err := q.Add(url, c.category(client), tag, config.Str(cfg, LoaderSection(client)+".save_path")); err != nil {
 		if raw.FullSeason && c.packInUse(item.Key, title) {
 			return Handle{}, errPackInUse
 		}
 		if errors.Is(err, clients.ErrLater) {
 			return Handle{}, &FetchWait{DownloadError{err.Error()}}
 		}
-		return Handle{}, awayOr("qBittorrent", err)
+		return Handle{}, awayOr(c.LoaderName(client), err)
 	}
 	hash, err := q.WaitHash(tag, listedWait)
 	if err != nil {
@@ -479,7 +477,7 @@ func (c *Ctx) StartDownload(raw Rel, item Item, title, tag, guid string) (Handle
 		if errors.Is(err, clients.ErrNotListed) && strings.HasPrefix(url, "http") { // its site, or Prowlarr, does not answer
 			return Handle{}, &FetchWait{DownloadError{err.Error()}}
 		}
-		return Handle{}, awayOr("qBittorrent", err)
+		return Handle{}, awayOr(c.LoaderName(client), err)
 	}
 	c.wentWell(item.Key)
 	h := Handle{Client: client, ID: hash}
@@ -508,19 +506,51 @@ var magnetWait = 3 * time.Minute
 // listedWait is how long a torrent just added may take to show up (shortened by tests).
 var listedWait = 2 * time.Minute
 
-// sabTrouble: an error page or rubbish in place of an answer is only held against the version when SABnzbd answers the
-// other questions. Otherwise each version of each film in line would be refused for good within seconds.
-func (c *Ctx) sabTrouble(err error) error {
-	if e := awayOr("SABnzbd", err); AsAway(e) {
+// usenetTrouble: an error page or rubbish in place of an answer is only held against the version when the program answers
+// the other questions. Otherwise each version of each film in line would be refused for good within seconds.
+func (c *Ctx) usenetTrouble(id string, err error) error {
+	name := c.LoaderName(id)
+	if e := awayOr(name, err); AsAway(e) {
 		return e
 	}
-	if errors.Is(err, clients.ErrRefused) || c.ping("SABnzbd") {
+	if errors.Is(err, clients.ErrRefused) {
 		return err
 	}
-	return &Away{"SABnzbd", short(err.Error(), 160)}
+	if _, e := c.usenetFor(id).Speed(); e == nil { // (it may give its version to anybody, even with a wrong key)
+		return err
+	}
+	return &Away{name, short(err.Error(), 160)}
 }
 
-// errPackInUse: qBittorrent already has this season pack, for another episode, and only that episode's file is being
+// findUsenetByName looks in every Usenet program for the NZB Prowlarr has just sent.
+func (c *Ctx) findUsenetByName(same func(string) bool, since float64, timeout time.Duration) (h Handle, err error) {
+	list := UsenetLoaders(c.Config())
+	if len(list) == 0 {
+		return h, errNoUsenetClient
+	}
+	if len(list) == 1 {
+		id, err := c.usenetFor(list[0].ID).FindByName(same, since, timeout)
+		return Handle{Client: list[0].ID, ID: id}, err
+	}
+	for end := time.Now().Add(timeout); ; c.sleep(2 * time.Second) {
+		for _, l := range list {
+			id, e := c.usenetFor(l.ID).FindByName(same, since, time.Millisecond)
+			if e == nil {
+				return Handle{Client: l.ID, ID: id}, nil
+			}
+			err = e
+		}
+		if !time.Now().Before(end) {
+			return h, err
+		}
+	}
+}
+
+func (c *Ctx) category(id string) string {
+	return config.Str(c.Config(), LoaderSection(id)+".category")
+}
+
+// errPackInUse: the torrent program already has this season pack, for another episode, and only that episode's file is being
 // downloaded. The pack is good: this episode asks for it again later.
 var errPackInUse = errors.New("another episode is downloading the same season pack: no answer for this one yet")
 
@@ -547,36 +577,36 @@ func (c *Ctx) Reattach(item Item, guid string) *Handle {
 	}
 	cfg := c.Config()
 	proto := "torrent"
-	if row.Client == "sab" {
+	if isUsenet(row.Client) {
 		proto = "usenet"
 	}
 	if Blocked(cfg, proto) {
 		c.DeleteDownloads([]Handle{{Client: row.Client, ID: row.ID}}, "this protocol was turned off in the settings")
 		return nil
 	}
-	if row.Client == "sab" {
-		st, err := c.sab().Status(row.ID)
+	if isUsenet(row.Client) {
+		st, err := c.usenetFor(row.Client).Status(row.ID)
 		if err != nil { // away, or an error page: the job is surely still there; the wait has the patience for it
-			return &Handle{Client: "sab", ID: row.ID}
+			return &Handle{Client: row.Client, ID: row.ID}
 		}
 		if st.State == "gone" || st.State == "failed" {
 			return nil
 		}
-		return &Handle{Client: "sab", ID: row.ID}
+		return &Handle{Client: row.Client, ID: row.ID}
 	}
 	clients := []string{row.Client}
-	for _, o := range sameDownload(row.Client) { // the main and the backup client may have been swapped in the settings
+	for _, o := range c.sameDownload(row.Client) { // the main and the backup client may have been swapped in the settings
 		if o != row.Client {
 			clients = append(clients, o)
 		}
 	}
 	for _, client := range clients {
-		if config.Str(cfg, qbitSection(client)+".url") == "" {
+		if _, ok := loaderAt(cfg, client); !ok {
 			continue
 		}
-		q := c.qbitFor(client)
+		q := c.torrentFor(client)
 		t, err := q.One(row.ID)
-		if err != nil && AsAway(awayOr("qBittorrent", err)) && client == row.Client { // it starts, perhaps: the torrent is surely still there
+		if err != nil && AsAway(awayOr(c.LoaderName(client), err)) && client == row.Client { // it starts, perhaps: the torrent is surely still there
 			return &Handle{Client: client, ID: row.ID}
 		}
 		if err != nil || t == nil {
@@ -614,10 +644,10 @@ func (c *Ctx) DeleteDownloads(handles []Handle, why string) []Handle {
 		var err error
 		if h.Client == stashClient {
 			err = c.removeStash(h.ID)
-		} else if h.Client == "sab" {
-			err = c.sab().Delete(h.ID)
-		} else if config.Str(c.Config(), qbitSection(h.Client)+".url") != "" { // (a client removed from the settings has nothing to ask)
-			err = c.qbitFor(h.Client).Delete(h.ID, !c.sharedFiles(h)) // the torrent AND its files: the disk must not fill up
+		} else if _, ok := loaderAt(c.Config(), h.Client); isUsenet(h.Client) && (ok || h.Client == sabMain) {
+			err = c.usenetFor(h.Client).Delete(h.ID)
+		} else if isTorrent(h.Client) && ok { // (a client removed from the settings has nothing to ask)
+			err = c.torrentFor(h.Client).Delete(h.ID, !c.sharedFiles(h)) // the torrent AND its files: the disk must not fill up
 		}
 		if err != nil {
 			failed = append(failed, h)
@@ -651,19 +681,39 @@ const clientPatience = 24
 
 // WaitDone blocks until the file is fully on disk and returns its local path. progress(pct, text) is called while waiting.
 func (c *Ctx) WaitDone(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (string, error) {
-	if h.Client != "sab" {
-		return c.waitTorrent(h, item, progress)
+	if !isUsenet(h.Client) {
+		began := time.Now()
+		p, err := c.waitTorrent(h, item, progress)
+		if err == nil {
+			mbs, took := 0.0, time.Since(began).Seconds()
+			if h.File != nil && took > 60 {
+				mbs = float64(h.File.Size) / 1e6 / took
+			}
+			c.noteLoader(h.Client, true, mbs)
+		} else if _, cut := err.(*cutOff); cut || AsTooSlow(err) {
+			c.noteLoader(h.Client, false, 0)
+		}
+		return p, err
 	}
+	began := time.Now()
 	st, err := c.waitSab(h, item, progress, stall, maxWait)
 	if err != nil {
+		if !AsAway(err) && !AsNoSpace(err) && !AsFetchWait(err) {
+			c.noteLoader(h.Client, false, 0)
+		}
 		return "", err
 	}
+	mbs := 0.0
+	if row, took := c.DB.DlByID(h.Client, h.ID), time.Since(began).Seconds(); row != nil && took > 60 {
+		mbs = row.SizeGB * 1073.7 / took
+	}
+	c.noteLoader(h.Client, true, mbs)
 	return c.sabFile(h, item, st, progress)
 }
 
-// waitSab waits until SABnzbd has downloaded and unpacked a job.
+// waitSab waits until a Usenet program has downloaded and unpacked a job.
 func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text string), stall, maxWait time.Duration) (clients.JobStatus, error) {
-	s, start := c.sab(), time.Now()
+	s, name, start := c.usenetFor(h.Client), c.LoaderName(h.Client), time.Now()
 	lastMove, best := start, -1.0
 	var st clients.JobStatus
 	// a job SABnzbd cannot get the NZB of (the site says "wait", e.g. a grab limit) must not hold a download slot for hours
@@ -680,7 +730,7 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 		if err != nil {
 			// SABnzbd restarting or a network hiccup is not a bad download: ask again for a while
 			if misses++; misses > clientPatience {
-				return st, awayOr("SABnzbd", err)
+				return st, awayOr(name, err)
 			}
 			progress(lastPct, lastTxt)
 			lastMove = time.Now()
@@ -701,9 +751,9 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 			c.TouchStep(item.Key)
 		}
 		if st.Locked != "" {
-			return st, dlErr("SABnzbd paused this download by itself: %s", st.Locked)
+			return st, dlErr("%s paused this download by itself: %s", name, st.Locked)
 		}
-		if e := left.resume(c, item.Key, h.ID, st.Held); e != nil {
+		if e := left.resume(c, item.Key, h, st.Held); e != nil {
 			return st, e
 		}
 		txt := st.State
@@ -714,9 +764,9 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 			if time.Since(fetchSince) > fetchMax {
 				why := s.FetchProblem(st.Name)
 				if why == "" {
-					why = "the site asked SABnzbd to wait (grab or API limit?)"
+					why = "the site asked to wait (grab or API limit?)"
 				}
-				return st, &FetchWait{DownloadError{fmt.Sprintf("SABnzbd could not fetch the NZB after %d min: %s", int(fetchMax.Minutes()), why)}}
+				return st, &FetchWait{DownloadError{fmt.Sprintf("%s could not fetch the NZB after %d min: %s", name, int(fetchMax.Minutes()), why)}}
 			}
 			lastMove = time.Now() // not a stalled download: the NZB has not even arrived
 		} else {
@@ -751,7 +801,7 @@ func (c *Ctx) waitSab(h Handle, item Item, progress func(pct float64, text strin
 			}
 		}
 		if st.State == "failed" || st.State == "gone" {
-			return st, dlErr("SABnzbd: %s", st.Msg)
+			return st, dlErr("%s: %s", name, st.Msg)
 		}
 		if st.Progress > best+0.001 || st.State == "post" {
 			best, lastMove = st.Progress, time.Now()
@@ -778,7 +828,7 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 	for try := 0; try < 24 && strings.TrimSpace(sp) == ""; try++ { // "completed", but where the file is comes a moment later
 		progress(100, "Waiting for the finished folder")
 		c.sleep(5 * time.Second)
-		if now, err := c.sab().Status(h.ID); err == nil && now.Path != nil {
+		if now, err := c.usenetFor(h.Client).Status(h.ID); err == nil && now.Path != nil {
 			sp = *now.Path
 		}
 	}
@@ -793,7 +843,7 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 			return f, nil
 		}
 		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			return "", dlErr("Audiograft cannot see the finished file '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+			return "", dlErr("Audiograft cannot see the finished file '%s' (%s says '%s'): check the folder translation in Settings", root, c.LoaderName(h.Client), sp)
 		}
 		// a release whose name ends in ".mkv": SABnzbd made a FOLDER of that name
 	}
@@ -827,7 +877,7 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 		c.sleep(5 * time.Second)
 	}
 	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-		return "", dlErr("Audiograft cannot see the finished folder '%s' (SABnzbd says '%s'): check the folder translation in Settings", root, sp)
+		return "", dlErr("Audiograft cannot see the finished folder '%s' (%s says '%s'): check the folder translation in Settings", root, c.LoaderName(h.Client), sp)
 	}
 	var cf []clients.File
 	for _, f := range files {
@@ -841,7 +891,7 @@ func (c *Ctx) sabFile(h Handle, item Item, st clients.JobStatus, progress func(p
 }
 
 // torrentRoom is the free space (GB) where a torrent is written, or nil when nobody can tell.
-func (c *Ctx) torrentRoom(q *clients.QBit, t *clients.Torrent) *float64 {
+func (c *Ctx) torrentRoom(q clients.TorrentClient, t *clients.Torrent) *float64 {
 	free := q.FreeGB() // (of its usual folder)
 	if here, _, ok := statDrive(c.DownloadLocal(t.SavePath)); ok && (free == nil || here < *free) {
 		free = &here
@@ -853,7 +903,7 @@ func (c *Ctx) torrentRoom(q *clients.QBit, t *clients.Torrent) *float64 {
 // when one is given up.
 func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text string)) (string, error) {
 	start := time.Now()
-	q := c.qbitFor(h.Client)
+	q := c.torrentFor(h.Client)
 	watch, speed := c.torrentClock(h) // (after a restart or an update they go on from where they were)
 	saved := time.Now()
 	rules, slow, ruled := torrentRules{}, 0.0, time.Time{}
@@ -872,12 +922,12 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		if err != nil {
 			// same patience as for SABnzbd: qBittorrent may only be restarting
 			if misses++; misses > clientPatience {
-				e := awayOr("qBittorrent", err)
+				e := awayOr(c.LoaderName(h.Client), err)
 				if !AsAway(e) || misses%clientPatience == 1 && c.otherWorks(h.Client) == "" {
 					return "", e
 				}
 				if off := time.Since(silent); off > gonePatience { // the other one works: it takes over
-					return "", &cutOff{DownloadError{fmt.Sprintf("its qBittorrent has not answered for %.0f min", off.Minutes())}}
+					return "", &cutOff{DownloadError{fmt.Sprintf("its torrent program has not answered for %.0f min", off.Minutes())}}
 				}
 			} else if misses == 1 {
 				silent = time.Now()
@@ -890,7 +940,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 		}
 		misses = 0
 		if t == nil {
-			return "", dlErr("torrent disappeared from qBittorrent")
+			return "", dlErr("torrent disappeared from %s", c.LoaderName(h.Client))
 		}
 		var fi *clients.File
 		if h.File == nil && len(files) == 0 {
@@ -901,7 +951,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 				return "", err
 			}
 			if err := q.OnlyFile(h.ID, files, f.Index); err != nil {
-				return "", awayOr("qBittorrent", err)
+				return "", awayOr(c.LoaderName(h.Client), err)
 			}
 			h.File = &DlFile{f.Index, f.Name, f.Size}
 		}
@@ -927,7 +977,7 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 			}
 			if stopped.times++; stopped.times > 3 {
 				if stopped.checked || !c.recheck(item.Key, q, t) {
-					return "", dlErr("qBittorrent error (%s)", t.State)
+					return "", dlErr("%s error (%s)", c.LoaderName(h.Client), t.State)
 				}
 				stopped.checked, stopped.times = true, 1 // what is good stays, only the damaged pieces are downloaded again
 			}
@@ -988,14 +1038,14 @@ func (c *Ctx) waitTorrent(h Handle, item Item, progress func(pct float64, text s
 
 // recheck asks qBittorrent to compare what it received with what the torrent announces, before the torrent is given up. Not
 // when its files are out of sight: everything would be downloaded again. false = it was not asked.
-func (c *Ctx) recheck(key string, q *clients.QBit, t *clients.Torrent) bool {
+func (c *Ctx) recheck(key string, q clients.TorrentClient, t *clients.Torrent) bool {
 	if t.Progress <= 0 || t.State == "missingFiles" && (t.ContentPath == "" || !exists(c.DownloadLocal(t.ContentPath))) {
 		return false
 	}
 	if q.Recheck(t.Hash) != nil {
 		return false
 	}
-	c.Logf(key, "'%s' stopped on an error: qBittorrent checks what it has received before it is given up", short(t.Name, 80))
+	c.Logf(key, "'%s' stopped on an error: what was received is checked before it is given up", short(t.Name, 80))
 	return true
 }
 
@@ -1013,7 +1063,7 @@ func (c *Ctx) ProbeTorrentHeader(raw Rel, item Item, title, tag string, needByte
 		c.DeleteDownloads([]Handle{h}, "header look is only for torrents")
 		return "", Handle{}, dlErr("a quick look needs a torrent")
 	}
-	q := c.qbitFor(h.Client)
+	q := c.torrentFor(h.Client)
 	end := time.Now().Add(timeout)
 	for time.Now().Before(end) {
 		files, err := q.Files(h.ID)
@@ -1099,7 +1149,7 @@ func (c *Ctx) CoolIndexer(name string) {
 	coolMu.Lock()
 	defer coolMu.Unlock()
 	if cooling[name] < Now() {
-		c.Logf("", "Indexer %q made SABnzbd wait for the NZB: its versions are set aside for %d min", name, int(mins))
+		c.Logf("", "Indexer %q made the Usenet program wait for the NZB: its versions are set aside for %d min", name, int(mins))
 		c.DB.AddHistory("", "indexer_cooling", fmt.Sprintf("%s set aside for %d min (it asked to wait)", name, int(mins)))
 	}
 	cooling[name] = Now() + mins*60
@@ -1151,48 +1201,67 @@ var (
 	prowlarrOff   = map[int]time.Time{}
 )
 
-// kvSabPaused remembers that an update paused the SABnzbd queue.
+// kvSabPaused remembers which Usenet programs an update paused (true = the only one there was, until 2.81).
 const kvSabPaused = "sab_paused_for_update"
 
-// sabResumeEvery is the pause between two tries to start SABnzbd again (shortened by tests).
+// sabResumeEvery is the pause between two tries to start them again (shortened by tests).
 var sabResumeEvery = 30 * time.Second
 
-// PauseSabForUpdate pauses the SABnzbd queue before an update that interrupts the downloads, and remembers it, so that
-// the next start (or a failed update) puts it back. It returns false when SABnzbd is not used or did not answer.
+// PauseSabForUpdate pauses the Usenet queues before an update that interrupts the downloads, and remembers it, so that
+// the next start (or a failed update) puts them back. It returns false when none was paused.
 func (c *Ctx) PauseSabForUpdate() bool {
-	if !config.Bool(c.Config(), "sabnzbd.enabled") {
-		return false
+	var done []string
+	for _, l := range UsenetLoaders(c.Config()) {
+		if err := c.usenetFor(l.ID).Pause(); err != nil {
+			c.Warn("update", "%s could not be paused before the update: %v", l.Name, err)
+			continue
+		}
+		done = append(done, l.ID)
+		c.Logf("update", "%s paused during the update: it starts again by itself afterwards", l.Name)
 	}
-	if err := c.sab().Pause(); err != nil {
-		c.Log("update", "SABnzbd could not be paused before the update: "+err.Error(), "warn")
-		return false
+	if len(done) > 0 {
+		c.DB.KVSet(kvSabPaused, done)
 	}
-	c.DB.KVSet(kvSabPaused, true)
-	c.Log("update", "SABnzbd paused during the update: it starts again by itself afterwards")
-	return true
+	return len(done) > 0
 }
 
-// ResumeSabAfterUpdate starts the SABnzbd queue again when an update paused it. It tries for a few minutes, because
-// SABnzbd may not be ready yet right after a restart.
+// ResumeSabAfterUpdate starts the Usenet queues again when an update paused them. It tries for a few minutes, because a
+// program may not be ready yet right after a restart.
 func (c *Ctx) ResumeSabAfterUpdate() {
-	var paused bool
-	if !c.DB.KVGet(kvSabPaused, &paused) || !paused {
+	var ids []string
+	if !c.DB.KVGet(kvSabPaused, &ids) {
+		var old bool
+		if !c.DB.KVGet(kvSabPaused, &old) || !old {
+			return
+		}
+		ids = []string{sabMain}
+	}
+	try := func() (err error) {
+		var left []string
+		for _, id := range ids {
+			if e := c.usenetFor(id).Resume(); e != nil {
+				err, left = e, append(left, id)
+			} else {
+				c.Logf("update", "%s starts downloading again after the update", c.LoaderName(id))
+			}
+		}
+		ids = left
+		c.DB.KVSet(kvSabPaused, left)
+		return err
+	}
+	if len(ids) == 0 {
 		return
 	}
 	for i := 0; i < 20; i++ {
-		if err := c.sab().Resume(); err == nil {
-			c.DB.KVSet(kvSabPaused, false)
-			c.Log("update", "SABnzbd downloads resumed")
+		if err := try(); err == nil {
 			return
 		} else if i == 19 {
-			c.Log("update", "SABnzbd could not be started again yet, it will be asked again: "+err.Error(), "warn")
+			c.Log("update", c.LoaderName(ids[0])+" could not be started again yet, it will be asked again: "+err.Error(), "warn")
 			every := 10 * sabResumeEvery
 			go func() {
-				for c.sab().Resume() != nil {
+				for try() != nil {
 					time.Sleep(every)
 				}
-				c.DB.KVSet(kvSabPaused, false)
-				c.Log("update", "SABnzbd downloads resumed")
 			}()
 		}
 		time.Sleep(sabResumeEvery)
