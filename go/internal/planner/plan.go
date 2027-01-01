@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -368,6 +369,15 @@ func lossyBetter(a, b *media.AudioTrack) bool {
 		bk{min(b.Channels, 6), ClassRank[b.Cls], b.Channels*10_000_000 + b.Bitrate})
 }
 
+// dtsMaster: a lossless DTS track, which a player that knows nothing of DTS-HD reads as the plain DTS it carries.
+func dtsMaster(t *media.AudioTrack) bool {
+	return (t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore
+}
+
+// inDTSMaster: the lesser kinds of DTS bring nothing beside a DTS-HD MA or a DTS:X: whatever reads them reads it too, and
+// it sounds better ("City of God", December 2026: a whole version downloaded for its DTS-HD HRA).
+func inDTSMaster(cls string) bool { return cls == "dts" || cls == "dtshd_hra" }
+
 // needsBackup: many TVs and boxes do not play these, so a Dolby or AAC track goes with them.
 func needsBackup(cls string) bool { return cls == "dts" || cls == "dtshd_hra" || cls == "opus" }
 
@@ -390,8 +400,8 @@ func backupBetter(a, b *media.AudioTrack) bool {
 
 // KeepBestLossy leaves, for each language, the best lossy track there is among the result, the current file and the
 // versions used as donors (and, when that one is a DTS or Opus track, one Dolby or AAC backup).
-// A lossless track never replaces it: many players read only the lossy one. A plain DTS track is not counted when a
-// DTS-HD MA / DTS:X of the same language already carries it as its core. It returns the new list, the donors it took a
+// A lossless track never replaces it: many players read only the lossy one. A DTS or DTS-HD HRA track is not counted
+// when there is a DTS-HD MA / DTS:X of the same language (see inDTSMaster). It returns the new list, the donors it took a
 // track from and the ordinals removed from the video's own release (base).
 func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip map[string]bool) ([]Pair, map[string]bool, []int) {
 	pool := []*Source{}
@@ -410,7 +420,7 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 			wanted[p.T.Lang] = true
 			langs = append(langs, p.T.Lang)
 		}
-		if (p.T.Cls == "dtshd_ma" || p.T.Cls == "dts_x") && !p.T.NoCore {
+		if dtsMaster(p.T) {
 			hasCore[p.T.Lang] = true
 		}
 	}
@@ -424,7 +434,7 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 	best, spare := map[string]Pair{}, map[string]Pair{}
 	for _, p := range all {
 		t := p.T
-		if !lossyCandidate(t) || !wanted[t.Lang] || skip[t.Cls] || (t.Cls == "dts" && hasCore[t.Lang]) {
+		if !lossyCandidate(t) || !wanted[t.Lang] || skip[t.Cls] || inDTSMaster(t.Cls) && hasCore[t.Lang] {
 			continue
 		}
 		if b := best[t.Lang]; b.T == nil || lossyBetter(t, b.T) {
@@ -453,7 +463,7 @@ func KeepBestLossy(final []Pair, donors []*Source, current, base *Source, skip m
 	for _, p := range final {
 		if lossyCandidate(p.T) {
 			kept := keep(p.T.Lang)
-			wantedHere := len(kept) == 0
+			wantedHere := len(kept) == 0 && !(p.T.Cls == "dtshd_hra" && hasCore[p.T.Lang])
 			for _, k := range kept {
 				wantedHere = wantedHere || k.T == p.T
 			}
@@ -490,9 +500,10 @@ func lossyPoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
 			lg = orig
 		}
 		best, clean := 0.0, 0.0
+		master := slices.ContainsFunc(tracks, func(t media.AudioTrack) bool { return t.Lang == lg && !extra(&t) && dtsMaster(&t) })
 		for i := range tracks {
 			t := &tracks[i]
-			if t.Lang != lg || extra(t) {
+			if t.Lang != lg || extra(t) || master && inDTSMaster(t.Cls) {
 				continue
 			}
 			if rank := ClassRank[t.Cls]; !first && media.Lossless[t.Cls] && !Never[t.Cls] {
@@ -502,7 +513,7 @@ func lossyPoints(p Prefs, orig string, tracks []media.AudioTrack) float64 {
 			switch {
 			case lossyCandidate(t):
 				rank = ClassRank[t.Cls]
-			case (t.Cls == "dtshd_ma" || t.Cls == "dts_x") && !t.NoCore:
+			case dtsMaster(t):
 				rank, ch = ClassRank["dts"], min(ch, 6)
 			default:
 				continue

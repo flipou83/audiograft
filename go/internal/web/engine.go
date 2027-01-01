@@ -430,43 +430,47 @@ func (s *Server) getHistoryBilan(w http.ResponseWriter, r *http.Request) {
 		causes[x.Cause]++
 	}
 	bilan := e.DB.Bilan(since)
-	bilan.Days = e.DB.Cut(barsOf(period, now.UTC().Add(time.Duration(-tzMin)*time.Minute), time.Duration(tzMin)*time.Minute))
-	writeJSON(w, 200, map[string]any{"period": period, "since": since, "bilan": bilan, "counts": e.DB.CountsSince(since), "repair": rep, "causes": causes})
+	num := func(name string, usual, least, most int) int {
+		if v, err := strconv.Atoi(r.URL.Query().Get(name)); err == nil {
+			return max(least, min(most, v))
+		}
+		return usual
+	}
+	step, back := num("step", 60, 5, 7*24*60), time.Duration(tzMin)*time.Minute
+	first := time.Time{}
+	if ts := e.DB.FirstApplied(); ts > 0 {
+		first = time.Unix(int64(ts), 0)
+	}
+	bilan.Days = e.DB.Cut(barsOf(step, num("cols", 240, 12, 5000), first, now.UTC().Add(-back), back))
+	older := !first.IsZero() && float64(first.Unix()) < bilan.Days[0].From // there is more to see further back
+	writeJSON(w, 200, map[string]any{"step": step, "older": older, "period": period, "since": since, "bilan": bilan, "counts": e.DB.CountsSince(since), "repair": rep, "causes": causes})
 }
 
-// barsOf gives the moments that divide a period for the bars of the History: 12 times 5 minutes, 8 times 3 hours, 7 days, 10
-// times 3 days, 12 months. here is the time on the wall of the reader, back what brings it to the time of the world.
-func barsOf(period string, here time.Time, back time.Duration) []time.Time {
-	day := time.Date(here.Year(), here.Month(), here.Day(), 0, 0, 0, 0, time.UTC)
-	var at []time.Time
-	switch period {
-	case "hour":
-		for i := 12; i >= 0; i-- {
-			at = append(at, here.Add(-time.Duration(i)*5*time.Minute))
-		}
-	case "day":
-		for i := 8; i >= 0; i-- { // the last 24 hours, not the day of the calendar
-			at = append(at, here.Add(-time.Duration(i)*3*time.Hour))
-		}
-	case "week":
-		for i := 6; i >= -1; i-- {
-			at = append(at, day.AddDate(0, 0, -i))
-		}
-	case "month":
-		for i := 9; i >= -1; i-- {
-			at = append(at, day.AddDate(0, 0, -3*i-2))
-		}
-	default:
-		first := time.Date(here.Year(), here.Month(), 1, 0, 0, 0, 0, time.UTC)
-		for i := 11; i >= -1; i-- {
-			at = append(at, first.AddDate(0, -i, 0))
-		}
+// barsOf gives the moments that cut the time into n columns of so many minutes, the last one being the one that runs now.
+// They begin at round hours on the wall of the reader, at midnight, or on a Monday. here is the time on that wall, back what
+// brings it to the time of the world; nothing before first (when anything was done at all), but a full page at least.
+func barsOf(step, n int, first, here time.Time, back time.Duration) []time.Time {
+	d := time.Duration(step) * time.Minute
+	shift := time.Duration(0)
+	if step%(7*24*60) == 0 {
+		shift = 4 * 24 * time.Hour // (the first of January 1970 was a Thursday)
 	}
-	for i := range at {
-		at[i] = at[i].Add(back)
+	floor := func(t time.Time) time.Time {
+		s, w := t.Unix()-int64(shift.Seconds()), int64(d.Seconds())
+		return time.Unix(s-(s%w+w)%w+int64(shift.Seconds()), 0).UTC()
+	}
+	end := floor(here).Add(d)
+	if !first.IsZero() {
+		n = min(n, max(barsAtLeast, int(end.Sub(floor(first.Add(-back)))/d)))
+	}
+	at := make([]time.Time, 0, n+1)
+	for i := n; i >= 0; i-- {
+		at = append(at, end.Add(-time.Duration(i)*d).Add(back))
 	}
 	return at
 }
+
+const barsAtLeast = 48
 
 // A short plain-text report to paste into a chat: it replaces long back-and-forth when something must be diagnosed.
 func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {

@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "Ta propre image, si elle est hors de ces limites, laisse sa place à une meilleure.",
   "It is taken even when Radarr/Sonarr rates it lower.": "Elle est prise même si Radarr/Sonarr lui donne un score plus bas.",
   "Show all": "Tout voir",
-  "nothing for {n}": "rien reçu depuis {n}"
+  "nothing for {n}": "rien reçu depuis {n}",
+  "1 column": "1 colonne",
+  "Less time in each column": "Moins de temps par colonne",
+  "More time in each column": "Plus de temps par colonne",
+  "Height of the columns": "Hauteur des colonnes",
+  "Width of the columns": "Largeur des colonnes",
+  "Number of files": "Nombre de fichiers",
+  "Back to now": "Revenir à maintenant",
+  "Columns of the History": "Colonnes de l'Historique"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

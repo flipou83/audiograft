@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "您自己超出范围的画面会让位给更好的。",
   "It is taken even when Radarr/Sonarr rates it lower.": "即使 Radarr/Sonarr 评分较低也会采用。",
   "Show all": "全部显示",
-  "nothing for {n}": "{n} 无数据"
+  "nothing for {n}": "{n} 无数据",
+  "1 column": "1 列",
+  "Less time in each column": "每列时间更短",
+  "More time in each column": "每列时间更长",
+  "Height of the columns": "列的高度",
+  "Width of the columns": "列的宽度",
+  "Number of files": "文件数量",
+  "Back to now": "回到现在",
+  "Columns of the History": "历史记录的列"
  },
  "server": {
   "%s: answers": "{1}：有响应",

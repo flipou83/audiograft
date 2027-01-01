@@ -208,6 +208,8 @@ func TestTheLossyListIsFollowed(t *testing.T) {
 		{"then DTS, with a DD backup rather than AAC", []media.AudioTrack{trk(0, "aac", 6, 384000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, "dts ac3"},
 		{"then DD before AAC and MP3", []media.AudioTrack{trk(0, "mp3", 2, 320000), trk(1, "aac", 6, 384000), trk(2, "ac3", 6, 640000)}, "ac3"},
 		{"the format before the channels", []media.AudioTrack{trk(0, "ddp", 2, 640000), trk(1, "ac3", 6, 640000)}, "ddp"},
+		{"a DTS-HD HRA beside a DTS-HD MA brings nothing", []media.AudioTrack{trk(0, "dtshd_ma", 6, 4000000), trk(1, "dtshd_hra", 6, 2000000), trk(2, "ac3", 6, 640000)}, "dtshd_ma ac3"},
+		{"nor beside a DTS:X", []media.AudioTrack{trk(0, "dts_x", 8, 4000000), trk(1, "dtshd_hra", 6, 2000000)}, "dts_x"},
 		{"a DTS core already inside DTS-HD MA is not added again", []media.AudioTrack{trk(0, "dtshd_ma", 8, 4000000), trk(1, "dts", 6, 1500000), trk(2, "ac3", 6, 640000)}, "dtshd_ma ac3"},
 	} {
 		src := &Source{ID: "existing", Tracks: c.have}
@@ -225,6 +227,18 @@ func TestTheLossyListIsFollowed(t *testing.T) {
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", c.name, strings.Join(got, " "), c.want)
+		}
+	}
+}
+
+// Nothing is downloaded for a DTS-HD HRA when the same language has a DTS-HD MA; a Dolby track is still worth it.
+func TestNoDownloadForALesserDTS(t *testing.T) {
+	for cls, want := range map[string]bool{"dtshd_hra": false, "dts": false, "ddp": true} {
+		cur := &Source{ID: "existing", Title: "Film 1080p", Video: Vid{Codec: "h264", Res: "1080p", HDR: "sdr", KBPS: 8000}, SizeGB: 8, Duration: 7200, Tracks: []media.AudioTrack{trk(0, "dtshd_ma", 6, 4000000)}}
+		web := &Source{ID: "web", Kind: "release", Title: "Film.1080p.WEB", Video: Vid{Codec: "h264", Res: "1080p", HDR: "sdr", KBPS: 5000}, SizeGB: 5, Duration: 7200, Tracks: []media.AudioTrack{trk(0, cls, 6, 2000000)}}
+		best, why := Plan(Prefs{Audio: AudioPrefs{Languages: []string{"eng"}, DropOtherLanguages: true}}, "eng", cur, []*Source{web}, Options{})
+		if (best != nil) != want {
+			t.Errorf("%s: %v %+v", cls, why, best)
 		}
 	}
 }

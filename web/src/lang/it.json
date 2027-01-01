@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "La tua immagine, se è fuori da questi limiti, cede il posto a una migliore.",
   "It is taken even when Radarr/Sonarr rates it lower.": "È presa anche se Radarr/Sonarr le dà un punteggio più basso.",
   "Show all": "Mostra tutto",
-  "nothing for {n}": "nulla da {n}"
+  "nothing for {n}": "nulla da {n}",
+  "1 column": "1 colonna",
+  "Less time in each column": "Meno tempo per colonna",
+  "More time in each column": "Più tempo per colonna",
+  "Height of the columns": "Altezza delle colonne",
+  "Width of the columns": "Larghezza delle colonne",
+  "Number of files": "Numero di file",
+  "Back to now": "Torna a adesso",
+  "Columns of the History": "Colonne della cronologia"
  },
  "server": {
   "%s: answers": "{1}: risponde",

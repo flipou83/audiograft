@@ -2,6 +2,9 @@
   // The history and the results in one: over a chosen period, four figures that also choose what the list shows, the space
   // part by part (touching a bar keeps that moment only), what was won, then the list, and the before -> after sheet of the
   // chosen file. Files whose new version failed the checks repair themselves.
+  import { untrack } from 'svelte';
+  import Bars from './Bars.svelte';
+  import { looks } from './looks.svelte.js';
   import Pills from './Pills.svelte';
   import Shot from './Shot.svelte';
   import Track from './Track.svelte';
@@ -25,6 +28,9 @@
   let since = $state(0); // the beginning of the period, as the server counted it
   let counted = $state(''); // the period it was counted for
   let bar = $state(null); // the part of the period that was touched
+  const COLS = 240;
+  let cols = COLS; // how many columns are asked for: more when the left end is reached
+  let more = $state(false); // there are older ones
   let bilan = $state(null);
   let repair = $state([]);
   let causes = $state({});
@@ -65,13 +71,14 @@
   let ticket = 0;
 
   async function loadBilan() {
+    const step = looks.barStep;
     try {
-      const r = await api(`/api/history-bilan?period=${period}&tz=${new Date().getTimezoneOffset()}`, 'GET', undefined, 30000);
-      if (r.period !== period) return; // (another one was chosen meanwhile)
-      bilan = r.bilan; since = r.since; counted = r.period; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
+      const r = await api(`/api/history-bilan?period=${period}&tz=${new Date().getTimezoneOffset()}&step=${step}&cols=${cols}`, 'GET', undefined, 30000);
+      if (r.period !== period || step !== looks.barStep) return; // (another one was chosen meanwhile)
+      bilan = r.bilan; more = !!r.older; since = r.since; counted = r.period; counts = r.counts ?? {}; repair = r.repair ?? []; causes = r.causes ?? {};
     } catch { if (counted !== period) { since = 0; counted = period; } }
   }
-  $effect(() => { void period; bar = null; loadBilan(); return every(loadBilan, 30000); });
+  $effect(() => { void [period, looks.barStep]; bar = null; cols = COLS; untrack(loadBilan); return every(loadBilan, 30000); });
   // what is asked for the list: the kind, the words looked for and the moment
   const ask = (offset) => { const p = { outcome: view, q: query, limit: String(PAGE), offset: String(offset) }; const a = bar?.from ?? since; if (a) p.since = String(a); if (bar) p.until = String(bar.to); return new URLSearchParams(p); };
   const moment = $derived(bar?.from ?? counted); // (the beginning of a period slides with the clock: the list follows by itself, see fresh)
@@ -179,11 +186,6 @@
   const KIND = { Atmos: 'truehd_atmos', TrueHD: 'truehd', 'DTS-HD': 'dtshd_ma', 'DTS:X': 'dts_x', 'DD+': 'ddp', DTS: 'dts', FLAC: 'flac', AAC: 'aac', AC3: 'ac3' };
   // ---- the space, part by part ----
   const days = $derived(bilan?.days ?? []);
-  const high = $derived(Math.max(1, ...days.map((d) => d.files)));
-  const said = (d, long = false) => {
-    const x = new Date(d.from * 1000), f = (o) => x.toLocaleString(locale(), o);
-    return period === 'hour' ? f({ hour: '2-digit', minute: '2-digit' }) : period === 'day' ? (long ? f({ hour: 'numeric', minute: '2-digit' }) : f({ hour: 'numeric' }).replace(/[^\d]+$/, '')) : period === 'week' ? f({ weekday: long ? 'long' : 'narrow', ...(long && { day: 'numeric' }) }) : period === 'month' ? f(long ? { day: 'numeric', month: 'long' } : { day: 'numeric' }) : f({ month: long ? 'long' : 'narrow', ...(long && { year: 'numeric' }) });
-  };
   const net = $derived(bar ? bar.net : bilan ? bilan.size_after - bilan.size_before : 0);
   // the list says the day once above its files
   const dayOf = (ts) => {
@@ -221,10 +223,8 @@
   <div class="top">
     <div class="box">
       <h3><span data-why="saved" role="button" tabindex="0"><Icon name="database" />{net <= 0 ? t('Space freed') : t('Space added')}</span><b class:good={net <= 0} class:warm={net > 0}>{big(Math.abs(net))}</b></h3>
-      <div class="cols">
-        {#each days as d}<button class:on={!bar || bar.from === d.from} aria-pressed={bar?.from === d.from} aria-label="{said(d, true)} · {d.files} {t('file|files', d.files)}" onclick={() => (bar = bar?.from === d.from ? null : d)}><i style="height:{d.files ? 6 + (d.files / high) * 50 : 2}px"></i><small>{said(d)}</small></button>{/each}
-      </div>
-      <p class="hint" aria-live="polite">{#if bar}{said(bar, true)} · {bar.files} {t('file|files', bar.files)}{:else}{big(bilan.size_before)} → {big(bilan.size_after)} · {bilan.files} {t('file|files', bilan.files)}{/if}</p>
+      <Bars {days} chosen={bar} pick={(d) => (bar = d)} older={more ? () => { cols += COLS; loadBilan(); } : null} />
+      {#if !bar}<p class="hint">{t(PERIODS.find(([k]) => k === period)[1])}{colon}{big(bilan.size_before)} → {big(bilan.size_after)} · {bilan.files} {t('file|files', bilan.files)}</p>{/if}
     </div>
     <div class="box">
       <h3><span data-why="won" role="button" tabindex="0"><Icon name="sparkles" />{t('What was won')}</span></h3>
@@ -372,11 +372,6 @@
   .four .on { background: color-mix(in srgb, var(--c) 20%, #000); border-color: var(--c); }
   .top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; margin-bottom: .6em; }
   .top .box { border-color: #262626; } .top h3 { color: var(--text); font-weight: 500; } .top h3 :global(.ico) { margin-right: .4em; color: #4ade80; }
-  .cols { display: flex; align-items: flex-end; gap: 5px; height: 78px; }
-  .cols button { all: unset; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .cols button:focus-visible { outline: 2px solid #6cc4f5; border-radius: 5px; }
-  .cols i { display: block; border-radius: 5px 5px 0 0; background: #1c5c3c; } .cols .on i { background: #4ade80; } .cols small { font-size: 11px; line-height: 18px; color: #999; white-space: nowrap; overflow: hidden; } .cols .on small { color: #ddd; }
-  :global(html.mv) .cols i { transition: height .5s cubic-bezier(.2, .8, .2, 1), background .2s; }
   .top p { margin: .4em 0 0; } .good { color: #4ade80; } .warm { color: #ff9d2e; }
   .au { display: inline-flex; } .w { display: inline-flex; align-items: center; gap: .4em; min-height: 30px; border-radius: 99px; padding: 0 .8em; font-weight: 600; font-size: .84em; white-space: nowrap; } .w.fl { background: #20262a; }
   .list h4 { margin: .8em 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }

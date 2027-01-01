@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "Je eigen beeld buiten deze grenzen maakt plaats voor een beter.",
   "It is taken even when Radarr/Sonarr rates it lower.": "Het wordt genomen, ook als Radarr/Sonarr het lager scoort.",
   "Show all": "Alles tonen",
-  "nothing for {n}": "niets sinds {n}"
+  "nothing for {n}": "niets sinds {n}",
+  "1 column": "1 kolom",
+  "Less time in each column": "Minder tijd per kolom",
+  "More time in each column": "Meer tijd per kolom",
+  "Height of the columns": "Hoogte van de kolommen",
+  "Width of the columns": "Breedte van de kolommen",
+  "Number of files": "Aantal bestanden",
+  "Back to now": "Terug naar nu",
+  "Columns of the History": "Kolommen van de geschiedenis"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

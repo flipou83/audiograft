@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "Din egen bild utanför gränserna ger plats åt en bättre.",
   "It is taken even when Radarr/Sonarr rates it lower.": "Den tas även om Radarr/Sonarr ger den lägre poäng.",
   "Show all": "Visa alla",
-  "nothing for {n}": "inget på {n}"
+  "nothing for {n}": "inget på {n}",
+  "1 column": "1 stapel",
+  "Less time in each column": "Mindre tid per stapel",
+  "More time in each column": "Mer tid per stapel",
+  "Height of the columns": "Staplarnas höjd",
+  "Width of the columns": "Staplarnas bredd",
+  "Number of files": "Antal filer",
+  "Back to now": "Tillbaka till nu",
+  "Columns of the History": "Historikens staplar"
  },
  "server": {
   "%s: answers": "{1}: svarar",

@@ -45,17 +45,25 @@ func (d *DB) Cut(at []time.Time) []BilanDay {
 		return out
 	}
 	for _, r := range d.q("SELECT ts, size_after-size_before FROM changes WHERE outcome='applied' AND ts>=?", out[0].From) {
-		for i := range out {
-			if ts := r.Float(0); ts >= out[i].From && ts < out[i].To {
-				out[i].Files++
-				if r[1] != nil {
-					out[i].Net += r.Int(1)
-				}
-				break
-			}
+		ts := r.Float(0)
+		i := sort.Search(len(out), func(i int) bool { return out[i].To > ts })
+		if i == len(out) {
+			continue
+		}
+		out[i].Files++
+		if r[1] != nil {
+			out[i].Net += r.Int(1)
 		}
 	}
 	return out
+}
+
+// FirstApplied is when the first file was improved (0 = never).
+func (d *DB) FirstApplied() float64 {
+	if r := d.q("SELECT MIN(ts) FROM changes WHERE outcome='applied'"); len(r) > 0 && r[0][0] != nil {
+		return r[0].Float(0)
+	}
+	return 0
 }
 
 var audioKinds = []string{"Atmos", "TrueHD", "DTS-HD", "DTS:X", "DD+", "DTS", "FLAC", "AAC", "AC3"}

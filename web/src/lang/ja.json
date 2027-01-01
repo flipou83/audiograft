@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "範囲外のお持ちの映像は、より良いものに置き換えます。",
   "It is taken even when Radarr/Sonarr rates it lower.": "Radarr/Sonarr の評価が低くても採用します。",
   "Show all": "すべて表示",
-  "nothing for {n}": "{n} 受信なし"
+  "nothing for {n}": "{n} 受信なし",
+  "1 column": "1列",
+  "Less time in each column": "1列あたりの時間を短く",
+  "More time in each column": "1列あたりの時間を長く",
+  "Height of the columns": "列の高さ",
+  "Width of the columns": "列の幅",
+  "Number of files": "ファイル数",
+  "Back to now": "現在に戻る",
+  "Columns of the History": "履歴の列"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

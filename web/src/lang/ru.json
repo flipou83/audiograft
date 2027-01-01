@@ -1696,7 +1696,15 @@
   "Your own picture that is outside these limits gives its place to a better one.": "Ваше изображение вне этих границ уступает место лучшему.",
   "It is taken even when Radarr/Sonarr rates it lower.": "Берётся, даже если Radarr/Sonarr оценивает ниже.",
   "Show all": "Показать все",
-  "nothing for {n}": "ничего уже {n}"
+  "nothing for {n}": "ничего уже {n}",
+  "1 column": "1 столбец",
+  "Less time in each column": "Меньше времени на столбец",
+  "More time in each column": "Больше времени на столбец",
+  "Height of the columns": "Высота столбцов",
+  "Width of the columns": "Ширина столбцов",
+  "Number of files": "Количество файлов",
+  "Back to now": "Вернуться к текущему моменту",
+  "Columns of the History": "Столбцы истории"
  },
  "server": {
   "%s: answers": "{1}: отвечает",
