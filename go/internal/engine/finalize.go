@@ -239,6 +239,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 	var problems []string
 	fault := map[string]bool{} // the versions a problem was traced to
 	offPicture := false        // the picture does not run like your file, whose sound it was to receive
+	var measures []soundMiss   // what each refused sound track showed, place by place, for the report
 	if end, why := pictureEnd(nw, tmp); why != "" && !(plan.Base.ID == "existing" && sameEnd(basePath, base.Duration, end)) {
 		problems = append(problems, "video data: "+why)
 	} else if base.Duration-nw.Duration > c.lengthTolerance() {
@@ -385,16 +386,21 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 				// (two measures of the same sound differ by a few ms: what was accepted at the limit before the assembly still is)
 				tol, every := config.Float(cfg, "checks.sync_tolerance_ms")+tinyDelay, config.Float(cfg, "checks.sync_every_min")*60
 				ok, msg := false, ""
+				var seen SyncResult
+				miss := soundMiss{ref: baseRef + 1}
 				if baseRef >= 0 && d.Sync.NoVoices == "" {
-					ok, msg = c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, tol, every)
+					ok, msg, seen = c.syncer().checkAligned(tmp, baseRef, j, nw.Duration, tol, every)
 				}
 				if baseRef < 0 || d.Sync.NoVoices != "" || (!ok && strings.HasPrefix(msg, "could not align")) {
 					// another language or another mix: it is judged against the very track it comes from, whose place was measured
-					ok, msg = c.syncer().alignedLikeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
+					ok, msg, seen = c.syncer().likeItsSource(d.Path, d.Tracks[i], tmp, j, nw.Duration, tol, every)
+					miss = soundMiss{ref: d.Tracks[i].Ordinal + 1, source: d.Path}
 				}
 				if !ok {
 					fault[d.ID] = true
 					problems = append(problems, msg)
+					miss.track, miss.after, miss.before = j+1, seen.Points, d.Sync.Points
+					measures = append(measures, miss)
 					// the sound of YOUR file does not follow the picture of another version: that picture is the one to leave
 					// out, or the same pair is downloaded and built again ("Anatomy of a Fall", 29 December 2026)
 					if d.ID == "existing" && plan.Base.ID != "existing" {
@@ -459,7 +465,7 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			// (another copy of a damaged version has the same damage: SABnzbd and the torrents check what they receive)
 			c.failCopies(key, g, short(problems[0], 120))
 		}
-		c.verifyForensics(key, plan, basePath, tmp, problems)
+		c.verifyForensics(key, plan, basePath, tmp, problems, measures...)
 		if blame["existing"] { // last: it takes long, and the other versions are set aside even if it is cancelled
 			c.lookAtYourFile(key)
 		}

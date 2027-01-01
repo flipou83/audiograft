@@ -560,10 +560,16 @@ func anotherCut(jumps []float64, lenDiff float64) (float64, bool) {
 
 // CheckAligned: after muxing, the added track must sit at offset ~0 against the base's own track (same file).
 func (s *Syncer) CheckAligned(path string, baseOrd, newOrd int, dur, tolMS float64, every float64) (bool, string) {
+	ok, msg, _ := s.checkAligned(path, baseOrd, newOrd, dur, tolMS, every)
+	return ok, msg
+}
+
+// checkAligned is CheckAligned with the measure itself, for the report of a failure.
+func (s *Syncer) checkAligned(path string, baseOrd, newOrd int, dur, tolMS float64, every float64) (bool, string, SyncResult) {
 	one := Ratio{1, 1}
 	r := s.Measure(path, baseOrd, path, newOrd, dur, dur, MeasureOpts{MaxShift: 3, TolMS: tolMS, Ratio: &one, Every: every, Same: true})
 	if !r.OK {
-		return false, r.Reason
+		return false, r.Reason, r
 	}
 	worst := 0.0
 	for _, p := range r.Points {
@@ -572,15 +578,21 @@ func (s *Syncer) CheckAligned(path string, baseOrd, newOrd int, dur, tolMS float
 		}
 	}
 	if worst > tolMS {
-		return false, fmt.Sprintf("added track is %.0f ms out of sync", worst)
+		return false, fmt.Sprintf("added track is %.0f ms out of sync", worst), r
 	}
-	return true, fmt.Sprintf("aligned within %.0f ms", worst)
+	return true, fmt.Sprintf("aligned within %.0f ms", worst), r
 }
 
 // alignedLikeItsSource: the added track against the very same track in the file it comes from. It is used when the new
 // file holds no sound to compare it with: the track the delay was measured on was not kept, or the only one there is in
 // another language.
 func (s *Syncer) alignedLikeItsSource(donor string, t PlanTrack, path string, newOrd int, dur, tolMS float64, every float64) (bool, string) {
+	ok, msg, _ := s.likeItsSource(donor, t, path, newOrd, dur, tolMS, every)
+	return ok, msg
+}
+
+// likeItsSource is alignedLikeItsSource with the measure itself, for the report of a failure.
+func (s *Syncer) likeItsSource(donor string, t PlanTrack, path string, newOrd int, dur, tolMS float64, every float64) (bool, string, SyncResult) {
 	k := Ratio{1, 1}
 	if t.Scale != nil {
 		k = Ratio{t.Scale[1], t.Scale[0]}
@@ -588,10 +600,10 @@ func (s *Syncer) alignedLikeItsSource(donor string, t PlanTrack, path string, ne
 	// place in the donor of what is heard at the time t of the new file: t*k + a, and the delay asked for is -a/k
 	r := s.Measure(path, newOrd, donor, t.Ordinal, dur, dur*k.F(), MeasureOpts{MaxShift: math.Abs(t.DelayMS)/1000 + 3, TolMS: tolMS, Ratio: &k, Every: every, Same: true})
 	if !r.OK {
-		return false, r.Reason
+		return false, r.Reason, r
 	}
 	if off := math.Abs(r.DelayMS - t.DelayMS); off > tolMS {
-		return false, fmt.Sprintf("added track is %.0f ms out of sync", off)
+		return false, fmt.Sprintf("added track is %.0f ms out of sync", off), r
 	}
-	return true, "aligned with its source"
+	return true, "aligned with its source", r
 }

@@ -185,6 +185,25 @@ func TestOnlyTheVersionOutOfStepIsSetAside(t *testing.T) {
 	if got := c.DB.TriedGuids("radarr-1"); err == nil || !got["late"] || got["good"] {
 		t.Fatal(err, got)
 	}
+	// the report says what was found at each place, not only the worst figure
+	l := c.Forensics()
+	if len(l) != 1 {
+		t.Fatal(l)
+	}
+	if said := strings.Join(l[0].Tests, "\n"); !strings.Contains(said, "SOUND AFTER the assembly: track 3 of the new file against ") ||
+		!strings.Contains(said, " ms (") || !strings.Contains(said, "SOUND BEFORE the assembly, same file: ") {
+		t.Fatal(said)
+	}
+}
+
+func TestThePlacesOfAMeasureAreWritten(t *testing.T) {
+	got := soundPlaces([]SyncPoint{{T: 288, Offset: 0.012, Conf: 0.81}, {T: 3725.4, Offset: -5.678, Conf: 0.4}})
+	if want := "0:04:48 +12 ms (0.81), 1:02:05 -5678 ms (0.40)"; got != want {
+		t.Fatalf("%q, wanted %q", got, want)
+	}
+	if got := soundPlaces(nil); got != "no place matches" {
+		t.Fatal(got)
+	}
 }
 
 // The journal of 24 December counted 98 names with the tag, the one of the 25th only 5: "Rename Files" in Radarr writes the names again.

@@ -52,7 +52,7 @@ func (c *Ctx) forensicTitle(key string) string {
 }
 
 // verifyForensics runs the extra tests for the problems found by verify().
-func (c *Ctx) verifyForensics(key string, plan StoredPlan, basePath, tmp string, problems []string) {
+func (c *Ctx) verifyForensics(key string, plan StoredPlan, basePath, tmp string, problems []string, measures ...soundMiss) {
 	defer func() { _ = recover() }() // a test must never break the real work
 	f := Forensic{Key: key, Title: c.forensicTitle(key), Why: short(strings.Join(problems, "; "), 300)}
 	add := func(format string, a ...any) { f.Tests = append(f.Tests, fmt.Sprintf(format, a...)) }
@@ -115,7 +115,36 @@ func (c *Ctx) verifyForensics(key string, plan StoredPlan, basePath, tmp string,
 			}
 		}
 	}
+	for _, m := range measures {
+		against := fmt.Sprintf("track %d of the new file", m.ref)
+		if m.source != "" {
+			against = fmt.Sprintf("its source, track %d of %s", m.ref, filepath.Base(m.source))
+		}
+		add("SOUND AFTER the assembly: track %d of the new file against %s: %s", m.track, against, soundPlaces(m.after))
+		add("SOUND BEFORE the assembly, same file: %s", soundPlaces(m.before))
+	}
 	c.addForensic(f)
+}
+
+// soundMiss is a sound track refused after the assembly: the track it was compared with (of the new file, or of the file it
+// comes from when source is set), and what was found at each place, after and before the assembly.
+type soundMiss struct {
+	track, ref    int // numbered from 1
+	source        string
+	after, before []SyncPoint
+}
+
+// soundPlaces writes each place of a measure: where in the film, how far the sound was found, how sure.
+func soundPlaces(points []SyncPoint) string {
+	if len(points) == 0 {
+		return "no place matches"
+	}
+	l := make([]string, len(points))
+	for i, p := range points {
+		t := int(p.T)
+		l[i] = fmt.Sprintf("%d:%02d:%02d %+.0f ms (%.2f)", t/3600, t/60%60, t%60, p.Offset*1000, p.Conf)
+	}
+	return strings.Join(l, ", ")
 }
 
 var pathInError = regexp.MustCompile(`(?:failed: |unreadable answer for |cannot read |no answer for )(/.+?\.(?:mkv|mp4|avi|m2ts|ts|mov|webm|wmv|mpg))`)
