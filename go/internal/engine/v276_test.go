@@ -35,7 +35,11 @@ func TestTheNotesOfAFileFollowItsNumber(t *testing.T) {
 		}
 	}
 	c.DB.DeleteItem("sonarr-2")
+	c.DB.KVSet("true_picture|radarr-9", "x")
 	c.DB.Prune(30, 1000)
+	if c.DB.KVGet("true_picture|radarr-9", &s) {
+		t.Error("the notes of the measure given up in 2.81 stay")
+	}
 	if c.DB.KVGet("chapters:sonarr-2", &s) {
 		t.Error("the note of a file that is gone stays for ever")
 	}

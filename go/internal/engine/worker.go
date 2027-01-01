@@ -124,7 +124,6 @@ func (w *Worker) Start() {
 	go w.pointsLoop()
 	go w.tidyLoop()
 	go w.queueLoop()
-	go w.pictureLoop()
 	go w.seekLoop()
 	go w.orphanLoop()
 	go w.indexerLoop()

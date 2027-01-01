@@ -469,6 +469,7 @@ func (d *DB) Prune(logDays, keepLogs int) {
 	for _, p := range perFile {
 		_ = d.x("DELETE FROM kv WHERE substr(k,1,?)=? AND substr(k,?) NOT IN (SELECT key FROM items)", len(p), p, len(p)+1)
 	}
+	_ = d.x("DELETE FROM kv WHERE substr(k,1,13)='true_picture|'") // a measure that was given up (2.81)
 	_ = d.x("DELETE FROM changes WHERE outcome='failed' AND id < (SELECT COALESCE(MAX(id),0) - 5000 FROM changes)")
 }
 
