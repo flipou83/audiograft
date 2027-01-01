@@ -38,8 +38,9 @@ type Server struct {
 	Scoring *scoring.Store
 	Jobs    *jobs.Runner
 	// Engine is the search/assemble engine (nil = inventory only).
-	Engine *engine.Ctx
-	places places // of the films in the list of the activity
+	Engine  *engine.Ctx
+	headway headwayKept
+	places  places // of the films in the list of the activity
 	// NewArr builds a Radarr/Sonarr client; replaced in tests.
 	NewArr func(kind, url, key string) *arr.Client
 

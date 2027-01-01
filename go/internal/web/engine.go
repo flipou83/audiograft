@@ -61,6 +61,7 @@ func (s *Server) engineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/items/{key}/first", s.postItemsFirst)
 	mux.HandleFunc("GET /api/changes", s.getChanges)
 	mux.HandleFunc("GET /api/history-bilan", s.getHistoryBilan)
+	mux.HandleFunc("GET /api/headway", s.getHeadway)
 	mux.HandleFunc("GET /api/report", s.getReport)
 	// The architect: settings, Radarr/Sonarr import, intent against result, risks; some findings carry a one-click fix.
 	mux.HandleFunc("GET /api/architect", func(w http.ResponseWriter, r *http.Request) {
@@ -444,6 +445,22 @@ func (s *Server) getHistoryBilan(w http.ResponseWriter, r *http.Request) {
 	bilan.Days = e.DB.Cut(barsOf(step, num("cols", 240, 12, 5000), first, now.UTC().Add(-back), back))
 	older := !first.IsZero() && float64(first.Unix()) < bilan.Days[0].From // there is more to see further back
 	writeJSON(w, 200, map[string]any{"step": step, "older": older, "period": period, "since": since, "bilan": bilan, "counts": e.DB.CountsSince(since), "repair": rep, "causes": causes})
+}
+
+// getHeadway: how far the films and the series have come (every file is counted: the answer is kept for a moment).
+func (s *Server) getHeadway(w http.ResponseWriter, r *http.Request) {
+	s.headway.mu.Lock()
+	defer s.headway.mu.Unlock()
+	if time.Since(s.headway.at) > 20*time.Second {
+		s.headway.at, s.headway.v = time.Now(), map[string]any{"apps": s.Engine.Headways(), "rest_days": s.Engine.HeadwayDays()}
+	}
+	writeJSON(w, 200, s.headway.v)
+}
+
+type headwayKept struct {
+	mu sync.Mutex
+	at time.Time
+	v  map[string]any
 }
 
 // barsOf gives the moments that cut the time into n columns of so many minutes, the last one being the one that runs now.

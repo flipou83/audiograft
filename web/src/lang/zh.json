@@ -1704,7 +1704,22 @@
   "Width of the columns": "列的宽度",
   "Number of files": "文件数量",
   "Back to now": "回到现在",
-  "Columns of the History": "历史记录的列"
+  "Columns of the History": "历史记录的列",
+  "Treated, at rest": "已处理，休眠中",
+  "To look at again": "待再次检查",
+  "Never treated": "从未处理",
+  "less than a day": "不到一天",
+  "after the movies": "在电影之后",
+  "after the series": "在剧集之后",
+  "looked at again after {n} days": "{n} 天后再次检查",
+  "treated once, and back in line": "已处理过一次，重新排队",
+  "what is really left to do": "真正剩余的部分",
+  "{a} episodes treated out of {b}": "已处理 {a} / {b} 集",
+  "{a} movies treated out of {b}": "已处理 {a} / {b} 部电影",
+  "{a} series complete out of {b}, {c} left": "{a} / {b} 部剧集已完成，剩余 {c}",
+  "Left:": "剩余：",
+  "New ones treated per day": "每天新处理数",
+  "average of the last 7 days": "最近 7 天平均"
  },
  "server": {
   "%s: answers": "{1}：有响应",

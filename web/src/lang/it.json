@@ -1704,7 +1704,22 @@
   "Width of the columns": "Larghezza delle colonne",
   "Number of files": "Numero di file",
   "Back to now": "Torna a adesso",
-  "Columns of the History": "Colonne della cronologia"
+  "Columns of the History": "Colonne della cronologia",
+  "Treated, at rest": "Trattati, a riposo",
+  "To look at again": "Da ripassare",
+  "Never treated": "Mai trattati",
+  "less than a day": "meno di un giorno",
+  "after the movies": "dopo i film",
+  "after the series": "dopo le serie",
+  "looked at again after {n} days": "rivisti dopo {n} giorni",
+  "treated once, and back in line": "già trattati una volta, rimessi in coda",
+  "what is really left to do": "ciò che resta davvero da fare",
+  "{a} episodes treated out of {b}": "{a} episodi trattati su {b}",
+  "{a} movies treated out of {b}": "{a} film trattati su {b}",
+  "{a} series complete out of {b}, {c} left": "{a} serie complete su {b}, ne restano {c}",
+  "Left:": "Restano:",
+  "New ones treated per day": "Nuovi trattati al giorno",
+  "average of the last 7 days": "media degli ultimi 7 giorni"
  },
  "server": {
   "%s: answers": "{1}: risponde",

@@ -1704,7 +1704,22 @@
   "Width of the columns": "Breedte van de kolommen",
   "Number of files": "Aantal bestanden",
   "Back to now": "Terug naar nu",
-  "Columns of the History": "Kolommen van de geschiedenis"
+  "Columns of the History": "Kolommen van de geschiedenis",
+  "Treated, at rest": "Behandeld, in rust",
+  "To look at again": "Opnieuw te bekijken",
+  "Never treated": "Nooit behandeld",
+  "less than a day": "minder dan een dag",
+  "after the movies": "na de films",
+  "after the series": "na de series",
+  "looked at again after {n} days": "opnieuw bekeken na {n} dagen",
+  "treated once, and back in line": "al eens behandeld, terug in de rij",
+  "what is really left to do": "wat er echt nog te doen is",
+  "{a} episodes treated out of {b}": "{a} van {b} afleveringen behandeld",
+  "{a} movies treated out of {b}": "{a} van {b} films behandeld",
+  "{a} series complete out of {b}, {c} left": "{a} van {b} series volledig, nog {c}",
+  "Left:": "Nog te doen:",
+  "New ones treated per day": "Nieuwe behandeld per dag",
+  "average of the last 7 days": "gemiddelde van de laatste 7 dagen"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

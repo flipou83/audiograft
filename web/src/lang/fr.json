@@ -1704,7 +1704,22 @@
   "Width of the columns": "Largeur des colonnes",
   "Number of files": "Nombre de fichiers",
   "Back to now": "Revenir à maintenant",
-  "Columns of the History": "Colonnes de l'Historique"
+  "Columns of the History": "Colonnes de l'Historique",
+  "Treated, at rest": "Traités, au repos",
+  "To look at again": "À repasser",
+  "Never treated": "Jamais traités",
+  "less than a day": "moins d'un jour",
+  "after the movies": "après les films",
+  "after the series": "après les séries",
+  "looked at again after {n} days": "revus après {n} jours",
+  "treated once, and back in line": "déjà traités une fois, remis en file",
+  "what is really left to do": "le vrai reste à faire",
+  "{a} episodes treated out of {b}": "{a} épisodes traités sur {b}",
+  "{a} movies treated out of {b}": "{a} films traités sur {b}",
+  "{a} series complete out of {b}, {c} left": "{a} séries complètes sur {b}, reste {c}",
+  "Left:": "Reste :",
+  "New ones treated per day": "Nouveaux traités par jour",
+  "average of the last 7 days": "moyenne des 7 derniers jours"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

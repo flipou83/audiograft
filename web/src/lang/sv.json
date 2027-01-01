@@ -1704,7 +1704,22 @@
   "Width of the columns": "Staplarnas bredd",
   "Number of files": "Antal filer",
   "Back to now": "Tillbaka till nu",
-  "Columns of the History": "Historikens staplar"
+  "Columns of the History": "Historikens staplar",
+  "Treated, at rest": "Behandlade, vilar",
+  "To look at again": "Ska ses över igen",
+  "Never treated": "Aldrig behandlade",
+  "less than a day": "mindre än en dag",
+  "after the movies": "efter filmerna",
+  "after the series": "efter serierna",
+  "looked at again after {n} days": "ses över igen efter {n} dagar",
+  "treated once, and back in line": "redan behandlade en gång, åter i kön",
+  "what is really left to do": "det som verkligen återstår",
+  "{a} episodes treated out of {b}": "{a} av {b} avsnitt behandlade",
+  "{a} movies treated out of {b}": "{a} av {b} filmer behandlade",
+  "{a} series complete out of {b}, {c} left": "{a} av {b} serier klara, {c} kvar",
+  "Left:": "Kvar:",
+  "New ones treated per day": "Nya behandlade per dag",
+  "average of the last 7 days": "snitt de senaste 7 dagarna"
  },
  "server": {
   "%s: answers": "{1}: svarar",

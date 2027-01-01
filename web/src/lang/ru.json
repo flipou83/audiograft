@@ -1704,7 +1704,22 @@
   "Width of the columns": "Ширина столбцов",
   "Number of files": "Количество файлов",
   "Back to now": "Вернуться к текущему моменту",
-  "Columns of the History": "Столбцы истории"
+  "Columns of the History": "Столбцы истории",
+  "Treated, at rest": "Обработаны, отдыхают",
+  "To look at again": "Проверить ещё раз",
+  "Never treated": "Ещё не обработаны",
+  "less than a day": "меньше дня",
+  "after the movies": "после фильмов",
+  "after the series": "после сериалов",
+  "looked at again after {n} days": "проверяются снова через {n} дн.",
+  "treated once, and back in line": "уже обработаны один раз, снова в очереди",
+  "what is really left to do": "то, что действительно осталось",
+  "{a} episodes treated out of {b}": "обработано серий: {a} из {b}",
+  "{a} movies treated out of {b}": "обработано фильмов: {a} из {b}",
+  "{a} series complete out of {b}, {c} left": "завершено сериалов: {a} из {b}, осталось {c}",
+  "Left:": "Осталось:",
+  "New ones treated per day": "Новых обработано в день",
+  "average of the last 7 days": "среднее за последние 7 дней"
  },
  "server": {
   "%s: answers": "{1}: отвечает",

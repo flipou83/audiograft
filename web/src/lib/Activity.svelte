@@ -11,6 +11,7 @@
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
   import ActivityCard from './ActivityCard.svelte';
+  import Headway from './Headway.svelte';
   import Chevron from './Chevron.svelte';
   import Fetches from './Fetches.svelte';
   import { slide } from 'svelte/transition';
@@ -263,6 +264,8 @@
     {#if nowRows.length === 0}<p class="hint">{only ? t('Nothing here yet.') : t('Nothing is being downloaded or assembled right now.')}</p>{/if}
   </div>
   </div>
+
+  <Headway />
 
   <div class="grp" class:open={grp.ready} style="--c: var(--c-ready)">
     <button class="gh" aria-expanded={grp.ready} onclick={() => (grp.ready = !grp.ready)}>

@@ -310,6 +310,7 @@ func (c *Ctx) TimesText() string {
 func (c *Ctx) AgainText(days float64) string {
 	var b strings.Builder
 	rows := c.DB.q("SELECT item_key,MAX(title),COUNT(*),MAX(ts) FROM changes WHERE outcome='failed' AND ts>=? GROUP BY item_key HAVING COUNT(*)>=2 ORDER BY COUNT(*) DESC, MAX(ts) DESC LIMIT 20", Now()-days*86400)
+	b.WriteString(c.headwayLines())
 	fmt.Fprintf(&b, "FILES THAT FAILED SEVERAL TIMES (%.0f days):\n", days)
 	for _, r := range rows {
 		state, note := "gone", ""

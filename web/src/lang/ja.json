@@ -1704,7 +1704,22 @@
   "Width of the columns": "列の幅",
   "Number of files": "ファイル数",
   "Back to now": "現在に戻る",
-  "Columns of the History": "履歴の列"
+  "Columns of the History": "履歴の列",
+  "Treated, at rest": "処理済み・休止中",
+  "To look at again": "再確認待ち",
+  "Never treated": "未処理",
+  "less than a day": "1日未満",
+  "after the movies": "映画の後",
+  "after the series": "シリーズの後",
+  "looked at again after {n} days": "{n}日後に再確認",
+  "treated once, and back in line": "一度処理済み、再び待機列へ",
+  "what is really left to do": "本当に残っている分",
+  "{a} episodes treated out of {b}": "{b}話中{a}話を処理済み",
+  "{a} movies treated out of {b}": "{b}本中{a}本を処理済み",
+  "{a} series complete out of {b}, {c} left": "{b}シリーズ中{a}完了、残り{c}",
+  "Left:": "残り：",
+  "New ones treated per day": "1日あたりの新規処理数",
+  "average of the last 7 days": "過去7日間の平均"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

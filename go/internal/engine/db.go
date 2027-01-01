@@ -797,6 +797,15 @@ func (d *DB) CountsSince(since float64) map[string]int {
 	return out
 }
 
+// FirstResults is when each file got its first result since that moment; a file that was really made counts whenever it was.
+func (d *DB) FirstResults(since float64) map[string]float64 {
+	out := map[string]float64{}
+	for _, r := range d.q("SELECT item_key, MIN(ts) FROM changes WHERE ts>=? OR outcome='applied' GROUP BY item_key", since) {
+		out[r.Str(0)] = r.Float(1)
+	}
+	return out
+}
+
 // CountSince counts the lines of the History of one outcome written since a moment (seconds since 1970).
 func (d *DB) CountSince(outcome string, since float64) int {
 	if r := d.q("SELECT COUNT(*) FROM changes WHERE outcome=? AND ts>=?", outcome, since); len(r) > 0 {

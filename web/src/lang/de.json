@@ -1704,7 +1704,22 @@
   "Width of the columns": "Breite der Säulen",
   "Number of files": "Anzahl der Dateien",
   "Back to now": "Zurück zu jetzt",
-  "Columns of the History": "Säulen des Verlaufs"
+  "Columns of the History": "Säulen des Verlaufs",
+  "Treated, at rest": "Bearbeitet, in Ruhe",
+  "To look at again": "Noch einmal ansehen",
+  "Never treated": "Nie bearbeitet",
+  "less than a day": "weniger als ein Tag",
+  "after the movies": "nach den Filmen",
+  "after the series": "nach den Serien",
+  "looked at again after {n} days": "nach {n} Tagen erneut angesehen",
+  "treated once, and back in line": "schon einmal bearbeitet, wieder in der Warteschlange",
+  "what is really left to do": "was wirklich noch zu tun ist",
+  "{a} episodes treated out of {b}": "{a} von {b} Folgen bearbeitet",
+  "{a} movies treated out of {b}": "{a} von {b} Filmen bearbeitet",
+  "{a} series complete out of {b}, {c} left": "{a} von {b} Serien vollständig, {c} übrig",
+  "Left:": "Übrig:",
+  "New ones treated per day": "Neu bearbeitet pro Tag",
+  "average of the last 7 days": "Durchschnitt der letzten 7 Tage"
  },
  "server": {
   "%s: answers": "{1}: antwortet",
