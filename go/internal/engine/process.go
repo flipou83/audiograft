@@ -743,6 +743,46 @@ func (c *Ctx) lateInItsFile(key, path string, ref, track int, dur float64) float
 	return r.DelayMS
 }
 
+// placeOf is the delay (ms) of one sound track that is lent, found by comparing that very track with the one of the film it
+// joins, as the check of the finished file does. Only the original language was compared before the assembly: another
+// track of the same file could be 30 or 50 ms beside it, and the film was built for hours, then refused ("A Complete
+// Unknown", "Air Force One", December 2026). why = the track does not follow the film. ref = the track that was compared.
+func (c *Ctx) placeOf(key string, base, lent soundOf, ref int, res SyncResult) (delay float64, why string) {
+	if lent.ord == ref {
+		return res.DelayMS, ""
+	}
+	if res.NoVoices == "" {
+		const step = "Checking that the sound lines up"
+		k := Ratio{1, 1}
+		if res.Scale != nil {
+			k = Ratio{res.Scale[1], res.Scale[0]}
+		}
+		cfg := c.Config()
+		o := MeasureOpts{MaxShift: absf(res.DelayMS)/1000 + 5, TolMS: config.Float(cfg, "checks.sync_tolerance_ms"), Ratio: &k,
+			Every: config.Float(cfg, "checks.sync_every_min") * 60, Same: true, Progress: c.listening(key, step, base.dur)}
+		a, b, set := soundID(base), soundID(lent), fmt.Sprintf("|place|%v|%v|%v|%v", o.MaxShift, o.TolMS, o.Every, k)
+		r, known := c.syncMemo.Get(a + b + set)
+		if !known || a == "" || b == "" {
+			c.Step(key, step, 0)
+			r = c.syncer().Measure(base.path, base.ord, lent.path, lent.ord, base.dur, base.dur*k.F(), o)
+			if a != "" && b != "" {
+				c.syncMemo.Set(a+b+set, r)
+			}
+		}
+		switch off := absf(r.DelayMS - res.DelayMS); {
+		case r.OK && len(r.Points) >= 5:
+			if off < 30 && off+r.MaxResidMS <= o.TolMS { // nobody hears it
+				return res.DelayMS, ""
+			}
+			c.Logf(key, "Track %d is out of step with the original inside its own file: corrected by %.0f ms", lent.ord+1, r.DelayMS-res.DelayMS)
+			return r.DelayMS, ""
+		case !r.OK && !strings.HasPrefix(r.Reason, "could not align"):
+			return res.DelayMS, r.Reason
+		}
+	}
+	return res.DelayMS + c.lateInItsFile(key, lent.path, ref, lent.ord, lent.dur), "" // another language, with little in common
+}
+
 // stepLost is how far (ms) a dub is from the original in the file that would give the picture, when three places of the film
 // agree on it: its whole length, or from a scene on (a dub made for another cut). 0 = in step, or nobody can tell.
 func (c *Ctx) stepLost(key, path string, ref, track int, dur float64) float64 {
@@ -881,7 +921,20 @@ func (c *Ctx) alignAndPlan(key string, item Item, plan *planner.Combo, cur *medi
 		var tracks []PlanTrack
 		marked := media.MarkFrench(donorTitle(d.Source, title, curPath), dmi.Audio) // the new file must go on saying "VFQ"
 		for _, o := range d.Tracks {
-			delay := res.DelayMS + c.lateInItsFile(key, srcPath(d.Source), dt.Ordinal, o, dmi.Duration)
+			delay, why := c.placeOf(key, soundOf{srcPath(baseID), bt.Ordinal, baseMI.Duration}, soundOf{srcPath(d.Source), o, dmi.Duration}, dt.Ordinal, res)
+			if why != "" && slices.Contains(plan.KeepBase, bt.Ordinal) { // the new file would be refused for it once built, hours later
+				if rl := real[d.Source]; rl != nil && rl.Src != nil && len(d.Tracks) > 1 {
+					c.Warn(key, "The %s sound of '%s' does not follow the film all along (%s): it is left out", dmi.Audio[o].Label(), title, why)
+					rl.Src.Tracks = slices.DeleteFunc(slices.Clone(rl.Src.Tracks), func(t media.AudioTrack) bool { return t.Ordinal == o })
+					return nil, true, nil
+				}
+				victim := d.Source
+				if victim == "existing" { // your own sound does not follow the picture of another version
+					victim = baseID
+				}
+				refuse(victim, why)
+				return nil, true, nil
+			}
 			tracks = append(tracks, PlanTrack{Ordinal: o, DelayMS: delay, Scale: res.Scale, Lang: marked[o].Lang, Cls: dmi.Audio[o].Cls, Name: strings.TrimSpace(dmi.Audio[o].Label() + " " + marked[o].FrenchVoice())})
 		}
 		donorsOut = append(donorsOut, PlanDonor{ID: d.Source, Path: srcPath(d.Source), Tracks: tracks, Ref: [2]int{bt.Ordinal, dt.Ordinal}, Sync: res})
@@ -1010,21 +1063,23 @@ type soundOf struct {
 	dur  float64
 }
 
+// soundID names a sound track of a file as it is now ("" = the file is not there).
+func soundID(s soundOf) string {
+	fi, err := os.Stat(s.path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s|%d|%d|%d", s.path, fi.Size(), fi.ModTime().UnixNano(), s.ord)
+}
+
 // sameSound measures how the sound of a file lines up with the one of another, all along the film. That is some fifty
 // readings: the answer is kept, because the same two files are often compared again (is it the same film? does its sound
 // line up? its subtitles?), sometimes the other way round.
 func (c *Ctx) sameSound(base, donor soundOf, progress func(float64)) SyncResult {
 	cfg := c.Config()
-	id := func(s soundOf) string {
-		fi, err := os.Stat(s.path)
-		if err != nil {
-			return ""
-		}
-		return fmt.Sprintf("%s|%d|%d|%d", s.path, fi.Size(), fi.ModTime().UnixNano(), s.ord)
-	}
 	o := MeasureOpts{MaxShift: config.Float(cfg, "checks.max_shift_s"), TolMS: config.Float(cfg, "checks.sync_tolerance_ms"),
 		Every: config.Float(cfg, "checks.sync_every_min") * 60, Progress: progress}
-	a, b := id(base), id(donor)
+	a, b := soundID(base), soundID(donor)
 	set := fmt.Sprintf("|%v|%v|%v", o.MaxShift, o.TolMS, o.Every)
 	if a != "" && b != "" {
 		if r, ok := c.syncMemo.Get(a + b + set); ok {

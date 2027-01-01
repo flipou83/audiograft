@@ -3024,6 +3024,7 @@
   "the two versions do not run alike": "les deux versions ne défilent pas pareil",
   "Reasoning": "Raisonnement",
   "The %s sound of '%s' is %.0f ms away from its own picture: it is left out": "L'audio {1} de « {2} » est décalé de {3} ms par rapport à sa propre vidéo : il n'est pas gardé",
+  "The %s sound of '%s' does not follow the film all along (%s): it is left out": "L'audio {1} de « {2} » ne suit pas le film jusqu'au bout ({3}) : il n'est pas gardé",
   "Checking whether your own file is damaged": "Vérification de ton propre fichier (est-il abîmé ?)",
   "The library of %s cannot be reached (a share or a drive that is away?): what is known of its files is kept": "La bibliothèque de {1} est inaccessible (partage ou disque absent ?) : ce qui est connu de ses fichiers est gardé",
   "Your picture is at %.0f %% of the bit rate of the Remux, over your limit: a lighter one is wished for": "Ta vidéo est à {1} % du débit du Remux, au-dessus de ta limite : une plus légère est souhaitée",

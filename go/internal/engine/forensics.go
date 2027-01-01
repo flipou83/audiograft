@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -96,6 +98,21 @@ func (c *Ctx) verifyForensics(key string, plan StoredPlan, basePath, tmp string,
 			}
 		default:
 			add("problem: %s", p)
+			if strings.HasPrefix(p, "video properties") {
+				for _, path := range []string{basePath, tmp} {
+					if mi, err := media.Probe(path, media.DefaultOptions); err == nil {
+						s, _ := json.Marshal(media.VideoSignature(mi.Video))
+						add("VIDEO %s", s)
+					}
+				}
+			}
+		}
+		if strings.Contains(p, "out of sync") || strings.Contains(p, "sound drifts") || strings.Contains(p, "could not align") {
+			for _, d := range plan.Donors {
+				for _, t := range d.Tracks {
+					add("SOUND '%s' of %s: moved by %.0f ms; before the assembly %d places, %.0f ms apart at most", t.Name, filepath.Base(d.Path), t.DelayMS, len(d.Sync.Points), d.Sync.MaxResidMS)
+				}
+			}
 		}
 	}
 	c.addForensic(f)

@@ -362,8 +362,14 @@ func videoOf(s ffStream, path string, scan bool) Video {
 	}
 	frameDV, hdr10plus := false, false
 	if scan {
-		out, _, _ := run(180*time.Second, "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#3",
-			"-show_frames", "-show_entries", "frame=side_data_list", "-print_format", "json", path)
+		var out string
+		for range 2 { // (a server at its limit: without these frames a Dolby Vision or HDR10+ film would pass for another one)
+			var err error
+			if out, _, err = run(180*time.Second, "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#3",
+				"-show_frames", "-show_entries", "frame=side_data_list", "-print_format", "json", path); err == nil {
+				break
+			}
+		}
 		txt := strings.ToLower(out)
 		hdr10plus = strings.Contains(txt, "2094-40") || strings.Contains(txt, "hdr10+")
 		frameDV = strings.Contains(txt, "dolby vision rpu") || strings.Contains(txt, "dolby vision metadata")

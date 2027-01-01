@@ -382,7 +382,8 @@ func (c *Ctx) verify(key string, plan StoredPlan, base *media.Info, basePath, tm
 			for i := range d.Tracks {
 				j := donorPos[n][i]
 				c.part(key, al, 1+j, 90, "Checking the alignment")
-				tol, every := config.Float(cfg, "checks.sync_tolerance_ms"), config.Float(cfg, "checks.sync_every_min")*60
+				// (two measures of the same sound differ by a few ms: what was accepted at the limit before the assembly still is)
+				tol, every := config.Float(cfg, "checks.sync_tolerance_ms")+tinyDelay, config.Float(cfg, "checks.sync_every_min")*60
 				ok, msg := false, ""
 				if baseRef >= 0 && d.Sync.NoVoices == "" {
 					ok, msg = c.syncer().CheckAligned(tmp, baseRef, j, nw.Duration, tol, every)
