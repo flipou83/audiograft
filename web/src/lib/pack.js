@@ -7,9 +7,14 @@ export function pack(node) {
   const id = (e) => { if (!ids.has(e)) ids.set(e, ++next); return ids.get(e); };
   function draw() {
     const css = getComputedStyle(node);
-    const n = css.display === 'grid' ? css.gridTemplateColumns.split(' ').length : 1;
     const l = [...node.children];
+    // the columns are counted with every card in the first one: a card left in a column that is no longer there keeps it
+    // alive, as thin as a letter, and the block never found its right number again when it was made narrower
+    if (last) for (const e of l) e.style.gridColumn = '1';
+    const n = css.display === 'grid' ? css.gridTemplateColumns.split(' ').length : 1;
     if (n < 2) { for (const e of l) e.style.gridArea = ''; node.style.gridAutoRows = node.style.rowGap = ''; last = ''; return; }
+    // and measured with every column in use: an empty one gives its room to the others, and the cards would be too wide
+    l.forEach((e, i) => (e.style.gridColumn = String((i % n) + 1)));
     const gap = parseFloat(css.columnGap) || 0;
     const now = n + ':' + l.map(id).join();
     node.style.gridAutoRows = '1px';
