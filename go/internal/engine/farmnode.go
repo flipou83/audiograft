@@ -497,6 +497,7 @@ func (n *FarmNode) load() FarmLoad {
 		s.nfsR, s.nfsW, s.hasNFS = nfsBytes(string(b))
 	}
 	readGPU(&s)
+	readOurs(&s)
 	o := p.prev
 	l := FarmLoad{}
 	if !o.at.IsZero() && s.at.Sub(o.at) < time.Second {
@@ -507,6 +508,7 @@ func (n *FarmNode) load() FarmLoad {
 	if dt := s.at.Sub(o.at).Seconds(); !o.at.IsZero() {
 		if all := s.busy + s.idle + s.wait - o.busy - o.idle - o.wait; all > 0 {
 			l.CPU = *pctOf((s.busy - o.busy) / all * 100)
+			l.Ours = oursOf(s, o, l.CPU)
 		}
 		if s.hasNFS && o.hasNFS && s.nfsR+s.nfsW >= o.nfsR+o.nfsW {
 			l.Net = (s.nfsR + s.nfsW - o.nfsR - o.nfsW) * 8 / 1e6 / dt
@@ -524,6 +526,7 @@ func (n *FarmNode) load() FarmLoad {
 	}
 	p.prev = s
 	n.mu.Lock()
+	p.last.CPUOurs = l.Ours
 	p.last.CPU, p.last.GPU, p.last.Down = &l.CPU, &l.GPU, &l.Net
 	p.last.MemUsed, p.last.MemTotal = l.MemUsed, l.MemTotal
 	n.mu.Unlock()
@@ -535,7 +538,7 @@ func (n *FarmNode) lastLoad() (l FarmLoad) {
 	defer n.mu.Unlock()
 	p := &n.probe.last
 	if p.CPU != nil {
-		l = FarmLoad{CPU: *p.CPU, GPU: *p.GPU, Net: *p.Down, MemUsed: p.MemUsed, MemTotal: p.MemTotal}
+		l = FarmLoad{Ours: p.CPUOurs, CPU: *p.CPU, GPU: *p.GPU, Net: *p.Down, MemUsed: p.MemUsed, MemTotal: p.MemTotal}
 	}
 	return
 }

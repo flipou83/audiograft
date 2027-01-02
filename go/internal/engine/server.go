@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,23 +19,27 @@ import (
 
 // ServerState is the answer of /api/server. A nil figure = this machine does not say it.
 type ServerState struct {
-	CPU      *float64   `json:"cpu"`       // percent of all the cores
-	IOWait   *float64   `json:"iowait"`    // percent of the time spent waiting for the disks
-	Cores    int        `json:"cores"`     //
-	MemUsed  float64    `json:"mem_used"`  // GB
-	MemTotal float64    `json:"mem_total"` // GB
-	Down     *float64   `json:"down"`      // Mbps received by the download programs
-	LibRead  *float64   `json:"lib_read"`  // Mbps read from the library over the network (NFS)
-	LibWrite *float64   `json:"lib_write"` // Mbps written to it
-	LibMax   float64    `json:"lib_max"`   // Mbps, the best seen or measured in one direction
-	DownMax  float64    `json:"down_max"`  // Mbps, the best the Internet has given
-	GPU      *float64   `json:"gpu"`       // percent of the time the graphics chip is awake, or its video part for our checks
-	GPUOn    bool       `json:"gpu_on"`    // the chip is used for the checks
-	Disk     *DiskState `json:"disk"`      // the drive of the downloads
-	Room     *RoomState `json:"room"`      // the drives of the films
-	Check    CheckState `json:"check"`     //
-	Steps    []StepNow  `json:"steps"`     // what the files being assembled are doing
-	Blocks   []Block    `json:"blocks"`    // what the work is waiting for, the most important first
+	CPU      *float64   `json:"cpu"`              // percent of all the cores
+	CPUOurs  float64    `json:"cpu_ours"`         // the part of it that is Audiograft
+	GPUOurs  bool       `json:"gpu_ours"`         // the chip works for Audiograft
+	Works    []WorkNow  `json:"works"`            // what this computer is doing
+	Update   bool       `json:"update,omitempty"` // nothing new starts: an update waits for the running files
+	IOWait   *float64   `json:"iowait"`           // percent of the time spent waiting for the disks
+	Cores    int        `json:"cores"`            //
+	MemUsed  float64    `json:"mem_used"`         // GB
+	MemTotal float64    `json:"mem_total"`        // GB
+	Down     *float64   `json:"down"`             // Mbps received by the download programs
+	LibRead  *float64   `json:"lib_read"`         // Mbps read from the library over the network (NFS)
+	LibWrite *float64   `json:"lib_write"`        // Mbps written to it
+	LibMax   float64    `json:"lib_max"`          // Mbps, the best seen or measured in one direction
+	DownMax  float64    `json:"down_max"`         // Mbps, the best the Internet has given
+	GPU      *float64   `json:"gpu"`              // percent of the time the graphics chip is awake, or its video part for our checks
+	GPUOn    bool       `json:"gpu_on"`           // the chip is used for the checks
+	Disk     *DiskState `json:"disk"`             // the drive of the downloads
+	Room     *RoomState `json:"room"`             // the drives of the films
+	Check    CheckState `json:"check"`            //
+	Steps    []StepNow  `json:"steps"`            // what the files being assembled are doing
+	Blocks   []Block    `json:"blocks"`           // what the work is waiting for, the most important first
 	TS       float64    `json:"ts"`
 	Label    string     `json:"label,omitempty"`   // the name of this computer
 	Helpers  []Helper   `json:"helpers,omitempty"` // the other computers that take a part of the work
@@ -57,6 +62,7 @@ type Block struct {
 type rawSample struct {
 	at               time.Time
 	busy, idle, wait float64
+	ours             float64 // the part of busy that is this program and what it has started
 	nfsR, nfsW       float64
 	hasNFS           bool
 	rc6              float64
@@ -195,10 +201,12 @@ func (c *Ctx) Server() ServerState {
 		s.nfsR, s.nfsW, s.hasNFS = nfsBytes(string(b))
 	}
 	readGPU(&s)
+	readOurs(&s)
 	o := p.prev
 	if dt := s.at.Sub(o.at).Seconds(); !o.at.IsZero() && dt < 120 {
 		if all := s.busy + s.idle + s.wait - o.busy - o.idle - o.wait; all > 0 {
 			st.CPU, st.IOWait = pctOf((s.busy-o.busy)/all*100), pctOf((s.wait-o.wait)/all*100)
+			st.CPUOurs = oursOf(s, o, *st.CPU)
 		}
 		if s.hasNFS && o.hasNFS && s.nfsR >= o.nfsR && s.nfsW >= o.nfsW {
 			r, w := (s.nfsR-o.nfsR)*8/1e6/dt, (s.nfsW-o.nfsW)*8/1e6/dt
@@ -227,7 +235,11 @@ func (c *Ctx) Server() ServerState {
 	c.peaks(p, &st)
 	st.Steps = c.assemblySteps()
 	st.Blocks = c.blocks(st)
-	st.Label, st.Helpers = c.helpers()
+	works := c.worksNow()
+	st.Label, st.Helpers = c.helpers(works)
+	st.Works = works[""]
+	st.GPUOurs = slices.ContainsFunc(st.Works, func(w WorkNow) bool { return w.Chip })
+	st.Update = c.Worker != nil && c.Worker.Draining()
 	p.last = st
 	return st
 }

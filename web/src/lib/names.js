@@ -104,3 +104,6 @@ export const familyName = (k) => FAMILY[k] ?? k;
 const FAMTONE = { Atmos: 'truehd', AC3: 'ac3', 'DTS-HD': 'dtshd' };
 export const familyTone = (k) => (FAMTONE[k] ? `var(--a-${FAMTONE[k]})` : soundTone(k));
 export const videoTone = (k) => `var(--v-${{ AV1: 'av1', HEVC: 'hevc', H265: 'hevc', H264: 'h264', AVC: 'h264' }[String(k).toUpperCase().replace('.', '')] ?? 'other'})`;
+
+// the name of a film without what follows it in the name of its file
+export const filmOf = (f) => f.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/\s*[[{].*$/, '').replace(/(\(\d{4}\)).*$/, '$1').trim() || f;

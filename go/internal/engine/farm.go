@@ -94,6 +94,7 @@ type FarmRoot struct {
 // FarmLoad is how busy a computer is.
 type FarmLoad struct {
 	CPU      float64 `json:"cpu"`
+	Ours     float64 `json:"ours"` // the part of it that is Audiograft
 	GPU      float64 `json:"gpu"`
 	Net      float64 `json:"net"` // Mbps, both ways together
 	MemUsed  float64 `json:"mem_used"`
@@ -1131,22 +1132,29 @@ func (c *Ctx) FarmView() map[string]any {
 
 // Helper is another computer, at the top of the page.
 type Helper struct {
-	Name   string  `json:"name"`
-	Label  string  `json:"label"`
-	Online bool    `json:"online"`
-	CPU    float64 `json:"cpu"`
-	GPU    float64 `json:"gpu"`
-	GPUOn  bool    `json:"gpu_on"`
+	Name    string    `json:"name"`
+	Label   string    `json:"label"`
+	Online  bool      `json:"online"`
+	CPU     float64   `json:"cpu"`
+	GPU     float64   `json:"gpu"`
+	GPUOn   bool      `json:"gpu_on"`
+	CPUOurs float64   `json:"cpu_ours"`
+	GPUOurs bool      `json:"gpu_ours"`
+	Yields  bool      `json:"yields,omitempty"` // somebody is watching: its chip is left alone
+	Works   []WorkNow `json:"works"`
 }
 
-func (c *Ctx) helpers() (label string, out []Helper) {
+func (c *Ctx) helpers(works map[string][]WorkNow) (label string, out []Helper) {
 	f := &c.farm
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ready(c)
 	for _, n := range f.sorted() {
 		chip := slices.ContainsFunc(n.info.Chips, func(c media.Chip) bool { return c.OK })
-		out = append(out, Helper{n.name, f.label(n.name), n.boot != "" && time.Since(n.at) < farmHush, n.load.CPU, n.load.GPU, chip && f.pref(n.name).Chip})
+		on := chip && f.pref(n.name).Chip
+		l := works[n.name]
+		out = append(out, Helper{Name: n.name, Label: f.label(n.name), Online: n.boot != "" && time.Since(n.at) < farmHush, CPU: n.load.CPU, GPU: n.load.GPU, GPUOn: on, CPUOurs: n.load.Ours,
+			GPUOurs: slices.ContainsFunc(l, func(w WorkNow) bool { return w.Chip && !w.Pause }), Yields: on && f.pref(n.name).Yield && f.seen.on, Works: l})
 	}
 	return f.label(""), out
 }

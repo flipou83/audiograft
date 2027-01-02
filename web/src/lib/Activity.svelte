@@ -9,7 +9,7 @@
   import { api, every } from './api.js';
   import { t, code, colon, dec, locale, unit } from './i18n.svelte.js';
   import Chips from './Chips.svelte';
-  import { soundName, videoName, fromMBs } from './names.js';
+  import { soundName, videoName, fromMBs, filmOf } from './names.js';
   import Stepper from './Stepper.svelte';
   import FileCard from './FileCard.svelte';
   import ActivityCard from './ActivityCard.svelte';
@@ -228,8 +228,6 @@
     const d = dsize(r);
     return [tracks(r), d ? signed(d) : ''].filter(Boolean).join(' · ') || t('Done');
   };
-  // the name of a film without what follows it in the name of its file
-  const film = (f) => f.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/\s*[[{].*$/, '').replace(/(\(\d{4}\)).*$/, '$1').trim() || f;
   // a file waiting for your approval opens by itself
   const isOpen = (r) => openJob[r.id] ?? !!r.approve;
 </script>
@@ -252,7 +250,7 @@
       <div class="gtitle one" style="--c:{w.c}"><b data-why={w.why} role="button" tabindex="0">{t(w.name)}</b> <span>{nowRows.filter((r) => !r.idle).length} {t('in progress')} · {nowRows.filter((r) => r.idle).length} {t('waiting')}</span><button class="small" onclick={() => (only = '')}>✕ {t('Back')}</button></div>
     {:else}<div class="gtitle">{t('Right now')}{#if hidden}{' · '}{hidden} {t('waiting: touch a step to see them')}{/if}</div>{/if}
   {#if !only}{#each act?.library ?? [] as w (w.who + w.file)}
-    <div class="lib"><span class="wh"><Icon name="cpu" size="1.15em" /><b>{w.who}</b></span><span class="wd">{t('checks the library')}{colon}{film(w.file)}</span><b class="wp">{w.pause ? t('paused: somebody is watching') : Math.round(w.pct) + ' %'}</b></div>
+    <div class="lib"><span class="wh"><Icon name="cpu" size="1.15em" /><b>{w.who}</b></span><span class="wd">{t('checks the library')}{colon}{filmOf(w.file)}</span><b class="wp">{w.pause ? t('paused: somebody is watching') : Math.round(w.pct) + ' %'}</b></div>
   {/each}{/if}
   <div class="list" class:play={come.on} use:pack>
     {#each nowRows as r, i (r.id)}
