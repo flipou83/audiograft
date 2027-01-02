@@ -132,6 +132,7 @@ type farmRun struct {
 	Chip  bool    `json:"chip,omitempty"`
 	Pause bool    `json:"pause,omitempty"`
 
+	files  []string
 	cores  float64
 	began  time.Time
 	job    *FarmJob
@@ -256,6 +257,7 @@ func (c *Ctx) share(w media.Work, here func()) error {
 			w.Tell(t)
 		}
 	}
+	r.files = append(slices.Clone(w.In), w.Out)
 	stopped := func() bool { return w.Stop != nil && w.Stop() }
 
 	f.mu.Lock()
@@ -297,6 +299,9 @@ func (c *Ctx) share(w media.Work, here func()) error {
 			tell(media.Told{Wait: true})
 			time.Sleep(farmTick)
 			continue
+		}
+		if c.hasHelpers() {
+			c.railBy(r.files, c.farmLabel(where))
 		}
 		if where == "" {
 			break
@@ -569,6 +574,33 @@ func (c *Ctx) farmLabel(name string) string {
 	c.farm.mu.Lock()
 	defer c.farm.mu.Unlock()
 	return c.farm.label(name)
+}
+
+func (c *Ctx) hasHelpers() bool {
+	c.farm.mu.Lock()
+	defer c.farm.mu.Unlock()
+	return len(c.farm.nodes) > 0
+}
+
+// farmWhere says which computer works on these files now ("" = there is only this one).
+func (c *Ctx) farmWhere(files []string) string {
+	f := &c.farm
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.nodes) == 0 {
+		return ""
+	}
+	var l []string
+	for _, r := range f.runs {
+		if n := f.label(r.Where); !r.Wait && !slices.Contains(l, n) && slices.ContainsFunc(files, func(p string) bool { return p != "" && slices.Contains(r.files, p) }) {
+			l = append(l, n)
+		}
+	}
+	if len(l) == 0 {
+		return f.label("")
+	}
+	slices.Sort(l)
+	return strings.Join(l, " + ")
 }
 
 func (f *farm) sameTools(n *farmNode) bool {

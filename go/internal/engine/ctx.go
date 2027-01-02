@@ -127,6 +127,9 @@ type Ctx struct {
 	story      *BoundedMap[string, []StoryLine]
 	dlplan     map[string]*DlOverview
 	parts      map[string]*partState
+	rails      map[string]*railState // the whole bar of each film being put together (see rail.go)
+	railGets   map[string]*railGet   // ... and of those being downloaded
+	railMu     sync.Mutex
 	speeds     map[string]*speedometer
 	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
 	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
@@ -323,6 +326,8 @@ func (c *Ctx) ResetStages(key string) {
 	c.mu.Lock()
 	c.stages[key] = nil
 	delete(c.parts, key)
+	delete(c.rails, key)
+	delete(c.railGets, key)
 	delete(c.speeds, key)
 	c.mu.Unlock()
 	c.story.Set(key, nil)
@@ -377,7 +382,9 @@ func (c *Ctx) Step(key, step string, pct float64) {
 	} else if pct > si.pct+0.05 || pct < si.pct-0.05 {
 		si.moved, si.pct = now, pct // the last mark moves only with it: many tiny steps add up to a movement
 	}
+	learned := c.railStep(key, step)
 	c.mu.Unlock()
+	c.railLearned(learned)
 }
 
 // stepInfo is when the current step of a file began and when it last moved (a different text or progress).
@@ -520,6 +527,7 @@ type JobView struct {
 	Downloads *DlOverview `json:"downloads"`
 	Attempts  int         `json:"attempts"`
 	Parts     []Part      `json:"parts,omitempty"`
+	Rail      *Rail       `json:"rail,omitempty"`
 	Reading   *Reading    `json:"reading,omitempty"`
 	Speed     *Speed      `json:"speed,omitempty"`
 }
@@ -527,7 +535,7 @@ type JobView struct {
 // JobOf describes the work on one file.
 func (c *Ctx) JobOf(it Item) JobView {
 	parts, reading := c.Parts(it.Key)
-	return JobView{Parts: parts, Reading: reading, Speed: c.speedNow(it.Key, it.Step), Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
+	return JobView{Rail: c.RailOf(it), Parts: parts, Reading: reading, Speed: c.speedNow(it.Key, it.Step), Step: it.Step, Progress: it.Progress, Status: it.Status, Note: it.Note, Stages: c.Stages(it.Key), Story: c.Story(it.Key),
 		Downloads: c.DlPlan(it.Key), Attempts: c.DB.AttemptCount(it.Key)}
 }
 

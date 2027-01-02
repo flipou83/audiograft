@@ -509,6 +509,7 @@ func (c *Ctx) lookAtYourFile(key string) {
 	c.builds.free(key)
 	c.mu.Lock()
 	delete(c.parts, key)
+	delete(c.rails, key)
 	c.mu.Unlock()
 	const step = "Checking whether your own file is damaged"
 	dev := c.gpuFor(mi.Video)

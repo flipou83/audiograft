@@ -5,6 +5,8 @@
   import { moves } from './motion.js';
   import { SOUND as NAMES, soundName, videoName as video, fromMBs, SHORTLY, layout } from './names.js';
   import Flag from './Flag.svelte';
+  import Rail from './Rail.svelte';
+  import { nameOf, colorOf } from './rail.js';
   import Comet from './Comet.svelte';
   import Chevron from './Chevron.svelte';
   import Track from './Track.svelte';
@@ -31,7 +33,9 @@
   }
 
   let j = $derived(r.job ?? {});
+  let rail = $derived(r.approve ? null : j.job?.rail); // the whole work, from the download to the last move
   let items = $derived(j.job?.downloads?.items ?? []);
+  let queued = $derived(items.some((i) => i.state === 'run') && items.every((i) => i.state !== 'run' || i.phase === 'queued')); // in the line of the download program
   // what comes in now, all the files of this film together
   let speed = $derived(items.reduce((s, i) => s + (i.state === 'run' && (i.phase ?? 'download') === 'download' ? i.speed ?? 0 : 0), 0));
   // how fast the step goes: what comes in, the pictures read per second, the megabytes, or how many times faster than the film
@@ -150,6 +154,7 @@
         {/each}
       </span>
     {/if}
+    {#if rail}<Rail {rail} live={r.live} wait={r.wait ? r.sub : queued ? t('Waiting its turn') : ''} {fast} note={[r.kind === 'dl' && !r.over && items.length > 1 ? r.what : '', r.time].filter(Boolean).join(' · ')} />{#if r.warn}<span class="meta warn">⚠ {r.warn}</span>{/if}{:else}
     <span class="go">
       <span class="badge">{r.stage}</span>
       {#if doing}<span class="do" class:num={/^\d/.test(doing)}>{doing}</span>{/if}
@@ -157,10 +162,12 @@
       <span class="pc">{total != null ? total + ' %' : ''}</span>
     </span>
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
+    {/if}
     {#each work.filter((w) => w.bad) as w}<span class="wl bad"><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>{/each}
   </button>
   {#if open}
     <div class="more" transition:slide={{ duration: reduce ? 0 : 180 }}>
+      {#if rail}<div>{#each rail.steps as s, i (s.id)}<span class="wl st" class:off={i > rail.at}><span class="wn"><u class="dot" style="background:{i > rail.at ? '#444' : colorOf(s)}"></u>{i + 1}. {t(nameOf(s))}</span><span class="wv">{[...(s.by ?? []), i < rail.at ? '✓' : i === rail.at ? Math.round(s.pct) + ' %' : ''].filter(Boolean).join(' · ')}</span></span>{/each}</div>{/if}
       <div>
     {#if parts.length}
       <span class="pseg" style="grid-template-columns: repeat({shown.length}, minmax(0, 1fr))">
@@ -171,9 +178,9 @@
       {/each}
       <span class="meta">{[reading ? fromMBs(reading.mbs) : '', j.idle != null && !r.wait ? t('last movement {n} ago').replace('{n}', fmt(j.idle)) : '', reading ? fmt(reading.eta) + ' ' + t('left for this reading') : ''].filter(Boolean).join(' · ')}</span>
     {:else}
-      <span class="seg" aria-hidden="true">
+      {#if !rail}<span class="seg" aria-hidden="true">
         {#each STEPS as _, i}{#if i === step && r.live}<span class="on"><Comet live height={5} /></span>{:else}<i class:done={i < step} class:cur={i === step}></i>{/if}{/each}
-      </span>
+      </span>{/if}
       {#each work as w}
         <span class="wl" class:bad={w.bad}><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>
       {/each}
@@ -232,6 +239,8 @@
   .wl { display: flex; justify-content: space-between; gap: 1em; padding: .35em 0; border-top: 1px solid #1a1a1a; font-size: .9em; }
   .wn { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wv { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wl.st .wn { white-space: normal; }
+  .wl.off .wn { color: var(--dim); } .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: .6em; text-decoration: none; }
   .wl.bad, .wl.bad .wv { color: var(--c-err); }
   .more { display: flex; flex-direction: column; gap: .7em; border-top: 1px solid #1a1a1a; padding: .7em 0 .5em; }
   .tl { display: flex; gap: 4px; }

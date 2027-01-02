@@ -561,6 +561,9 @@ func lookAt(r FarmRoot) FarmRoot {
 	l, err := os.ReadDir(r.Path)
 	if err != nil {
 		r.Why = "missing"
+		if !os.IsNotExist(err) { // it is there, but it does not open
+			r.Why = "denied"
+		}
 		return r
 	}
 	have := map[string]bool{}

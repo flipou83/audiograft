@@ -24,7 +24,7 @@ type Headway struct {
 	Shows     int `json:"shows,omitempty"`      // series in all
 	ShowsDone int `json:"shows_done,omitempty"` // those without any episode that was never treated
 
-	PerDay float64 `json:"per_day"`         // files treated for the first time, per day, over the last week
+	PerDay float64 `json:"per_day"`         // files treated per day, over the last week
 	Days   float64 `json:"days,omitempty"`  // what is left at that pace (0 = not known)
 	After  bool    `json:"after,omitempty"` // the series wait for the films, or the other way round
 }
@@ -90,7 +90,7 @@ func (c *Ctx) Headways() map[string]*Headway {
 		if !treated && it.Checked > 0 {
 			at, treated = it.Checked, true
 		}
-		if treated && now-at < 7*86400 {
+		if last := max(at, it.Checked); treated && now-last < 7*86400 { // (the last time: those that come back count as work as well)
 			week[it.App]++
 		}
 		never := false
@@ -126,10 +126,10 @@ func (c *Ctx) Headways() map[string]*Headway {
 	before := map[string]string{"movies": "radarr", "series": "sonarr"}[config.Str(cfg, "search_priority")]
 	for app, h := range out {
 		h.PerDay = roundTo(float64(week[app])/span, 1)
-		if b := out[before]; before != "" && before != app && b != nil && b.Never+b.Again > 0 && h.Never > 0 {
+		if b := out[before]; before != "" && before != app && b != nil && b.Never+b.Again > 0 && h.Never+h.Again > 0 {
 			h.After = true
 		} else if h.PerDay > 0 {
-			h.Days = roundTo(float64(h.Never)/h.PerDay, 1)
+			h.Days = roundTo(float64(h.Never+h.Again)/h.PerDay, 1)
 		}
 	}
 	return out
@@ -147,7 +147,7 @@ func (c *Ctx) headwayLines() string {
 	fmt.Fprintf(&b, "HEADWAY (counted since %s):\n", time.Unix(int64(since), 0).Format("2006-01-02 15:04"))
 	for _, app := range []string{"radarr", "sonarr"} {
 		if h := hs[app]; h != nil {
-			fmt.Fprintf(&b, "  %s: %d files, %d treated and at rest, %d under way, %d treated and back in line, %d never treated; %.1f new ones a day", app, h.Total, h.Rest, h.Now, h.Again, h.Never, h.PerDay)
+			fmt.Fprintf(&b, "  %s: %d files, %d treated and at rest, %d under way, %d treated and back in line, %d never treated; %.1f a day", app, h.Total, h.Rest, h.Now, h.Again, h.Never, h.PerDay)
 			if h.Shows > 0 {
 				fmt.Fprintf(&b, "; %d series of %d complete", h.ShowsDone, h.Shows)
 			}

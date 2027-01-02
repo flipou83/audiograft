@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	"github.com/flipou83/audiograft/internal/config"
@@ -153,6 +154,11 @@ func (c *Ctx) part(key, step string, i int, pct float64, note string) {
 	}
 	c.mu.Unlock()
 	c.Step(key, step, c.partsMean(key))
+	c.mu.Lock()
+	if r := c.rails[key]; r != nil && !strings.HasPrefix(step, "Waiting") {
+		r.progress(i, pct)
+	}
+	c.mu.Unlock()
 }
 
 // partRead follows one long reading: it moves the piece from `from` to `to` and notes the speed and the time left.

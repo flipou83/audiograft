@@ -60,7 +60,7 @@
   const chipOf = (m) => m.info.chips?.find((c) => c.ok) ?? m.info.chips?.[0];
   const how = (m) => (!m.online ? ['bad', t('does not answer')] : m.old ? ['mid', t('is getting the new version')] : m.main ? ['ok', t('main')] : ['ok', t('connected')]);
   const PH = ['node-1', '/mnt/…'];
-  const WHY = { missing: 'this folder is not there', other: 'this folder is there, but it does not hold the same files' };
+  const WHY = { denied: 'access refused', missing: 'this folder is not there', other: 'this folder is there, but it does not hold the same files' };
 
   // ---- another computer
   async function begin() {
@@ -72,13 +72,17 @@
       } catch (e) { err = e.message; }
     }
   }
+  let newName = $derived(rec?.name.trim() || PH[0]);
+  let since = $state(0); // when the text was copied: from then on the new computer is waited for
+  let come = $derived(rec && d?.machines.find((m) => !m.main && m.online && m.name === newName));
+  let late = $derived(!!d && since > 0 && Date.now() - since > 120000); // (d changes every two seconds)
   const q = (s) => JSON.stringify(String(s ?? ''));
   let yaml = $derived.by(() => {
     if (!rec) return '';
     const root = rec.user[0] === 0;
     const l = ['services:', '  audiograft-node:', '    image: ghcr.io/flipou83/audiograft:latest', '    container_name: audiograft-node', '    command: node', '    restart: unless-stopped', '    cpu_shares: 256'];
     if (!root) l.push(`    user: "${rec.user[0]}:${rec.user[1]}"`);
-    l.push('    environment:', `      AUDIOGRAFT_URL: ${q(rec.url)}`, `      AUDIOGRAFT_CODE: ${q(rec.code)}`, `      NODE_NAME: ${q(rec.name.trim() || 'node-1')}`, '      AUDIOGRAFT_CONFIG_DIR: /tmp/audiograft');
+    l.push('    environment:', `      AUDIOGRAFT_URL: ${q(rec.url)}`, `      AUDIOGRAFT_CODE: ${q(rec.code)}`, `      NODE_NAME: ${q(newName)}`, '      AUDIOGRAFT_CONFIG_DIR: /tmp/audiograft');
     if (rec.chip) { l.push('    devices:', '      - /dev/dri:/dev/dri'); if (!root) l.push('    group_add:', '      - "44"', '      - "107"'); }
     l.push('    volumes:');
     rec.mounts.forEach((m, i) => l.push(`      - ${m.nfs ? 'films' + (i + 1) : m.folder}:${m.path}${m.what === 'downloads' ? ':ro' : ''}`));
@@ -93,7 +97,7 @@
       const r = document.createRange(); r.selectNodeContents(text);
       const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges();
     }
-    copied = true; setTimeout(() => (copied = false), 2500);
+    since = Date.now(); copied = true; setTimeout(() => (copied = false), 2500);
   }
 </script>
 
@@ -120,7 +124,7 @@
         <span class="cv" class:up={open['m' + m.name]} aria-hidden="true">▾</span>
       </button>
       {#if on}
-        <div class="do">{#each does(m) as r (r.id)}<div><b>{t(stepName(r))}</b> · {r.file}<span>{r.pause ? t('paused: somebody is watching') : pct(r.pct)}</span></div>{:else}<div class="dim">{t('Nothing for now')}</div>{/each}</div>
+        <div class="do">{#each does(m) as r (r.id)}<div><b>{t(stepName(r))}</b><span>{r.pause ? t('paused: somebody is watching') : pct(r.pct)}</span><small title={r.file}>{r.file}</small></div>{:else}<div class="dim">{t('Nothing for now')}</div>{/each}</div>
       {/if}
       {#if open['m' + m.name]}
         <div class="in" transition:slide={dur()}>
@@ -131,6 +135,7 @@
           {#each m.roots ?? [] as r}
             <div class="kv"><span>{t(r.what === 'downloads' ? 'Downloads' : 'Library')}<small>{r.path}</small></span><b class:bad={!r.seen || (r.what === 'library' && !r.write)} class:ok={r.seen && (r.write || r.what === 'downloads')}>{!r.seen ? t(WHY[r.why] ?? 'this folder is not there') : r.write ? t('reads and writes') : t('reads only')}</b></div>
           {/each}
+          {#if (m.roots ?? []).some((r) => r.why === 'denied')}<p class="warn">{t('The folder is there, but its server refuses to open it. In TrueNAS, on the server that shares it: Shares, NFS, this folder, Edit, Advanced Options, and choose root as Maproot User.')}</p>{/if}
           {#if !m.main}
             {#if m.online && !m.old && !m.proofs}<p class="warn">{t('Its tools are not the same version as here: it compares and checks, but does not assemble.')}</p>{/if}
             <label class="sw"><span><b>{t('Use its processor')}</b><small>{t('Always with a low priority: the other programs of this computer go first.')}</small></span><input type="checkbox" role="switch" checked={m.pref.cpu} onchange={(e) => pref(m, 'cpu', e.currentTarget.checked)} /></label>
@@ -146,8 +151,11 @@
   <button class="add" aria-expanded={adding} onclick={begin}>+ {t('Add a computer')}</button>
   {#if adding && rec}
     <div class="new" transition:slide={dur()}>
-      <label class="field"><span>{t('Name of this computer')}</span><input bind:value={rec.name} placeholder={PH[0]} maxlength="40" /></label>
-      <label class="field"><span>{t('Address of this Audiograft')}</span><input bind:value={rec.url} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+      <p class="hint">{t('Nothing is saved here: these boxes only write the text below. What counts is the text pasted on the new computer.')}</p>
+      <label class="field"><span>{t('Name of the new computer')}</span><input bind:value={rec.name} placeholder={PH[0]} maxlength="40" /></label>
+      <label class="field"><span>{t('Address of the main Audiograft')}</span><input bind:value={rec.url} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+      <p class="hint">{t('The one you are looking at now, not the new computer: it is there that the new one asks for work. Choose its address on your home network.')}</p>
+      {#if !/^http:\/\/[\d.]+:\d+\/?$/.test(rec.url.trim())}<p class="warn">{t('This address goes through the Internet or a proxy. The one of your home network is safer, for example http://192.168.1.19:8201')}</p>{/if}
       <label class="sw"><span><b>{t('Use its graphics chip')}</b></span><input type="checkbox" role="switch" bind:checked={rec.chip} /></label>
       {#each rec.mounts as m}
         <h5>{t(m.what === 'downloads' ? 'Downloads' : 'Library')} <small>{m.path}</small></h5>
@@ -158,6 +166,7 @@
       <ol><li>{t('Share these folders by NFS with that computer: reading is enough for the downloads, the library must be writable.')}</li><li>{t('In TrueNAS: Apps, Discover Apps, ⋮, Install via YAML. Paste this text.')}</li><li>{t('It appears above within a minute, with its check-up. Later versions install themselves.')}</li></ol>
       <pre bind:this={text}>{yaml}</pre>
       <button class="primary" onclick={copy}><Icon name="copy" size="1.1em" /> {copied ? t('Copied') : t('Copy the text')}</button>
+      {#if come}<p class="ok" role="status">✓ {t('“{n}” is connected.').replace('{n}', come.label)}</p>{:else if since}<p class="warn" role="status">{t('Waiting for “{n}”… It appears here by itself once the text runs on it.').replace('{n}', newName)}</p>{#if late}<p class="bad">{t('Still nothing after 2 minutes: check on the new computer that AUDIOGRAFT_URL is the address of this Audiograft, and look at what its application says (Logs).')}</p>{/if}{/if}
       <p class="hint">{t('The code inside is a secret: whoever has it can read and write your films through Audiograft.')}</p>
     </div>
   {/if}
@@ -202,7 +211,8 @@
   .r { display: block; width: 38px; height: 38px; margin: 0 auto 2px; } .r svg { width: 100%; height: 100%; display: block; }
   circle { fill: none; stroke: #1f1f1f; stroke-width: 4; } .on { stroke: var(--c); stroke-linecap: round; transition: stroke-dasharray .8s ease; } text { fill: var(--c); font-size: 12px; font-weight: 700; text-anchor: middle; font-family: inherit; }
   .cv { flex: none; color: #8a928f; transition: transform .2s; } .cv.up { transform: rotate(180deg); }
-  .do { border-top: 1px solid #1b1b1b; padding: .45em .8em; font-size: .84em; } .do div { display: flex; gap: .35em; padding: .12em 0; color: var(--dim); min-width: 0; overflow-wrap: anywhere; } .do b { color: var(--text); font-weight: 500; flex: none; max-width: 55%; } .do span { margin-left: auto; padding-left: .5em; color: var(--text); white-space: nowrap; }
+  .do { border-top: 1px solid #1b1b1b; padding: .45em .8em; font-size: .84em; } .do div { display: flex; flex-wrap: wrap; gap: 0 .35em; padding: .12em 0; color: var(--dim); min-width: 0; overflow-wrap: anywhere; } .do b { color: var(--text); font-weight: 500; } .do span { margin-left: auto; padding-left: .5em; color: var(--text); white-space: nowrap; }
+  .do small { flex: 1 0 100%; width: 100%; font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .in { border-top: 1px solid #1b1b1b; padding: .5em .8em .8em; background: #070707; }
   .kv { display: flex; justify-content: space-between; gap: 1em; padding: .35em 0; font-size: .9em; } .kv > span { color: var(--dim); flex: none; max-width: 55%; overflow-wrap: anywhere; } .kv b { font-weight: 500; text-align: right; }
   .sw { display: flex; align-items: center; gap: .8em; min-height: 48px; padding: .3em 0; cursor: pointer; } .sw span { flex: 1; } .sw b { font-weight: 500; } .sw input { width: 24px; height: 24px; flex: none; accent-color: #c084fc; }

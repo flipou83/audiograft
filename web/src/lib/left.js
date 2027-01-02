@@ -5,7 +5,7 @@ export function workOf(act) {
   const torrents = running.filter((j) => j.torrent).length;
   const files = running.filter((j) => !j.torrent);
   // seconds left for each one at work: known for the assembly and the check; for a download, its slowest version
-  const left = (j) => j.line?.eta || Math.max(0, ...(j.job?.downloads?.items ?? []).filter((i) => i.state === 'run').map((i) => i.eta ?? 0)) || null;
+  const left = (j) => j.job?.rail?.eta || j.line?.eta || Math.max(0, ...(j.job?.downloads?.items ?? []).filter((i) => i.state === 'run').map((i) => i.eta ?? 0)) || null;
   const active = files.filter((j) => !(j.line?.place > 0)).map(left).filter(Boolean);
   // those in line for the check go one after the other: each is counted as long as the one being read, from its first picture
   let all = active.length ? Math.max(...active) : null;

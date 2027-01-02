@@ -15,9 +15,10 @@
 
   const n = (v) => (v ?? 0).toLocaleString(locale());
   const KINDS = [
-    ['rest', '#4ade80', 'Treated, at rest'], ['again', '#ffc93c', 'To look at again'], ['now', '#5eead4', 'In progress'], ['never', '#6b757c', 'Never treated']];
+    ['rest', '#4ade80', 'Treated, at rest'], ['again', '#6b5518', 'To look at again'], ['now', '#5eead4', 'In progress'], ['never', '#6b757c', 'Never treated']];
   const two = $derived([['radarr', 'Movies'], ['sonarr', 'Series']].filter(([k]) => d?.apps?.[k]?.total).map(([k, name]) => {
-    const h = d.apps[k], done = h.rest + h.again, p = (done / h.total) * 100;
+    const h = d.apps[k], done = h.rest, p = (done / h.total) * 100;
+    // (those treated in an earlier round and back in line are still to do: they are not counted as done)
     // a hundred only when nothing is left
     return { k, name, h, done, left: h.total - done, pct: dec(done < h.total ? Math.min(p, 99.9) : 100, p < 10 || p > 99 && p < 100 ? 1 : 0) + '\u00a0%' };
   }));
@@ -46,7 +47,7 @@
             {#if more[x.k]}
               <div class="ls" transition:slide={time}>
                 {#each KINDS as [k, c, name]}<div class="ln"><u style="background:{c}"></u><span>{t(name)}{#if hint(k)}<small>{hint(k)}</small>{/if}</span><b>{n(x.h[k])}</b></div>{/each}
-                {#if x.h.per_day}<div class="ln"><u></u><span>{t('New ones treated per day')}<small>{t('average of the last 7 days')}</small></span><b>{dec(x.h.per_day, x.h.per_day < 10 ? 1 : 0)}</b></div>{/if}
+                {#if x.h.per_day}<div class="ln"><u></u><span>{t('Treated per day')}<small>{t('average of the last 7 days')}</small></span><b>{dec(x.h.per_day, x.h.per_day < 10 ? 1 : 0)}</b></div>{/if}
               </div>
             {/if}
           </div>

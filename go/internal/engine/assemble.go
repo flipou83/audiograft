@@ -72,6 +72,7 @@ func (c *Ctx) Finalize(key string) (err error) {
 	if plan.CleanOnly {
 		return c.cleanItem(key, *it, plan)
 	}
+	defer c.endRail(key)
 	a := &assembly{c: c, cfg: c.Config(), key: key, item: *it, plan: plan, basePath: plan.Base.Path}
 	if err := a.checkPlan(); err != nil {
 		return err
@@ -204,6 +205,7 @@ func (a *assembly) replaceFile() error {
 	}
 	a.treat()
 	c.startParts(a.key, a.plan, a.baseInfo, a.donorCh)
+	c.startRail(a.key, a.plan, a.baseInfo, a.basePath, a.tmp)
 	c.Step(a.key, "Assembling the new file", c.partsMean(a.key))
 	spec, err := a.spec()
 	if err != nil {
