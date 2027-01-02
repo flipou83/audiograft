@@ -55,6 +55,11 @@ func main() {
 		os.Exit(healthcheck(*addr))
 	}
 	dir := config.Dir()
+	engine.ProgramVersion = web.Version
+	if flag.Arg(0) == "node" {
+		runNode(*addr, dir)
+		return
+	}
 	// an updated program downloaded by the in-app update takes over here (the image's own program otherwise runs)
 	builtIn := web.Version
 	if os.Getenv(selfupdate.EnvOverlay) == "1" {
@@ -126,6 +131,7 @@ func main() {
 		}
 		return tools.Listen(dir, wav)
 	}
+	ectx.StartFarm()
 	worker.Start()
 	go func() { // keep the Audiograft tag (custom format + score) in place in Radarr/Sonarr
 		time.Sleep(time.Minute)

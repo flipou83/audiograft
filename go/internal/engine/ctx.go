@@ -100,6 +100,7 @@ type Ctx struct {
 	chapterMu sync.Mutex
 	space     spaceBook
 	bench     benchBoard // the measure of the machine
+	farm      farm       // the other computers that help (see farm.go)
 	pace      pacer      // how many films at once
 	building  buildBook
 	films     sync.Map           // library file -> key of the assembly that is about to replace it

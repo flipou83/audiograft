@@ -57,6 +57,7 @@ type Worker struct {
 	warned    map[string]bool
 	lone      map[string]bool // files marked as busy that no job was working on at the last look (see strays)
 	dubTurn   bool            // the turn of the dubs in the quiet line (used by its loop only)
+	farmSkip  map[string]bool // films no chip elsewhere could read (only farmCare touches it)
 	care      *CareNow        // what the quiet line is doing (see care.go)
 	pinned    []string
 	paused    bool
@@ -120,6 +121,8 @@ func (w *Worker) Start() {
 	go w.loop(-1, w.q2, nil)
 	go w.scheduler()
 	go w.careLoop()
+	go w.farmWatch()
+	go w.farmCare()
 	go w.newsLoop()
 	go w.pointsLoop()
 	go w.tidyLoop()

@@ -32,7 +32,7 @@ type IntegrityResult struct {
 	State      string
 	Detail     string
 	GPU        bool // the graphics chip did the work
-	Complaints int  `json:"-"` // of the decoder, when only sound tracks were read (one place often gives several)
+	Complaints int  `json:"complaints,omitempty"` // of the decoder, when only sound tracks were read (one place often gives several)
 }
 
 // GPUReads says whether most graphics chips can decode this picture, for one that could not be tried (see ChipFor). Not
@@ -207,6 +207,7 @@ type CheckOptions struct {
 	Beside   bool          // (inside) the sound of a film whose picture the chip is reading
 	Audio    []int         // only these audio tracks, and no picture (nil = everything)
 	Stop     func() bool
+	Away     bool // by the chip of another computer, or not at all (ErrNobody)
 	Front    bool // films wait behind this one: it does not give way to the rest of the machine
 	Rate     func(Rate)
 }
@@ -225,6 +226,58 @@ type Rate struct {
 // picture back. The places the chip complains about are looked at again by the processor: a chip can stumble on a
 // picture that is perfectly good.
 func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
+	w := Work{Name: "slow", Do: "check", In: []string{path}, Cores: 3, Chip: o.Device != "" && o.Audio == nil, Video: mi.Video, Only: o.Away, Stop: o.Stop,
+		Args: CheckArgs{path, mi, o.Quiet, o.Front, o.Refusal, o.Audio}}
+	switch {
+	case o.Audio != nil:
+		w.Name, w.Cores, w.Big = "sound", 1, true
+	case w.Chip:
+		w.Name, w.Cores = "video", 1
+	}
+	var r IntegrityResult
+	var err error
+	w.Reply = &r
+	w.Tell = func(t Told) {
+		if t.Rate != nil && o.Rate != nil {
+			o.Rate(*t.Rate)
+		}
+		if t.ChipFree && o.ChipFree != nil {
+			o.ChipFree()
+		}
+		if t.Sound > 0 && o.Sound != nil {
+			o.Sound(t.Sound)
+		} else if (t.P > 0 || t.Wait) && cb != nil {
+			cb(t.P)
+		}
+	}
+	free := o.ChipFree
+	e := share(w, func() {
+		if w.Chip { // (the line of the chips must know as well)
+			o.ChipFree = func() {
+				chipDone(path)
+				if free != nil {
+					free()
+				}
+			}
+		}
+		r, err = checkHere(path, mi, o, cb)
+	})
+	if e != nil {
+		return IntegrityResult{}, e
+	}
+	return r, err
+}
+
+// ChipDone is told that the chip of this computer has done its part of a film (set by the engine).
+var ChipDone func(path string)
+
+func chipDone(path string) {
+	if ChipDone != nil {
+		ChipDone(path)
+	}
+}
+
+func checkHere(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
 	r, err := decodeAll(path, mi, o, cb)
 	if err != nil || r.State == "damaged" || o.Audio != nil {
 		return r, err

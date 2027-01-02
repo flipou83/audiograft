@@ -574,6 +574,16 @@ func StreamMD5Cuts(path string, asks []CutAsk, timeout time.Duration, dur float6
 	if timeout <= 0 {
 		timeout = time.Hour
 	}
+	var out []string
+	var err error
+	w := Work{Name: "proof", Do: "cuts", In: []string{path}, Args: CutArgs{path, asks, timeout.Seconds(), dur}, Reply: &out, Cores: 1, Big: true, Same: true, Tell: toTold(cb)}
+	if e := share(w, func() { out, err = cutsHere(path, asks, timeout, dur, cb) }); e != nil {
+		return nil, e
+	}
+	return out, err
+}
+
+func cutsHere(path string, asks []CutAsk, timeout time.Duration, dur float64, cb Progress) ([]string, error) {
 	dir, err := os.MkdirTemp("", "ag-md5-")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrMedia, err)

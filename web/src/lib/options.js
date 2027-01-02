@@ -231,6 +231,7 @@ export const GROUPS = [
       { title: 'Seerr', test: 'seerr', hint: 'Seerr, Jellyseerr or Overseerr. When somebody reports a problem with a picture or a sound, Audiograft looks for another version, answers under the problem, and closes it once the file is replaced. For subtitles, Bazarr looks again.', rows: [use('seerr'), url('seerr'), key('seerr'), { k: 'seerr.reports', kind: 'bool', i: 'tool', n: 'Answer the problems', on: 'A problem reported in Seerr starts the search of another version, and is closed once the file is replaced.', off: 'The problems wait for you.' }] },
       { title: 'Tdarr', test: 'tdarr', rows: [use('tdarr'), url('tdarr'), { k: 'tdarr.library_movies', adv: true, kind: 'text', label: 'Movies library (identifier)' }, { k: 'tdarr.library_tv', adv: true, kind: 'text', label: 'TV library (identifier)' }] },
     ] },
+    { id: 'farm', title: 'Computers', icon: 'cpu', c: '#ff5c9e', part: 'farm' },
     { id: 'lists', title: 'Lists for your tastes', icon: 'checklist', c: '#2dd4bf', part: 'lists' },
     { id: 'mot', title: 'Engine and journal', icon: 'engine', c: '#c9c9c9', part: 'engine' },
     { id: 'san', title: 'Health and tools', icon: 'heartbeat', c: '#ff8ac0', part: 'tools' },

@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -318,6 +319,45 @@ var progressRx = regexp.MustCompile(`^#GUI#progress (\d+)%`)
 // Run runs mkvmerge and reports its progress. Exit code 2 (error) gives an error with the last lines; 1 (warnings) is
 // returned with the warning lines.
 func Run(cmd []string, progress func(int)) (int, []string, error) {
+	var b RunBack
+	var err error
+	w := media.Work{Name: "glue", Do: "glue", Args: cmd, Reply: &b, Cores: 1, Big: true, Same: true}
+	if len(cmd) > 1 {
+		w.In, w.Out = filesOf(cmd)
+	}
+	if progress != nil {
+		w.Tell = func(t media.Told) { progress(int(t.P * 100)) }
+	}
+	if e := media.ShareWork(w, func() { b.Code, b.Warns, err = RunHere(cmd, progress) }); e != nil {
+		return 0, nil, e
+	}
+	return b.Code, b.Warns, err
+}
+
+// RunBack is what Run answers, from another computer.
+type RunBack struct {
+	Code  int
+	Warns []string
+}
+
+// filesOf finds the files a command of mkvmerge reads and the one it writes.
+func filesOf(cmd []string) (in []string, out string) {
+	for i, a := range cmd[1:] { // (cmd[i] is the word before)
+		switch {
+		case !filepath.IsAbs(a) || cmd[i] == "--track-name":
+		case cmd[i] == "-o":
+			out = a
+		default:
+			if fi, err := os.Stat(a); err == nil && !fi.IsDir() {
+				in = append(in, a)
+			}
+		}
+	}
+	return
+}
+
+// RunHere runs mkvmerge on this computer.
+func RunHere(cmd []string, progress func(int)) (int, []string, error) {
 	c := exec.Command(cmd[0], cmd[1:]...)
 	r, w, err := os.Pipe()
 	if err != nil {

@@ -145,6 +145,15 @@ func SameVideoData(codec, pathA, pathB string, cb Progress) (same bool, units in
 	default:
 		return false, 0, false, nil
 	}
+	var b SameBack
+	w := Work{Name: "proof", Do: "same", In: []string{pathA, pathB}, Args: SameArgs{codec, pathA, pathB}, Reply: &b, Cores: 2, Big: true, Same: true, Tell: toTold(cb)}
+	if e := share(w, func() { b.Same, b.Units, b.OK, err = sameHere(codec, pathA, pathB, cb) }); e != nil {
+		return false, 0, true, e
+	}
+	return b.Same, b.Units, b.OK, err
+}
+
+func sameHere(codec, pathA, pathB string, cb Progress) (same bool, units int, ok bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 	defer cancel()
 	open := func(path string) (*exec.Cmd, *nalReader, error) {

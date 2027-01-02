@@ -31,19 +31,31 @@
     { id: 'down', name: room?.same ? 'Free space' : 'Free space of the downloads', icon: 'folder-down', c: disk?.low ? 'var(--c-err)' : '#6bd06b', p: share(disk), v: disk ? size(disk.free_gb * GIB) : '–' },
     ...(room && !room.same ? [{ id: 'films', name: 'Free space of the library', icon: 'movie', c: share(room) > 95 ? 'var(--c-err)' : '#ffc93c', p: share(room), v: big(room) }] : []),
   ]);
+  // the other computers that help: their processor and their graphics chip, each under its name
+  let helpers = $derived(s?.helpers ?? []);
+  const two = (h) => [
+    { id: 'cpu', name: 'Processor', chip: 'CPU', c: h.online ? '#ff5ca8' : '#777', p: h.online ? h.cpu : 0, v: h.online ? pct(h.cpu) : '–' },
+    { id: 'gpu', name: 'Graphics chip', chip: 'GPU', c: h.online && h.gpu_on ? '#b06cf0' : '#777', p: h.online && h.gpu_on ? h.gpu : 0, v: h.online && h.gpu_on ? pct(h.gpu) : '–' },
+  ];
   let blocks = $derived(s?.blocks ?? []);
   let steps = $derived(s?.steps ?? []);
 </script>
 
-{#if s}
-  <section class="sb" aria-label={t('State of the server')}>
-    <button class="row" aria-expanded={open} onclick={() => (open = !open)}>
-      {#each rings as r (r.id)}
+{#snippet one(r)}
         <span class="m" style="--c:{r.c}" role="img" aria-label="{t(r.name)} {r.v}" title={t(r.name)}>
           <span class="ring"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" /><circle class="on" cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="{Math.max(0, Math.min(100, r.p ?? 0))} 100" class:none={!r.p} transform="rotate(-90 24 24)" />
             {#if r.chip}<rect x="12" y="14.5" width="24" height="19" rx="3" /><path d="M17 11.5v3M24 11.5v3M31 11.5v3M17 33.5v3M24 33.5v3M31 33.5v3" /><text x="24" y="27.4">{r.chip}</text>{/if}</svg>{#if r.icon}<Icon name={r.icon} size="22px" />{/if}</span>
           <b>{r.v}</b></span>
-      {/each}
+{/snippet}
+
+{#if s}
+  <section class="sb" aria-label={t('State of the server')}>
+    <button class="row" class:many={helpers.length} aria-expanded={open} onclick={() => (open = !open)}>
+      {#if helpers.length}
+        <span class="who"><small>{s.label}</small><span>{#each rings.slice(0, 2) as r (r.id)}{@render one(r)}{/each}</span></span>
+        {#each helpers as h (h.name)}<span class="who" class:off={!h.online}><small>{h.label}</small><span>{#each two(h) as r (r.id)}{@render one(r)}{/each}</span></span>{/each}
+        <span class="who rest"><small>{'\u00a0'}</small><span>{#each rings.slice(2) as r (r.id)}{@render one(r)}{/each}</span></span>
+      {:else}{#each rings as r (r.id)}{@render one(r)}{/each}{/if}
     </button>
     <button class="why" onclick={() => (open = !open)}>
       {#if blocks.length}<span class="tag {blocks[0].level}">{blocks[0].level === 'bad' ? t('Blocked') : t('Slowed down')}</span> <span>{open ? '' : blocks[0].text}{!open && blocks.length > 1 ? ' · ' + t('and {n} other cause|and {n} other causes', blocks.length - 1).replace('{n}', blocks.length - 1) : ''}</span>
@@ -77,6 +89,9 @@
   button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
   .row { display: flex; justify-content: space-between; gap: .3em; max-width: 34em; margin: 0 auto; }
   .m { flex: 1 1 0; min-width: 0; text-align: center; color: var(--c); }
+  .row.many { max-width: none; flex-wrap: wrap; justify-content: center; gap: .5em .5em; }
+  .who { flex: 1 1 8.2em; max-width: 13em; min-width: 0; border: 1px solid #1f1f1f; border-radius: 12px; padding: .3em .2em .35em; } .who > span { display: flex; justify-content: space-around; } .who.off { opacity: .6; }
+  .who small { display: block; text-align: center; font-size: 11.5px; color: var(--dim); margin-bottom: .35em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .4em; } .who.rest { flex: 1.6 1 13em; max-width: 20em; border-color: transparent; }
   .ring { position: relative; display: block; width: 48px; height: 48px; margin: 0 auto 4px; } .ring svg { width: 100%; height: 100%; display: block; } .ring > :global(.ico) { position: absolute; inset: 0; margin: auto; }
   circle { fill: none; stroke: #1c1c1c; stroke-width: 4; } .on { stroke: var(--c); stroke-linecap: round; transition: stroke-dasharray .8s ease; } .none { opacity: 0; }
   rect, path { fill: none; stroke: var(--c); stroke-width: 1.6; stroke-linecap: round; } text { fill: var(--c); font-size: 9.5px; font-weight: 700; text-anchor: middle; font-family: inherit; }

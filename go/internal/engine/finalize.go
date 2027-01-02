@@ -94,7 +94,13 @@ func moveFile(src, dst string) error {
 
 // copyFile copies a film with its permissions and owner (Radarr/Sonarr must still be able to touch it), and only
 // reports success once the bytes are really on the disk: the source is often deleted right after.
-func copyFile(src, dst string) error {
+func copyFile(src, dst string) (err error) {
+	w := media.Work{Name: "place", In: []string{src}, Out: dst, Cores: 0.5, Big: true, Local: true}
+	_ = media.ShareWork(w, func() { err = copyHere(src, dst) })
+	return err
+}
+
+func copyHere(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err

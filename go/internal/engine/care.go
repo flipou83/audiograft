@@ -399,7 +399,12 @@ func (c *Ctx) checkNew(key string, plan StoredPlan, nw *media.Info, tmp string, 
 		if give != nil && len(problems) == 0 && config.Bool(c.Config(), "checks.verify_video_hash") {
 			give()
 		}
-		line.enter(c, key, title, dev != "", one, func(place, of int) {
+		line.enter(c, key, title, dev != "", func() int {
+			if line == &c.checks {
+				return c.checksAtOnce()
+			}
+			return 1
+		}, func(place, of int) {
 			c.part(key, waitText("the video check", place, of), partCheck, 0, "In the queue")
 		})
 		var last media.Rate

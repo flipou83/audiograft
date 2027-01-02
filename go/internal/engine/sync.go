@@ -336,10 +336,11 @@ func median(v []float64) float64 {
 // Syncer measures the alignment of two tracks.
 type Syncer struct {
 	Decode Decoder
+	plain  bool // the ordinary decoder
 }
 
 // NewSyncer uses ffmpeg to read the sound.
-func NewSyncer() *Syncer { return &Syncer{Decode: FFDecode} }
+func NewSyncer() *Syncer { return &Syncer{Decode: FFDecode, plain: true} }
 
 // MeasureOpts are the optional arguments of Measure.
 type MeasureOpts struct {
@@ -356,6 +357,33 @@ type MeasureOpts struct {
 
 // Measure says whether the donor's sound lines up with the base's, and by how much it must be shifted or stretched.
 func (s *Syncer) Measure(basePath string, baseOrd int, donorPath string, donorOrd int, baseDur, donorDur float64, o MeasureOpts) SyncResult {
+	if !s.plain { // a decoder of its own (only the music, a test): another computer could not do the same
+		return s.measure(basePath, baseOrd, donorPath, donorOrd, baseDur, donorDur, o)
+	}
+	var r SyncResult
+	w := media.Work{Name: "align", Do: "align", In: []string{basePath, donorPath}, Reply: &r, Cores: 1,
+		Args: alignArgs{basePath, donorPath, baseOrd, donorOrd, baseDur, donorDur, o.MaxShift, o.Win, o.TolMS, o.Every, o.Ratio, o.Same}}
+	if o.Same {
+		w.Name = "aligned"
+	}
+	if o.Progress != nil {
+		w.Tell = func(t media.Told) { o.Progress(t.P * 100) }
+	}
+	_ = media.ShareWork(w, func() { r = s.measure(basePath, baseOrd, donorPath, donorOrd, baseDur, donorDur, o) })
+	return r
+}
+
+// alignArgs is Measure for another computer.
+type alignArgs struct {
+	Base, Donor                    string
+	BaseOrd, DonorOrd              int
+	BaseDur, DonorDur              float64
+	MaxShift, Win, TolMS, EveryMin float64
+	Ratio                          *Ratio
+	Same                           bool
+}
+
+func (s *Syncer) measure(basePath string, baseOrd int, donorPath string, donorOrd int, baseDur, donorDur float64, o MeasureOpts) SyncResult {
 	if o.MaxShift == 0 {
 		o.MaxShift = 60
 	}

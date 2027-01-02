@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	s.setupRoutes(mux)
 	s.programRoutes(mux)
 	s.loaderRoutes(mux)
+	s.farmRoutes(mux)
 	mux.Handle("GET /", pageFiles())
 	return limited(s.ownName(s.auth(sameSite(smaller(mux)))))
 }

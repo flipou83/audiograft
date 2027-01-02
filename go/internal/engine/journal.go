@@ -301,6 +301,7 @@ func (c *Ctx) TimesText() string {
 			fmt.Fprintf(&b, "  %s %d times, %.0f s each, %.1f h in all\n", t.Phase, n, s/float64(n), s/3600)
 		}
 	}
+	b.WriteString(c.farmText())
 	return b.String()
 }
 

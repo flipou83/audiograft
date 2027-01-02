@@ -57,6 +57,30 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 			return d, nil
 		}
 	}
+	var d *Digest
+	var err error
+	w := Work{Name: "proof", Do: "proof", In: []string{path}, Args: ProofArgs{path, mi}, Reply: &d, Cores: 1, Big: true, Same: true, Tell: toTold(cb)}
+	if e := share(w, func() { d, err = digestsHere(path, mi, cb) }); e != nil {
+		err = e
+	}
+	if err != nil {
+		Forget(path)
+		return nil, err
+	}
+	if again, same := keyOf(path); ok && same && again == k { // (not kept for a file that is still being written)
+		digests.Lock()
+		digests.line = append(digests.line, k)
+		digests.m[k] = d
+		for len(digests.line) > 600 {
+			delete(digests.m, digests.line[0])
+			digests.line = digests.line[1:]
+		}
+		digests.Unlock()
+	}
+	return d, nil
+}
+
+func digestsHere(path string, mi *Info, cb Progress) (*Digest, error) {
 	args := []string{"-v", "level+verbose", "-nostdin", "-i", path}
 	n := len(mi.Audio)
 	if mi.Video != nil {
@@ -72,7 +96,6 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 	out, stderr := runProgress(3*time.Hour, mi.Duration, cb, append(args, "-c", "copy", "-f", "streamhash", "-hash", "md5", "-")...)
 	DropCache(path)
 	if readTrouble(complaints(stderr)) {
-		Forget(path)
 		return nil, fmt.Errorf("%w: the file could not be read to the end (disk or network error)", ErrMedia)
 	}
 	found := hashLine.FindAllStringSubmatch(out, -1)
@@ -96,16 +119,6 @@ func Digests(path string, mi *Info, cb Progress) (*Digest, error) {
 		if mi.Video != nil && i == mi.Video.Index {
 			d.Frames, _ = strconv.Atoi(m[3])
 		}
-	}
-	if again, same := keyOf(path); ok && same && again == k { // (not kept for a file that is still being written)
-		digests.Lock()
-		digests.line = append(digests.line, k)
-		digests.m[k] = d
-		for len(digests.line) > 600 {
-			delete(digests.m, digests.line[0])
-			digests.line = digests.line[1:]
-		}
-		digests.Unlock()
 	}
 	return d, nil
 }

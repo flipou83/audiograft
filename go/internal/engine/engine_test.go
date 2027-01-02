@@ -31,6 +31,10 @@ func newTestCtx(t *testing.T) (*Ctx, string) {
 	_ = cfg.Update(config.Map{"chapters": config.Map{"library": false}, "dubs": config.Map{"on": false}, "signs": config.Map{"library": false}}) // (it would come after each check, in every test of the quiet line)
 	c := NewCtx(cfg, db, nil)
 	c.Sleep = func(time.Duration) {}
+	if os.Getenv("AG_FARM") != "" { // the whole suite, with every long work going through the line of the computers
+		c.StartFarm()
+		t.Cleanup(func() { media.Share, media.ChipDone = nil, nil })
+	}
 	return c, dir
 }
 

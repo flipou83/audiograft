@@ -106,12 +106,13 @@ type load struct {
 	cpu, wait, net float64 // percent (net: of the best the library has ever given)
 	freeGB, memGB  float64
 	busy, waiting  int  // films being assembled, films in line
+	helped         bool // another computer takes a part of the work
 	alone          bool // a drive that wants one file at a time
 }
 
 func (p *pacer) look(c *Ctx) {
 	s := c.Server()
-	l := load{alone: c.aloneDrive(), freeGB: s.MemTotal - s.MemUsed, memGB: s.MemTotal}
+	l := load{helped: c.coresElsewhere() > 0, alone: c.aloneDrive(), freeGB: s.MemTotal - s.MemUsed, memGB: s.MemTotal}
 	if s.CPU == nil {
 		return // the first look only sets the clock
 	}
@@ -133,6 +134,9 @@ func (p *pacer) look(c *Ctx) {
 // something full, at once when the memory runs out.
 func (p *pacer) decide(l load, cores int) string {
 	start, most := startPace(cores, l.memGB, l.alone)
+	if l.helped && most > 1 {
+		most++
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.n == 0 {

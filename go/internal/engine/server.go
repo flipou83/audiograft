@@ -36,6 +36,8 @@ type ServerState struct {
 	Steps    []StepNow  `json:"steps"`     // what the files being assembled are doing
 	Blocks   []Block    `json:"blocks"`    // what the work is waiting for, the most important first
 	TS       float64    `json:"ts"`
+	Label    string     `json:"label,omitempty"`   // the name of this computer
+	Helpers  []Helper   `json:"helpers,omitempty"` // the other computers that take a part of the work
 }
 
 // StepNow is how many files are at one step of the assembly.
@@ -225,6 +227,7 @@ func (c *Ctx) Server() ServerState {
 	c.peaks(p, &st)
 	st.Steps = c.assemblySteps()
 	st.Blocks = c.blocks(st)
+	st.Label, st.Helpers = c.helpers()
 	p.last = st
 	return st
 }
