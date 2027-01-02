@@ -1850,7 +1850,9 @@
   "The full path of this folder on the new computer.": "Le chemin complet de ce dossier sur le nouvel ordinateur.",
   "Some fields are empty: the text will not work yet.": "Des champs sont vides : le texte ne fonctionnera pas encore.",
   "Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.": "Partage ces dossiers avec cet ordinateur, par NFS ou SMB : la lecture suffit pour les téléchargements, la bibliothèque doit être modifiable.",
-  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "Le dossier est là, mais son serveur refuse de l'ouvrir. Sur le serveur qui le partage, regarde les permissions du dataset, puis, pour NFS, le Maproot User du partage (Advanced Options)."
+  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "Le dossier est là, mais son serveur refuse de l'ouvrir. Sur le serveur qui le partage, regarde les permissions du dataset, puis, pour NFS, le Maproot User du partage (Advanced Options).",
+  "not found": "introuvable",
+  "checks the library": "vérifie la bibliothèque"
  },
  "server": {
   "This film is there twice, and each file has something the other lacks: both stay (%s)": "Ce film est là en double, et chaque fichier a quelque chose que l'autre n'a pas : les deux restent ({1})",

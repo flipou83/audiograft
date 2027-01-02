@@ -17,6 +17,7 @@ type Work struct {
 	Video *Video // the picture to read, when Chip
 	Same  bool   // the answer depends on the version of ffmpeg or mkvmerge
 	Local bool   // always on this computer (it only takes its turn on the disks)
+	Care  bool   // of a film of the library, not of one being made
 	Only  bool   // for another computer, or not at all (ErrNobody)
 	Tell  func(Told)
 	Stop  func() bool

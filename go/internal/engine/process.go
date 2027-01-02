@@ -326,8 +326,12 @@ func (c *Ctx) publishDl(key string, plan *planner.Combo, cands []*Cand, real map
 		}
 	}
 	c.mu.Unlock()
-	o := &DlOverview{Items: items, Total: len(items)}
+	o := &DlOverview{Items: items}
 	for _, i := range items {
+		if i.State == "fail" { // another version replaces it: it is no download to wait for
+			continue
+		}
+		o.Total++
 		if i.State == "done" {
 			o.Done++
 		}
@@ -452,7 +456,15 @@ func (c *Ctx) remember(key string, cd *Cand, mi *media.Info) {
 
 // downloadSource downloads one release completely (or reuses the copy kept while this file is worked on, or the download
 // already under way before a restart) and measures its real content.
-func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, onPct func(pct float64, txt, phase string, eta *int, speed *float64)) (rl *Real, err error) {
+func (c *Ctx) downloadSource(key string, item Item, cd *Cand, cur *media.Info, onPct func(pct float64, txt, phase string, eta *int, speed *float64)) (*Real, error) {
+	rl, err := c.downloadSourceNow(key, item, cd, cur, onPct)
+	if rl != nil {
+		c.filmFile(key, rl.Path)
+	}
+	return rl, err
+}
+
+func (c *Ctx) downloadSourceNow(key string, item Item, cd *Cand, cur *media.Info, onPct func(pct float64, txt, phase string, eta *int, speed *float64)) (rl *Real, err error) {
 	cfg := c.Config()
 	if cd.Cache != nil {
 		if _, e := os.Stat(cd.Cache.Path); e == nil {

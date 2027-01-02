@@ -155,3 +155,41 @@ func TestRailDownload(t *testing.T) {
 		t.Errorf("another version: %+v", z)
 	}
 }
+
+// A card names the computer that really works on its film: during the comparison too, and nobody while the film waits.
+func TestRailWhere(t *testing.T) {
+	c, _ := newTestCtx(t)
+	f := &c.farm
+	f.ready(c)
+	it := Item{Key: "k", App: "radarr", Status: "running", Path: "/l/x.mkv", Size: 20e9}
+	c.setDlPlan("k", &DlOverview{Items: []*DlItem{{GUID: "a", GB: 30, State: "done", Pct: 100}}})
+	c.filmFile("k", "/d/a.mkv")
+	c.filmFile("k", "/d/b.mkv")
+	where := func() string { return c.RailOf(it).Where }
+	if w := where(); w != "" {
+		t.Error("there is only one computer:", w)
+	}
+	f.nodes["attic"] = &farmNode{name: "attic", boot: "1"}
+	if w := where(); w != "Audiograft" {
+		t.Error("what is never shared is done here:", w)
+	}
+	r := &farmRun{ID: "1", Name: "align", Where: "attic", files: []string{"/d/a.mkv", "/d/b.mkv"}}
+	f.runs["1"] = r
+	c.railBy(r.files, "attic")
+	if w := where(); w != "attic" {
+		t.Error("two downloads compared elsewhere:", w)
+	}
+	r.Wait = true
+	if w := where(); w != "" {
+		t.Error("it waits for its turn on the disks:", w)
+	}
+	r.Wait = false
+	f.runs["2"] = &farmRun{ID: "2", Name: "video", Where: "attic", Care: true, Pct: 63, File: "y.mkv", files: []string{"/l/y.mkv"}}
+	if l := c.LibraryWorks(); len(l) != 1 || l[0].Who != "attic" || l[0].File != "y.mkv" {
+		t.Error(l)
+	}
+	c.startRail("k", StoredPlan{Base: railBase("a"), Downloads: []PlanDownload{{}}}, nil, "/d/a.mkv")
+	if s := c.RailOf(it).Steps[2]; s.ID != "compare" || len(s.By) != 1 || s.By[0] != "attic" {
+		t.Errorf("who compared is forgotten: %+v", s)
+	}
+}

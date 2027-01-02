@@ -1850,7 +1850,9 @@
   "The full path of this folder on the new computer.": "Het volledige pad van deze map op de nieuwe computer.",
   "Some fields are empty: the text will not work yet.": "Er zijn lege velden: de tekst werkt nog niet.",
   "Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.": "Deel deze mappen met die computer, via NFS of SMB: voor de downloads is lezen genoeg, de bibliotheek moet beschrijfbaar zijn.",
-  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "De map is er, maar de server weigert ze te openen. Bekijk op de server die ze deelt de rechten van de dataset en daarna, voor NFS, de Maproot User van de share (Advanced Options)."
+  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "De map is er, maar de server weigert ze te openen. Bekijk op de server die ze deelt de rechten van de dataset en daarna, voor NFS, de Maproot User van de share (Advanced Options).",
+  "not found": "niet gevonden",
+  "checks the library": "controleert de bibliotheek"
  },
  "server": {
   "%s: answers": "{1}: antwoordt",

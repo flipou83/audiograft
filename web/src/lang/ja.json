@@ -1850,7 +1850,9 @@
   "The full path of this folder on the new computer.": "新しいコンピューターでのこのフォルダーの完全なパスです。",
   "Some fields are empty: the text will not work yet.": "空の欄があります。このままではテキストは動きません。",
   "Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.": "これらのフォルダーを NFS または SMB でそのコンピューターと共有してください。ダウンロードは読み取りだけで十分ですが、ライブラリは書き込みが必要です。",
-  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "フォルダーはありますが、サーバーが開くことを拒否しています。共有元のサーバーでデータセットの権限を確認し、NFS の場合は共有の Maproot User（Advanced Options）も確認してください。"
+  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "フォルダーはありますが、サーバーが開くことを拒否しています。共有元のサーバーでデータセットの権限を確認し、NFS の場合は共有の Maproot User（Advanced Options）も確認してください。",
+  "not found": "見つかりません",
+  "checks the library": "ライブラリを確認中"
  },
  "server": {
   "%s: answers": "{1}：応答あり",

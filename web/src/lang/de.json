@@ -1850,7 +1850,9 @@
   "The full path of this folder on the new computer.": "Der vollständige Pfad dieses Ordners auf dem neuen Computer.",
   "Some fields are empty: the text will not work yet.": "Einige Felder sind leer: Der Text funktioniert so noch nicht.",
   "Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.": "Gib diese Ordner für jenen Computer per NFS oder SMB frei: Für die Downloads genügt Lesen, die Bibliothek muss beschreibbar sein.",
-  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "Der Ordner ist da, aber sein Server öffnet ihn nicht. Sieh auf dem Server, der ihn freigibt, die Berechtigungen des Datasets an, dann bei NFS den Maproot User der Freigabe (Advanced Options)."
+  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "Der Ordner ist da, aber sein Server öffnet ihn nicht. Sieh auf dem Server, der ihn freigibt, die Berechtigungen des Datasets an, dann bei NFS den Maproot User der Freigabe (Advanced Options).",
+  "not found": "nicht gefunden",
+  "checks the library": "prüft die Bibliothek"
  },
  "server": {
   "%s: answers": "{1}: antwortet",

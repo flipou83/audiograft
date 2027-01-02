@@ -1850,7 +1850,9 @@
   "The full path of this folder on the new computer.": "此文件夹在新电脑上的完整路径。",
   "Some fields are empty: the text will not work yet.": "有字段为空：这段文字还不能使用。",
   "Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.": "通过 NFS 或 SMB 把这些文件夹共享给那台电脑：下载文件夹只读即可，媒体库必须可写。",
-  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "文件夹存在，但其服务器拒绝打开。在共享它的服务器上检查数据集的权限；如果是 NFS，再检查该共享的 Maproot User（Advanced Options）。"
+  "The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).": "文件夹存在，但其服务器拒绝打开。在共享它的服务器上检查数据集的权限；如果是 NFS，再检查该共享的 Maproot User（Advanced Options）。",
+  "not found": "未找到",
+  "checks the library": "正在检查媒体库"
  },
  "server": {
   "%s: answers": "{1}：有响应",

@@ -915,7 +915,7 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(recent, func(i, j int) bool { return recent[i].Chips["ts"].(float64) > recent[j].Chips["ts"].(float64) })
-	writeJSON(w, 200, map[string]any{"worker": st, "jobs": rows, "next": next, "ready": ready, "recent": recent,
+	writeJSON(w, 200, map[string]any{"library": e.LibraryWorks(), "worker": st, "jobs": rows, "next": next, "ready": ready, "recent": recent,
 		"mode": config.Str(cfg, "mode"), "auto_search": config.Bool(cfg, "auto_search"),
 		"confirmed": config.Bool(cfg, "search_confirmed"), "order": config.Str(cfg, "search_order"), "priority": config.Str(cfg, "search_priority"), "waiting": waiting})
 }

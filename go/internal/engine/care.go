@@ -760,7 +760,7 @@ func (w *Worker) checkOne(it Item, dev string) bool {
 	if c.checks.wanted() || !c.checks.try(libraryKey, it.Title, dev != "") {
 		return false // the new files first
 	}
-	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: dev, Rate: func(r media.Rate) { c.checks.speed(libraryKey, r) },
+	r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Care: true, Device: dev, Rate: func(r media.Rate) { c.checks.speed(libraryKey, r) },
 		Stop: func() bool { return w.Paused() || c.checks.wanted() }}, func(p float64) {
 		n := *now
 		n.Pct = p * 100

@@ -130,6 +130,7 @@ type Ctx struct {
 	rails      map[string]*railState // the whole bar of each film being put together (see rail.go)
 	railGets   map[string]*railGet   // ... and of those being downloaded
 	railMu     sync.Mutex
+	filmFiles  map[string][]string // the files being compared for each film: they tell which computer works on it
 	speeds     map[string]*speedometer
 	inuse      map[string]map[clientID]bool // downloads a running job holds (finished or not): the janitor never touches them
 	dlfail     map[string][]*DlItem         // the versions that failed for a file: they stay on the page, in red
@@ -328,6 +329,7 @@ func (c *Ctx) ResetStages(key string) {
 	delete(c.parts, key)
 	delete(c.rails, key)
 	delete(c.railGets, key)
+	delete(c.filmFiles, key)
 	delete(c.speeds, key)
 	c.mu.Unlock()
 	c.story.Set(key, nil)

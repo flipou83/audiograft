@@ -174,7 +174,7 @@
       const run = running(j);
       const p = over ? pct(j.progress) : dl?.items?.length ? dlMean(dl) : pct(run ? run.pct : j.progress);
       // left the step, right what it is at: which file of how many, and the unpacking when it comes
-      const nth = dl?.items?.length ? Math.min((dl.done ?? 0) + 1, dl.total) + ' / ' + dl.total : '';
+      const nth = dl?.total ? Math.min((dl.done ?? 0) + 1, dl.total) + ' / ' + dl.total : '';
       const what = over ? st.name : !nth ? stepText(j) : st.color === 'var(--c-dl)' ? nth : `${st.name} · ${nth}`;
       out.push({ id: j.key, kind: 'dl', key: j.key, title: j.title, color: over ? 'var(--c-asm)' : 'var(--c-dl)', stage: t(over ? 'Assembly' : 'Download'), what, sub: [b.extra ? '' : t('Worker') + ' ' + b.n, over ? stepText(j) : ''].filter(Boolean).join(' · '), pct: p, over, time: clock(j.since),
         live: true, warn: warnOf(j), job: j, chips: { cur: j.current, delta: delta(j) } });
@@ -228,6 +228,8 @@
     const d = dsize(r);
     return [tracks(r), d ? signed(d) : ''].filter(Boolean).join(' · ') || t('Done');
   };
+  // the name of a film without what follows it in the name of its file
+  const film = (f) => f.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/\s*[[{].*$/, '').replace(/(\(\d{4}\)).*$/, '$1').trim() || f;
   // a file waiting for your approval opens by itself
   const isOpen = (r) => openJob[r.id] ?? !!r.approve;
 </script>
@@ -249,6 +251,9 @@
     {#if only}{@const w = way.find((x) => x.id === only)}
       <div class="gtitle one" style="--c:{w.c}"><b data-why={w.why} role="button" tabindex="0">{t(w.name)}</b> <span>{nowRows.filter((r) => !r.idle).length} {t('in progress')} · {nowRows.filter((r) => r.idle).length} {t('waiting')}</span><button class="small" onclick={() => (only = '')}>✕ {t('Back')}</button></div>
     {:else}<div class="gtitle">{t('Right now')}{#if hidden}{' · '}{hidden} {t('waiting: touch a step to see them')}{/if}</div>{/if}
+  {#if !only}{#each act?.library ?? [] as w (w.who + w.file)}
+    <div class="lib"><span class="wh"><Icon name="cpu" size="1.15em" /><b>{w.who}</b></span><span class="wd">{t('checks the library')}{colon}{film(w.file)}</span><b class="wp">{w.pause ? t('paused: somebody is watching') : Math.round(w.pct) + ' %'}</b></div>
+  {/each}{/if}
   <div class="list" class:play={come.on} use:pack>
     {#each nowRows as r, i (r.id)}
         {@const open = isOpen(r)}
@@ -449,6 +454,7 @@
 {/snippet}
 
 <style>
+  .lib { display: flex; align-items: center; gap: .6em; border: 1px solid #2a2a2a; border-radius: 12px; padding: .45em .8em; margin-bottom: .5em; font-size: .86em; min-width: 0; } .lib .wh { display: inline-flex; align-items: center; gap: .35em; color: #ff8fbd; flex: none; max-width: 40%; } .lib .wh b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lib b { font-weight: 500; } .lib .wd { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; } .lib .wp { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .page { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(330px, 1fr); gap: 1.4em; align-items: start; }
   .page.one { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .page { grid-template-columns: 1fr; } }

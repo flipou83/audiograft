@@ -201,7 +201,7 @@ func (s *Server) stateData() map[string]any {
 			}
 		}
 	}
-	return map[string]any{"files": files, "engine": "go", "version": Version, "release": Release, "mode": config.Str(c, "mode"),
+	return map[string]any{"files": files, "engine": "go", "version": Version, "release": Release, "page": pageFile(), "mode": config.Str(c, "mode"),
 		"scan": s.Jobs.ScanState(), "items": total, "by_status": counts,
 		"radarr": config.Bool(c, "radarr.enabled"), "sonarr": config.Bool(c, "sonarr.enabled")}
 }

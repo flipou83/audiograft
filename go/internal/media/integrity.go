@@ -207,6 +207,7 @@ type CheckOptions struct {
 	Beside   bool          // (inside) the sound of a film whose picture the chip is reading
 	Audio    []int         // only these audio tracks, and no picture (nil = everything)
 	Stop     func() bool
+	Care     bool // a film of the library, not one being made
 	Away     bool // by the chip of another computer, or not at all (ErrNobody)
 	Front    bool // films wait behind this one: it does not give way to the rest of the machine
 	Rate     func(Rate)
@@ -226,7 +227,7 @@ type Rate struct {
 // picture back. The places the chip complains about are looked at again by the processor: a chip can stumble on a
 // picture that is perfectly good.
 func CheckIntegrity(path string, mi *Info, o CheckOptions, cb Progress) (IntegrityResult, error) {
-	w := Work{Name: "slow", Do: "check", In: []string{path}, Cores: 3, Chip: o.Device != "" && o.Audio == nil, Video: mi.Video, Only: o.Away, Stop: o.Stop,
+	w := Work{Name: "slow", Do: "check", In: []string{path}, Cores: 3, Chip: o.Device != "" && o.Audio == nil, Video: mi.Video, Only: o.Away, Care: o.Care, Stop: o.Stop,
 		Args: CheckArgs{path, mi, o.Quiet, o.Front, o.Refusal, o.Audio}}
 	switch {
 	case o.Audio != nil:

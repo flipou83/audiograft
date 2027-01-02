@@ -150,6 +150,9 @@ func (c *Ctx) startRail(key string, plan StoredPlan, base *media.Info, files ...
 	}
 	if g := c.railGets[key]; g != nil { // the bar goes on from where the download had left it
 		r.best = g.best
+		if len(r.steps) > 2 && r.steps[2].ID == "compare" {
+			r.steps[2].By = g.by
+		}
 		delete(c.railGets, key)
 	}
 	c.rails[key] = r
@@ -161,6 +164,7 @@ type railGet struct {
 	of    string // the versions: others begin another bar
 	best  float64
 	since time.Time // when the comparison began
+	by    []string  // the computers that compared
 }
 
 // getting is the bar of a film whose versions are being downloaded or compared (nil = nothing is known yet).
@@ -243,6 +247,7 @@ func (c *Ctx) getting(it Item) *Rail {
 		r.at = 1
 	}
 	r.best = g.best
+	r.steps[2].By = g.by
 	v := r.view(now)
 	if r.at == 0 && left == 0 { // nothing comes in: nobody can say when it ends
 		v.ETA = 0
@@ -395,7 +400,10 @@ func (c *Ctx) RailOf(it Item) *Rail {
 		c.mu.Unlock()
 		v := c.getting(it)
 		if v != nil && v.Steps[v.At].ID == "compare" {
-			v.Where = c.farmWhere([]string{c.Local(it.Path)})
+			c.mu.Lock()
+			files := append([]string{c.Local(it.Path)}, c.filmFiles[it.Key]...)
+			c.mu.Unlock()
+			v.Where = c.farmWhere(files)
 		}
 		return v
 	}
@@ -406,6 +414,18 @@ func (c *Ctx) RailOf(it Item) *Rail {
 	return v
 }
 
+// filmFile notes a file that is being compared for a film.
+func (c *Ctx) filmFile(key, path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.filmFiles == nil {
+		c.filmFiles = map[string][]string{}
+	}
+	if path != "" && !slices.Contains(c.filmFiles[key], path) {
+		c.filmFiles[key] = append(c.filmFiles[key], path)
+	}
+}
+
 // railBy notes which computer takes a piece of work of a film.
 func (c *Ctx) railBy(files []string, who string) {
 	c.mu.Lock()
@@ -414,6 +434,13 @@ func (c *Ctx) railBy(files []string, who string) {
 		if r.at >= 0 && slices.ContainsFunc(r.paths, func(p string) bool { return p != "" && slices.Contains(files, p) }) {
 			if s := &r.steps[r.at]; !slices.Contains(s.By, who) {
 				s.By = append(slices.Clone(s.By), who)
+			}
+		}
+	}
+	for key, l := range c.filmFiles { // not laid out yet: the versions are being compared
+		if c.rails[key] == nil && slices.ContainsFunc(l, func(p string) bool { return slices.Contains(files, p) }) {
+			if g := c.railGets[key]; g != nil && !slices.Contains(g.by, who) {
+				g.by = append(slices.Clone(g.by), who)
 			}
 		}
 	}

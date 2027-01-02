@@ -131,6 +131,7 @@ type farmRun struct {
 	Wait  bool    `json:"wait,omitempty"` // for its turn on the disks
 	Chip  bool    `json:"chip,omitempty"`
 	Pause bool    `json:"pause,omitempty"`
+	Care  bool    `json:"care,omitempty"` // a film of the library
 
 	files  []string
 	cores  float64
@@ -245,7 +246,7 @@ func (c *Ctx) FarmCode() string {
 
 func (c *Ctx) share(w media.Work, here func()) error {
 	f := &c.farm
-	r := &farmRun{Name: w.Name, Chip: w.Chip, Since: Now(), cores: w.Cores}
+	r := &farmRun{Care: w.Care, Name: w.Name, Chip: w.Chip, Since: Now(), cores: w.Cores}
 	if len(w.In) > 0 {
 		r.File = filepath.Base(w.In[0])
 	}
@@ -591,13 +592,24 @@ func (c *Ctx) farmWhere(files []string) string {
 		return ""
 	}
 	var l []string
+	waits := false
 	for _, r := range f.runs {
-		if n := f.label(r.Where); !r.Wait && !slices.Contains(l, n) && slices.ContainsFunc(files, func(p string) bool { return p != "" && slices.Contains(r.files, p) }) {
+		if !slices.ContainsFunc(files, func(p string) bool { return p != "" && slices.Contains(r.files, p) }) {
+			continue
+		}
+		if r.Wait {
+			waits = true
+			continue
+		}
+		if n := f.label(r.Where); !slices.Contains(l, n) {
 			l = append(l, n)
 		}
 	}
 	if len(l) == 0 {
-		return f.label("")
+		if waits { // for its turn on the disks: nobody works on it
+			return ""
+		}
+		return f.label("") // what is never shared is done here
 	}
 	slices.Sort(l)
 	return strings.Join(l, " + ")
@@ -891,14 +903,14 @@ func (w *Worker) farmCareOnce() bool {
 			w.farmSkip[id] = true
 			continue
 		}
-		r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Device: "away", Away: true, Refusal: true, Stop: func() bool { return w.Paused() || c.checks.wanted() }}, nil)
+		r, err := media.CheckIntegrity(path, mi, media.CheckOptions{Care: true, Device: "away", Away: true, Refusal: true, Stop: func() bool { return w.Paused() || c.checks.wanted() }}, nil)
 		if errors.Is(err, media.ErrNotForChip) {
 			w.farmSkip[id] = true
 			continue
 		}
 		if err == nil && r.State == "damaged" { // never on the word of one computer: it is read again here
 			c.Logf(it.Key, "Another computer finds this film damaged (%s): it is read again here to be sure", short(r.Detail, 120))
-			r, err = media.CheckIntegrity(path, mi, media.CheckOptions{Device: c.gpuFor(mi.Video), Stop: func() bool { return w.Paused() || c.checks.wanted() }}, nil)
+			r, err = media.CheckIntegrity(path, mi, media.CheckOptions{Care: true, Device: c.gpuFor(mi.Video), Stop: func() bool { return w.Paused() || c.checks.wanted() }}, nil)
 		}
 		if err != nil {
 			return false
@@ -1160,6 +1172,31 @@ func (c *Ctx) farmText() string {
 		fmt.Fprintf(&b, "    %s: %d times, %.0f s each\n", k, t.n, t.secs/float64(t.n))
 	}
 	return b.String()
+}
+
+// LibraryWork is a film of the library being read by a computer, which no card of the activity shows.
+type LibraryWork struct {
+	Who   string  `json:"who"`
+	File  string  `json:"file"`
+	Pct   float64 `json:"pct"`
+	Pause bool    `json:"pause,omitempty"`
+}
+
+// LibraryWorks lists them (nil = there is only this computer: its own check has its place on the page).
+func (c *Ctx) LibraryWorks() (out []LibraryWork) {
+	f := &c.farm
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.nodes) == 0 {
+		return nil
+	}
+	for _, r := range f.runs {
+		if r.Care && !r.Wait {
+			out = append(out, LibraryWork{f.label(r.Where), r.File, r.Pct, r.Pause})
+		}
+	}
+	slices.SortFunc(out, func(a, b LibraryWork) int { return strings.Compare(a.Who, b.Who) })
+	return out
 }
 
 // FarmSet changes what a computer may do, or the number of big readings at once.

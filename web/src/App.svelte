@@ -61,16 +61,20 @@
     }
   }
 
-  // after an update the page that is open is still the old one: it loads the new one, but never while something is typed
+  // after an update the page that is open is still the old one: it loads the new one, but never while something is typed.
+  // The page knows by its own file that it is old: a browser that wakes up may open again one it had kept
   let first = '';
+  const mine = new URL(import.meta.url).pathname.split('/').pop();
   $effect(() => {
     const v = snap?.version;
     if (!v) return;
     first ||= v;
-    if (v !== first && ![...unsaved].some((f) => f()) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
-      try { // once per version, whatever the server answers afterwards
-        if (sessionStorage.getItem('ag-reload') === v) return;
-        sessionStorage.setItem('ag-reload', v);
+    const old = snap.page && mine.startsWith('App-') ? snap.page !== mine : v !== first;
+    if (old && ![...unsaved].some((f) => f()) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      const id = snap.page || v;
+      try { // once for each new page, whatever the server answers afterwards
+        if (sessionStorage.getItem('ag-reload') === id) return;
+        sessionStorage.setItem('ag-reload', id);
       } catch { return; }
       location.reload();
     }

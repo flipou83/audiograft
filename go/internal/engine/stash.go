@@ -132,6 +132,7 @@ func (c *Ctx) extractAudio(key string, cd *Cand, rl *Real, P planner.Prefs, orig
 	before := float64(rl.MI.Size) / GB
 	c.DeleteDownloads([]Handle{rl.Handle}, "the sound was extracted, the big version is no longer needed")
 	c.Log(key, fmt.Sprintf("Kept only the sound of '%s': %d of %d tracks, %.1f GB instead of %.1f GB", short(cd.S.Title, 60), len(keep), len(rl.MI.Audio), float64(nmi.Size)/GB, before))
+	c.filmFile(key, out)
 	om := map[int]int{}
 	for n, i := range keep {
 		om[i] = n

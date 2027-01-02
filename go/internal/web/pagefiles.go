@@ -86,3 +86,12 @@ func pageFiles() http.Handler {
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 	})
 }
+
+// pageFile is the name of the file that holds the page given now. A page that finds another name in its own address is an
+// old one.
+var pageFile = sync.OnceValue(func() string {
+	if l, _ := fs.Glob(uiFS, "ui/assets/App-*.js"); len(l) == 1 {
+		return path.Base(l[0])
+	}
+	return ""
+})

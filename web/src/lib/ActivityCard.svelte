@@ -12,7 +12,9 @@
   import Track from './Track.svelte';
   import Pills from './Pills.svelte';
   import Change from './Change.svelte';
+  import Icon from './Icon.svelte';
   import { withChange } from './left.js';
+  import { wanted } from './tries.js';
   import { slide } from 'svelte/transition';
 
   // r: a row of the Activity list (kind 'dl' or 'asm'); children: what goes at the bottom of the open card
@@ -47,7 +49,9 @@
     if (!s) return '';
     return s.unit === 'mbs' ? fromMBs(s.value) : t('{n}× the film').replace('{n}', s.value < 10 ? dec(s.value, 1) : Math.round(s.value));
   });
-  let gives = $derived(items.flatMap((i) => i.gives ?? []));
+  let want = $derived(wanted(items)); // one line per thing to get, with its tries
+  let gives = $derived(want.filter((w) => !w.lost));
+  const SIGN = { fail: ['x', 'var(--c-err)', 'Failed'], done: ['check', 'var(--c-done)', 'Received'], run: ['download', 'var(--c-dl)', 'Downloading'], post: ['package', 'var(--c-dl)', 'Unpacking'], wait: ['clock', '#8a928f', 'Waiting its turn'] };
   // what it is doing exactly, beside the name of the step
   const DOING = { join: 'Merges the tracks', place: 'Puts it in place', look: 'Reads the file', video: 'Compares the video', audio: 'Compares the audio', sync: 'Audio in time', subs: 'Subtitles in time', same: 'Same film?',
     listen: 'Which language?', extract: 'Takes the audio', clean: 'Cleans', whole: 'Whole film', ends: 'Start and end', room: 'Waits for room', watched: 'Being watched' };
@@ -84,7 +88,8 @@
   let parts = $derived.by(() => {
     if (j.job?.parts?.length) return j.job.parts;
     if (r.kind !== 'dl' || !items.length) return [];
-    const out = items.flatMap((it) => (it.gives ?? []).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
+    const again = new Set(gives.map((g) => g.key)); // what failed and is tried again is one piece only
+    const out = items.flatMap((it) => (it.gives ?? []).filter((g) => it.state !== 'fail' || !again.has(g.video ? 'video' : [g.audio?.lang, g.audio?.cls, g.audio?.ch].join('|'))).map((g) => ({ kind: g.video ? 'video' : 'audio', cls: g.audio?.cls, ch: g.audio?.ch, lang: g.audio?.lang,
       pct: it.state === 'done' ? 50 : Math.max(0, Math.min(100, it.pct ?? 0)) / 2, note: it.state === 'done' ? 'Downloaded' : it.state === 'wait' || it.phase === 'queued' ? 'Waiting' : it.state === 'fail' ? 'Failed' : it.phase && it.phase !== 'download' ? (it.sub === 'repair' ? 'Repair' : 'Unpacking') : 'Downloading' })));
     return out.length ? [...out.sort((a, b) => (a.kind === 'video' ? -1 : b.kind === 'video' ? 1 : 0)), { kind: 'final', pct: 0, note: 'Waiting' }] : [];
   });
@@ -129,6 +134,7 @@
     const flat = (a) => ({ ...a, channels: a.ch ?? a.channels });
     const got = gives.length ? gives.filter((g) => g.audio).map((g) => g.audio) : parts.filter((p) => p.kind === 'audio' && p.note !== 'Kept');
     const own = j.current?.video?.codec ? j.current.video : null, next = gives.find((g) => g.video)?.video;
+    if (want.length) return want.map((w) => ({ act: w.lost ? 'removed' : 'added', video: w.video, audio: w.audio && flat(w.audio), tries: w.tries, lost: w.lost }));
     const coming = [...(next ? [{ act: 'added', video: next }] : []), ...got.map((a) => ({ act: 'added', audio: flat(a) }))];
     if (coming.length) return coming;
     return [...(own ? [{ act: 'kept', video: own }] : []), ...(j.current?.audio ?? []).map((a) => ({ act: 'kept', audio: flat(a) }))];
@@ -150,7 +156,7 @@
     {#if r.job}
       <span class="ls">
         {#each lines as l}
-          <span class="ln" class:plus={l.act === 'added'} class:gone={l.act === 'removed'}><b aria-label={l.act === 'added' ? t('To add') : l.act === 'removed' ? t('removed', 1) : undefined}>{l.act === 'added' ? '+' : l.act === 'removed' ? '−' : ''}</b>{#if l.act === 'change'}<Change was={l.was} now={l.now} />{:else}<Pills tight video={l.video} audio={l.audio ? [l.audio] : []} />{/if}</span>
+          <span class="ln" class:plus={l.act === 'added'} class:gone={l.act === 'removed'}><b aria-label={l.act === 'added' ? t('To add') : l.lost ? t('not found') : l.act === 'removed' ? t('removed', 1) : undefined}>{l.act === 'added' ? '+' : l.act === 'removed' ? '−' : ''}</b>{#if l.act === 'change'}<Change was={l.was} now={l.now} />{:else}<span class="tr"><Pills tight video={l.video} audio={l.audio ? [l.audio] : []} />{#if l.tries}<span class="sg">{#each l.tries as s}<i style="color:{SIGN[s][1]}" class:dn={s === 'run' && r.live} title={t(SIGN[s][2])}><Icon name={SIGN[s][0]} size="1.2em" /><span class="sr">{t(SIGN[s][2])}</span></i>{/each}{#if l.lost}<em>{t('not found')}</em>{/if}</span>{/if}</span>{/if}</span>
         {/each}
       </span>
     {/if}
@@ -163,7 +169,7 @@
     </span>
     <span class="meta">{[r.kind === 'dl' || r.kind === 'check' || r.wait ? r.sub : '', r.time].filter(Boolean).join(' · ')}{#if r.warn}<span class="warn"> · ⚠ {r.warn}</span>{/if}</span>
     {/if}
-    {#each work.filter((w) => w.bad) as w}<span class="wl bad"><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>{/each}
+    {#each r.kind === 'dl' ? [] : work.filter((w) => w.bad) as w}<span class="wl bad"><span class="wn">{w.label}</span><span class="wv">{w.value}</span></span>{/each}
   </button>
   {#if open}
     <div class="more" transition:slide={{ duration: reduce ? 0 : 180 }}>
@@ -211,6 +217,9 @@
   .ln b { font-size: 1.15em; font-weight: 600; color: var(--dim); } .plus b { color: var(--c-done); } .gone b { color: #ff6b6b; }
   .gone :global(.cap) { --l: #ff6b6b !important; color: #b5b5b5; } .gone :global(.ce) { text-decoration: line-through; text-decoration-color: #ff6b6b; } .gone :global(.flag) { opacity: .55; }
   .ln :global(.cap) { font-size: 13px; justify-self: start; } .ln :global(.ce) { padding: 0 .5em; }
+  .tr { display: flex; align-items: center; gap: .7em; min-width: 0; flex-wrap: wrap; } .sg { display: inline-flex; align-items: center; gap: .35em; } .sg i { display: grid; place-items: center; position: relative; } .sg em { font-style: normal; color: var(--c-err); font-size: .84em; margin-left: .2em; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :global(html.mv) .sg .dn { animation: fall 1.6s ease-in-out infinite; } @keyframes fall { 50% { opacity: .45; } }
   .go { display: flex; align-items: center; gap: .8em; margin-top: .9em; } .bar { flex: 1; min-width: 0; }
   .badge { background: var(--c); color: #000; font-weight: 600; padding: .1em .75em; border-radius: 99px; white-space: nowrap; }
   .do { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--c); color: var(--c); padding: .05em .75em; border-radius: 99px; }
