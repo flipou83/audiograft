@@ -1207,17 +1207,21 @@ type FarmMount struct {
 	What   string `json:"what"`
 	Server string `json:"server"` // "" = a drive of this computer
 	Folder string `json:"folder"`
-	NFS    bool   `json:"nfs"`
+	Kind   string `json:"kind"`            // nfs | smb
+	Share  string `json:"share,omitempty"` // the name of the SMB share
 }
 
 // FarmMounts guesses the address of each folder.
 func (c *Ctx) FarmMounts() []FarmMount {
 	out := []FarmMount{}
 	for _, r := range c.farmFolders() {
-		m := FarmMount{Path: r.Path, What: r.What, NFS: true}
+		m := FarmMount{Path: r.Path, What: r.What, Kind: "nfs"}
 		x := mountOf(r.Path)
 		if h, d, ok := strings.Cut(x.source, ":"); ok && strings.HasPrefix(x.fs, "nfs") {
 			m.Server, m.Folder = h, d
+		} else if x.fs == "cifs" || x.fs == "smb3" {
+			m.Kind = "smb"
+			m.Server, m.Share, _ = strings.Cut(strings.TrimPrefix(x.source, "//"), "/")
 		} else if x.fs == "zfs" {
 			m.Folder = "/mnt/" + x.source
 		}

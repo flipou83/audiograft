@@ -59,7 +59,9 @@
   const pct = (v) => Math.round(v) + '\u00a0%';
   const chipOf = (m) => m.info.chips?.find((c) => c.ok) ?? m.info.chips?.[0];
   const how = (m) => (!m.online ? ['bad', t('does not answer')] : m.old ? ['mid', t('is getting the new version')] : m.main ? ['ok', t('main')] : ['ok', t('connected')]);
-  const PH = ['node-1', '/mnt/…'];
+  const PH = ['node-1', '/mnt/…', '192.168.1.10', 'films'];
+  const SECRET = 'YOUR_PASSWORD'; // typed by the person on the other computer, never here
+  const KINDS = [['nfs', 'Network share (NFS)', 'The simplest between servers such as TrueNAS: no password.'], ['smb', 'Network share (SMB)', 'The sharing of Windows, with a user name and a password.'], ['local', 'Folder of the new computer', 'The files are on the new computer itself.']];
   const WHY = { denied: 'access refused', missing: 'this folder is not there', other: 'this folder is there, but it does not hold the same files' };
 
   // ---- another computer
@@ -68,15 +70,17 @@
     if (adding && !rec) {
       try {
         const r = await api('/api/farm/recipe');
-        rec = { ...r, name: '', chip: true, mounts: r.mounts.map((m) => ({ ...m, server: m.server || location.hostname })) };
+        rec = { ...r, name: '', chip: true, mounts: r.mounts.map((m) => ({ ...m, kind: m.kind || 'nfs', share: m.share ?? '', user: '', server: m.server || location.hostname })) };
       } catch (e) { err = e.message; }
     }
   }
   let newName = $derived(rec?.name.trim() || PH[0]);
+  let empty = $derived(rec?.mounts.some((m) => (m.kind === 'smb' ? !m.server.trim() || !m.share.trim() || !m.user.trim() : !m.folder.trim() || (m.kind === 'nfs' && !m.server.trim()))));
   let since = $state(0); // when the text was copied: from then on the new computer is waited for
   let come = $derived(rec && d?.machines.find((m) => !m.main && m.online && m.name === newName));
   let late = $derived(!!d && since > 0 && Date.now() - since > 120000); // (d changes every two seconds)
-  const q = (s) => JSON.stringify(String(s ?? ''));
+  // ($ starts a variable in these files: it is written twice)
+  const q = (s) => JSON.stringify(String(s ?? '')).replaceAll('$', '$$$$');
   let yaml = $derived.by(() => {
     if (!rec) return '';
     const root = rec.user[0] === 0;
@@ -85,10 +89,16 @@
     l.push('    environment:', `      AUDIOGRAFT_URL: ${q(rec.url)}`, `      AUDIOGRAFT_CODE: ${q(rec.code)}`, `      NODE_NAME: ${q(newName)}`, '      AUDIOGRAFT_CONFIG_DIR: /tmp/audiograft');
     if (rec.chip) { l.push('    devices:', '      - /dev/dri:/dev/dri'); if (!root) l.push('    group_add:', '      - "44"', '      - "107"'); }
     l.push('    volumes:');
-    rec.mounts.forEach((m, i) => l.push(`      - ${m.nfs ? 'films' + (i + 1) : m.folder}:${m.path}${m.what === 'downloads' ? ':ro' : ''}`));
-    const nfs = rec.mounts.map((m, i) => [m, i]).filter(([m]) => m.nfs);
-    if (nfs.length) l.push('', 'volumes:');
-    for (const [m, i] of nfs) l.push(`  films${i + 1}:`, '    driver: local', '    driver_opts:', '      type: nfs', `      o: ${q(`addr=${m.server},nfsvers=4,${m.what === 'downloads' ? 'ro' : 'rw'}`)}`, `      device: ${q(':' + m.folder)}`);
+    const ro = (m) => m.what === 'downloads';
+    rec.mounts.forEach((m, i) => l.push('      - ' + q(`${m.kind === 'local' ? m.folder.trim() : 'films' + (i + 1)}:${m.path}${ro(m) ? ':ro' : ''}`)));
+    const far = rec.mounts.map((m, i) => [m, i]).filter(([m]) => m.kind !== 'local');
+    if (far.length) l.push('', 'volumes:');
+    for (const [m, i] of far) {
+      const smb = m.kind === 'smb', at = m.server.trim();
+      const o = smb ? `addr=${at},username=${m.user.trim()},password=${SECRET},vers=3.0,iocharset=utf8,uid=${rec.user[0]},gid=${rec.user[1]},file_mode=0664,dir_mode=0775` : `addr=${at},nfsvers=4`;
+      l.push(`  films${i + 1}:`, '    driver: local', '    driver_opts:', `      type: ${smb ? 'cifs' : 'nfs'}`, `      o: ${q(`${o},${ro(m) ? 'ro' : 'rw'}`)}`,
+        `      device: ${q(smb ? `//${at}/${m.share.trim().replace(/^[\\/]+/, '').replaceAll('\\', '/')}` : ':' + m.folder.trim())}`);
+    }
     return l.join('\n') + '\n';
   });
   let text = $state();
@@ -135,7 +145,7 @@
           {#each m.roots ?? [] as r}
             <div class="kv"><span>{t(r.what === 'downloads' ? 'Downloads' : 'Library')}<small>{r.path}</small></span><b class:bad={!r.seen || (r.what === 'library' && !r.write)} class:ok={r.seen && (r.write || r.what === 'downloads')}>{!r.seen ? t(WHY[r.why] ?? 'this folder is not there') : r.write ? t('reads and writes') : t('reads only')}</b></div>
           {/each}
-          {#if (m.roots ?? []).some((r) => r.why === 'denied')}<p class="warn">{t('The folder is there, but its server refuses to open it. In TrueNAS, on the server that shares it: Shares, NFS, this folder, Edit, Advanced Options, and choose root as Maproot User.')}</p>{/if}
+          {#if (m.roots ?? []).some((r) => r.why === 'denied')}<p class="warn">{t('The folder is there, but its server refuses to open it. On the server that shares it, look at the permissions of the dataset, then, for NFS, at the Maproot User of the share (Advanced Options).')}</p>{/if}
           {#if !m.main}
             {#if m.online && !m.old && !m.proofs}<p class="warn">{t('Its tools are not the same version as here: it compares and checks, but does not assemble.')}</p>{/if}
             <label class="sw"><span><b>{t('Use its processor')}</b><small>{t('Always with a low priority: the other programs of this computer go first.')}</small></span><input type="checkbox" role="switch" checked={m.pref.cpu} onchange={(e) => pref(m, 'cpu', e.currentTarget.checked)} /></label>
@@ -148,22 +158,35 @@
       {/if}
     </section>
   {/each}
-  <button class="add" aria-expanded={adding} onclick={begin}>+ {t('Add a computer')}</button>
+  <button class="add" aria-expanded={adding} onclick={begin}>+ {t('Create the YAML of a new computer (node)')}</button>
   {#if adding && rec}
     <div class="new" transition:slide={dur()}>
-      <p class="hint">{t('Nothing is saved here: these boxes only write the text below. What counts is the text pasted on the new computer.')}</p>
+      <h4>{t('YAML generator for a node')}</h4>
+      <p class="hint">{t('This page only writes a text: nothing is saved here, and filling in the fields adds nothing. Fill them in, copy the text, and paste it on the new computer. It adds itself above once the text runs there.')}</p>
       <label class="field"><span>{t('Name of the new computer')}</span><input bind:value={rec.name} placeholder={PH[0]} maxlength="40" /></label>
+      <p class="hint">{t('The name it will have on this page. It can be changed later.')}</p>
       <label class="field"><span>{t('Address of the main Audiograft')}</span><input bind:value={rec.url} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
       <p class="hint">{t('The one you are looking at now, not the new computer: it is there that the new one asks for work. Choose its address on your home network.')}</p>
       {#if !/^http:\/\/[\d.]+:\d+\/?$/.test(rec.url.trim())}<p class="warn">{t('This address goes through the Internet or a proxy. The one of your home network is safer, for example http://192.168.1.19:8201')}</p>{/if}
-      <label class="sw"><span><b>{t('Use its graphics chip')}</b></span><input type="checkbox" role="switch" bind:checked={rec.chip} /></label>
+      <label class="sw"><span><b>{t('Use its graphics chip')}</b><small>{t('Gives it access to its graphics chip (/dev/dri). Uncheck it when it has none.')}</small></span><input type="checkbox" role="switch" bind:checked={rec.chip} /></label>
       {#each rec.mounts as m}
         <h5>{t(m.what === 'downloads' ? 'Downloads' : 'Library')} <small>{m.path}</small></h5>
-        <div class="ch"><button class:on={m.nfs} aria-pressed={m.nfs} onclick={() => (m.nfs = true)}>{t('Network share (NFS)')}</button><button class:on={!m.nfs} aria-pressed={!m.nfs} onclick={() => (m.nfs = false)}>{t('Folder of that computer')}</button></div>
-        {#if m.nfs}<label class="field"><span>{t('Address of the server that holds it')}</span><input bind:value={m.server} autocapitalize="off" spellcheck="false" /></label>{/if}
-        <label class="field"><span>{t('Folder on that server')}</span><input bind:value={m.folder} placeholder={PH[1]} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <p class="hint">{t(m.what === 'downloads' ? 'Where your download programs put the files. Reading is enough.' : 'Where your films and series are. The new computer must be able to write there.')}</p>
+        <div class="ch">{#each KINDS as [k, name, tell]}<button class:on={m.kind === k} aria-pressed={m.kind === k} onclick={() => (m.kind = k)}><b>{t(name)}</b><small>{t(tell)}</small></button>{/each}</div>
+        {#if m.kind !== 'local'}<label class="field"><span>{t('Address of the server that holds it')}</span><input bind:value={m.server} placeholder={PH[2]} autocapitalize="off" spellcheck="false" /></label>
+          <p class="hint">{t('The IP address of the server that holds this folder, for example 192.168.1.10.')}</p>{/if}
+        {#if m.kind === 'smb'}
+          <label class="field"><span>{t('Name of the SMB share')}</span><input bind:value={m.share} placeholder={PH[3]} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+          <p class="hint">{t('As it is written in the SMB shares of that server. For a subfolder: share/folder.')}</p>
+          <label class="field"><span>{t('SMB user')}</span><input bind:value={m.user} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+          <p class="hint">{t('A user of that server who may open this share. The password is never asked here: on the new computer, replace {p} in the text.').replace('{p}', SECRET)}</p>
+        {:else}
+          <label class="field"><span>{t(m.kind === 'nfs' ? 'Folder on that server' : 'Path on the new computer')}</span><input bind:value={m.folder} placeholder={PH[1]} autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+          <p class="hint">{t(m.kind === 'nfs' ? 'The full path, as it is written in the NFS shares of that server.' : 'The full path of this folder on the new computer.')}</p>
+        {/if}
       {/each}
-      <ol><li>{t('Share these folders by NFS with that computer: reading is enough for the downloads, the library must be writable.')}</li><li>{t('In TrueNAS: Apps, Discover Apps, ⋮, Install via YAML. Paste this text.')}</li><li>{t('It appears above within a minute, with its check-up. Later versions install themselves.')}</li></ol>
+      <ol><li>{t('Share these folders with that computer, by NFS or SMB: reading is enough for the downloads, the library must be writable.')}</li><li>{t('In TrueNAS: Apps, Discover Apps, ⋮, Install via YAML. Paste this text.')}</li><li>{t('It appears above within a minute, with its check-up. Later versions install themselves.')}</li></ol>
+      {#if empty}<p class="warn">{t('Some fields are empty: the text will not work yet.')}</p>{/if}
       <pre bind:this={text}>{yaml}</pre>
       <button class="primary" onclick={copy}><Icon name="copy" size="1.1em" /> {copied ? t('Copied') : t('Copy the text')}</button>
       {#if come}<p class="ok" role="status">✓ {t('“{n}” is connected.').replace('{n}', come.label)}</p>{:else if since}<p class="warn" role="status">{t('Waiting for “{n}”… It appears here by itself once the text runs on it.').replace('{n}', newName)}</p>{#if late}<p class="bad">{t('Still nothing after 2 minutes: check on the new computer that AUDIOGRAFT_URL is the address of this Audiograft, and look at what its application says (Logs).')}</p>{/if}{/if}
@@ -224,6 +247,7 @@
   .ch { display: grid; gap: .4em; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); } .ch button { background: #000; border-color: #2b3338; padding: .55em .8em; text-align: left; } .ch .on { border-color: #ffc93c; color: #ffc93c; }
   .add { display: block; width: 100%; margin: .6em 0; border: 1.5px dashed #8fd3f5; background: transparent; color: #8fd3f5; border-radius: 12px; min-height: 48px; }
   .new { border: 1px solid #25333b; border-radius: 14px; padding: .7em .8em; } h5 { margin: .9em 0 .4em; font-size: .92em; font-weight: 600; } h5 small { display: inline; }
+  h4 { margin: .2em 0 .3em; font-size: 1.05em; font-weight: 600; } .new .field { margin-bottom: 0; } .new .field + .hint { margin: .3em 0 .9em; font-size: .84em; line-height: 1.45; } .new .ch { margin-bottom: .7em; } .new .ch b { font-weight: 500; }
   pre { background: #0b0b0b; border: 1px solid #222; border-radius: 10px; padding: .8em; overflow-x: auto; font-size: .76em; line-height: 1.5; user-select: all; max-width: 100%; } ol { padding-left: 1.3em; font-size: .88em; line-height: 1.5; color: var(--dim); }
   .del { color: var(--bad); border-color: #4a2323; background: transparent; margin-top: .5em; }
   @media (max-width: 430px) { .h { gap: .5em; padding-inline: .65em; } .rs { gap: .2em; } .rs > span { min-width: 39px; } }
